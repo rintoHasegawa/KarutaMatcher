@@ -59,6 +59,12 @@ import { formatDate } from './utils';
 - `export default` は `page.tsx`，`layout.tsx` 等の Next.js 規約ファイルのみに使用する
 - それ以外は名前付きエクスポート（`export function`）を使用する
 
+## ドキュメント (Documentation)
+
+- 機能の実装時には，コード内のドキュメント（JSDoc・Why コメント）を必ず書く
+- コードだけでは伝わらない設計意図・仕様の背景は，コード内コメントで補足する
+- 具体的な書き方は下記「コメント」セクションを参照
+
 ## コメント (Comments)
 
 ### 基本方針
@@ -70,8 +76,14 @@ import { formatDate } from './utils';
 
 ### JSDoc
 
-- 公開する関数・型には JSDoc を付与する
+- `export` している関数・型・コンポーネントには JSDoc を付与する
 - 内部でしか使わないヘルパー関数には不要
+- コンポーネントやフックは 1 行の概要で十分．引数が複雑な関数は `@param` / `@returns` も書く
+
+```typescript
+/** 選手一覧テーブル（名前・区分・級・種別を表示し、編集・削除操作を提供する） */
+export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
+```
 
 ```typescript
 /**
