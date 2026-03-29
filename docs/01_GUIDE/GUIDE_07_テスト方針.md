@@ -1,0 +1,96 @@
+# テスト方針 (Testing Strategy)
+
+## テストフレームワーク (Test Framework)
+
+- **単体テスト・統合テスト**: Vitest
+- **コンポーネントテスト**: Vitest + Testing Library
+- **E2E テスト**: Playwright（必要に応じて導入）
+
+## テストの種類と対象 (Test Types)
+
+| 種類 | 対象 | 優先度 |
+| --- | --- | --- |
+| 単体テスト | ユーティリティ関数，アルゴリズム（対戦決定ロジック等） | 高 |
+| 統合テスト | API Routes，Supabase とのデータ連携 | 中 |
+| コンポーネントテスト | 重要な UI コンポーネント（対戦決定画面等） | 中 |
+| E2E テスト | 主要なユーザーフロー | 低（段階的に導入） |
+
+## テストファイルの配置 (File Placement)
+
+- テストファイルは対象ファイルと同じディレクトリに配置する
+- ファイル名: `<対象ファイル名>.test.ts`（または `.test.tsx`）
+
+```text
+src/features/match-decision/
+├── utils/
+│   ├── scoring.ts
+│   └── scoring.test.ts
+└── components/
+    ├── MatchBoard.tsx
+    └── MatchBoard.test.tsx
+```
+
+## テストの書き方 (Writing Tests)
+
+### 基本方針
+
+- テストは「何をテストしているか」が一目で分かるようにする
+- テスト名は日本語で記述してもよい
+- Arrange-Act-Assert パターンに従う
+
+```typescript
+describe('scoring', () => {
+  test('級差が正しく計算される', () => {
+    // Arrange
+    const playerA = { rank: 'A' };
+    const playerB = { rank: 'C' };
+
+    // Act
+    const diff = calculateRankDiff(playerA, playerB);
+
+    // Assert
+    expect(diff).toBe(2);
+  });
+});
+```
+
+### テストデータの管理
+
+- テスト用のダミーデータ（選手，対戦履歴等）は `src/test-utils/fixtures/` にまとめる
+- ファクトリ関数でデータを生成し，テストごとに必要な値だけ上書きする
+
+```typescript
+// src/test-utils/fixtures/player.ts
+export function createPlayer(overrides?: Partial<Player>): Player {
+  return {
+    id: crypto.randomUUID(),
+    name: 'テスト選手',
+    rank: 'C',
+    is_guest: false,
+    ...overrides,
+  };
+}
+
+// テスト内で使用
+const playerA = createPlayer({ rank: 'A' });
+const playerB = createPlayer({ rank: 'F' });
+```
+
+### モックの方針
+
+- 外部サービス（Supabase）への通信はモックする
+- ユーティリティ関数やアルゴリズムはモックしない（実際の値でテストする）
+
+## 実行タイミング (When to Run)
+
+| タイミング | 実行内容 |
+| --- | --- |
+| 開発中 | 変更したファイルに関連するテストを手動実行 |
+| コミット前 | 全テストを実行（将来的に CI で自動化） |
+| PR 作成時 | CI で全テストを実行（CI 導入後） |
+
+## カバレッジ基準 (Coverage)
+
+- 対戦決定アルゴリズム: 90% 以上を目標
+- ユーティリティ関数: 80% 以上を目標
+- UI コンポーネント: カバレッジ目標は設けず，重要な操作のテストを優先
