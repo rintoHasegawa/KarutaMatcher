@@ -36,6 +36,7 @@ Vercel（Next.js）
 | `users` | ユーザー（認証・権限管理） |
 | `players` | 選手 |
 | `matches` | 対戦履歴 |
+| `audit_logs` | 変更ログ |
 
 ### organizations
 
@@ -68,7 +69,7 @@ Vercel（Next.js）
 | --- | --- | --- |
 | `id` | UUID (PK) | Supabase Auth のユーザー ID |
 | `org_id` | UUID (FK) | 所属かるた会の ID |
-| `role` | TEXT | 権限（`owner` / `member`） |
+| `role` | TEXT | 権限（`admin` / `master` / `editor` / `viewer`） |
 
 ### players
 
@@ -90,10 +91,29 @@ Vercel（Next.js）
 | `match_no` | INTEGER | 試合番号（その日の何試合目か） |
 | `player1_id` | UUID (FK) | 選手 1 の ID |
 | `player2_id` | UUID (FK) | 選手 2 の ID |
+| `winner_id` | UUID (FK, NULL) | 勝者の選手 ID（NULL は未記録） |
+| `card_diff` | INTEGER (NULL) | 枚数差（NULL は未記録） |
 | `note` | TEXT | 注釈（自動付与，通常は空文字） |
 
 ※ 1 つの `match_no` に複数のレコードが存在する（同時刻に複数ペアが試合をする）．
-※ 対戦結果（勝敗）は記録しない．
+※ 対戦結果（勝敗）を `winner_id` と `card_diff` で記録する．
+
+### audit_logs
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | ログ ID |
+| `org_id` | UUID (FK) | かるた会 ID |
+| `user_id` | UUID (FK) | 操作したユーザーの ID |
+| `action` | TEXT | 操作種別（`create` / `update` / `delete`） |
+| `table_name` | TEXT | 対象テーブル名 |
+| `record_id` | UUID | 対象レコードの ID |
+| `old_data` | JSONB (NULL) | 変更前のデータ（create 時は NULL） |
+| `new_data` | JSONB (NULL) | 変更後のデータ（delete 時は NULL） |
+| `created_at` | TIMESTAMPTZ | 操作日時 |
+
+※ 変更ログはかるた会マスターおよびサービス管理者が閲覧できる．
+※ `old_data` を保持することで，サービス管理者による復元が可能．
 
 ## 機能仕様 (Feature Specification)
 
