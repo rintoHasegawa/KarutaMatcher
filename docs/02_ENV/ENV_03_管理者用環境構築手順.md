@@ -1,0 +1,202 @@
+# 管理者用環境構築手順 (Admin Setup Guide)
+
+## 概要 (Overview)
+
+### 目的
+
+- 本手順はプロジェクト開始時に管理者が 1 回だけ実施する．
+- 外部サービスの初期設定とリポジトリの準備を行う．
+
+### 前提
+
+- 管理者は ENV_02 の開発環境構築を完了していること．
+- 以下のアカウントを所有していること:
+  - GitHub アカウント（Organization の Owner 権限）
+  - Supabase アカウント
+  - Vercel アカウント
+
+## GitHub リポジトリの作成 (GitHub Repository)
+
+### リポジトリ作成
+
+- GitHub でリポジトリを作成する:
+  - 公開設定: Private
+  - README: あり
+  - `.gitignore`: Node テンプレートを選択
+  - ライセンス: プロジェクトに応じて選択
+
+### ブランチ保護ルール
+
+- Settings > Branches で `main` ブランチに以下を設定する:
+  - Require a pull request before merging: 有効
+  - Require approvals: 1 以上（チーム規模に応じて調整）
+  - Require status checks to pass before merging: 有効（CI 設定後）
+
+### メンバーの招待
+
+- Settings > Collaborators でチームメンバーを招待する．
+  - 権限: Write（通常メンバー）
+
+## Dev Container の作成 (Dev Container Setup)
+
+### .devcontainer の配置
+
+- リポジトリルートに `.devcontainer/devcontainer.json` を作成する．
+- 設定内容:
+  - ベースイメージ: Node.js LTS（TypeScript 対応）
+  - `postCreateCommand`: `npm install` および Supabase CLI のインストール
+  - ポート転送: 3000（Next.js），54321（Supabase API），54323（Supabase Studio）
+  - VSCode 拡張機能: ESLint，Prettier
+
+※ 現在の設定は `.devcontainer/devcontainer.json` を参照．
+
+### 動作確認
+
+- 「Dev Containers: Reopen in Container」でコンテナが正常にビルドされることを確認する．
+- コンテナ内で以下が使えることを確認する:
+
+```bash
+node -v
+npm -v
+supabase --version
+```
+
+### メンテナンス
+
+- Node.js のバージョンアップや新しいツールの追加時に更新する．
+- 変更後は「Dev Containers: Rebuild Container」で動作確認すること．
+
+## Supabase プロジェクトの作成 (Supabase Project)
+
+### プロジェクト作成
+
+- Supabase Dashboard（https://supabase.com/dashboard）でプロジェクトを作成する:
+  - Name: プロジェクト名
+  - Database Password: 安全なパスワードを設定（保管すること）
+  - Region: Northeast Asia (Tokyo)
+  - Pricing Plan: Free
+
+### API キーの取得
+
+- Settings > API から以下を取得し，安全に保管する:
+  - Project URL: `https://<project-ref>.supabase.co`
+  - anon (public) key: フロントエンドから使用する公開キー
+  - service_role key: サーバーサイドのみで使用する秘密キー
+    - ※ service_role key は絶対にフロントエンドに公開しない
+
+### テーブルの作成
+
+- Supabase CLI でマイグレーションを適用する:
+
+```bash
+supabase link --project-ref <project-ref>
+supabase db push
+```
+
+※ マイグレーションファイルはリポジトリの `supabase/migrations/` に格納されている．
+※ 初回は手動で SQL Editor から作成してもよい（SPEC_01 のスキーマ定義を参照）．
+
+### RLS ポリシーの設定
+
+- 各テーブルに Row Level Security を有効化し，ポリシーを設定する:
+
+```sql
+-- 例: organizations テーブル
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users can view own org"
+    ON organizations FOR SELECT
+    USING (id = (SELECT org_id FROM users WHERE id = auth.uid()));
+```
+
+※ 詳細なポリシー定義は SPEC_01 を参照する．
+
+### Auth の設定
+
+- Authentication > Providers で認証方法を有効化する:
+  - Email: 有効（デフォルト）
+  - Google: 必要に応じて有効化
+    - Google Cloud Console で OAuth クライアント ID を取得し設定する
+- Authentication > URL Configuration:
+  - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に設定）
+  - Redirect URLs: `http://localhost:3000/**`（開発用）
+
+### メンバーの招待
+
+- Settings > Organization > Members でチームメンバーを招待する．
+
+## Vercel プロジェクトの作成 (Vercel Project)
+
+### プロジェクトのインポート
+
+- Vercel Dashboard（https://vercel.com/dashboard）で「Import Project」を選択する．
+- GitHub リポジトリを連携してインポートする:
+  - Framework Preset: Next.js（自動検出）
+  - Root Directory: `./`（デフォルト）
+
+### 環境変数の設定
+
+- Settings > Environment Variables に以下を設定する:
+
+```text
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
+```
+
+※ service_role key は必要な場合のみ設定し，Preview / Production のみに制限する．
+
+### デプロイの確認
+
+- `main` ブランチへの push で自動デプロイされることを確認する．
+- デプロイ後の URL（`https://<app-name>.vercel.app`）にアクセスして動作確認する．
+
+### ドメイン設定（任意）
+
+- 独自ドメインを使用する場合:
+  - Settings > Domains でドメインを追加する
+  - DNS レコードを設定する（Vercel の指示に従う）
+
+## 環境変数テンプレートの作成 (Environment Template)
+
+### .env.example の作成
+
+- リポジトリルートに `.env.example` を作成し，コミットする:
+
+```text
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+```
+
+- 実際の値は `.env.local` に記載し，`.gitignore` で除外する．
+
+### 環境変数の共有
+
+- チームメンバーには以下を安全な方法（DM 等）で共有する:
+  - `NEXT_PUBLIC_SUPABASE_URL`
+  - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+## 初期データの投入（任意） (Seed Data)
+
+### テスト用データ
+
+- 開発・動作確認用のシードデータを投入する:
+
+```bash
+supabase db seed
+```
+
+※ シードファイルは `supabase/seed.sql` に定義する．
+
+## 完了チェックリスト (Checklist)
+
+- 以下がすべて完了していることを確認する:
+  - [ ] GitHub リポジトリが作成され，メンバーが招待されている
+  - [ ] ブランチ保護ルールが設定されている
+  - [ ] `.devcontainer` が作成され，コンテナのビルドが確認されている
+  - [ ] Supabase プロジェクトが作成されている
+  - [ ] テーブルと RLS ポリシーが設定されている
+  - [ ] Auth の認証方法が設定されている
+  - [ ] Vercel プロジェクトが作成され，自動デプロイが動作する
+  - [ ] 環境変数がチームメンバーに共有されている
+  - [ ] `.env.example` がリポジトリにコミットされている
