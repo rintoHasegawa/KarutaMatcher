@@ -1,0 +1,101 @@
+# ディレクトリ構造規則 (Directory Structure)
+
+## 基本構成 (Project Structure)
+
+```text
+project-root/
+├── .devcontainer/          # Dev Container 設定
+├── docs/                   # ドキュメント
+├── public/                 # 静的ファイル（favicon，画像等）
+├── src/
+│   ├── app/                # Next.js App Router（ページ・レイアウト）
+│   ├── components/         # 共通 UI コンポーネント
+│   ├── features/           # 機能単位のモジュール
+│   ├── constants/          # 定数定義
+│   ├── hooks/              # 共通カスタムフック
+│   ├── lib/                # ライブラリの初期化・ユーティリティ
+│   ├── types/              # 共通の型定義
+│   └── utils/              # 汎用ユーティリティ関数
+├── supabase/               # Supabase 設定・マイグレーション
+│   ├── migrations/         # マイグレーションファイル
+│   └── seed.sql            # シードデータ
+├── .env.example            # 環境変数テンプレート
+├── CLAUDE.md               # AI 向けプロジェクト規約
+└── package.json
+```
+
+## 各ディレクトリの役割 (Directory Roles)
+
+### src/app/
+
+Next.js App Router のルーティング．ページとレイアウトのみを配置する．
+
+```text
+src/app/
+├── layout.tsx              # ルートレイアウト
+├── page.tsx                # トップページ
+├── (auth)/                 # 認証関連ページ（グループ）
+│   ├── login/
+│   └── signup/
+└── (dashboard)/            # 認証済みページ（グループ）
+    ├── players/
+    ├── matches/
+    └── settings/
+```
+
+- `page.tsx` と `layout.tsx` はできるだけ薄くし，ロジックは `features/` に委ねる
+
+### src/features/
+
+機能単位でまとめるディレクトリ．各機能のコンポーネント・フック・ユーティリティを内包する．
+
+```text
+src/features/
+├── player-management/
+│   ├── components/         # この機能固有のコンポーネント
+│   ├── hooks/              # この機能固有のフック
+│   └── utils/              # この機能固有のユーティリティ
+├── match-decision/
+└── match-history/
+```
+
+- 他の機能から直接 import しない．共有が必要なものは `src/components/`，`src/hooks/`，`src/utils/` に昇格させる
+
+### src/components/
+
+複数の機能で共有される UI コンポーネント．
+
+```text
+src/components/
+├── ui/                     # 基本 UI 部品（Button，Input，Card 等）
+└── layout/                 # レイアウト部品（Header，Sidebar 等）
+```
+
+### src/lib/
+
+外部ライブラリの初期化や設定を配置する．
+
+```text
+src/lib/
+└── supabase/
+    ├── client.ts           # ブラウザ用 Supabase クライアント
+    └── server.ts           # サーバー用 Supabase クライアント
+```
+
+### src/types/
+
+複数の機能で共有される型定義．Supabase CLI で生成した型もここに配置する．
+
+### src/utils/
+
+特定の機能に属さない汎用ユーティリティ関数．
+
+## 配置の判断基準 (Placement Rules)
+
+| 状況 | 配置先 |
+| --- | --- |
+| 1 つの機能でしか使わない | `src/features/<機能名>/` 内 |
+| 複数の機能で共有する | `src/components/`，`src/hooks/`，`src/utils/` |
+| Next.js のルーティングに関わる | `src/app/` |
+| 外部ライブラリの初期化 | `src/lib/` |
+| DB スキーマ・マイグレーション | `supabase/` |
