@@ -21,6 +21,15 @@ export type Database = {
           name?: string;
           grade_template_id?: string | null;
         };
+        Relationships: [
+          {
+            foreignKeyName: 'organizations_grade_template_id_fkey';
+            columns: ['grade_template_id'];
+            isOneToOne: false;
+            referencedRelation: 'grade_templates';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       grade_templates: {
         Row: {
@@ -38,6 +47,15 @@ export type Database = {
           name?: string;
           org_id?: string | null;
         };
+        Relationships: [
+          {
+            foreignKeyName: 'grade_templates_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       grade_options: {
         Row: {
@@ -58,6 +76,15 @@ export type Database = {
           label?: string;
           sort_order?: number;
         };
+        Relationships: [
+          {
+            foreignKeyName: 'grade_options_template_id_fkey';
+            columns: ['template_id'];
+            isOneToOne: false;
+            referencedRelation: 'grade_templates';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       players: {
         Row: {
@@ -90,6 +117,22 @@ export type Database = {
           guest_org_name?: string | null;
           deleted_at?: string | null;
         };
+        Relationships: [
+          {
+            foreignKeyName: 'players_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'players_grade_option_id_fkey';
+            columns: ['grade_option_id'];
+            isOneToOne: false;
+            referencedRelation: 'grade_options';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       matches: {
         Row: {
@@ -125,7 +168,41 @@ export type Database = {
           card_diff?: number | null;
           note?: string;
         };
+        Relationships: [
+          {
+            foreignKeyName: 'matches_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'matches_player1_id_fkey';
+            columns: ['player1_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'matches_player2_id_fkey';
+            columns: ['player2_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'matches_winner_id_fkey';
+            columns: ['winner_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+        ];
       };
     };
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
   };
 };

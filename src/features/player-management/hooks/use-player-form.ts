@@ -1,0 +1,64 @@
+'use client';
+
+import { useState } from 'react';
+
+import type { Rank } from '@/constants/rank';
+import { RANKS } from '@/constants/rank';
+
+export type PlayerFormData = {
+  name: string;
+  rank: Rank;
+  gradeOptionId: string;
+  isGuest: boolean;
+  guestOrgName: string;
+};
+
+export type PlayerFormErrors = Partial<Record<keyof PlayerFormData, string>>;
+
+const INITIAL_FORM_DATA: PlayerFormData = {
+  name: '',
+  rank: 'C',
+  gradeOptionId: '',
+  isGuest: false,
+  guestOrgName: '',
+};
+
+/** 選手登録・編集フォームの状態管理とバリデーションを行うフック */
+export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
+  const [formData, setFormData] = useState<PlayerFormData>({
+    ...INITIAL_FORM_DATA,
+    ...initialData,
+  });
+  const [errors, setErrors] = useState<PlayerFormErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  function updateField<K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) {
+    setFormData((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => ({ ...prev, [key]: undefined }));
+  }
+
+  function validate(): boolean {
+    const newErrors: PlayerFormErrors = {};
+
+    if (!formData.name.trim()) {
+      newErrors.name = '名前を入力してください';
+    }
+
+    if (!RANKS.includes(formData.rank)) {
+      newErrors.rank = '級を選択してください';
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  }
+
+  return {
+    formData,
+    errors,
+    submitting,
+    setSubmitting,
+    updateField,
+    validate,
+    setFormData,
+  };
+}
