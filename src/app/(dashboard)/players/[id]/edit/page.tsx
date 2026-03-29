@@ -1,0 +1,97 @@
+'use client';
+
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+
+import type { Rank } from '@/constants/rank';
+import { PlayerForm } from '@/features/player-management/components/PlayerForm';
+import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
+import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
+
+export default function EditPlayerPage() {
+  const router = useRouter();
+  const { id } = useParams<{ id: string }>();
+  const { gradeOptions } = useGradeOptions();
+  const { formData, errors, submitting, setSubmitting, updateField, validate, setFormData } =
+    usePlayerForm();
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    async function fetchPlayer() {
+      const res = await fetch(`/api/players/${id}`);
+      if (!res.ok) {
+        setNotFound(true);
+        setLoading(false);
+        return;
+      }
+
+      const player = await res.json();
+      setFormData({
+        name: player.name,
+        rank: player.rank as Rank,
+        gradeOptionId: player.grade_option_id ?? '',
+        isGuest: player.is_guest,
+        guestOrgName: player.guest_org_name ?? '',
+      });
+      setLoading(false);
+    }
+    fetchPlayer();
+  }, [id, setFormData]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!validate()) return;
+
+    setSubmitting(true);
+    const res = await fetch(`/api/players/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: formData.name,
+        rank: formData.rank,
+        gradeOptionId: formData.gradeOptionId || null,
+        isGuest: formData.isGuest,
+        guestOrgName: formData.guestOrgName,
+      }),
+    });
+
+    setSubmitting(false);
+
+    if (res.ok) {
+      router.push('/players');
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-8">
+        <p className="text-center text-gray-500">読み込み中...</p>
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-8">
+        <p className="text-center text-red-600">選手が見つかりません</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-lg px-4 py-8">
+      <h1 className="mb-6 text-2xl font-bold">選手編集</h1>
+      <PlayerForm
+        formData={formData}
+        errors={errors}
+        gradeOptions={gradeOptions}
+        submitting={submitting}
+        submitLabel="更新"
+        onSubmit={handleSubmit}
+        onCancel={() => router.push('/players')}
+        onFieldChange={updateField}
+      />
+    </div>
+  );
+}

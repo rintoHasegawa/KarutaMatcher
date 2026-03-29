@@ -1,0 +1,17 @@
+import type { Database } from '@/types/database';
+
+type Player = Database['public']['Tables']['players']['Row'];
+
+export function createPlayer(overrides?: Partial<Player>): Player {
+  return {
+    id: crypto.randomUUID(),
+    org_id: 'test-org-id',
+    name: 'テスト選手',
+    grade_option_id: null,
+    rank: 'C',
+    is_guest: false,
+    guest_org_name: null,
+    deleted_at: null,
+    ...overrides,
+  };
+}

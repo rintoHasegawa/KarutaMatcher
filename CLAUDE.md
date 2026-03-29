@@ -5,14 +5,18 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-現在の進捗: ステップ 1（プロジェクト初期化）実施中．Docker-in-Docker の Rebuild を行う．
+現在の進捗: ステップ 3（選手管理機能）完了．ステップ 4（対戦決定機能）に進む．
 ※ ステップ完了時にここを更新すること．
+
+### 完了済み
+
+- ステップ 1: プロジェクト初期化（Next.js + Tailwind CSS + Dev Container + Docker-in-Docker）
+- ステップ 2: ローカル DB 構築（マイグレーション，シードデータ，型定義，`supabase start` 動作確認済み）
+- ステップ 3: 選手管理機能（選手の一覧・登録・編集・削除画面，Vitest + Testing Library テスト）
 
 ### 次にやること
 
-- Dev Container を Rebuild する（Docker-in-Docker 機能を追加済み）
-- Rebuild 後に `docker --version` と `supabase start` の動作確認を行う
-- 動作確認が通ったらステップ 2（ローカル DB 構築）に進む
+- ステップ 4: 対戦決定機能の実装（参加者選択，アルゴリズム，手動調整，確定）
 
 ## 実装の進め方
 
