@@ -14,6 +14,7 @@ type ConfirmDialogProps = {
   onCancel: () => void;
 };
 
+/** 確認ダイアログ（削除などの破壊的操作の前に表示する） */
 export function ConfirmDialog({
   open,
   title,

@@ -14,6 +14,7 @@ type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   placeholder?: string;
 };
 
+/** ラベル・エラー表示付きセレクトボックスコンポーネント */
 export function Select({
   label,
   error,

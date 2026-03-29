@@ -6,6 +6,7 @@ import type { Database } from '@/types/database';
 
 type GradeOption = Database['public']['Tables']['grade_options']['Row'];
 
+/** かるた会の区分選択肢を取得するフック */
 export function useGradeOptions() {
   const [gradeOptions, setGradeOptions] = useState<GradeOption[]>([]);
   const [loading, setLoading] = useState(true);

@@ -15,6 +15,7 @@ const variantStyles: Record<ButtonVariant, string> = {
   ghost: 'bg-transparent text-gray-600 hover:bg-gray-100 disabled:text-gray-300',
 };
 
+/** 汎用ボタンコンポーネント */
 export function Button({ variant = 'primary', className = '', children, ...props }: ButtonProps) {
   return (
     <button

@@ -11,6 +11,7 @@ type PlayerTableProps = {
   onDelete: (player: PlayerWithGrade) => void;
 };
 
+/** 選手一覧テーブル（名前・区分・級・種別を表示し、編集・削除操作を提供する） */
 export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
   if (players.length === 0) {
     return <p className="py-8 text-center text-gray-500">選手が登録されていません</p>;

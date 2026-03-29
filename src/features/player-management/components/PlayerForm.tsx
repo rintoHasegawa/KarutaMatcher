@@ -21,6 +21,7 @@ type PlayerFormProps = {
   onFieldChange: <K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) => void;
 };
 
+/** 選手登録・編集の共通フォーム */
 export function PlayerForm({
   formData,
   errors,

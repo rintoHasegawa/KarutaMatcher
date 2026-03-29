@@ -7,6 +7,7 @@ type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   error?: string;
 };
 
+/** ラベル・エラー表示付きテキスト入力コンポーネント */
 export function Input({ label, error, id, className = '', ...props }: InputProps) {
   return (
     <div className="flex flex-col gap-1">

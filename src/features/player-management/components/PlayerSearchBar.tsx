@@ -12,6 +12,7 @@ type PlayerSearchBarProps = {
   onSortChange: (value: PlayerSortOption) => void;
 };
 
+/** 選手一覧の検索・並べ替えバー */
 export function PlayerSearchBar({
   search,
   sort,

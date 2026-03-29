@@ -23,6 +23,7 @@ const INITIAL_FORM_DATA: PlayerFormData = {
   guestOrgName: '',
 };
 
+/** 選手登録・編集フォームの状態管理とバリデーションを行うフック */
 export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
   const [formData, setFormData] = useState<PlayerFormData>({
     ...INITIAL_FORM_DATA,

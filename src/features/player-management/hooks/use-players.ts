@@ -11,6 +11,7 @@ export type PlayerWithGrade = PlayerRow & {
   grade_options: { label: string } | null;
 };
 
+/** 選手一覧の取得・検索・並べ替えを管理するフック */
 export function usePlayers() {
   const [players, setPlayers] = useState<PlayerWithGrade[]>([]);
   const [loading, setLoading] = useState(true);
