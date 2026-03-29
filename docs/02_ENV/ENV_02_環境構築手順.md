@@ -102,6 +102,7 @@ git clone git@github.com:<org>/<repo>.git
 - Node.js 22（LTS）
 - npm
 - Supabase CLI
+- GitHub CLI（`gh`）
 - Claude Code CLI
 - VSCode 拡張機能: ESLint / Prettier / Claude Code for VSCode
 
