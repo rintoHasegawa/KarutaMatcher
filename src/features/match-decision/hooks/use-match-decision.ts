@@ -226,19 +226,26 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
 
   /** 対戦案を確定して保存する */
   const saveMatches = useCallback(async () => {
-    if (!state.proposal) return;
+    // 現在の proposal を取得（state から直接参照せず最新値を使う）
+    let currentProposal: MatchProposal | null = null;
+    setState((prev) => {
+      currentProposal = prev.proposal;
+      return { ...prev, saving: true, error: null };
+    });
 
-    setState((prev) => ({ ...prev, saving: true, error: null }));
+    if (!currentProposal) return false;
 
     try {
-      // 次の試合番号を取得
       const today = new Date().toISOString().split('T')[0];
+
       const nextRes = await fetch(`/api/matches/next-match-no?date=${today}`);
-      if (!nextRes.ok) throw new Error('試合番号の取得に失敗しました');
+      if (!nextRes.ok) {
+        const errData = await nextRes.json().catch(() => ({}));
+        throw new Error(errData.error || '試合番号の取得に失敗しました');
+      }
       const { matchNo } = await nextRes.json();
 
-      // 対戦データを保存
-      const pairs = state.proposal.pairs.map((pair) => ({
+      const pairs = (currentProposal as MatchProposal).pairs.map((pair) => ({
         player1Id: pair.player1.id,
         player2Id: pair.player2.id,
         note: pair.note,
@@ -251,21 +258,27 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
       });
 
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || '保存に失敗しました');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || '保存に失敗しました');
       }
 
       setState((prev) => ({ ...prev, saving: false, proposal: null }));
       return true;
     } catch (err) {
+      const message =
+        err instanceof TypeError
+          ? 'サーバーに接続できませんでした。ページを再読み込みしてください'
+          : err instanceof Error
+            ? err.message
+            : '不明なエラー';
       setState((prev) => ({
         ...prev,
         saving: false,
-        error: err instanceof Error ? err.message : '不明なエラー',
+        error: message,
       }));
       return false;
     }
-  }, [state.proposal]);
+  }, []);
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
   const isOdd = selectedPlayers.length % 2 !== 0;

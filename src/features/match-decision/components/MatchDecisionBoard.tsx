@@ -156,7 +156,6 @@ export function MatchDecisionBoard({
           </h2>
           <MatchProposalView
             proposal={proposal}
-            allParticipants={selectedPlayers}
             onSwap={swapPlayers}
           />
 
