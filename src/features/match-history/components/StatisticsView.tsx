@@ -1,0 +1,217 @@
+'use client';
+
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
+
+type StatisticsViewProps = {
+  statistics: PlayerStatistics[];
+  filter: StatisticsFilter;
+  onFilterChange: (filter: StatisticsFilter) => void;
+};
+
+/** 期間プリセットボタン */
+const PERIOD_PRESETS = [
+  { label: '直近7日', days: 7 },
+  { label: '直近30日', days: 30 },
+  { label: '直近90日', days: 90 },
+] as const;
+
+function formatDate(date: Date): string {
+  return date.toISOString().split('T')[0];
+}
+
+/** 統計表示メインコンポーネント */
+export function StatisticsView({ statistics, filter, onFilterChange }: StatisticsViewProps) {
+  const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+
+  const handlePreset = (days: number) => {
+    const dateTo = formatDate(new Date());
+    const dateFrom = formatDate(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
+    onFilterChange({ dateFrom, dateTo });
+  };
+
+  const handleResetFilter = () => {
+    onFilterChange({ dateFrom: '', dateTo: '' });
+  };
+
+  const toggleExpand = (playerId: string) => {
+    setExpandedPlayerId((prev) => (prev === playerId ? null : playerId));
+  };
+
+  return (
+    <div>
+      {/* フィルター */}
+      <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <Input
+            id="stat-date-from"
+            label="開始日"
+            type="date"
+            value={filter.dateFrom}
+            onChange={(e) => onFilterChange({ ...filter, dateFrom: e.target.value })}
+          />
+          <Input
+            id="stat-date-to"
+            label="終了日"
+            type="date"
+            value={filter.dateTo}
+            onChange={(e) => onFilterChange({ ...filter, dateTo: e.target.value })}
+          />
+          <div className="flex gap-2">
+            {PERIOD_PRESETS.map((preset) => (
+              <Button key={preset.days} variant="secondary" onClick={() => handlePreset(preset.days)}>
+                {preset.label}
+              </Button>
+            ))}
+            <Button variant="ghost" onClick={handleResetFilter}>
+              全期間
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* 統計テーブル */}
+      {statistics.length === 0 ? (
+        <p className="py-8 text-center text-gray-500">統計データがありません</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b bg-gray-50 text-left text-gray-600">
+                <th className="px-3 py-2">選手名</th>
+                <th className="px-3 py-2">級</th>
+                <th className="px-3 py-2 text-right">対戦数</th>
+                <th className="px-3 py-2 text-right">勝</th>
+                <th className="px-3 py-2 text-right">負</th>
+                <th className="px-3 py-2 text-right">未記録</th>
+                <th className="px-3 py-2 text-right">勝率</th>
+                <th className="px-3 py-2">詳細</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statistics.map((stat) => (
+                <PlayerStatRow
+                  key={stat.playerId}
+                  stat={stat}
+                  isExpanded={expandedPlayerId === stat.playerId}
+                  onToggle={() => toggleExpand(stat.playerId)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 選手統計行 */
+function PlayerStatRow({
+  stat,
+  isExpanded,
+  onToggle,
+}: {
+  stat: PlayerStatistics;
+  isExpanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <>
+      <tr className="border-b hover:bg-gray-50">
+        <td className="px-3 py-2 font-medium">{stat.playerName}</td>
+        <td className="px-3 py-2">{stat.rank}</td>
+        <td className="px-3 py-2 text-right">{stat.matchesPlayed}</td>
+        <td className="px-3 py-2 text-right">{stat.wins}</td>
+        <td className="px-3 py-2 text-right">{stat.losses}</td>
+        <td className="px-3 py-2 text-right">{stat.unrecorded}</td>
+        <td className="px-3 py-2 text-right font-medium">
+          {stat.matchesPlayed > 0 ? `${stat.winRate}%` : '-'}
+        </td>
+        <td className="px-3 py-2">
+          <Button
+            variant={isExpanded ? 'danger' : 'primary'}
+            className="px-2 py-1 text-xs"
+            onClick={onToggle}
+          >
+            {isExpanded ? '閉じる' : '詳細'}
+          </Button>
+        </td>
+      </tr>
+      {isExpanded && (
+        <tr>
+          <td colSpan={8} className="bg-gray-50 px-4 py-3">
+            <PlayerDetail stat={stat} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+/** 選手詳細ビュー（直接対決・級別勝率） */
+function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {/* 直接対決 */}
+      <div>
+        <h4 className="mb-2 text-sm font-bold text-gray-700">直接対決</h4>
+        {stat.headToHead.length === 0 ? (
+          <p className="text-sm text-gray-500">データなし</p>
+        ) : (
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="border-b text-left text-gray-500">
+                <th className="px-2 py-1">相手</th>
+                <th className="px-2 py-1 text-right">対戦</th>
+                <th className="px-2 py-1 text-right">勝</th>
+                <th className="px-2 py-1 text-right">負</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stat.headToHead.map((h2h) => (
+                <tr key={h2h.opponentId} className="border-b">
+                  <td className="px-2 py-1">{h2h.opponentName}</td>
+                  <td className="px-2 py-1 text-right">{h2h.matches}</td>
+                  <td className="px-2 py-1 text-right">{h2h.wins}</td>
+                  <td className="px-2 py-1 text-right">{h2h.losses}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* 級別勝率 */}
+      <div>
+        <h4 className="mb-2 text-sm font-bold text-gray-700">級別勝率</h4>
+        {stat.gradeStats.length === 0 ? (
+          <p className="text-sm text-gray-500">データなし</p>
+        ) : (
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr className="border-b text-left text-gray-500">
+                <th className="px-2 py-1">級</th>
+                <th className="px-2 py-1 text-right">対戦</th>
+                <th className="px-2 py-1 text-right">勝</th>
+                <th className="px-2 py-1 text-right">勝率</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stat.gradeStats.map((gs) => (
+                <tr key={gs.rank} className="border-b">
+                  <td className="px-2 py-1">{gs.rank}</td>
+                  <td className="px-2 py-1 text-right">{gs.matches}</td>
+                  <td className="px-2 py-1 text-right">{gs.wins}</td>
+                  <td className="px-2 py-1 text-right">{gs.winRate}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

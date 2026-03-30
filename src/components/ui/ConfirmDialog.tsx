@@ -38,7 +38,7 @@ export function ConfirmDialog({
   }, [open]);
 
   return (
-    <dialog ref={dialogRef} className="rounded-lg p-0 backdrop:bg-black/50" onClose={onCancel}>
+    <dialog ref={dialogRef} className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg p-0 backdrop:bg-black/50" onClose={onCancel}>
       <div className="w-80 p-6">
         <h2 className="mb-2 text-lg font-bold">{title}</h2>
         <p className="mb-6 text-sm text-gray-600">{message}</p>
