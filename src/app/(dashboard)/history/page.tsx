@@ -25,6 +25,7 @@ export default function HistoryPage() {
       ) : (
         <MatchHistoryTable
           matches={matches}
+          isFiltered={!!filter.playerName}
           onUpdateResult={updateResult}
           onDelete={deleteMatch}
         />
