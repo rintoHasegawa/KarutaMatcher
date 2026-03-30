@@ -1,0 +1,144 @@
+import { describe, test, expect } from 'vitest';
+
+import { createMatch } from '@/test-utils/fixtures/match';
+import { createPlayer } from '@/test-utils/fixtures/player';
+
+import { calculateStatistics } from './statistics-calculator';
+
+const player1 = createPlayer({ id: 'p1', name: '山田太郎', rank: 'A' });
+const player2 = createPlayer({ id: 'p2', name: '鈴木花子', rank: 'B' });
+const player3 = createPlayer({ id: 'p3', name: '佐藤次郎', rank: 'C' });
+
+describe('calculateStatistics', () => {
+  test('空の対戦データの場合、空配列を返す', () => {
+    const result = calculateStatistics([], [player1, player2]);
+    expect(result).toEqual([]);
+  });
+
+  test('勝者未記録の対戦のみの場合、勝率は0', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: null }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2]);
+
+    expect(result).toHaveLength(2);
+    const stat1 = result.find((s) => s.playerId === 'p1')!;
+    expect(stat1.matchesPlayed).toBe(1);
+    expect(stat1.wins).toBe(0);
+    expect(stat1.losses).toBe(0);
+    expect(stat1.unrecorded).toBe(1);
+    expect(stat1.winRate).toBe(0);
+  });
+
+  test('勝敗を正しく集計する', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1', card_diff: 5 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p2', card_diff: 3 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p1', card_diff: 10 }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2, player3]);
+
+    const stat1 = result.find((s) => s.playerId === 'p1')!;
+    expect(stat1.matchesPlayed).toBe(3);
+    expect(stat1.wins).toBe(2);
+    expect(stat1.losses).toBe(1);
+    expect(stat1.winRate).toBe(66.7);
+
+    const stat2 = result.find((s) => s.playerId === 'p2')!;
+    expect(stat2.matchesPlayed).toBe(2);
+    expect(stat2.wins).toBe(1);
+    expect(stat2.losses).toBe(1);
+    expect(stat2.winRate).toBe(50);
+  });
+
+  test('直接対決統計が正しく計算される', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p2', player2_id: 'p1', winner_id: 'p2' }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2]);
+
+    const stat1 = result.find((s) => s.playerId === 'p1')!;
+    const h2h = stat1.headToHead.find((h) => h.opponentId === 'p2')!;
+    expect(h2h.matches).toBe(3);
+    expect(h2h.wins).toBe(2);
+    expect(h2h.losses).toBe(1);
+  });
+
+  test('級別勝率が正しく計算される', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p3' }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2, player3]);
+
+    const stat1 = result.find((s) => s.playerId === 'p1')!;
+
+    const vsB = stat1.gradeStats.find((g) => g.rank === 'B')!;
+    expect(vsB.matches).toBe(1);
+    expect(vsB.wins).toBe(1);
+    expect(vsB.winRate).toBe(100);
+
+    const vsC = stat1.gradeStats.find((g) => g.rank === 'C')!;
+    expect(vsC.matches).toBe(1);
+    expect(vsC.wins).toBe(0);
+    expect(vsC.winRate).toBe(0);
+  });
+
+  test('対戦数の降順でソートされる', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p2' }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2, player3]);
+
+    expect(result[0].playerId).toBe('p1'); // 3試合
+    expect(result[1].playerId).toBe('p2'); // 2試合
+    expect(result[2].playerId).toBe('p3'); // 1試合
+  });
+
+  test('削除済み選手も統計に含まれる', () => {
+    const deletedPlayer = createPlayer({
+      id: 'p-deleted',
+      name: '削除済み太郎',
+      rank: 'D',
+      deleted_at: '2026-01-01T00:00:00Z',
+    });
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p-deleted', winner_id: 'p1' }),
+    ];
+    const result = calculateStatistics(matches, [player1, deletedPlayer]);
+
+    expect(result).toHaveLength(2);
+    const deletedStat = result.find((s) => s.playerId === 'p-deleted')!;
+    expect(deletedStat.playerName).toBe('削除済み太郎');
+    expect(deletedStat.matchesPlayed).toBe(1);
+  });
+
+  test('選手マスタにない選手は「不明」と表示される', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'unknown-id', winner_id: 'p1' }),
+    ];
+    const result = calculateStatistics(matches, [player1]);
+
+    const unknownStat = result.find((s) => s.playerId === 'unknown-id')!;
+    expect(unknownStat.playerName).toBe('不明');
+  });
+
+  test('記録済みと未記録が混在する場合の集計', () => {
+    const matches = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: null }),
+    ];
+    const result = calculateStatistics(matches, [player1, player2]);
+
+    const stat1 = result.find((s) => s.playerId === 'p1')!;
+    expect(stat1.matchesPlayed).toBe(2);
+    expect(stat1.wins).toBe(1);
+    expect(stat1.losses).toBe(0);
+    expect(stat1.unrecorded).toBe(1);
+    expect(stat1.winRate).toBe(100); // 記録済み1試合中1勝 = 100%
+  });
+});

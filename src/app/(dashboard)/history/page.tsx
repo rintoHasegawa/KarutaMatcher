@@ -1,0 +1,34 @@
+'use client';
+
+import { MatchHistoryFilter } from '@/features/match-history/components/MatchHistoryFilter';
+import { MatchHistoryTable } from '@/features/match-history/components/MatchHistoryTable';
+import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-history-page';
+
+export default function HistoryPage() {
+  const { matches, loading, error, filter, setFilter, updateResult, deleteMatch } =
+    useMatchHistoryPage();
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <h1 className="mb-6 text-xl font-bold text-gray-900">対戦履歴</h1>
+
+      <MatchHistoryFilter filter={filter} onFilterChange={setFilter} />
+
+      {error && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <p className="py-8 text-center text-gray-500">読み込み中...</p>
+      ) : (
+        <MatchHistoryTable
+          matches={matches}
+          onUpdateResult={updateResult}
+          onDelete={deleteMatch}
+        />
+      )}
+    </div>
+  );
+}

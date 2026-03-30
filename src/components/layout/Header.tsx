@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 
 const NAV_ITEMS = [
   { href: '/matches', label: '対戦決定' },
+  { href: '/history', label: '対戦履歴' },
+  { href: '/statistics', label: '統計' },
   { href: '/players', label: '選手管理' },
 ] as const;
 
