@@ -3,7 +3,10 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const NAV_ITEMS = [{ href: '/players', label: '選手管理' }] as const;
+const NAV_ITEMS = [
+  { href: '/matches', label: '対戦決定' },
+  { href: '/players', label: '選手管理' },
+] as const;
 
 /** アプリ共通ヘッダー（ナビゲーション付き） */
 export function Header() {

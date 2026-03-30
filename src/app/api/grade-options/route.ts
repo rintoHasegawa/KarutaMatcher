@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { createApiClient } from '@/lib/supabase/api';
 
 // TODO: 認証・マルチテナント対応時に動的に取得する
-const ORG_ID = '00000000-0000-0000-0000-000000000001';
+const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /** かるた会の区分選択肢を取得する */
 export async function GET() {

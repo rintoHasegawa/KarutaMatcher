@@ -1,0 +1,135 @@
+import { describe, test, expect } from 'vitest';
+
+import { createMatch } from '@/test-utils/fixtures/match';
+
+import { generateAllPairings, searchBestMatches } from './search';
+import type { MatchPlayer, MatchRecord } from './types';
+
+describe('generateAllPairings', () => {
+  test('空のリストでは空の組み合わせを 1 つ返す', () => {
+    const result = generateAllPairings([]);
+    expect(result).toEqual([[]]);
+  });
+
+  test('2 人の場合は 1 通り', () => {
+    const result = generateAllPairings(['p1', 'p2']);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual([{ player1Id: 'p1', player2Id: 'p2' }]);
+  });
+
+  test('4 人の場合は 3 通り', () => {
+    const result = generateAllPairings(['p1', 'p2', 'p3', 'p4']);
+    expect(result).toHaveLength(3);
+  });
+
+  test('6 人の場合は 15 通り', () => {
+    const result = generateAllPairings(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+    expect(result).toHaveLength(15);
+  });
+
+  test('全ペアリングで各選手が一度ずつ登場する', () => {
+    const ids = ['p1', 'p2', 'p3', 'p4'];
+    const result = generateAllPairings(ids);
+
+    for (const pairing of result) {
+      const usedIds = pairing.flatMap((p) => [p.player1Id, p.player2Id]);
+      expect(usedIds.sort()).toEqual(ids.sort());
+    }
+  });
+});
+
+describe('searchBestMatches', () => {
+  const players: MatchPlayer[] = [
+    { id: 'p1', name: 'A選手', rank: 'A' },
+    { id: 'p2', name: 'B選手', rank: 'B' },
+    { id: 'p3', name: 'C選手', rank: 'C' },
+    { id: 'p4', name: 'D選手', rank: 'D' },
+  ];
+
+  test('偶数人数で対戦案を返す', () => {
+    const result = searchBestMatches(players, []);
+    expect(result.pairs).toHaveLength(2);
+    expect(result.restPlayer).toBeNull();
+    expect(result.score).toBeGreaterThanOrEqual(0);
+  });
+
+  test('級差が小さい組み合わせが選ばれる（履歴なし）', () => {
+    const result = searchBestMatches(players, []);
+    // A-B + C-D（級差合計2）が A-D + B-C（級差合計4）より良い
+    const allIds = result.pairs.flatMap((p) => [p.player1.id, p.player2.id]).sort();
+    expect(allIds).toEqual(['p1', 'p2', 'p3', 'p4']);
+  });
+
+  test('連続対戦を回避する組み合わせが選ばれる', () => {
+    const history: MatchRecord[] = [
+      createMatch({ player1_id: 'p1', player2_id: 'p2', date: '2026-03-22', match_no: 1 }),
+      createMatch({ player1_id: 'p3', player2_id: 'p4', date: '2026-03-22', match_no: 1 }),
+    ];
+
+    const result = searchBestMatches(players, history);
+
+    // p1-p2 と p3-p4 は連続になるので回避されるはず
+    const hasPrevPair = result.pairs.some(
+      (p) =>
+        (p.player1.id === 'p1' && p.player2.id === 'p2') ||
+        (p.player1.id === 'p2' && p.player2.id === 'p1'),
+    );
+    expect(hasPrevPair).toBe(false);
+  });
+
+  test('固定ペアが含まれる', () => {
+    const result = searchBestMatches(
+      players,
+      [],
+      [{ player1Id: 'p1', player2Id: 'p4' }],
+    );
+
+    const hasFixedPair = result.pairs.some(
+      (p) =>
+        (p.player1.id === 'p1' && p.player2.id === 'p4') ||
+        (p.player1.id === 'p4' && p.player2.id === 'p1'),
+    );
+    expect(hasFixedPair).toBe(true);
+  });
+
+  test('休み選手が設定される', () => {
+    const restPlayer = { id: 'p5', name: 'E選手', rank: 'E' };
+    const result = searchBestMatches(players, [], [], restPlayer);
+    expect(result.restPlayer).toEqual(restPlayer);
+  });
+
+  test('全員が固定ペアの場合も動作する', () => {
+    const result = searchBestMatches(
+      players,
+      [],
+      [
+        { player1Id: 'p1', player2Id: 'p2' },
+        { player1Id: 'p3', player2Id: 'p4' },
+      ],
+    );
+    expect(result.pairs).toHaveLength(2);
+  });
+
+  test('2 人だけの場合', () => {
+    const twoPlayers = players.slice(0, 2);
+    const result = searchBestMatches(twoPlayers, []);
+    expect(result.pairs).toHaveLength(1);
+    expect(result.pairs[0].player1.id).toBe('p1');
+    expect(result.pairs[0].player2.id).toBe('p2');
+  });
+
+  test('時間制限が機能する（大人数でもタイムアウトで結果を返す）', () => {
+    const manyPlayers: MatchPlayer[] = Array.from({ length: 12 }, (_, i) => ({
+      id: `p${i + 1}`,
+      name: `選手${i + 1}`,
+      rank: (['A', 'B', 'C', 'D', 'E', 'F'] as const)[i % 6],
+    }));
+
+    const result = searchBestMatches(manyPlayers, [], [], null, {
+      timeLimitMs: 100,
+      weights: { W1: 1000, W2: 10, W3: 5, W4: 3 },
+    });
+
+    expect(result.pairs).toHaveLength(6);
+  });
+});
