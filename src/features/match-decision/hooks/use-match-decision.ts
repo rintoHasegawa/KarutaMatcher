@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 
 import {
   DEFAULT_WEIGHTS,
@@ -54,6 +54,12 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
     saving: false,
     error: null,
   });
+
+  // proposal の最新値を ref で追跡（saveMatches の async 処理で使用）
+  const proposalRef = useRef(state.proposal);
+  useEffect(() => {
+    proposalRef.current = state.proposal;
+  }, [state.proposal]);
 
   /** 参加者の選択・解除 */
   const togglePlayer = useCallback((playerId: string) => {
@@ -226,14 +232,10 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
 
   /** 対戦案を確定して保存する */
   const saveMatches = useCallback(async () => {
-    // 現在の proposal を取得（state から直接参照せず最新値を使う）
-    let currentProposal: MatchProposal | null = null;
-    setState((prev) => {
-      currentProposal = prev.proposal;
-      return { ...prev, saving: true, error: null };
-    });
-
+    const currentProposal = proposalRef.current;
     if (!currentProposal) return false;
+
+    setState((prev) => ({ ...prev, saving: true, error: null }));
 
     try {
       const today = new Date().toISOString().split('T')[0];
@@ -245,7 +247,7 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
       }
       const { matchNo } = await nextRes.json();
 
-      const pairs = (currentProposal as MatchProposal).pairs.map((pair) => ({
+      const pairs = currentProposal.pairs.map((pair) => ({
         player1Id: pair.player1.id,
         player2Id: pair.player2.id,
         note: pair.note,
