@@ -55,6 +55,7 @@ export function MatchProposalView({
         })}
       </div>
 
+      <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
       {pairs.map((pair, i) => {
         const isViolation = pair.note === CONSECUTIVE_MATCH_NOTE;
         const isLocked = lockedIndices?.has(i) ?? false;
@@ -144,6 +145,7 @@ export function MatchProposalView({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }
