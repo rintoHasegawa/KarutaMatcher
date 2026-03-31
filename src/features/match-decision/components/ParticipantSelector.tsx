@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { KanaInput } from '@/components/ui/KanaInput';
 import { Select } from '@/components/ui/Select';
 import { RANK_VALUES } from '@/constants/match';
 import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
@@ -10,7 +11,6 @@ import type { ActiveFilter } from '@/constants/player';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
-import { toKatakana } from '@/utils/kana';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -19,7 +19,7 @@ type ParticipantSelectorProps = {
   selectedIds: Set<string>;
   sortOrder?: SortField[];
   onToggle: (id: string) => void;
-  onSelectAll: () => void;
+  onSelectAll: (ids: string[]) => void;
   onDeselectAll: () => void;
 };
 
@@ -76,7 +76,7 @@ export function ParticipantSelector({
     let filteredSelected = selected;
 
     if (search) {
-      const term = toKatakana(search).toLowerCase();
+      const term = search.toLowerCase();
       filteredUnselected = filteredUnselected.filter((p) =>
         p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
       );
@@ -94,12 +94,12 @@ export function ParticipantSelector({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <input
-          type="text"
+        <KanaInput
+          id="participant-search"
           placeholder="選手を検索..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          onChange={setSearch}
+          className="flex-1"
         />
         <select
           value={sortField}
@@ -129,7 +129,7 @@ export function ParticipantSelector({
       </div>
 
       <div className="flex gap-2">
-        <Button variant="ghost" onClick={onSelectAll} className="text-xs">
+        <Button variant="ghost" onClick={() => onSelectAll(unselectedPlayers.map((p) => p.id))} className="text-xs">
           全選択
         </Button>
         <Button variant="ghost" onClick={onDeselectAll} className="text-xs">

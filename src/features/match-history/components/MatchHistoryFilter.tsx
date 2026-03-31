@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { KanaInput } from '@/components/ui/KanaInput';
 import type { HistoryFilter } from '../utils/types';
 
 type MatchHistoryFilterProps = {
@@ -42,13 +43,12 @@ export function MatchHistoryFilter({ filter, onFilterChange }: MatchHistoryFilte
           value={local.dateTo}
           onChange={(e) => setLocal({ ...local, dateTo: e.target.value })}
         />
-        <Input
+        <KanaInput
           id="player-name"
           label="選手名"
-          type="text"
           placeholder="選手名で検索"
           value={local.playerName}
-          onChange={(e) => setLocal({ ...local, playerName: e.target.value })}
+          onChange={(v) => setLocal({ ...local, playerName: v })}
         />
         <div className="flex gap-2">
           <Button onClick={handleApply}>検索</Button>

@@ -1,14 +1,11 @@
 'use client';
 
-import { useRef } from 'react';
-
-import { Input } from '@/components/ui/Input';
+import { KanaInput } from '@/components/ui/KanaInput';
 import { Select } from '@/components/ui/Select';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
 import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
-import { toKatakana } from '@/utils/kana';
 
 type PlayerSearchBarProps = {
   search: string;
@@ -30,29 +27,16 @@ export function PlayerSearchBar({
   onSortFieldChange,
   onActiveFilterChange,
 }: PlayerSearchBarProps) {
-  const composingRef = useRef(false);
-
   const activeOptions = ACTIVE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <div className="flex-1">
-        <Input
+        <KanaInput
           id="search"
           placeholder="選手名で検索"
           value={search}
-          onCompositionStart={() => { composingRef.current = true; }}
-          onCompositionEnd={(e) => {
-            composingRef.current = false;
-            onSearchChange(toKatakana((e.target as HTMLInputElement).value));
-          }}
-          onChange={(e) => {
-            if (composingRef.current) {
-              onSearchChange(e.target.value);
-            } else {
-              onSearchChange(toKatakana(e.target.value));
-            }
-          }}
+          onChange={onSearchChange}
         />
       </div>
       <div className="w-full sm:w-36">

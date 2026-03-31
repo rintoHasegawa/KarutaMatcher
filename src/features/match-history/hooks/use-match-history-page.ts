@@ -72,7 +72,9 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           filtered = filtered.filter(
             (m: MatchWithPlayers) =>
               (m.player1?.name ?? '').toLowerCase().includes(keyword) ||
-              (m.player2?.name ?? '').toLowerCase().includes(keyword),
+              (m.player1?.name_kana ?? '').toLowerCase().includes(keyword) ||
+              (m.player2?.name ?? '').toLowerCase().includes(keyword) ||
+              (m.player2?.name_kana ?? '').toLowerCase().includes(keyword),
           );
         }
 

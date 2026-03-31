@@ -1,14 +1,15 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input, isOverSoftLimit } from '@/components/ui/Input';
+import { KanaInput } from '@/components/ui/KanaInput';
 import { Select } from '@/components/ui/Select';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH, GUEST_ORG_NAME_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import type { Database } from '@/types/database';
-import { isKatakanaOnly, toKatakana } from '@/utils/kana';
+import { isKatakanaOnly } from '@/utils/kana';
 
 import type { PlayerFormData, PlayerFormErrors } from '../hooks/use-player-form';
 
@@ -36,7 +37,6 @@ export function PlayerForm({
   onCancel,
   onFieldChange,
 }: PlayerFormProps) {
-  const composingRef = useRef(false);
   const [isComposing, setIsComposing] = useState(false);
   const rankOptions = RANKS.map((r) => ({ value: r, label: `${r}級` }));
   const gradeSelectOptions = gradeOptions.map((g) => ({ value: g.id, label: g.label }));
@@ -63,26 +63,15 @@ export function PlayerForm({
       />
 
       <div>
-        <Input
+        <KanaInput
           id="nameKana"
           label="ナマエ（カナ）"
           value={formData.nameKana}
           error={errors.nameKana}
           softLimit={PLAYER_NAME_KANA_MAX_LENGTH}
           hint="並べ替え・検索に使用します"
-          onCompositionStart={() => { composingRef.current = true; setIsComposing(true); }}
-          onCompositionEnd={(e) => {
-            composingRef.current = false;
-            setIsComposing(false);
-            onFieldChange('nameKana', toKatakana((e.target as HTMLInputElement).value));
-          }}
-          onChange={(e) => {
-            if (composingRef.current) {
-              onFieldChange('nameKana', e.target.value);
-            } else {
-              onFieldChange('nameKana', toKatakana(e.target.value));
-            }
-          }}
+          onChange={(v) => onFieldChange('nameKana', v)}
+          onComposingChange={setIsComposing}
           placeholder="カタカナで入力"
           required
         />
