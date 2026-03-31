@@ -7,6 +7,7 @@ import type { SortField } from '@/constants/sort';
 type PlayerSearchBarProps = {
   search: string;
   sortField: SortField;
+  sortOrder?: SortField[];
   onSearchChange: (value: string) => void;
   onSortFieldChange: (value: SortField) => void;
 };
@@ -15,6 +16,7 @@ type PlayerSearchBarProps = {
 export function PlayerSearchBar({
   search,
   sortField,
+  sortOrder,
   onSearchChange,
   onSortFieldChange,
 }: PlayerSearchBarProps) {
@@ -29,7 +31,7 @@ export function PlayerSearchBar({
         />
       </div>
       <div className="w-full sm:w-40">
-        <SortFieldSelect value={sortField} onChange={onSortFieldChange} />
+        <SortFieldSelect value={sortField} onChange={onSortFieldChange} order={sortOrder} />
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 
 type SortSettings = {
@@ -9,13 +10,11 @@ type SortSettings = {
   statisticsSortOrder: SortField[];
 };
 
-const DEFAULT_ORDER: SortField[] = ['name', 'rank', 'grade'];
-
 /** ソート順設定の取得・更新を管理するフック */
 export function useSortSettings() {
   const [settings, setSettings] = useState<SortSettings>({
-    matchSortOrder: DEFAULT_ORDER,
-    statisticsSortOrder: DEFAULT_ORDER,
+    matchSortOrder: DEFAULT_SORT_ORDER,
+    statisticsSortOrder: DEFAULT_SORT_ORDER,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,8 +32,8 @@ export function useSortSettings() {
 
     const data = await res.json();
     setSettings({
-      matchSortOrder: data.matchSortOrder ?? DEFAULT_ORDER,
-      statisticsSortOrder: data.statisticsSortOrder ?? DEFAULT_ORDER,
+      matchSortOrder: data.matchSortOrder ?? DEFAULT_SORT_ORDER,
+      statisticsSortOrder: data.statisticsSortOrder ?? DEFAULT_SORT_ORDER,
     });
     setLoading(false);
   }, []);

@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
-import type { SortField } from '@/constants/sort';
 import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
 import { MatchDecisionBoard } from '@/features/match-decision/components/MatchDecisionBoard';
+import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 type PlayerWithGrade = {
   id: string;
@@ -21,18 +21,17 @@ type PlayerWithGrade = {
 export default function MatchesPage() {
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);
-  const [matchSortOrder, setMatchSortOrder] = useState<SortField[]>(['name', 'rank', 'grade']);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
+  const { settings } = useSortSettings();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     setSaved(false);
     try {
-      const [playersRes, historyRes, sortRes] = await Promise.all([
+      const [playersRes, historyRes] = await Promise.all([
         fetch('/api/players?sort_field=name&sort_order=asc'),
         fetch('/api/matches'),
-        fetch('/api/sort-settings'),
       ]);
 
       if (playersRes.ok) {
@@ -45,11 +44,6 @@ export default function MatchesPage() {
       if (historyRes.ok) {
         const data = await historyRes.json();
         setHistory(data);
-      }
-
-      if (sortRes.ok) {
-        const data = await sortRes.json();
-        if (data.matchSortOrder) setMatchSortOrder(data.matchSortOrder);
       }
     } finally {
       setLoading(false);
@@ -91,7 +85,7 @@ export default function MatchesPage() {
         <MatchDecisionBoard
           players={players}
           history={history}
-          sortOrder={matchSortOrder}
+          sortOrder={settings.matchSortOrder}
           onSaved={handleSaved}
         />
       )}

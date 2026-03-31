@@ -7,4 +7,5 @@ export const SORT_FIELDS = [
 
 export type SortField = (typeof SORT_FIELDS)[number]['value'];
 
-export const DEFAULT_SORT_FIELD: SortField = 'name';
+/** デフォルトのソート項目の並び順 */
+export const DEFAULT_SORT_ORDER: SortField[] = ['name', 'rank', 'grade'];

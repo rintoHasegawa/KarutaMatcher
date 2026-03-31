@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { RANK_VALUES } from '@/constants/match';
@@ -29,7 +29,11 @@ export function ParticipantSelector({
   onDeselectAll,
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<SortField>('name');
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  useEffect(() => {
+    if (sortOrder?.[0]) setSortField(sortOrder[0]);
+  }, [sortOrder]);
 
   const sortPlayers = (list: MatchPlayer[]) => {
     return [...list].sort((a, b) => {

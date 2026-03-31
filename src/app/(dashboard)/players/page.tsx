@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -9,12 +9,18 @@ import { PlayerSearchBar } from '@/features/player-management/components/PlayerS
 import { PlayerTable } from '@/features/player-management/components/PlayerTable';
 import type { PlayerWithGrade } from '@/features/player-management/hooks/use-players';
 import { usePlayers } from '@/features/player-management/hooks/use-players';
+import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 export default function PlayersPage() {
   const router = useRouter();
   const { players, loading, error, search, setSearch, sortField, setSortField, refetch } = usePlayers();
+  const { settings } = useSortSettings();
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    setSortField(settings.matchSortOrder[0]);
+  }, [settings.matchSortOrder, setSortField]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -40,6 +46,7 @@ export default function PlayersPage() {
         <PlayerSearchBar
           search={search}
           sortField={sortField}
+          sortOrder={settings.matchSortOrder}
           onSearchChange={setSearch}
           onSortFieldChange={setSortField}
         />

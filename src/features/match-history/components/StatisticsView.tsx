@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -44,7 +44,11 @@ function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): P
 /** 統計表示メインコンポーネント */
 export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
-  const [sortField, setSortField] = useState<SortField>('name');
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  useEffect(() => {
+    if (sortOrder?.[0]) setSortField(sortOrder[0]);
+  }, [sortOrder]);
 
   const sortedStatistics = useMemo(
     () => sortStatistics(statistics, sortField),
