@@ -7,6 +7,7 @@ type MatchRow = Database['public']['Tables']['matches']['Row'];
 /** 対戦決定で使用する選手情報 */
 export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'rank' | 'grade_option_id'> & {
   gradeLabel?: string;
+  gradeSortOrder?: number;
 };
 
 /** 対戦履歴レコード */

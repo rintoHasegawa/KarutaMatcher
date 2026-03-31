@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { DEFAULT_SORT_FIELD, DEFAULT_SORT_ORDER } from '@/constants/player';
-import type { PlayerSortField, PlayerSortOrder } from '@/constants/player';
+import { DEFAULT_SORT_FIELD } from '@/constants/player';
+import type { PlayerSortField } from '@/constants/player';
 import type { Database } from '@/types/database';
 
 type PlayerRow = Database['public']['Tables']['players']['Row'];
@@ -19,7 +19,6 @@ export function usePlayers() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<PlayerSortField>(DEFAULT_SORT_FIELD);
-  const [sortOrder, setSortOrder] = useState<PlayerSortOrder>(DEFAULT_SORT_ORDER);
   const isMounted = useRef(false);
 
   const fetchPlayers = useCallback(async () => {
@@ -29,7 +28,7 @@ export function usePlayers() {
     const params = new URLSearchParams();
     if (search) params.set('search', search);
     params.set('sort_field', sortField);
-    params.set('sort_order', sortOrder);
+    params.set('sort_order', 'asc');
 
     const res = await fetch(`/api/players?${params.toString()}`);
 
@@ -43,7 +42,7 @@ export function usePlayers() {
     const data = await res.json();
     setPlayers(data);
     setLoading(false);
-  }, [search, sortField, sortOrder]);
+  }, [search, sortField]);
 
   useEffect(() => {
     if (!isMounted.current) {
@@ -58,7 +57,7 @@ export function usePlayers() {
       const params = new URLSearchParams();
       if (search) params.set('search', search);
       params.set('sort_field', sortField);
-      params.set('sort_order', sortOrder);
+      params.set('sort_order', 'asc');
 
       const res = await fetch(`/api/players?${params.toString()}`);
       if (cancelled) return;
@@ -80,7 +79,7 @@ export function usePlayers() {
     return () => {
       cancelled = true;
     };
-  }, [search, sortField, sortOrder]);
+  }, [search, sortField]);
 
   return {
     players,
@@ -90,8 +89,6 @@ export function usePlayers() {
     setSearch,
     sortField,
     setSortField,
-    sortOrder,
-    setSortOrder,
     refetch: fetchPlayers,
   };
 }

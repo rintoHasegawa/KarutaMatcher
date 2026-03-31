@@ -10,8 +10,6 @@ import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { MatchPlayer } from '../utils/types';
 
-type SortOrder = 'asc' | 'desc';
-
 type ParticipantSelectorProps = {
   players: MatchPlayer[];
   selectedIds: Set<string>;
@@ -30,18 +28,16 @@ export function ParticipantSelector({
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<ParticipantSortField>('name');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
   const sortPlayers = (list: MatchPlayer[]) => {
-    const direction = sortOrder === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
       switch (sortField) {
         case 'rank':
-          return ((RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0)) * direction;
+          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
         case 'grade':
-          return (a.grade_option_id ?? '').localeCompare(b.grade_option_id ?? '') * direction;
+          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
         default:
-          return a.name.localeCompare(b.name) * direction;
+          return a.name.localeCompare(b.name);
       }
     });
   };
@@ -75,7 +71,7 @@ export function ParticipantSelector({
       unselectedPlayers: sortPlayers(filteredUnselected),
       selectedPlayers: sortPlayers(filteredSelected),
     };
-  }, [players, selectedIds, search, sortField, sortOrder]);
+  }, [players, selectedIds, search, sortField]);
 
   return (
     <div className="space-y-3">
@@ -98,14 +94,6 @@ export function ParticipantSelector({
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-          className="whitespace-nowrap rounded-md border border-gray-300 px-2 py-1.5 text-sm hover:bg-gray-50"
-          aria-label={sortOrder === 'asc' ? '昇順' : '降順'}
-        >
-          {sortOrder === 'asc' ? '↑ 昇順' : '↓ 降順'}
-        </button>
       </div>
 
       <div className="flex gap-2">
