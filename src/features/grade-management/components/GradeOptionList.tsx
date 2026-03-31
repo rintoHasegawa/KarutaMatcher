@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
+import { useDragReorder } from '@/hooks/use-drag-reorder';
 
 type GradeOption = {
   id: string;
@@ -20,42 +21,6 @@ type GradeOptionListProps = {
   onReorder: (orderedIds: string[]) => Promise<boolean>;
 };
 
-/** fromIndex の要素を toIndex に移動した結果の配列を返す */
-function reorder<T>(arr: T[], fromIndex: number, toIndex: number): T[] {
-  const result = [...arr];
-  const [moved] = result.splice(fromIndex, 1);
-  result.splice(toIndex, 0, moved);
-  return result;
-}
-
-/**
- * 各アイテムの translateY を計算する。
- * DOM 順は変えず、CSS transform で視覚的にプレビュー位置を表現する。
- */
-function calcOffsets(
-  count: number,
-  fromIndex: number,
-  toIndex: number,
-  itemHeight: number,
-): number[] {
-  const offsets = new Array(count).fill(0) as number[];
-  if (fromIndex === toIndex) return offsets;
-
-  // ドラッグ中のアイテムを移動先の位置に表示
-  offsets[fromIndex] = (toIndex - fromIndex) * itemHeight;
-
-  // 間のアイテムを1つ分ずらす
-  const direction = toIndex > fromIndex ? -1 : 1;
-  const start = Math.min(fromIndex, toIndex);
-  const end = Math.max(fromIndex, toIndex);
-  for (let i = start; i <= end; i++) {
-    if (i === fromIndex) continue;
-    offsets[i] = direction * itemHeight;
-  }
-
-  return offsets;
-}
-
 /** 区分選択肢の一覧・編集・追加・削除・ドラッグ並べ替え */
 export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder }: GradeOptionListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -63,10 +28,19 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
   const [newLabel, setNewLabel] = useState('');
   const [adding, setAdding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<GradeOption | null>(null);
-  const [dragFromIndex, setDragFromIndex] = useState<number | null>(null);
-  const [dragToIndex, setDragToIndex] = useState<number | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const itemHeightRef = useRef(0);
+
+  const {
+    containerRef,
+    dragFromIndex,
+    offsets,
+    handleDragStart,
+    handleContainerDragOver,
+    handleDrop,
+    handleDragEnd,
+  } = useDragReorder({
+    items: options,
+    onReorder: (reordered) => onReorder(reordered.map((o) => o.id)),
+  });
 
   const handleStartEdit = (option: GradeOption) => {
     setEditingId(option.id);
@@ -98,59 +72,6 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
     await onDelete(deleteTarget.id);
     setDeleteTarget(null);
   };
-
-  const handleDragStart = (e: React.DragEvent, index: number) => {
-    const el = e.currentTarget as HTMLElement;
-    itemHeightRef.current = el.getBoundingClientRect().height;
-
-    // ブラウザのゴースト画像を非表示にする
-    const emptyImg = document.createElement('img');
-    emptyImg.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    e.dataTransfer.setDragImage(emptyImg, 0, 0);
-
-    setDragFromIndex(index);
-    setDragToIndex(index);
-  };
-
-  // コンテナの dragOver でマウスY座標からターゲットインデックスを計算
-  const handleContainerDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    if (dragFromIndex === null) return;
-    const container = containerRef.current;
-    if (!container) return;
-
-    const containerRect = container.getBoundingClientRect();
-    const mouseY = e.clientY - containerRect.top;
-    const h = itemHeightRef.current;
-    if (h <= 0) return;
-
-    // マウス位置からターゲットインデックスを算出（範囲制限付き）
-    const rawIndex = Math.floor(mouseY / h);
-    const targetIndex = Math.max(0, Math.min(rawIndex, options.length - 1));
-
-    if (targetIndex !== dragToIndex) {
-      setDragToIndex(targetIndex);
-    }
-  };
-
-  const handleDrop = () => {
-    if (dragFromIndex !== null && dragToIndex !== null && dragFromIndex !== dragToIndex) {
-      const reordered = reorder(options, dragFromIndex, dragToIndex);
-      onReorder(reordered.map((o) => o.id));
-    }
-    setDragFromIndex(null);
-    setDragToIndex(null);
-  };
-
-  const handleDragEnd = () => {
-    setDragFromIndex(null);
-    setDragToIndex(null);
-  };
-
-  // CSS transform のオフセットを計算
-  const offsets = dragFromIndex !== null && dragToIndex !== null
-    ? calcOffsets(options.length, dragFromIndex, dragToIndex, itemHeightRef.current)
-    : null;
 
   if (options.length === 0) {
     return (
@@ -191,8 +112,8 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
                 zIndex: isDragging ? 10 : 1,
                 position: 'relative',
               }}
-              className={`flex items-center gap-2 border-b border-gray-200 px-3 py-2 last:border-b-0 ${
-                isDragging ? 'rounded-md bg-blue-50 shadow-md ring-2 ring-blue-300' : 'bg-white'
+              className={`flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2 last:border-b-0 ${
+                isDragging ? 'rounded-md bg-blue-50 shadow-md ring-2 ring-blue-300' : ''
               } ${editingId !== option.id ? 'cursor-grab active:cursor-grabbing' : ''}`}
             >
               {editingId === option.id ? (

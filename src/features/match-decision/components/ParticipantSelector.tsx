@@ -13,6 +13,7 @@ import type { MatchPlayer } from '../utils/types';
 type ParticipantSelectorProps = {
   players: MatchPlayer[];
   selectedIds: Set<string>;
+  sortOrder?: SortField[];
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
@@ -22,6 +23,7 @@ type ParticipantSelectorProps = {
 export function ParticipantSelector({
   players,
   selectedIds,
+  sortOrder,
   onToggle,
   onSelectAll,
   onDeselectAll,
@@ -88,11 +90,14 @@ export function ParticipantSelector({
           onChange={(e) => setSortField(e.target.value as SortField)}
           className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
         >
-          {SORT_FIELDS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
+          {(sortOrder ?? SORT_FIELDS.map((f) => f.value)).map((field) => {
+            const opt = SORT_FIELDS.find((f) => f.value === field);
+            return (
+              <option key={field} value={field}>
+                {opt?.label ?? field}
+              </option>
+            );
+          })}
         </select>
       </div>
 

@@ -12,6 +12,7 @@ import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 type StatisticsViewProps = {
   statistics: PlayerStatistics[];
   filter: StatisticsFilter;
+  sortOrder?: SortField[];
   onFilterChange: (filter: StatisticsFilter) => void;
 };
 
@@ -41,7 +42,7 @@ function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): P
 }
 
 /** 統計表示メインコンポーネント */
-export function StatisticsView({ statistics, filter, onFilterChange }: StatisticsViewProps) {
+export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>('name');
 
@@ -100,7 +101,7 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
       <div className="mb-4 flex items-center gap-2">
         <span className="text-sm text-gray-600">並べ替え:</span>
         <div className="w-36">
-          <SortFieldSelect value={sortField} onChange={setSortField} />
+          <SortFieldSelect value={sortField} onChange={setSortField} order={sortOrder} />
         </div>
       </div>
 
@@ -114,6 +115,7 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
               <tr className="border-b bg-gray-50 text-left text-gray-600">
                 <th className="px-3 py-2">選手名</th>
                 <th className="px-3 py-2">級</th>
+                <th className="px-3 py-2">区分</th>
                 <th className="px-3 py-2 text-right">対戦数</th>
                 <th className="px-3 py-2 text-right">勝</th>
                 <th className="px-3 py-2 text-right">負</th>
@@ -154,6 +156,7 @@ function PlayerStatRow({
       <tr className="border-b hover:bg-gray-50">
         <td className="px-3 py-2 font-medium">{stat.playerName}</td>
         <td className="px-3 py-2">{stat.rank}</td>
+        <td className="px-3 py-2 text-gray-600">{stat.gradeLabel ?? '-'}</td>
         <td className="px-3 py-2 text-right">{stat.matchesPlayed}</td>
         <td className="px-3 py-2 text-right">{stat.wins}</td>
         <td className="px-3 py-2 text-right">{stat.losses}</td>
@@ -173,7 +176,7 @@ function PlayerStatRow({
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={8} className="bg-gray-50 px-4 py-3">
+          <td colSpan={9} className="bg-gray-50 px-4 py-3">
             <PlayerDetail stat={stat} />
           </td>
         </tr>

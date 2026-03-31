@@ -1,10 +1,26 @@
 'use client';
 
+import { useCallback, useEffect, useState } from 'react';
+
+import type { SortField } from '@/constants/sort';
 import { StatisticsView } from '@/features/match-history/components/StatisticsView';
 import { useStatistics } from '@/features/match-history/hooks/use-statistics';
 
 export default function StatisticsPage() {
   const { statistics, loading, error, filter, setFilter } = useStatistics();
+  const [sortOrder, setSortOrder] = useState<SortField[]>(['name', 'rank', 'grade']);
+
+  const fetchSortSettings = useCallback(async () => {
+    const res = await fetch('/api/sort-settings');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.statisticsSortOrder) setSortOrder(data.statisticsSortOrder);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSortSettings();
+  }, [fetchSortSettings]);
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -22,6 +38,7 @@ export default function StatisticsPage() {
         <StatisticsView
           statistics={statistics}
           filter={filter}
+          sortOrder={sortOrder}
           onFilterChange={setFilter}
         />
       )}

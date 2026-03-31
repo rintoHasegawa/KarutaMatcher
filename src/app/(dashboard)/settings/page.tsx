@@ -6,12 +6,15 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { GradeOptionList } from '@/features/grade-management/components/GradeOptionList';
 import { GradeTemplateSelector } from '@/features/grade-management/components/GradeTemplateSelector';
+import { SortOrderEditor } from '@/features/grade-management/components/SortOrderEditor';
 import { useGradeOptionsManager } from '@/features/grade-management/hooks/use-grade-options-manager';
 import { useGradeTemplate } from '@/features/grade-management/hooks/use-grade-template';
+import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 export default function SettingsPage() {
   const { template, loading: templateLoading, error: templateError, applyPreset, removeTemplate, refetch: refetchTemplate } = useGradeTemplate();
   const { options, loading: optionsLoading, error: optionsError, addOption, updateOption, deleteOption, reorderOptions, refetch: refetchOptions } = useGradeOptionsManager();
+  const { settings: sortSettings, error: sortError, updateMatchSortOrder, updateStatisticsSortOrder } = useSortSettings();
   const [showSelector, setShowSelector] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
@@ -40,7 +43,7 @@ export default function SettingsPage() {
     );
   }
 
-  const error = templateError || optionsError;
+  const error = templateError || optionsError || sortError;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -101,6 +104,22 @@ export default function SettingsPage() {
             )}
           </div>
         )}
+      </section>
+
+      <section className="mt-8">
+        <h2 className="mb-4 text-lg font-semibold">ソート順設定</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <SortOrderEditor
+            label="対戦決定"
+            order={sortSettings.matchSortOrder}
+            onChange={updateMatchSortOrder}
+          />
+          <SortOrderEditor
+            label="統計"
+            order={sortSettings.statisticsSortOrder}
+            onChange={updateStatisticsSortOrder}
+          />
+        </div>
       </section>
 
       <ConfirmDialog

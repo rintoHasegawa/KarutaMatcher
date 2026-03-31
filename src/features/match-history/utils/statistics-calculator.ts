@@ -4,7 +4,7 @@ import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './t
  * 対戦データと選手データから選手ごとの統計を計算する
  */
 type PlayerWithGradeOrder = Player & {
-  grade_options?: { sort_order: number } | null;
+  grade_options?: { label: string; sort_order: number } | null;
 };
 
 export function calculateStatistics(
@@ -55,6 +55,7 @@ export function calculateStatistics(
       playerId,
       playerName,
       rank,
+      gradeLabel: player?.grade_options?.label,
       gradeSortOrder: player?.grade_options?.sort_order,
       matchesPlayed: playerMatches.length,
       wins,

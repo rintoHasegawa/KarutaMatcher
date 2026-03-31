@@ -2,6 +2,8 @@
 
 import { Button } from '@/components/ui/Button';
 
+import type { SortField } from '@/constants/sort';
+
 import type { MatchPlayer, MatchRecord } from '../utils/types';
 import { useMatchDecision } from '../hooks/use-match-decision';
 
@@ -15,6 +17,7 @@ import { MatchProposalView } from './MatchProposalView';
 type MatchDecisionBoardProps = {
   players: MatchPlayer[];
   history: MatchRecord[];
+  sortOrder?: SortField[];
   onSaved: () => void;
 };
 
@@ -22,6 +25,7 @@ type MatchDecisionBoardProps = {
 export function MatchDecisionBoard({
   players,
   history,
+  sortOrder,
   onSaved,
 }: MatchDecisionBoardProps) {
   const {
@@ -73,6 +77,7 @@ export function MatchDecisionBoard({
         <ParticipantSelector
           players={players}
           selectedIds={selectedIds}
+          sortOrder={sortOrder}
           onToggle={togglePlayer}
           onSelectAll={selectAll}
           onDeselectAll={deselectAll}
