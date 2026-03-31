@@ -6,7 +6,7 @@ import { useSortSettings } from '@/features/grade-management/hooks/use-sort-sett
 
 export default function StatisticsPage() {
   const { statistics, loading, error, filter, setFilter } = useStatistics();
-  const { settings } = useSortSettings();
+  const { sortOrder } = useSortSettings();
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
@@ -24,7 +24,7 @@ export default function StatisticsPage() {
         <StatisticsView
           statistics={statistics}
           filter={filter}
-          sortOrder={settings.statisticsSortOrder}
+          sortOrder={sortOrder}
           onFilterChange={setFilter}
         />
       )}

@@ -3,9 +3,9 @@
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Input, isOverSoftLimit } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
+import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH, GUEST_ORG_NAME_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import type { Database } from '@/types/database';
 import { isKatakanaOnly, toKatakana } from '@/utils/kana';
@@ -40,23 +40,27 @@ export function PlayerForm({
   const [isComposing, setIsComposing] = useState(false);
   const rankOptions = RANKS.map((r) => ({ value: r, label: `${r}級` }));
   const gradeSelectOptions = gradeOptions.map((g) => ({ value: g.id, label: g.label }));
+
   const kanaHasInvalidChars = !isComposing && formData.nameKana.trim() !== '' && !isKatakanaOnly(formData.nameKana.trim());
+  const hasLimitError =
+    isOverSoftLimit(formData.name, PLAYER_NAME_MAX_LENGTH) ||
+    isOverSoftLimit(formData.nameKana, PLAYER_NAME_KANA_MAX_LENGTH) ||
+    isOverSoftLimit(formData.guestOrgName, GUEST_ORG_NAME_MAX_LENGTH);
+  const hasValidationError = kanaHasInvalidChars || hasLimitError;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <div>
-        <Input
-          id="name"
-          label="名前"
-          value={formData.name}
-          error={errors.name}
-          maxLength={PLAYER_NAME_MAX_LENGTH}
-          onChange={(e) => onFieldChange('name', e.target.value)}
-          placeholder="選手名を入力"
-          required
-        />
-        <p className="mt-1 text-xs text-gray-500">表示用の名前です（最大{PLAYER_NAME_MAX_LENGTH}文字）</p>
-      </div>
+      <Input
+        id="name"
+        label="名前"
+        value={formData.name}
+        error={errors.name}
+        softLimit={PLAYER_NAME_MAX_LENGTH}
+        hint={`表示用の名前です（最大${PLAYER_NAME_MAX_LENGTH}文字）`}
+        onChange={(e) => onFieldChange('name', e.target.value)}
+        placeholder="選手名を入力"
+        required
+      />
 
       <div>
         <Input
@@ -64,7 +68,8 @@ export function PlayerForm({
           label="ナマエ（カナ）"
           value={formData.nameKana}
           error={errors.nameKana}
-          maxLength={PLAYER_NAME_KANA_MAX_LENGTH}
+          softLimit={PLAYER_NAME_KANA_MAX_LENGTH}
+          hint="並べ替え・検索に使用します"
           onCompositionStart={() => { composingRef.current = true; setIsComposing(true); }}
           onCompositionEnd={(e) => {
             composingRef.current = false;
@@ -81,7 +86,6 @@ export function PlayerForm({
           placeholder="カタカナで入力"
           required
         />
-        <p className="mt-1 text-xs text-gray-500">並べ替え・検索に使用します</p>
         {kanaHasInvalidChars && (
           <p className="mt-1 text-xs text-amber-600">カタカナで入力してください</p>
         )}
@@ -123,6 +127,8 @@ export function PlayerForm({
           id="guestOrgName"
           label="所属かるた会名"
           value={formData.guestOrgName}
+          softLimit={GUEST_ORG_NAME_MAX_LENGTH}
+          hint={`最大${GUEST_ORG_NAME_MAX_LENGTH}文字`}
           onChange={(e) => onFieldChange('guestOrgName', e.target.value)}
           placeholder="所属かるた会名を入力"
         />
@@ -132,7 +138,7 @@ export function PlayerForm({
         <Button type="button" variant="secondary" onClick={onCancel}>
           キャンセル
         </Button>
-        <Button type="submit" disabled={submitting || kanaHasInvalidChars}>
+        <Button type="submit" disabled={submitting || hasValidationError}>
           {submitting ? '保存中...' : submitLabel}
         </Button>
       </div>

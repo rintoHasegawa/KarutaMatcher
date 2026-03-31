@@ -22,7 +22,7 @@ const MENU_ITEMS: { key: SettingsSection; label: string }[] = [
 export default function SettingsPage() {
   const { template, loading: templateLoading, error: templateError, applyPreset, removeTemplate } = useGradeTemplate();
   const { options, loading: optionsLoading, error: optionsError, addOption, updateOption, deleteOption, reorderOptions, refetch: refetchOptions } = useGradeOptionsManager();
-  const { settings: sortSettings, error: sortError, updateMatchSortOrder, updateStatisticsSortOrder } = useSortSettings();
+  const { sortOrder, error: sortError, updateSortOrder } = useSortSettings();
   const [activeSection, setActiveSection] = useState<SettingsSection>('grade');
   const [showSelector, setShowSelector] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -102,12 +102,10 @@ export default function SettingsPage() {
           )}
 
           {activeSection === 'sort' && (
-            <SortSection
-              matchSortOrder={sortSettings.matchSortOrder}
-              statisticsSortOrder={sortSettings.statisticsSortOrder}
-              onUpdateMatchSort={updateMatchSortOrder}
-              onUpdateStatisticsSort={updateStatisticsSortOrder}
-            />
+            <section>
+              <h2 className="mb-4 text-lg font-semibold">ソート順設定</h2>
+              <SortOrderEditor label="ソート項目の並び順" order={sortOrder} onChange={updateSortOrder} />
+            </section>
           )}
         </div>
       </div>
@@ -202,25 +200,3 @@ function GradeSection({
   );
 }
 
-/** ソート順設定セクション */
-function SortSection({
-  matchSortOrder,
-  statisticsSortOrder,
-  onUpdateMatchSort,
-  onUpdateStatisticsSort,
-}: {
-  matchSortOrder: SortField[];
-  statisticsSortOrder: SortField[];
-  onUpdateMatchSort: (order: SortField[]) => void;
-  onUpdateStatisticsSort: (order: SortField[]) => void;
-}) {
-  return (
-    <section>
-      <h2 className="mb-4 text-lg font-semibold">ソート順設定</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <SortOrderEditor label="対戦決定" order={matchSortOrder} onChange={onUpdateMatchSort} />
-        <SortOrderEditor label="統計" order={statisticsSortOrder} onChange={onUpdateStatisticsSort} />
-      </div>
-    </section>
-  );
-}

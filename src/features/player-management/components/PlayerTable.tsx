@@ -39,7 +39,7 @@ export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
               <td className="px-4 py-3 text-gray-600">
                 {player.is_guest ? (
                   <span className="text-orange-600">
-                    ゲスト{player.guest_org_name ? `（${player.guest_org_name}）` : ''}
+                    {player.guest_org_name || 'ゲスト'}
                   </span>
                 ) : (
                   '正規'

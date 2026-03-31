@@ -84,7 +84,8 @@ Vercel（Next.js）
 | --- | --- | --- |
 | `id` | UUID (PK) | 選手 ID |
 | `org_id` | UUID (FK) | 管理元かるた会の ID（ゲストの場合は招待先） |
-| `name` | TEXT | 選手名 |
+| `name` | TEXT | 選手名（表示用） |
+| `name_kana` | TEXT | 選手名カナ（カタカナ，並べ替え・検索用） |
 | `grade_option_id` | UUID (FK, NULL) | 区分（`grade_options` の ID，未設定時は NULL） |
 | `rank` | TEXT | 級（A〜F，A が最上位） |
 | `is_guest` | BOOLEAN | ゲスト選手かどうか（デフォルト: false） |

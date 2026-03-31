@@ -14,13 +14,13 @@ import { useSortSettings } from '@/features/grade-management/hooks/use-sort-sett
 export default function PlayersPage() {
   const router = useRouter();
   const { players, loading, error, search, setSearch, sortField, setSortField, refetch } = usePlayers();
-  const { settings } = useSortSettings();
+  const { sortOrder } = useSortSettings();
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setSortField(settings.matchSortOrder[0]);
-  }, [settings.matchSortOrder, setSortField]);
+    setSortField(sortOrder[0]);
+  }, [sortOrder, setSortField]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -46,7 +46,7 @@ export default function PlayersPage() {
         <PlayerSearchBar
           search={search}
           sortField={sortField}
-          sortOrder={settings.matchSortOrder}
+          sortOrder={sortOrder}
           onSearchChange={setSearch}
           onSortFieldChange={setSortField}
         />

@@ -22,7 +22,7 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('organizations')
-    .select('match_sort_order, statistics_sort_order')
+    .select('sort_order')
     .eq('id', ORG_ID)
     .single();
 
@@ -30,41 +30,22 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({
-    matchSortOrder: data.match_sort_order,
-    statisticsSortOrder: data.statistics_sort_order,
-  });
+  return NextResponse.json({ sortOrder: data.sort_order });
 }
 
 /** ソート順設定を更新する */
 export async function PATCH(request: NextRequest) {
   const supabase = createApiClient();
   const body = await request.json();
-  const { matchSortOrder, statisticsSortOrder } = body;
+  const { sortOrder } = body;
 
-  const updateData: Record<string, unknown> = {};
-
-  if (matchSortOrder !== undefined) {
-    if (!isValidSortOrder(matchSortOrder)) {
-      return NextResponse.json({ error: 'ソート順が不正です' }, { status: 400 });
-    }
-    updateData.match_sort_order = matchSortOrder;
-  }
-
-  if (statisticsSortOrder !== undefined) {
-    if (!isValidSortOrder(statisticsSortOrder)) {
-      return NextResponse.json({ error: 'ソート順が不正です' }, { status: 400 });
-    }
-    updateData.statistics_sort_order = statisticsSortOrder;
-  }
-
-  if (Object.keys(updateData).length === 0) {
-    return NextResponse.json({ error: '更新データがありません' }, { status: 400 });
+  if (!isValidSortOrder(sortOrder)) {
+    return NextResponse.json({ error: 'ソート順が不正です' }, { status: 400 });
   }
 
   const { error } = await supabase
     .from('organizations')
-    .update(updateData)
+    .update({ sort_order: sortOrder })
     .eq('id', ORG_ID);
 
   if (error) {

@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { isOverSoftLimit } from '@/components/ui/Input';
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { useDragReorder } from '@/hooks/use-drag-reorder';
 
@@ -47,8 +48,10 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
     setEditLabel(option.label);
   };
 
+  const editOverLimit = isOverSoftLimit(editLabel, GRADE_LABEL_MAX_LENGTH);
+
   const handleSaveEdit = async () => {
-    if (!editingId || editLabel.trim() === '') return;
+    if (!editingId || editLabel.trim() === '' || editOverLimit) return;
     await onUpdate(editingId, editLabel.trim());
     setEditingId(null);
     setEditLabel('');
@@ -121,16 +124,19 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
                   <input
                     type="text"
                     value={editLabel}
-                    maxLength={GRADE_LABEL_MAX_LENGTH}
+                    maxLength={GRADE_LABEL_MAX_LENGTH * 2}
                     onChange={(e) => setEditLabel(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleSaveEdit();
+                      if (e.key === 'Enter' && !editOverLimit) handleSaveEdit();
                       if (e.key === 'Escape') handleCancelEdit();
                     }}
                     className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     autoFocus
                   />
-                  <Button variant="primary" className="px-2 py-1 text-xs" onClick={handleSaveEdit}>
+                  {editOverLimit && (
+                    <span className="text-xs text-amber-600">{GRADE_LABEL_MAX_LENGTH}文字以内</span>
+                  )}
+                  <Button variant="primary" className="px-2 py-1 text-xs" onClick={handleSaveEdit} disabled={editOverLimit}>
                     保存
                   </Button>
                   <Button variant="ghost" className="px-2 py-1 text-xs" onClick={handleCancelEdit}>
@@ -188,22 +194,30 @@ function AddForm({
   onAdd: () => void;
   adding: boolean;
 }) {
+  const overLimit = isOverSoftLimit(value, GRADE_LABEL_MAX_LENGTH);
+
   return (
-    <div className="flex gap-2">
-      <input
-        type="text"
-        placeholder="新しい区分名"
-        value={value}
-        maxLength={GRADE_LABEL_MAX_LENGTH}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onAdd();
-        }}
-        className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-      />
-      <Button onClick={onAdd} disabled={adding || value.trim() === ''} className="text-sm">
-        追加
-      </Button>
+    <div>
+      <div className="flex gap-2">
+        <input
+          type="text"
+          placeholder="新しい区分名"
+          value={value}
+          maxLength={GRADE_LABEL_MAX_LENGTH * 2}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !overLimit) onAdd();
+          }}
+          className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <Button onClick={onAdd} disabled={adding || value.trim() === '' || overLimit} className="text-sm">
+          追加
+        </Button>
+      </div>
+      <p className="mt-1 text-xs text-gray-500">最大{GRADE_LABEL_MAX_LENGTH}文字</p>
+      {overLimit && (
+        <p className="mt-1 text-xs text-amber-600">区分名は{GRADE_LABEL_MAX_LENGTH}文字以内で入力してください</p>
+      )}
     </div>
   );
 }

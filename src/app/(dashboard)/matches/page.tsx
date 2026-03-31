@@ -24,7 +24,7 @@ export default function MatchesPage() {
   const [history, setHistory] = useState<MatchRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
-  const { settings } = useSortSettings();
+  const { sortOrder } = useSortSettings();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -86,7 +86,7 @@ export default function MatchesPage() {
         <MatchDecisionBoard
           players={players}
           history={history}
-          sortOrder={settings.matchSortOrder}
+          sortOrder={sortOrder}
           onSaved={handleSaved}
         />
       )}

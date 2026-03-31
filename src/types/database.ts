@@ -10,22 +10,19 @@ export type Database = {
           id: string;
           name: string;
           grade_template_id: string | null;
-          match_sort_order: string[];
-          statistics_sort_order: string[];
+          sort_order: string[];
         };
         Insert: {
           id?: string;
           name: string;
           grade_template_id?: string | null;
-          match_sort_order?: string[];
-          statistics_sort_order?: string[];
+          sort_order?: string[];
         };
         Update: {
           id?: string;
           name?: string;
           grade_template_id?: string | null;
-          match_sort_order?: string[];
-          statistics_sort_order?: string[];
+          sort_order?: string[];
         };
         Relationships: [
           {
