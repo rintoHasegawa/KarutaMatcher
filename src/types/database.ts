@@ -97,6 +97,7 @@ export type Database = {
           id: string;
           org_id: string;
           name: string;
+          name_kana: string;
           grade_option_id: string | null;
           rank: string;
           is_guest: boolean;
@@ -107,6 +108,7 @@ export type Database = {
           id?: string;
           org_id: string;
           name: string;
+          name_kana?: string;
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;
@@ -117,6 +119,7 @@ export type Database = {
           id?: string;
           org_id?: string;
           name?: string;
+          name_kana?: string;
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;

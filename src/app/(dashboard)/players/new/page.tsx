@@ -21,6 +21,7 @@ export default function NewPlayerPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: formData.name,
+        nameKana: formData.nameKana,
         rank: formData.rank,
         gradeOptionId: formData.gradeOptionId || null,
         isGuest: formData.isGuest,

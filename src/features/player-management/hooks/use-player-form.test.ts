@@ -42,7 +42,7 @@ describe('usePlayerForm', () => {
   });
 
   test('名前が入力されている場合はバリデーション成功', () => {
-    const { result } = renderHook(() => usePlayerForm({ name: 'テスト' }));
+    const { result } = renderHook(() => usePlayerForm({ name: 'テスト', nameKana: 'テスト' }));
 
     let isValid: boolean;
     act(() => {

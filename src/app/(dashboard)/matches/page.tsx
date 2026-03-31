@@ -10,6 +10,7 @@ type PlayerWithGrade = {
   id: string;
   org_id: string;
   name: string;
+  name_kana: string;
   grade_option_id: string | null;
   rank: string;
   is_guest: boolean;
@@ -37,7 +38,7 @@ export default function MatchesPage() {
       if (playersRes.ok) {
         const data: PlayerWithGrade[] = await playersRes.json();
         setPlayers(
-          data.map((p) => ({ id: p.id, name: p.name, rank: p.rank, grade_option_id: p.grade_option_id, gradeLabel: p.grade_options?.label, gradeSortOrder: p.grade_options?.sort_order })),
+          data.map((p) => ({ id: p.id, name: p.name, name_kana: p.name_kana, rank: p.rank, grade_option_id: p.grade_option_id, gradeLabel: p.grade_options?.label, gradeSortOrder: p.grade_options?.sort_order })),
         );
       }
 

@@ -36,7 +36,7 @@ function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): P
       case 'grade':
         return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
       default:
-        return a.playerName.localeCompare(b.playerName);
+        return a.playerNameKana.localeCompare(b.playerNameKana);
     }
   });
 }

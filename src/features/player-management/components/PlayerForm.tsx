@@ -1,11 +1,14 @@
 'use client';
 
+import { useRef, useState } from 'react';
+
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { PLAYER_NAME_MAX_LENGTH } from '@/constants/player';
+import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import type { Database } from '@/types/database';
+import { isKatakanaOnly, toKatakana } from '@/utils/kana';
 
 import type { PlayerFormData, PlayerFormErrors } from '../hooks/use-player-form';
 
@@ -33,21 +36,56 @@ export function PlayerForm({
   onCancel,
   onFieldChange,
 }: PlayerFormProps) {
+  const composingRef = useRef(false);
+  const [isComposing, setIsComposing] = useState(false);
   const rankOptions = RANKS.map((r) => ({ value: r, label: `${r}級` }));
   const gradeSelectOptions = gradeOptions.map((g) => ({ value: g.id, label: g.label }));
+  const kanaHasInvalidChars = !isComposing && formData.nameKana.trim() !== '' && !isKatakanaOnly(formData.nameKana.trim());
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <Input
-        id="name"
-        label="名前"
-        value={formData.name}
-        error={errors.name}
-        maxLength={PLAYER_NAME_MAX_LENGTH}
-        onChange={(e) => onFieldChange('name', e.target.value)}
-        placeholder="選手名を入力"
-        required
-      />
+      <div>
+        <Input
+          id="name"
+          label="名前"
+          value={formData.name}
+          error={errors.name}
+          maxLength={PLAYER_NAME_MAX_LENGTH}
+          onChange={(e) => onFieldChange('name', e.target.value)}
+          placeholder="選手名を入力"
+          required
+        />
+        <p className="mt-1 text-xs text-gray-500">表示用の名前です（最大{PLAYER_NAME_MAX_LENGTH}文字）</p>
+      </div>
+
+      <div>
+        <Input
+          id="nameKana"
+          label="ナマエ（カナ）"
+          value={formData.nameKana}
+          error={errors.nameKana}
+          maxLength={PLAYER_NAME_KANA_MAX_LENGTH}
+          onCompositionStart={() => { composingRef.current = true; setIsComposing(true); }}
+          onCompositionEnd={(e) => {
+            composingRef.current = false;
+            setIsComposing(false);
+            onFieldChange('nameKana', toKatakana((e.target as HTMLInputElement).value));
+          }}
+          onChange={(e) => {
+            if (composingRef.current) {
+              onFieldChange('nameKana', e.target.value);
+            } else {
+              onFieldChange('nameKana', toKatakana(e.target.value));
+            }
+          }}
+          placeholder="カタカナで入力"
+          required
+        />
+        <p className="mt-1 text-xs text-gray-500">並べ替え・検索に使用します</p>
+        {kanaHasInvalidChars && (
+          <p className="mt-1 text-xs text-amber-600">カタカナで入力してください</p>
+        )}
+      </div>
 
       <Select
         id="rank"
@@ -94,7 +132,7 @@ export function PlayerForm({
         <Button type="button" variant="secondary" onClick={onCancel}>
           キャンセル
         </Button>
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" disabled={submitting || kanaHasInvalidChars}>
           {submitting ? '保存中...' : submitLabel}
         </Button>
       </div>

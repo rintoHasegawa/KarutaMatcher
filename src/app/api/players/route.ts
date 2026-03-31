@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { PLAYER_NAME_MAX_LENGTH } from '@/constants/player';
+import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import { createApiClient } from '@/lib/supabase/api';
 
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     .is('deleted_at', null);
 
   if (search) {
-    query = query.ilike('name', `%${search}%`);
+    query = query.or(`name.ilike.%${search}%,name_kana.ilike.%${search}%`);
   }
 
   if (sortField !== 'grade') {
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { name, rank, gradeOptionId, isGuest, guestOrgName } = body;
+  const { name, nameKana, rank, gradeOptionId, isGuest, guestOrgName } = body;
 
   if (!name || typeof name !== 'string' || name.trim() === '') {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -62,6 +62,14 @@ export async function POST(request: NextRequest) {
 
   if (name.trim().length > PLAYER_NAME_MAX_LENGTH) {
     return NextResponse.json({ error: `名前は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
+  }
+
+  if (!nameKana || typeof nameKana !== 'string' || nameKana.trim() === '') {
+    return NextResponse.json({ error: 'ナマエ（カナ）は必須です' }, { status: 400 });
+  }
+
+  if (nameKana.trim().length > PLAYER_NAME_KANA_MAX_LENGTH) {
+    return NextResponse.json({ error: `ナマエ（カナ）は${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
   if (!rank || !RANKS.includes(rank)) {
@@ -73,6 +81,7 @@ export async function POST(request: NextRequest) {
     .insert({
       org_id: ORG_ID,
       name: name.trim(),
+      name_kana: nameKana.trim(),
       rank,
       grade_option_id: gradeOptionId ?? null,
       is_guest: isGuest ?? false,
@@ -95,6 +104,6 @@ function parseSortColumn(sortField: string): string {
     case 'grade':
       return 'grade_option_id';
     default:
-      return 'name';
+      return 'name_kana';
   }
 }

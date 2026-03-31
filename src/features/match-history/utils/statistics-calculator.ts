@@ -29,6 +29,7 @@ export function calculateStatistics(
   for (const playerId of participantIds) {
     const player = playerMap.get(playerId);
     const playerName = player ? player.name : '不明';
+    const playerNameKana = player ? player.name_kana : '';
     const rank = player ? player.rank : '-';
 
     // この選手が参加した全対戦
@@ -54,6 +55,7 @@ export function calculateStatistics(
     stats.push({
       playerId,
       playerName,
+      playerNameKana,
       rank,
       gradeLabel: player?.grade_options?.label,
       gradeSortOrder: player?.grade_options?.sort_order,

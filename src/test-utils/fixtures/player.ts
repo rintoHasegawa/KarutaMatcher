@@ -7,6 +7,7 @@ export function createPlayer(overrides?: Partial<Player>): Player {
     id: crypto.randomUUID(),
     org_id: 'test-org-id',
     name: 'テスト選手',
+    name_kana: 'テストセンシュ',
     grade_option_id: null,
     rank: 'C',
     is_guest: false,

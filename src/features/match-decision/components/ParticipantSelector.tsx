@@ -7,6 +7,7 @@ import { RANK_VALUES } from '@/constants/match';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
+import { toKatakana } from '@/utils/kana';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -43,7 +44,7 @@ export function ParticipantSelector({
         case 'grade':
           return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
         default:
-          return a.name.localeCompare(b.name);
+          return a.name_kana.localeCompare(b.name_kana);
       }
     });
   };
@@ -64,12 +65,12 @@ export function ParticipantSelector({
     let filteredSelected = selected;
 
     if (search) {
-      const term = search.toLowerCase();
+      const term = toKatakana(search).toLowerCase();
       filteredUnselected = filteredUnselected.filter((p) =>
-        p.name.toLowerCase().includes(term),
+        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
       );
       filteredSelected = filteredSelected.filter((p) =>
-        p.name.toLowerCase().includes(term),
+        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
       );
     }
 

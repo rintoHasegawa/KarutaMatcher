@@ -30,6 +30,7 @@ export type GradeStat = {
 export type PlayerStatistics = {
   playerId: string;
   playerName: string;
+  playerNameKana: string;
   rank: string;
   gradeLabel?: string;
   gradeSortOrder?: number;
