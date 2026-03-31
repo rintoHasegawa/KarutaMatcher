@@ -4,7 +4,8 @@ import { useState } from 'react';
 
 import { RankBadge } from '@/components/ui/RankBadge';
 
-import type { MatchPlayer } from '../utils/types';
+import type { MatchPlayer, DragData } from '../utils/types';
+import { isDragData } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 
 type UnmatchedSidebarProps = {
@@ -36,7 +37,8 @@ export function UnmatchedSidebar({
   const hasPairSelection = selection?.source === 'pair';
 
   const handleDragStart = (e: React.DragEvent, playerId: string) => {
-    e.dataTransfer.setData('text/plain', JSON.stringify({ playerId, source: 'sidebar' }));
+    const dragData: DragData = { playerId, source: 'sidebar' };
+    e.dataTransfer.setData('text/plain', JSON.stringify(dragData));
     e.dataTransfer.effectAllowed = 'move';
   };
 
@@ -152,9 +154,10 @@ function SidebarPlayerCard({
     if (!onReplaceFromPair) return;
 
     try {
-      const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-      if (data.source === 'pair') {
-        onReplaceFromPair(data.pairIndex, data.position, player.id);
+      const raw: unknown = JSON.parse(e.dataTransfer.getData('text/plain'));
+      if (!isDragData(raw)) return;
+      if (raw.source === 'pair') {
+        onReplaceFromPair(raw.pairIndex, raw.position, player.id);
       }
     } catch {
       // invalid drag data

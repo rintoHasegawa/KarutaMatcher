@@ -1,30 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-
 import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
 import { RANK_COLORS, RANKS, RANK_LABELS } from '@/constants/rank';
-import type { Rank } from '@/constants/rank';
 
-import type { MatchPair, MatchPlayer } from '../utils/types';
+import type { MatchPair } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
-
-/** 級ごとのボーダー色 */
-const RANK_BORDER_COLORS: Record<Rank, string> = {
-  A: 'border-red-300',
-  B: 'border-orange-300',
-  C: 'border-yellow-300',
-  D: 'border-green-300',
-  E: 'border-cyan-300',
-  F: 'border-blue-300',
-};
-
-/** 級の色を取得（ボーダー・背景用） */
-function getRankStyles(rank: string) {
-  const colors = RANK_COLORS[rank as Rank];
-  if (!colors) return { bg: 'bg-gray-100', border: 'border-gray-300' };
-  return { bg: colors.bg, border: RANK_BORDER_COLORS[rank as Rank] ?? 'border-gray-300' };
-}
+import { DraggablePlayerCard, PLAYER_CARD_WIDTH } from './DraggablePlayerCard';
 
 type MatchProposalViewProps = {
   pairs: MatchPair[];
@@ -112,7 +93,7 @@ export function MatchProposalView({
               </button>
             )}
             <div className="flex flex-1 items-center gap-2">
-              <div className="w-[6.5rem] text-right">
+              <div className={`${PLAYER_CARD_WIDTH} text-right`}>
                 <DraggablePlayerCard
                   player={pair.player1}
                   pairIndex={i}
@@ -126,7 +107,7 @@ export function MatchProposalView({
                 />
               </div>
               <span className="shrink-0 text-xs text-gray-400">vs</span>
-              <div className="w-[6.5rem]">
+              <div className={PLAYER_CARD_WIDTH}>
                 <DraggablePlayerCard
                   player={pair.player2}
                   pairIndex={i}
@@ -164,99 +145,5 @@ export function MatchProposalView({
         );
       })}
     </div>
-  );
-}
-
-type DraggablePlayerCardProps = {
-  player: MatchPlayer;
-  pairIndex: number;
-  position: 'player1' | 'player2';
-  isSelected: boolean;
-  isSwapTarget: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
-  onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
-};
-
-function DraggablePlayerCard({
-  player,
-  pairIndex,
-  position,
-  isSelected,
-  isSwapTarget,
-  disabled,
-  onClick,
-  onSwap,
-  onReplaceFromSidebar,
-}: DraggablePlayerCardProps) {
-  const [isDragOver, setIsDragOver] = useState(false);
-  const rankStyles = getRankStyles(player.rank);
-
-  const handleDragStart = (e: React.DragEvent) => {
-    e.dataTransfer.setData(
-      'text/plain',
-      JSON.stringify({ playerId: player.id, source: 'pair', pairIndex, position }),
-    );
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragOver(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-
-    try {
-      const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-      if (data.playerId === player.id) return;
-
-      if (data.source === 'sidebar' && onReplaceFromSidebar) {
-        onReplaceFromSidebar(pairIndex, position, data.playerId);
-      } else if (data.source === 'pair') {
-        onSwap(data.pairIndex, data.position, player.id);
-      }
-    } catch {
-      // invalid drag data
-    }
-  };
-
-  if (disabled) {
-    return (
-      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
-        {player.name}
-      </span>
-    );
-  }
-
-  return (
-    <button
-      type="button"
-      draggable
-      onClick={(e) => { e.stopPropagation(); onClick(); }}
-      onDragStart={handleDragStart}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
-        isDragOver
-          ? 'border-green-500 ring-2 ring-green-300'
-          : isSelected
-            ? 'border-blue-500 ring-2 ring-blue-400'
-            : isSwapTarget
-              ? `${rankStyles.border} ring-1 ring-blue-300`
-              : `${rankStyles.border} hover:ring-1 hover:ring-gray-300`
-      }`}
-    >
-      {player.name}
-    </button>
   );
 }

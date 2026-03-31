@@ -64,6 +64,21 @@ export function buildRecentOpponentMap(
 }
 
 /**
+ * ペアが連続対戦違反かどうか判定する
+ */
+export function isConsecutiveViolation(
+  pair: { player1Id: string; player2Id: string },
+  recentOpponents: Map<string, Set<string>>,
+): boolean {
+  const opponents1 = recentOpponents.get(pair.player1Id);
+  const opponents2 = recentOpponents.get(pair.player2Id);
+  return (
+    (opponents1 !== undefined && opponents1.has(pair.player2Id)) ||
+    (opponents2 !== undefined && opponents2.has(pair.player1Id))
+  );
+}
+
+/**
  * 連続対戦違反の数を数える
  */
 export function countConsecutiveViolations(
@@ -72,12 +87,7 @@ export function countConsecutiveViolations(
 ): number {
   let violations = 0;
   for (const pair of pairs) {
-    const opponents1 = recentOpponents.get(pair.player1Id);
-    const opponents2 = recentOpponents.get(pair.player2Id);
-    if (
-      (opponents1 && opponents1.has(pair.player2Id)) ||
-      (opponents2 && opponents2.has(pair.player1Id))
-    ) {
+    if (isConsecutiveViolation(pair, recentOpponents)) {
       violations++;
     }
   }
@@ -215,17 +225,11 @@ export function buildMatchPairs(
     const player2 = playerMap.get(pair.player2Id)!;
     const rankDiff = calculateRankDiff(player1.rank, player2.rank);
 
-    const opponents1 = recentOpponents.get(pair.player1Id);
-    const opponents2 = recentOpponents.get(pair.player2Id);
-    const isConsecutive =
-      (opponents1 && opponents1.has(pair.player2Id)) ||
-      (opponents2 && opponents2.has(pair.player1Id));
-
     return {
       player1,
       player2,
       rankDiff,
-      note: isConsecutive ? CONSECUTIVE_MATCH_NOTE : '',
+      note: isConsecutiveViolation(pair, recentOpponents) ? CONSECUTIVE_MATCH_NOTE : '',
     };
   });
 }
