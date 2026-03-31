@@ -89,6 +89,7 @@ Vercel（Next.js）
 | `grade_option_id` | UUID (FK, NULL) | 区分（`grade_options` の ID，未設定時は NULL） |
 | `rank` | TEXT | 級（A〜F，A が最上位） |
 | `is_guest` | BOOLEAN | ゲスト選手かどうか（デフォルト: false） |
+| `is_active` | BOOLEAN | アクティブかどうか（デフォルト: true，非アクティブは対戦決定に表示されない） |
 | `guest_org_name` | TEXT (NULL) | ゲストの元かるた会名（ゲスト時のみ，未登録の場合は手入力） |
 | `deleted_at` | TIMESTAMPTZ (NULL) | 削除日時（NULL は未削除，ソフトデリート用） |
 
