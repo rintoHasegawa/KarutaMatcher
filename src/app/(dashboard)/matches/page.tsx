@@ -14,6 +14,7 @@ type PlayerWithGrade = {
   grade_option_id: string | null;
   rank: string;
   is_guest: boolean;
+  is_active: boolean;
   guest_org_name: string | null;
   deleted_at: string | null;
   grade_options: { label: string; sort_order: number } | null;
@@ -31,14 +32,14 @@ export default function MatchesPage() {
     setSaved(false);
     try {
       const [playersRes, historyRes] = await Promise.all([
-        fetch('/api/players?sort_field=name&sort_order=asc&active=active'),
+        fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
         fetch('/api/matches'),
       ]);
 
       if (playersRes.ok) {
         const data: PlayerWithGrade[] = await playersRes.json();
         setPlayers(
-          data.map((p) => ({ id: p.id, name: p.name, name_kana: p.name_kana, rank: p.rank, grade_option_id: p.grade_option_id, gradeLabel: p.grade_options?.label, gradeSortOrder: p.grade_options?.sort_order })),
+          data.map((p) => ({ id: p.id, name: p.name, name_kana: p.name_kana, rank: p.rank, grade_option_id: p.grade_option_id, is_active: p.is_active, gradeLabel: p.grade_options?.label, gradeSortOrder: p.grade_options?.sort_order })),
         );
       }
 

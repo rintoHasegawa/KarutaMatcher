@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import type { ActiveFilter } from '@/constants/player';
+
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
 type UseStatisticsReturn = {
@@ -10,6 +12,8 @@ type UseStatisticsReturn = {
   error: string | null;
   filter: StatisticsFilter;
   setFilter: (filter: StatisticsFilter) => void;
+  activeFilter: ActiveFilter;
+  setActiveFilter: (filter: ActiveFilter) => void;
 };
 
 export function useStatistics(): UseStatisticsReturn {
@@ -20,6 +24,7 @@ export function useStatistics(): UseStatisticsReturn {
     dateFrom: '',
     dateTo: '',
   });
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
 
   const fetchStatistics = useCallback(async () => {
     setLoading(true);
@@ -29,6 +34,7 @@ export function useStatistics(): UseStatisticsReturn {
       const params = new URLSearchParams();
       if (filter.dateFrom) params.set('date_from', filter.dateFrom);
       if (filter.dateTo) params.set('date_to', filter.dateTo);
+      params.set('active', activeFilter);
 
       const res = await fetch(`/api/statistics?${params.toString()}`);
       if (!res.ok) throw new Error('統計データの取得に失敗しました');
@@ -40,11 +46,11 @@ export function useStatistics(): UseStatisticsReturn {
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, activeFilter]);
 
   useEffect(() => {
     fetchStatistics();
   }, [fetchStatistics]);
 
-  return { statistics, loading, error, filter, setFilter };
+  return { statistics, loading, error, filter, setFilter, activeFilter, setActiveFilter };
 }

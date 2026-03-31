@@ -8,10 +8,10 @@ import { MatchProposalView } from './MatchProposalView';
 import type { MatchProposal, MatchPlayer } from '../utils/types';
 
 const players: MatchPlayer[] = [
-  { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '' },
-  { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '' },
-  { id: 'p3', name: '佐藤一郎', rank: 'C', grade_option_id: null, name_kana: '' },
-  { id: 'p4', name: '高橋美咲', rank: 'D', grade_option_id: null, name_kana: '' },
+  { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
+  { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '', is_active: true },
+  { id: 'p3', name: '佐藤一郎', rank: 'C', grade_option_id: null, name_kana: '', is_active: true },
+  { id: 'p4', name: '高橋美咲', rank: 'D', grade_option_id: null, name_kana: '', is_active: true },
 ];
 
 describe('MatchProposalView', () => {
@@ -52,7 +52,7 @@ describe('MatchProposalView', () => {
   });
 
   test('休み選手が表示される', () => {
-    const restPlayer = { id: 'p5', name: '田中健太', rank: 'E', grade_option_id: null, name_kana: '' };
+    const restPlayer = { id: 'p5', name: '田中健太', rank: 'E', grade_option_id: null, name_kana: '', is_active: true };
     const proposal: MatchProposal = {
       pairs: [
         { player1: players[0], player2: players[1], rankDiff: 1, note: '' },

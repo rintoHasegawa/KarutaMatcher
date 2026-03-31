@@ -28,9 +28,11 @@ export function calculateStatistics(
 
   for (const playerId of participantIds) {
     const player = playerMap.get(playerId);
-    const playerName = player ? player.name : '不明';
-    const playerNameKana = player ? player.name_kana : '';
-    const rank = player ? player.rank : '-';
+    // フィルタで除外された選手はスキップ
+    if (!player) continue;
+    const playerName = player.name;
+    const playerNameKana = player.name_kana;
+    const rank = player.rank;
 
     // この選手が参加した全対戦
     const playerMatches = allMatches.filter(

@@ -3,7 +3,10 @@
 import { useEffect, useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Select';
 import { RANK_VALUES } from '@/constants/match';
+import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
+import type { ActiveFilter } from '@/constants/player';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
@@ -31,6 +34,7 @@ export function ParticipantSelector({
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
 
   useEffect(() => {
     if (sortOrder?.[0]) setSortField(sortOrder[0]);
@@ -61,7 +65,14 @@ export function ParticipantSelector({
       }
     }
 
+    // 未選択パネルにアクティブフィルタを適用（選択済みは常に表示）
     let filteredUnselected = unselected;
+    if (activeFilter === 'active') {
+      filteredUnselected = filteredUnselected.filter((p) => p.is_active);
+    } else if (activeFilter === 'inactive') {
+      filteredUnselected = filteredUnselected.filter((p) => !p.is_active);
+    }
+
     let filteredSelected = selected;
 
     if (search) {
@@ -78,7 +89,7 @@ export function ParticipantSelector({
       unselectedPlayers: sortPlayers(filteredUnselected),
       selectedPlayers: sortPlayers(filteredSelected),
     };
-  }, [players, selectedIds, search, sortField]);
+  }, [players, selectedIds, search, sortField, activeFilter]);
 
   return (
     <div className="space-y-3">
@@ -103,6 +114,17 @@ export function ParticipantSelector({
               </option>
             );
           })}
+        </select>
+        <select
+          value={activeFilter}
+          onChange={(e) => setActiveFilter(e.target.value as ActiveFilter)}
+          className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+        >
+          {ACTIVE_FILTER_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
         </select>
       </div>
 
