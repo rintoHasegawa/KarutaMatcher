@@ -1,25 +1,30 @@
 'use client';
 
+import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
-import { PLAYER_SORT_OPTIONS } from '@/constants/player';
-import type { PlayerSortOption } from '@/constants/player';
+import { PLAYER_SORT_FIELDS } from '@/constants/player';
+import type { PlayerSortField, PlayerSortOrder } from '@/constants/player';
 
 type PlayerSearchBarProps = {
   search: string;
-  sort: PlayerSortOption;
+  sortField: PlayerSortField;
+  sortOrder: PlayerSortOrder;
   onSearchChange: (value: string) => void;
-  onSortChange: (value: PlayerSortOption) => void;
+  onSortFieldChange: (value: PlayerSortField) => void;
+  onSortOrderToggle: () => void;
 };
 
 /** 選手一覧の検索・並べ替えバー */
 export function PlayerSearchBar({
   search,
-  sort,
+  sortField,
+  sortOrder,
   onSearchChange,
-  onSortChange,
+  onSortFieldChange,
+  onSortOrderToggle,
 }: PlayerSearchBarProps) {
-  const sortOptions = PLAYER_SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+  const sortOptions = PLAYER_SORT_FIELDS.map((o) => ({ value: o.value, label: o.label }));
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
@@ -31,13 +36,23 @@ export function PlayerSearchBar({
           onChange={(e) => onSearchChange(e.target.value)}
         />
       </div>
-      <div className="w-full sm:w-48">
-        <Select
-          id="sort"
-          options={sortOptions}
-          value={sort}
-          onChange={(e) => onSortChange(e.target.value as PlayerSortOption)}
-        />
+      <div className="flex items-end gap-2">
+        <div className="w-32">
+          <Select
+            id="sort-field"
+            options={sortOptions}
+            value={sortField}
+            onChange={(e) => onSortFieldChange(e.target.value as PlayerSortField)}
+          />
+        </div>
+        <Button
+          variant="secondary"
+          onClick={onSortOrderToggle}
+          className="whitespace-nowrap px-3"
+          aria-label={sortOrder === 'asc' ? '昇順' : '降順'}
+        >
+          {sortOrder === 'asc' ? '↑ 昇順' : '↓ 降順'}
+        </Button>
       </div>
     </div>
   );

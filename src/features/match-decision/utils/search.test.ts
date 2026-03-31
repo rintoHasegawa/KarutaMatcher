@@ -40,10 +40,10 @@ describe('generateAllPairings', () => {
 
 describe('searchBestMatches', () => {
   const players: MatchPlayer[] = [
-    { id: 'p1', name: 'A選手', rank: 'A' },
-    { id: 'p2', name: 'B選手', rank: 'B' },
-    { id: 'p3', name: 'C選手', rank: 'C' },
-    { id: 'p4', name: 'D選手', rank: 'D' },
+    { id: 'p1', name: 'A選手', rank: 'A', grade_option_id: null },
+    { id: 'p2', name: 'B選手', rank: 'B', grade_option_id: null },
+    { id: 'p3', name: 'C選手', rank: 'C', grade_option_id: null },
+    { id: 'p4', name: 'D選手', rank: 'D', grade_option_id: null },
   ];
 
   test('偶数人数で対戦案を返す', () => {
@@ -93,7 +93,7 @@ describe('searchBestMatches', () => {
   });
 
   test('休み選手が設定される', () => {
-    const restPlayer = { id: 'p5', name: 'E選手', rank: 'E' };
+    const restPlayer = { id: 'p5', name: 'E選手', rank: 'E', grade_option_id: null };
     const result = searchBestMatches(players, [], [], restPlayer);
     expect(result.restPlayer).toEqual(restPlayer);
   });
@@ -123,6 +123,7 @@ describe('searchBestMatches', () => {
       id: `p${i + 1}`,
       name: `選手${i + 1}`,
       rank: (['A', 'B', 'C', 'D', 'E', 'F'] as const)[i % 6],
+      grade_option_id: null,
     }));
 
     const result = searchBestMatches(manyPlayers, [], [], null, {

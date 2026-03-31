@@ -12,7 +12,7 @@ import { usePlayers } from '@/features/player-management/hooks/use-players';
 
 export default function PlayersPage() {
   const router = useRouter();
-  const { players, loading, error, search, setSearch, sort, setSort, refetch } = usePlayers();
+  const { players, loading, error, search, setSearch, sortField, setSortField, sortOrder, setSortOrder, refetch } = usePlayers();
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -39,9 +39,11 @@ export default function PlayersPage() {
       <div className="mb-4">
         <PlayerSearchBar
           search={search}
-          sort={sort}
+          sortField={sortField}
+          sortOrder={sortOrder}
           onSearchChange={setSearch}
-          onSortChange={setSort}
+          onSortFieldChange={setSortField}
+          onSortOrderToggle={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
         />
       </div>
 

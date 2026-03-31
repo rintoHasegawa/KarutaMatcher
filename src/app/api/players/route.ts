@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
 
   const search = searchParams.get('search') ?? '';
-  const sort = searchParams.get('sort') ?? 'name_asc';
+  const sortField = searchParams.get('sort_field') ?? 'name';
+  const sortOrder = searchParams.get('sort_order') ?? 'desc';
 
   let query = supabase
     .from('players')
@@ -24,8 +25,8 @@ export async function GET(request: NextRequest) {
     query = query.ilike('name', `%${search}%`);
   }
 
-  const [sortColumn, sortDirection] = parseSortOption(sort);
-  query = query.order(sortColumn, { ascending: sortDirection === 'asc' });
+  const column = parseSortColumn(sortField);
+  query = query.order(column, { ascending: sortOrder === 'asc' });
 
   const { data, error } = await query;
 
@@ -71,11 +72,13 @@ export async function POST(request: NextRequest) {
   return NextResponse.json(data, { status: 201 });
 }
 
-function parseSortOption(sort: string): [string, string] {
-  switch (sort) {
-    case 'rank_asc':
-      return ['rank', 'asc'];
+function parseSortColumn(sortField: string): string {
+  switch (sortField) {
+    case 'rank':
+      return 'rank';
+    case 'grade':
+      return 'grade_option_id';
     default:
-      return ['name', 'asc'];
+      return 'name';
   }
 }

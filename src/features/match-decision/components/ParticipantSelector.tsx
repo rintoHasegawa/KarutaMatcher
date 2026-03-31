@@ -4,10 +4,13 @@ import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { RANK_VALUES } from '@/constants/match';
-import { PARTICIPANT_SORT_OPTIONS } from '@/constants/match';
+import { PARTICIPANT_SORT_FIELDS } from '@/constants/match';
+import type { ParticipantSortField } from '@/constants/match';
 import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { MatchPlayer } from '../utils/types';
+
+type SortOrder = 'asc' | 'desc';
 
 type ParticipantSelectorProps = {
   players: MatchPlayer[];
@@ -26,15 +29,19 @@ export function ParticipantSelector({
   onDeselectAll,
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('name_asc');
+  const [sortField, setSortField] = useState<ParticipantSortField>('name');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
 
   const sortPlayers = (list: MatchPlayer[]) => {
+    const direction = sortOrder === 'asc' ? 1 : -1;
     return [...list].sort((a, b) => {
-      switch (sort) {
-        case 'rank_asc':
-          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+      switch (sortField) {
+        case 'rank':
+          return ((RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0)) * direction;
+        case 'grade':
+          return (a.grade_option_id ?? '').localeCompare(b.grade_option_id ?? '') * direction;
         default:
-          return a.name.localeCompare(b.name);
+          return a.name.localeCompare(b.name) * direction;
       }
     });
   };
@@ -68,7 +75,7 @@ export function ParticipantSelector({
       unselectedPlayers: sortPlayers(filteredUnselected),
       selectedPlayers: sortPlayers(filteredSelected),
     };
-  }, [players, selectedIds, search, sort]);
+  }, [players, selectedIds, search, sortField, sortOrder]);
 
   return (
     <div className="space-y-3">
@@ -81,16 +88,24 @@ export function ParticipantSelector({
           className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
+          value={sortField}
+          onChange={(e) => setSortField(e.target.value as ParticipantSortField)}
           className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
         >
-          {PARTICIPANT_SORT_OPTIONS.map((opt) => (
+          {PARTICIPANT_SORT_FIELDS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+          className="whitespace-nowrap rounded-md border border-gray-300 px-2 py-1.5 text-sm hover:bg-gray-50"
+          aria-label={sortOrder === 'asc' ? '昇順' : '降順'}
+        >
+          {sortOrder === 'asc' ? '↑ 昇順' : '↓ 降順'}
+        </button>
       </div>
 
       <div className="flex gap-2">
@@ -128,6 +143,9 @@ export function ParticipantSelector({
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-gray-700 transition-colors hover:bg-blue-50"
                   >
                     <span className="font-medium">{player.name}</span>
+                    {player.gradeLabel && (
+                      <span className="text-xs text-gray-400">{player.gradeLabel}</span>
+                    )}
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-blue-400">+</span>
                   </button>
@@ -159,6 +177,9 @@ export function ParticipantSelector({
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-blue-800 transition-colors hover:bg-blue-100"
                   >
                     <span className="font-medium">{player.name}</span>
+                    {player.gradeLabel && (
+                      <span className="text-xs text-blue-400">{player.gradeLabel}</span>
+                    )}
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-red-400">-</span>
                   </button>

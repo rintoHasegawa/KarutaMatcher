@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { PlayerSortOption } from '@/constants/player';
+import { DEFAULT_SORT_FIELD, DEFAULT_SORT_ORDER } from '@/constants/player';
+import type { PlayerSortField, PlayerSortOrder } from '@/constants/player';
 import type { Database } from '@/types/database';
 
 type PlayerRow = Database['public']['Tables']['players']['Row'];
@@ -17,7 +18,8 @@ export function usePlayers() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<PlayerSortOption>('name_asc');
+  const [sortField, setSortField] = useState<PlayerSortField>(DEFAULT_SORT_FIELD);
+  const [sortOrder, setSortOrder] = useState<PlayerSortOrder>(DEFAULT_SORT_ORDER);
   const isMounted = useRef(false);
 
   const fetchPlayers = useCallback(async () => {
@@ -26,7 +28,8 @@ export function usePlayers() {
 
     const params = new URLSearchParams();
     if (search) params.set('search', search);
-    params.set('sort', sort);
+    params.set('sort_field', sortField);
+    params.set('sort_order', sortOrder);
 
     const res = await fetch(`/api/players?${params.toString()}`);
 
@@ -40,10 +43,9 @@ export function usePlayers() {
     const data = await res.json();
     setPlayers(data);
     setLoading(false);
-  }, [search, sort]);
+  }, [search, sortField, sortOrder]);
 
   useEffect(() => {
-    // 初回マウント時と search/sort 変更時にデータを取得する
     if (!isMounted.current) {
       isMounted.current = true;
     }
@@ -55,7 +57,8 @@ export function usePlayers() {
 
       const params = new URLSearchParams();
       if (search) params.set('search', search);
-      params.set('sort', sort);
+      params.set('sort_field', sortField);
+      params.set('sort_order', sortOrder);
 
       const res = await fetch(`/api/players?${params.toString()}`);
       if (cancelled) return;
@@ -77,7 +80,18 @@ export function usePlayers() {
     return () => {
       cancelled = true;
     };
-  }, [search, sort]);
+  }, [search, sortField, sortOrder]);
 
-  return { players, loading, error, search, setSearch, sort, setSort, refetch: fetchPlayers };
+  return {
+    players,
+    loading,
+    error,
+    search,
+    setSearch,
+    sortField,
+    setSortField,
+    sortOrder,
+    setSortOrder,
+    refetch: fetchPlayers,
+  };
 }

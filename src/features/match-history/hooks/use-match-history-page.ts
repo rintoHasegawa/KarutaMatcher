@@ -41,7 +41,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
       try {
         // 選手データを取得
-        const playersRes = await fetch('/api/players?sort=name_asc');
+        const playersRes = await fetch('/api/players?sort_field=name&sort_order=asc');
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;

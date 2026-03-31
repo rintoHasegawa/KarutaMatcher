@@ -28,14 +28,14 @@ export default function MatchesPage() {
     setSaved(false);
     try {
       const [playersRes, historyRes] = await Promise.all([
-        fetch('/api/players?sort=name_asc'),
+        fetch('/api/players?sort_field=name&sort_order=asc'),
         fetch('/api/matches'),
       ]);
 
       if (playersRes.ok) {
         const data: PlayerWithGrade[] = await playersRes.json();
         setPlayers(
-          data.map((p) => ({ id: p.id, name: p.name, rank: p.rank })),
+          data.map((p) => ({ id: p.id, name: p.name, rank: p.rank, grade_option_id: p.grade_option_id, gradeLabel: p.grade_options?.label })),
         );
       }
 

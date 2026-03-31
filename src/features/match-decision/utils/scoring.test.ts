@@ -162,8 +162,8 @@ describe('calculateVariance', () => {
 describe('calculateBiasScore', () => {
   test('履歴がない場合のスコア', () => {
     const players: MatchPlayer[] = [
-      { id: 'p1', name: 'A', rank: 'A' },
-      { id: 'p2', name: 'B', rank: 'C' },
+      { id: 'p1', name: 'A', rank: 'A', grade_option_id: null },
+      { id: 'p2', name: 'B', rank: 'C', grade_option_id: null },
     ];
     const pairs = [{ player1Id: 'p1', player2Id: 'p2' }];
     const score = calculateBiasScore(pairs, players, []);
@@ -173,9 +173,9 @@ describe('calculateBiasScore', () => {
 
   test('偏りがある場合はスコアが高くなる', () => {
     const players: MatchPlayer[] = [
-      { id: 'p1', name: 'A', rank: 'A' },
-      { id: 'p2', name: 'B', rank: 'F' },
-      { id: 'p3', name: 'C', rank: 'A' },
+      { id: 'p1', name: 'A', rank: 'A', grade_option_id: null },
+      { id: 'p2', name: 'B', rank: 'F', grade_option_id: null },
+      { id: 'p3', name: 'C', rank: 'A', grade_option_id: null },
     ];
     const history: MatchRecord[] = [
       createMatch({ player1_id: 'p1', player2_id: 'p2' }),
@@ -197,10 +197,10 @@ describe('calculateBiasScore', () => {
 
 describe('calculateTotalScore', () => {
   const players: MatchPlayer[] = [
-    { id: 'p1', name: 'A選手', rank: 'A' },
-    { id: 'p2', name: 'B選手', rank: 'B' },
-    { id: 'p3', name: 'C選手', rank: 'C' },
-    { id: 'p4', name: 'D選手', rank: 'D' },
+    { id: 'p1', name: 'A選手', rank: 'A', grade_option_id: null },
+    { id: 'p2', name: 'B選手', rank: 'B', grade_option_id: null },
+    { id: 'p3', name: 'C選手', rank: 'C', grade_option_id: null },
+    { id: 'p4', name: 'D選手', rank: 'D', grade_option_id: null },
   ];
 
   const settings = {
@@ -253,8 +253,8 @@ describe('calculateTotalScore', () => {
 
 describe('buildMatchPairs', () => {
   const players: MatchPlayer[] = [
-    { id: 'p1', name: 'A選手', rank: 'A' },
-    { id: 'p2', name: 'B選手', rank: 'C' },
+    { id: 'p1', name: 'A選手', rank: 'A', grade_option_id: null },
+    { id: 'p2', name: 'B選手', rank: 'C', grade_option_id: null },
   ];
 
   test('MatchPair を正しく構築する', () => {
