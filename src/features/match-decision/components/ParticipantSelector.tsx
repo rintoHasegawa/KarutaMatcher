@@ -5,10 +5,9 @@ import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { RANK_VALUES } from '@/constants/match';
 import { PARTICIPANT_SORT_OPTIONS } from '@/constants/match';
+import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { MatchPlayer } from '../utils/types';
-
-import { PlayerCard } from './PlayerCard';
 
 type ParticipantSelectorProps = {
   players: MatchPlayer[];
@@ -18,7 +17,7 @@ type ParticipantSelectorProps = {
   onDeselectAll: () => void;
 };
 
-/** 参加者選択エリア（カード形式、検索・並べ替え機能付き） */
+/** 参加者選択エリア（左右パネル形式） */
 export function ParticipantSelector({
   players,
   selectedIds,
@@ -29,29 +28,47 @@ export function ParticipantSelector({
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('name_asc');
 
-  const filteredPlayers = useMemo(() => {
-    let result = players;
-
-    if (search) {
-      const term = search.toLowerCase();
-      result = result.filter((p) => p.name.toLowerCase().includes(term));
-    }
-
-    result = [...result].sort((a, b) => {
+  const sortPlayers = (list: MatchPlayer[]) => {
+    return [...list].sort((a, b) => {
       switch (sort) {
-        case 'name_desc':
-          return b.name.localeCompare(a.name);
         case 'rank_asc':
           return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
-        case 'rank_desc':
-          return (RANK_VALUES[b.rank] ?? 0) - (RANK_VALUES[a.rank] ?? 0);
         default:
           return a.name.localeCompare(b.name);
       }
     });
+  };
 
-    return result;
-  }, [players, search, sort]);
+  const { unselectedPlayers, selectedPlayers } = useMemo(() => {
+    const unselected: MatchPlayer[] = [];
+    const selected: MatchPlayer[] = [];
+
+    for (const p of players) {
+      if (selectedIds.has(p.id)) {
+        selected.push(p);
+      } else {
+        unselected.push(p);
+      }
+    }
+
+    let filteredUnselected = unselected;
+    let filteredSelected = selected;
+
+    if (search) {
+      const term = search.toLowerCase();
+      filteredUnselected = filteredUnselected.filter((p) =>
+        p.name.toLowerCase().includes(term),
+      );
+      filteredSelected = filteredSelected.filter((p) =>
+        p.name.toLowerCase().includes(term),
+      );
+    }
+
+    return {
+      unselectedPlayers: sortPlayers(filteredUnselected),
+      selectedPlayers: sortPlayers(filteredSelected),
+    };
+  }, [players, selectedIds, search, sort]);
 
   return (
     <div className="space-y-3">
@@ -88,17 +105,68 @@ export function ParticipantSelector({
         </span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        {filteredPlayers.map((player) => (
-          <PlayerCard
-            key={player.id}
-            id={player.id}
-            name={player.name}
-            rank={player.rank}
-            selected={selectedIds.has(player.id)}
-            onToggle={onToggle}
-          />
-        ))}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* 左パネル: 未参加 */}
+        <div className="rounded-lg border border-gray-200 bg-white">
+          <div className="border-b border-gray-200 px-3 py-2">
+            <h3 className="text-sm font-medium text-gray-600">
+              未参加（{unselectedPlayers.length}）
+            </h3>
+          </div>
+          <div className="max-h-64 overflow-y-auto p-2">
+            {unselectedPlayers.length === 0 ? (
+              <p className="py-4 text-center text-xs text-gray-400">
+                {search ? '該当する選手がいません' : '全員参加済みです'}
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {unselectedPlayers.map((player) => (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => onToggle(player.id)}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-gray-700 transition-colors hover:bg-blue-50"
+                  >
+                    <span className="font-medium">{player.name}</span>
+                    <RankBadge rank={player.rank} className="ml-auto" />
+                    <span className="text-xs text-blue-400">+</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 右パネル: 参加 */}
+        <div className="rounded-lg border border-blue-200 bg-blue-50/50">
+          <div className="border-b border-blue-200 px-3 py-2">
+            <h3 className="text-sm font-medium text-blue-700">
+              参加（{selectedIds.size}）
+            </h3>
+          </div>
+          <div className="max-h-64 overflow-y-auto p-2">
+            {selectedPlayers.length === 0 ? (
+              <p className="py-4 text-center text-xs text-gray-400">
+                {search ? '該当する選手がいません' : '選手を選択してください'}
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {selectedPlayers.map((player) => (
+                  <button
+                    key={player.id}
+                    type="button"
+                    onClick={() => onToggle(player.id)}
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-blue-800 transition-colors hover:bg-blue-100"
+                  >
+                    <span className="font-medium">{player.name}</span>
+                    <RankBadge rank={player.rank} className="ml-auto" />
+                    <span className="text-xs text-red-400">-</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 
-import { RANK_LABELS } from '@/constants/rank';
-import type { Rank } from '@/constants/rank';
+import { RankBadge } from '@/components/ui/RankBadge';
 import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
 
 import type { MatchProposal, MatchPlayer } from '../utils/types';
@@ -106,8 +105,7 @@ export function MatchProposalView({
 
       {proposal.restPlayer && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-          休み: {proposal.restPlayer.name}（
-          {RANK_LABELS[proposal.restPlayer.rank as Rank] ?? proposal.restPlayer.rank}）
+          休み: {proposal.restPlayer.name}（<RankBadge rank={proposal.restPlayer.rank} />）
         </div>
       )}
     </div>
@@ -136,9 +134,7 @@ function SwapPlayerCard({ player, isSelected, isSwapTarget, onClick }: SwapPlaye
       }`}
     >
       {player.name}
-      <span className="ml-1 text-xs text-gray-500">
-        {RANK_LABELS[player.rank as Rank] ?? player.rank}
-      </span>
+      <RankBadge rank={player.rank} className="ml-1" />
     </button>
   );
 }

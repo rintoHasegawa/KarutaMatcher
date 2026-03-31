@@ -20,17 +20,20 @@ describe('ParticipantSelector', () => {
     onDeselectAll: vi.fn(),
   };
 
-  test('全選手が表示される', () => {
+  test('全選手が未参加パネルに表示される', () => {
     render(<ParticipantSelector {...defaultProps} />);
     expect(screen.getByText('山田太郎')).toBeInTheDocument();
     expect(screen.getByText('鈴木花子')).toBeInTheDocument();
     expect(screen.getByText('佐藤一郎')).toBeInTheDocument();
+    expect(screen.getByText('未参加（3）')).toBeInTheDocument();
   });
 
-  test('選択人数が表示される', () => {
+  test('選択済み選手が参加パネルに表示される', () => {
     render(
       <ParticipantSelector {...defaultProps} selectedIds={new Set(['p1', 'p2'])} />,
     );
+    expect(screen.getByText('参加（2）')).toBeInTheDocument();
+    expect(screen.getByText('未参加（1）')).toBeInTheDocument();
     expect(screen.getByText('2 / 3 人選択中')).toBeInTheDocument();
   });
 
@@ -54,5 +57,25 @@ describe('ParticipantSelector', () => {
     await userEvent.type(input, '山田');
     expect(screen.getByText('山田太郎')).toBeInTheDocument();
     expect(screen.queryByText('鈴木花子')).not.toBeInTheDocument();
+  });
+
+  test('未参加の選手をクリックすると onToggle が呼ばれる', async () => {
+    const onToggle = vi.fn();
+    render(<ParticipantSelector {...defaultProps} onToggle={onToggle} />);
+    await userEvent.click(screen.getByText('山田太郎'));
+    expect(onToggle).toHaveBeenCalledWith('p1');
+  });
+
+  test('参加の選手をクリックすると onToggle が呼ばれる', async () => {
+    const onToggle = vi.fn();
+    render(
+      <ParticipantSelector
+        {...defaultProps}
+        selectedIds={new Set(['p1'])}
+        onToggle={onToggle}
+      />,
+    );
+    await userEvent.click(screen.getByText('山田太郎'));
+    expect(onToggle).toHaveBeenCalledWith('p1');
   });
 });

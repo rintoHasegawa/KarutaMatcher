@@ -10,3 +10,13 @@ export const RANK_LABELS: Record<Rank, string> = {
   E: 'E級',
   F: 'F級',
 };
+
+/** 級ごとの配色（bg / text）— Tailwind クラス */
+export const RANK_COLORS: Record<Rank, { bg: string; text: string }> = {
+  A: { bg: 'bg-red-100', text: 'text-red-700' },
+  B: { bg: 'bg-orange-100', text: 'text-orange-700' },
+  C: { bg: 'bg-yellow-100', text: 'text-yellow-700' },
+  D: { bg: 'bg-green-100', text: 'text-green-700' },
+  E: { bg: 'bg-cyan-100', text: 'text-cyan-700' },
+  F: { bg: 'bg-blue-100', text: 'text-blue-700' },
+};
