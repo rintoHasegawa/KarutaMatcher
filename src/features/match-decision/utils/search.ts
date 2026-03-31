@@ -114,7 +114,7 @@ export function searchBestMatches(
 }
 
 /** 2つのペアリングが（順序無視で）完全一致するか判定 */
-function isPairingEqual(
+export function isPairingEqual(
   a: { player1Id: string; player2Id: string }[],
   b: { player1Id: string; player2Id: string }[],
 ): boolean {
