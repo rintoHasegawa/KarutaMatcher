@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest';
 
 import { createMatch } from '@/test-utils/fixtures/match';
 
-import { generateAllPairings, searchBestMatches } from './search';
+import { generateAllPairings, searchBestMatches, isPairingEqual } from './search';
 import type { MatchPlayer, MatchRecord } from './types';
 
 describe('generateAllPairings', () => {
@@ -134,5 +134,68 @@ describe('searchBestMatches', () => {
     });
 
     expect(result.pairs).toHaveLength(6);
+  });
+
+  test('excludePairing で前回と同じ組み合わせを回避する', () => {
+    const result1 = searchBestMatches(players, []);
+    const prevPairing = result1.pairs.map((p) => ({
+      player1Id: p.player1.id,
+      player2Id: p.player2.id,
+    }));
+
+    const result2 = searchBestMatches(players, [], [], null, undefined, prevPairing);
+
+    // 4人3通りなので別の組み合わせが返る
+    const isSame = isPairingEqual(
+      result2.pairs.map((p) => ({ player1Id: p.player1.id, player2Id: p.player2.id })),
+      prevPairing,
+    );
+    expect(isSame).toBe(false);
+  });
+
+  test('excludePairing で全パターン除外不可の場合はフォールバック', () => {
+    // 2人の場合は1通りしかないので除外できない
+    const twoPlayers = players.slice(0, 2);
+    const prevPairing = [{ player1Id: 'p1', player2Id: 'p2' }];
+
+    const result = searchBestMatches(twoPlayers, [], [], null, undefined, prevPairing);
+    // フォールバックで結果が返る
+    expect(result.pairs).toHaveLength(1);
+  });
+});
+
+describe('isPairingEqual', () => {
+  test('同じペアリングは true', () => {
+    const a = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
+    const b = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
+    expect(isPairingEqual(a, b)).toBe(true);
+  });
+
+  test('ペア内の順序が逆でも true', () => {
+    const a = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const b = [{ player1Id: 'p2', player2Id: 'p1' }];
+    expect(isPairingEqual(a, b)).toBe(true);
+  });
+
+  test('ペアの並び順が異なっても true', () => {
+    const a = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
+    const b = [{ player1Id: 'p3', player2Id: 'p4' }, { player1Id: 'p1', player2Id: 'p2' }];
+    expect(isPairingEqual(a, b)).toBe(true);
+  });
+
+  test('異なるペアリングは false', () => {
+    const a = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
+    const b = [{ player1Id: 'p1', player2Id: 'p3' }, { player1Id: 'p2', player2Id: 'p4' }];
+    expect(isPairingEqual(a, b)).toBe(false);
+  });
+
+  test('長さが異なれば false', () => {
+    const a = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const b = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
+    expect(isPairingEqual(a, b)).toBe(false);
+  });
+
+  test('空配列同士は true', () => {
+    expect(isPairingEqual([], [])).toBe(true);
   });
 });

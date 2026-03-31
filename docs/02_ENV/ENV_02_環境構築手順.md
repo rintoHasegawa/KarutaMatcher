@@ -195,6 +195,37 @@ npm run dev
 supabase stop
 ```
 
+### シードデータの運用
+
+ローカル DB の初期データは `supabase/seed.sql` で管理する．`supabase db reset` を実行するとマイグレーション適用後にシードデータが投入される．
+
+#### DB をシードデータで初期化する
+
+```bash
+supabase db reset
+```
+
+- マイグレーション → シードの順に実行され，全データがリセットされる．
+- 別の Dev Container 環境でも同じコマンドで同一のデータを再現できる．
+
+#### ブラウザでの変更をシードデータに反映する
+
+ブラウザでデバッグ中にデータを変更した場合，以下の手順でシードデータに反映できる:
+
+1. 現在の DB データをダンプする:
+
+```bash
+docker exec supabase_db_KarutaMatcher pg_dump -U postgres --data-only --schema=public --inserts --no-owner --no-privileges postgres
+```
+
+2. 出力内容を確認し，`supabase/seed.sql` を更新する．
+
+#### シードデータ更新時の注意
+
+- `seed.sql` は固定 UUID を使用しており，テーブル間の参照が追いやすい構造になっている．
+- ダンプから丸ごと差し替えると UUID が自動生成値に変わり可読性が下がるため，**小さい変更は手動編集**，**大きく作り直した場合はダンプで差し替え** を推奨する．
+- 更新後はコミットして共有すること．
+
 ## 動作確認 (Verification)
 
 - 以下を確認できれば環境構築は完了:

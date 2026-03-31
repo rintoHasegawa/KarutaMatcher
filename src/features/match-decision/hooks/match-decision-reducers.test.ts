@@ -1,0 +1,295 @@
+import { describe, test, expect } from 'vitest';
+
+import { REFERENCE_PERIOD_TYPES } from '@/constants/match';
+
+import type { MatchPlayer, MatchPair } from '../utils/types';
+
+import type { MatchDecisionState } from './use-match-decision';
+import {
+  rebuildLockedIndices,
+  shiftLockedIndices,
+  createPair,
+  replacePairPlayer,
+  handleSelectSidebarPlayer,
+  handleSelectPairPlayer,
+  handleRemovePair,
+  handleToggleLock,
+  handleSetRestPlayer,
+  handleSwapPlayers,
+  handleReplaceWithUnmatched,
+} from './match-decision-reducers';
+
+// テスト用の選手データ
+const p1: MatchPlayer = { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '', is_active: true };
+const p2: MatchPlayer = { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '', is_active: true };
+const p3: MatchPlayer = { id: 'p3', name: '佐藤一郎', rank: 'C', grade_option_id: null, name_kana: '', is_active: true };
+const p4: MatchPlayer = { id: 'p4', name: '高橋美咲', rank: 'D', grade_option_id: null, name_kana: '', is_active: true };
+const p5: MatchPlayer = { id: 'p5', name: '田中健太', rank: 'E', grade_option_id: null, name_kana: '', is_active: true };
+
+const allPlayers = [p1, p2, p3, p4, p5];
+
+function makeState(overrides: Partial<MatchDecisionState> = {}): MatchDecisionState {
+  return {
+    allPlayers,
+    selectedIds: new Set(allPlayers.map((p) => p.id)),
+    decidedPairs: [],
+    lockedIndices: new Set<number>(),
+    selection: null,
+    restPlayer: null,
+    referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
+    searchTimeLimit: 3000,
+    saving: false,
+    error: null,
+    previousPairing: null,
+    ...overrides,
+  };
+}
+
+function makePair(player1: MatchPlayer, player2: MatchPlayer): MatchPair {
+  return createPair(player1, player2);
+}
+
+// ── ヘルパーのテスト ──
+
+describe('rebuildLockedIndices', () => {
+  test('0 件なら空', () => {
+    expect(rebuildLockedIndices(0)).toEqual(new Set());
+  });
+
+  test('3 件なら {0,1,2}', () => {
+    expect(rebuildLockedIndices(3)).toEqual(new Set([0, 1, 2]));
+  });
+});
+
+describe('shiftLockedIndices', () => {
+  test('削除位置より前はそのまま、後ろは -1', () => {
+    const result = shiftLockedIndices(new Set([0, 2, 4]), 1);
+    expect(result).toEqual(new Set([0, 1, 3]));
+  });
+
+  test('削除位置自体は除外される', () => {
+    const result = shiftLockedIndices(new Set([0, 1, 2]), 1);
+    expect(result).toEqual(new Set([0, 1]));
+  });
+});
+
+describe('createPair', () => {
+  test('ペアが作成され級差が計算される', () => {
+    const pair = createPair(p1, p3); // A vs C → 級差 2
+    expect(pair.player1.id).toBe('p1');
+    expect(pair.player2.id).toBe('p3');
+    expect(pair.rankDiff).toBe(2);
+    expect(pair.note).toBe('');
+  });
+});
+
+describe('replacePairPlayer', () => {
+  test('指定位置の選手が差し替わり級差が再計算される', () => {
+    const pairs = [makePair(p1, p2)]; // A vs B → 級差 1
+    const result = replacePairPlayer(pairs, 0, 'player2', p4); // A vs D → 級差 3
+    expect(result[0].player2.id).toBe('p4');
+    expect(result[0].rankDiff).toBe(3);
+    expect(result[0].note).toBe('');
+  });
+
+  test('元の配列は変更されない', () => {
+    const pairs = [makePair(p1, p2)];
+    replacePairPlayer(pairs, 0, 'player1', p3);
+    expect(pairs[0].player1.id).toBe('p1');
+  });
+});
+
+// ── 選択系のテスト ──
+
+describe('handleSelectSidebarPlayer', () => {
+  test('選択なし → 1人目選択', () => {
+    const state = makeState();
+    const result = handleSelectSidebarPlayer(state, 'p1');
+    expect(result.selection).toEqual({ source: 'sidebar', playerId: 'p1' });
+  });
+
+  test('同じ選手を再クリック → 選択解除', () => {
+    const state = makeState({ selection: { source: 'sidebar', playerId: 'p1' } });
+    const result = handleSelectSidebarPlayer(state, 'p1');
+    expect(result.selection).toBeNull();
+  });
+
+  test('サイドバー同士 → ペア作成', () => {
+    const state = makeState({ selection: { source: 'sidebar', playerId: 'p1' } });
+    const result = handleSelectSidebarPlayer(state, 'p2');
+    expect(result.decidedPairs).toHaveLength(1);
+    expect(result.decidedPairs![0].player1.id).toBe('p1');
+    expect(result.decidedPairs![0].player2.id).toBe('p2');
+    expect(result.selection).toBeNull();
+  });
+
+  test('ペア選択後にサイドバー → 差し替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    const result = handleSelectSidebarPlayer(state, 'p3');
+    expect(result.decidedPairs![0].player1.id).toBe('p3');
+    expect(result.selection).toBeNull();
+  });
+});
+
+describe('handleSelectPairPlayer', () => {
+  test('選択なし → 1人目選択', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs });
+    const result = handleSelectPairPlayer(state, 0, 'player1', 'p1');
+    expect(result.selection).toEqual({ source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' });
+  });
+
+  test('同じ選手を再クリック → 選択解除', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    const result = handleSelectPairPlayer(state, 0, 'player1', 'p1');
+    expect(result.selection).toBeNull();
+  });
+
+  test('サイドバー選択後にペア → 差し替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'sidebar', playerId: 'p3' },
+    });
+    const result = handleSelectPairPlayer(state, 0, 'player1', 'p1');
+    expect(result.decidedPairs![0].player1.id).toBe('p3');
+    expect(result.selection).toBeNull();
+  });
+
+  test('同一ペア内の入れ替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    const result = handleSelectPairPlayer(state, 0, 'player2', 'p2');
+    expect(result.decidedPairs![0].player1.id).toBe('p2');
+    expect(result.decidedPairs![0].player2.id).toBe('p1');
+  });
+
+  test('異なるペア間の入れ替え', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    const result = handleSelectPairPlayer(state, 1, 'player1', 'p3');
+    expect(result.decidedPairs![0].player1.id).toBe('p3');
+    expect(result.decidedPairs![1].player1.id).toBe('p1');
+  });
+});
+
+// ── ペア管理系のテスト ──
+
+describe('handleRemovePair', () => {
+  test('ペアが削除される', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({ decidedPairs: pairs, lockedIndices: new Set([1]) });
+    const result = handleRemovePair(state, 0);
+    expect(result.decidedPairs).toHaveLength(1);
+    expect(result.decidedPairs![0].player1.id).toBe('p3');
+    expect(result.lockedIndices).toEqual(new Set([0]));
+  });
+});
+
+describe('handleToggleLock', () => {
+  test('未固定 → 固定', () => {
+    const state = makeState({ lockedIndices: new Set() });
+    const result = handleToggleLock(state, 0);
+    expect(result.lockedIndices!.has(0)).toBe(true);
+  });
+
+  test('固定 → 解除', () => {
+    const state = makeState({ lockedIndices: new Set([0]) });
+    const result = handleToggleLock(state, 0);
+    expect(result.lockedIndices!.has(0)).toBe(false);
+  });
+});
+
+describe('handleSetRestPlayer', () => {
+  test('休み選手を設定', () => {
+    const state = makeState();
+    const result = handleSetRestPlayer(state, p5);
+    expect(result.restPlayer!.id).toBe('p5');
+  });
+
+  test('休み選手がペアに含まれていたらペアを除去', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({ decidedPairs: pairs, lockedIndices: new Set([0, 1]) });
+    const result = handleSetRestPlayer(state, p3);
+    expect(result.decidedPairs).toHaveLength(1);
+    expect(result.decidedPairs![0].player1.id).toBe('p1');
+    expect(result.lockedIndices).toEqual(new Set([0]));
+  });
+
+  test('null で休み選手を解除', () => {
+    const state = makeState({ restPlayer: p5 });
+    const result = handleSetRestPlayer(state, null);
+    expect(result.restPlayer).toBeNull();
+  });
+});
+
+// ── ドラッグ系のテスト ──
+
+describe('handleSwapPlayers', () => {
+  test('同一ペア内の入れ替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs });
+    const result = handleSwapPlayers(state, 0, 'player1', 'p2');
+    expect(result!.decidedPairs![0].player1.id).toBe('p2');
+    expect(result!.decidedPairs![0].player2.id).toBe('p1');
+  });
+
+  test('異なるペア間の入れ替え', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({ decidedPairs: pairs });
+    const result = handleSwapPlayers(state, 0, 'player1', 'p3');
+    expect(result!.decidedPairs![0].player1.id).toBe('p3');
+    expect(result!.decidedPairs![1].player1.id).toBe('p1');
+  });
+
+  test('無効なインデックスは null', () => {
+    const state = makeState();
+    expect(handleSwapPlayers(state, 99, 'player1', 'p1')).toBeNull();
+  });
+
+  test('存在しない選手 ID は null', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs });
+    expect(handleSwapPlayers(state, 0, 'player1', 'unknown')).toBeNull();
+  });
+});
+
+describe('handleReplaceWithUnmatched', () => {
+  test('サイドバー選手でペアの選手を差し替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs });
+    const result = handleReplaceWithUnmatched(state, 0, 'player1', 'p3');
+    expect(result!.decidedPairs![0].player1.id).toBe('p3');
+  });
+
+  test('既にペアにいる選手での差し替えは null', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({ decidedPairs: pairs });
+    expect(handleReplaceWithUnmatched(state, 0, 'player1', 'p3')).toBeNull();
+  });
+
+  test('無効なインデックスは null', () => {
+    const state = makeState();
+    expect(handleReplaceWithUnmatched(state, 99, 'player1', 'p1')).toBeNull();
+  });
+
+  test('存在しない選手 ID は null', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs });
+    expect(handleReplaceWithUnmatched(state, 0, 'player1', 'unknown')).toBeNull();
+  });
+});
