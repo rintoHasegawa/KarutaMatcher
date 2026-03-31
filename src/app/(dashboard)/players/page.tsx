@@ -13,7 +13,7 @@ import { useSortSettings } from '@/features/grade-management/hooks/use-sort-sett
 
 export default function PlayersPage() {
   const router = useRouter();
-  const { players, loading, error, search, setSearch, sortField, setSortField, refetch } = usePlayers();
+  const { players, loading, error, search, setSearch, sortField, setSortField, activeFilter, setActiveFilter, refetch } = usePlayers();
   const { sortOrder } = useSortSettings();
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -47,8 +47,10 @@ export default function PlayersPage() {
           search={search}
           sortField={sortField}
           sortOrder={sortOrder}
+          activeFilter={activeFilter}
           onSearchChange={setSearch}
           onSortFieldChange={setSortField}
+          onActiveFilterChange={setActiveFilter}
         />
       </div>
 
@@ -59,6 +61,7 @@ export default function PlayersPage() {
       ) : (
         <PlayerTable
           players={players}
+          activeFilter={activeFilter}
           onEdit={(id) => router.push(`/players/${id}/edit`)}
           onDelete={setDeleteTarget}
         />

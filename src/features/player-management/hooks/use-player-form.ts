@@ -11,6 +11,7 @@ export type PlayerFormData = {
   rank: Rank;
   gradeOptionId: string;
   isGuest: boolean;
+  isActive: boolean;
   guestOrgName: string;
 };
 
@@ -22,6 +23,7 @@ const INITIAL_FORM_DATA: PlayerFormData = {
   rank: 'C',
   gradeOptionId: '',
   isGuest: false,
+  isActive: true,
   guestOrgName: '',
 };
 

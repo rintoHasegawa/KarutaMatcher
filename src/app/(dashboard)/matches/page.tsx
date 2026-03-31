@@ -31,7 +31,7 @@ export default function MatchesPage() {
     setSaved(false);
     try {
       const [playersRes, historyRes] = await Promise.all([
-        fetch('/api/players?sort_field=name&sort_order=asc'),
+        fetch('/api/players?sort_field=name&sort_order=asc&active=active'),
         fetch('/api/matches'),
       ]);
 

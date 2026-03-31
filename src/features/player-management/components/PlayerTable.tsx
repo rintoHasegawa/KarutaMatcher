@@ -1,17 +1,19 @@
 'use client';
 
 import { RankBadge } from '@/components/ui/RankBadge';
+import type { ActiveFilter } from '@/constants/player';
 
 import type { PlayerWithGrade } from '../hooks/use-players';
 
 type PlayerTableProps = {
   players: PlayerWithGrade[];
+  activeFilter?: ActiveFilter;
   onEdit: (id: string) => void;
   onDelete: (player: PlayerWithGrade) => void;
 };
 
 /** 選手一覧テーブル（名前・区分・級・種別を表示し、編集・削除操作を提供する） */
-export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
+export function PlayerTable({ players, activeFilter, onEdit, onDelete }: PlayerTableProps) {
   if (players.length === 0) {
     return <p className="py-8 text-center text-gray-500">選手が登録されていません</p>;
   }
@@ -30,7 +32,7 @@ export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
         </thead>
         <tbody>
           {players.map((player) => (
-            <tr key={player.id} className="border-b hover:bg-gray-50">
+            <tr key={player.id} className={`border-b hover:bg-gray-50 ${activeFilter === 'all' && !player.is_active ? 'opacity-50' : ''}`}>
               <td className="px-4 py-3">{player.name}</td>
               <td className="px-4 py-3 text-gray-600">{player.grade_options?.label ?? '未設定'}</td>
               <td className="px-4 py-3">

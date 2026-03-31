@@ -11,7 +11,7 @@ describe('PlayerSearchBar', () => {
         search=""
         sortField="name"
         onSearchChange={vi.fn()}
-        onSortFieldChange={vi.fn()}
+        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
       />,
     );
 
@@ -28,7 +28,7 @@ describe('PlayerSearchBar', () => {
         search=""
         sortField="name"
         onSearchChange={onSearchChange}
-        onSortFieldChange={vi.fn()}
+        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
       />,
     );
 
@@ -45,7 +45,7 @@ describe('PlayerSearchBar', () => {
         search=""
         sortField="name"
         onSearchChange={vi.fn()}
-        onSortFieldChange={onSortFieldChange}
+        onSortFieldChange={onSortFieldChange} activeFilter="active" onActiveFilterChange={vi.fn()}
       />,
     );
 
@@ -59,7 +59,7 @@ describe('PlayerSearchBar', () => {
         search=""
         sortField="name"
         onSearchChange={vi.fn()}
-        onSortFieldChange={vi.fn()}
+        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
       />,
     );
 

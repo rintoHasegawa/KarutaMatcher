@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { ActiveFilter } from '@/constants/player';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import type { Database } from '@/types/database';
@@ -19,6 +20,7 @@ export function usePlayers() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<SortField>(DEFAULT_SORT_ORDER[0]);
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
   const isMounted = useRef(false);
 
   const fetchPlayers = useCallback(async () => {
@@ -29,6 +31,7 @@ export function usePlayers() {
     if (search) params.set('search', search);
     params.set('sort_field', sortField);
     params.set('sort_order', 'asc');
+    params.set('active', activeFilter);
 
     const res = await fetch(`/api/players?${params.toString()}`);
 
@@ -42,7 +45,7 @@ export function usePlayers() {
     const data = await res.json();
     setPlayers(data);
     setLoading(false);
-  }, [search, sortField]);
+  }, [search, sortField, activeFilter]);
 
   useEffect(() => {
     if (!isMounted.current) {
@@ -58,6 +61,7 @@ export function usePlayers() {
       if (search) params.set('search', search);
       params.set('sort_field', sortField);
       params.set('sort_order', 'asc');
+      params.set('active', activeFilter);
 
       const res = await fetch(`/api/players?${params.toString()}`);
       if (cancelled) return;
@@ -79,7 +83,7 @@ export function usePlayers() {
     return () => {
       cancelled = true;
     };
-  }, [search, sortField]);
+  }, [search, sortField, activeFilter]);
 
   return {
     players,
@@ -89,6 +93,8 @@ export function usePlayers() {
     setSearch,
     sortField,
     setSortField,
+    activeFilter,
+    setActiveFilter,
     refetch: fetchPlayers,
   };
 }

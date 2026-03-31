@@ -15,12 +15,19 @@ export async function GET(request: NextRequest) {
   const search = searchParams.get('search') ?? '';
   const sortField = searchParams.get('sort_field') ?? 'name';
   const sortOrder = searchParams.get('sort_order') ?? 'asc';
+  const activeFilter = searchParams.get('active') ?? 'active';
 
   let query = supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
     .eq('org_id', ORG_ID)
     .is('deleted_at', null);
+
+  if (activeFilter === 'active') {
+    query = query.eq('is_active', true);
+  } else if (activeFilter === 'inactive') {
+    query = query.eq('is_active', false);
+  }
 
   if (search) {
     query = query.or(`name.ilike.%${search}%,name_kana.ilike.%${search}%`);

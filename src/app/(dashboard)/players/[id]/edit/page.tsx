@@ -33,6 +33,7 @@ export default function EditPlayerPage() {
         rank: player.rank as Rank,
         gradeOptionId: player.grade_option_id ?? '',
         isGuest: player.is_guest,
+        isActive: player.is_active ?? true,
         guestOrgName: player.guest_org_name ?? '',
       });
       setLoading(false);
@@ -54,6 +55,7 @@ export default function EditPlayerPage() {
         rank: formData.rank,
         gradeOptionId: formData.gradeOptionId || null,
         isGuest: formData.isGuest,
+        isActive: formData.isActive,
         guestOrgName: formData.guestOrgName,
       }),
     });

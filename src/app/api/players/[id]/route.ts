@@ -31,7 +31,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { name, nameKana, rank, gradeOptionId, isGuest, guestOrgName } = body;
+  const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
 
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -58,6 +58,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   if (nameKana !== undefined) updateData.name_kana = nameKana.trim();
   if (rank !== undefined) updateData.rank = rank;
   if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId;
+  if (isActive !== undefined) updateData.is_active = isActive;
   if (isGuest !== undefined) {
     updateData.is_guest = isGuest;
     updateData.guest_org_name = isGuest ? guestOrgName?.trim() || null : null;

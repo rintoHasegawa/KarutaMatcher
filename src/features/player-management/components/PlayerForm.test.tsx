@@ -12,6 +12,7 @@ const defaultFormData: PlayerFormData = {
   rank: 'C',
   gradeOptionId: '',
   isGuest: false,
+  isActive: true,
   guestOrgName: '',
 };
 

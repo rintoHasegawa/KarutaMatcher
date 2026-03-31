@@ -134,6 +134,22 @@ export function PlayerForm({
         />
       )}
 
+      <div className="flex items-center gap-2">
+        <input
+          id="isActive"
+          type="checkbox"
+          checked={formData.isActive}
+          onChange={(e) => onFieldChange('isActive', e.target.checked)}
+          className="h-4 w-4 rounded border-gray-300"
+        />
+        <label htmlFor="isActive" className="text-sm font-medium text-gray-700">
+          アクティブ
+        </label>
+        {!formData.isActive && (
+          <span className="text-xs text-gray-500">（対戦決定の参加者選択に表示されません）</span>
+        )}
+      </div>
+
       <div className="flex justify-end gap-2 pt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>
           キャンセル

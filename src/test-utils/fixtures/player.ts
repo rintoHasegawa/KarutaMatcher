@@ -11,6 +11,7 @@ export function createPlayer(overrides?: Partial<Player>): Player {
     grade_option_id: null,
     rank: 'C',
     is_guest: false,
+    is_active: true,
     guest_org_name: null,
     deleted_at: null,
     ...overrides,

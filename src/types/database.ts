@@ -98,6 +98,7 @@ export type Database = {
           grade_option_id: string | null;
           rank: string;
           is_guest: boolean;
+          is_active: boolean;
           guest_org_name: string | null;
           deleted_at: string | null;
         };
@@ -109,6 +110,7 @@ export type Database = {
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;
+          is_active?: boolean;
           guest_org_name?: string | null;
           deleted_at?: string | null;
         };
@@ -120,6 +122,7 @@ export type Database = {
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;
+          is_active?: boolean;
           guest_org_name?: string | null;
           deleted_at?: string | null;
         };
