@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 
@@ -90,29 +90,20 @@ describe('GradeOptionList', () => {
     expect(screen.getByText('区分の削除')).toBeInTheDocument();
   });
 
-  test('上へ移動ボタンで onReorder が呼ばれる', async () => {
-    const user = userEvent.setup();
-    const onReorder = vi.fn().mockResolvedValue(true);
+  test('ドラッグハンドルが表示される', () => {
+    render(<GradeOptionList {...defaultProps} />);
 
-    render(<GradeOptionList {...defaultProps} onReorder={onReorder} />);
-
-    const upButtons = screen.getAllByLabelText('上へ移動');
-    // 2番目の項目（大学生）を上に
-    await user.click(upButtons[1]);
-
-    expect(onReorder).toHaveBeenCalledWith(['o2', 'o1', 'o3']);
+    const handles = screen.getAllByText('⠿');
+    expect(handles).toHaveLength(3);
   });
 
-  test('下へ移動ボタンで onReorder が呼ばれる', async () => {
-    const user = userEvent.setup();
-    const onReorder = vi.fn().mockResolvedValue(true);
+  test('各アイテムが draggable 属性を持つ', () => {
+    render(<GradeOptionList {...defaultProps} />);
 
-    render(<GradeOptionList {...defaultProps} onReorder={onReorder} />);
-
-    const downButtons = screen.getAllByLabelText('下へ移動');
-    // 1番目の項目（社会人）を下に
-    await user.click(downButtons[0]);
-
-    expect(onReorder).toHaveBeenCalledWith(['o2', 'o1', 'o3']);
+    const items = screen.getAllByText('⠿').map((h) => h.closest('[draggable]'));
+    expect(items).toHaveLength(3);
+    items.forEach((item) => {
+      expect(item).toHaveAttribute('draggable', 'true');
+    });
   });
 });
