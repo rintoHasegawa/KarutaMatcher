@@ -5,7 +5,10 @@ type PlayerRow = Database['public']['Tables']['players']['Row'];
 type MatchRow = Database['public']['Tables']['matches']['Row'];
 
 /** 対戦決定で使用する選手情報 */
-export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'rank'>;
+export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'name_kana' | 'rank' | 'grade_option_id'> & {
+  gradeLabel?: string;
+  gradeSortOrder?: number;
+};
 
 /** 対戦履歴レコード */
 export type MatchRecord = Pick<

@@ -29,9 +29,11 @@ export default function EditPlayerPage() {
       const player = await res.json();
       setFormData({
         name: player.name,
+        nameKana: player.name_kana ?? '',
         rank: player.rank as Rank,
         gradeOptionId: player.grade_option_id ?? '',
         isGuest: player.is_guest,
+        isActive: player.is_active ?? true,
         guestOrgName: player.guest_org_name ?? '',
       });
       setLoading(false);
@@ -49,9 +51,11 @@ export default function EditPlayerPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: formData.name,
+        nameKana: formData.nameKana,
         rank: formData.rank,
         gradeOptionId: formData.gradeOptionId || null,
         isGuest: formData.isGuest,
+        isActive: formData.isActive,
         guestOrgName: formData.guestOrgName,
       }),
     });

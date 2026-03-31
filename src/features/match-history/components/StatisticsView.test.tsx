@@ -11,6 +11,7 @@ function createPlayerStat(overrides?: Partial<PlayerStatistics>): PlayerStatisti
   return {
     playerId: 'p1',
     playerName: '山田太郎',
+    playerNameKana: 'ヤマダタロウ',
     rank: 'A',
     matchesPlayed: 10,
     wins: 7,

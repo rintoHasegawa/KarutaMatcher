@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { href: '/history', label: '対戦履歴' },
   { href: '/statistics', label: '統計' },
   { href: '/players', label: '選手管理' },
+  { href: '/settings', label: '設定' },
 ] as const;
 
 /** アプリ共通ヘッダー（ナビゲーション付き） */

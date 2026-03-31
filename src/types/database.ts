@@ -10,16 +10,19 @@ export type Database = {
           id: string;
           name: string;
           grade_template_id: string | null;
+          sort_order: string[];
         };
         Insert: {
           id?: string;
           name: string;
           grade_template_id?: string | null;
+          sort_order?: string[];
         };
         Update: {
           id?: string;
           name?: string;
           grade_template_id?: string | null;
+          sort_order?: string[];
         };
         Relationships: [
           {
@@ -91,9 +94,11 @@ export type Database = {
           id: string;
           org_id: string;
           name: string;
+          name_kana: string;
           grade_option_id: string | null;
           rank: string;
           is_guest: boolean;
+          is_active: boolean;
           guest_org_name: string | null;
           deleted_at: string | null;
         };
@@ -101,9 +106,11 @@ export type Database = {
           id?: string;
           org_id: string;
           name: string;
+          name_kana?: string;
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;
+          is_active?: boolean;
           guest_org_name?: string | null;
           deleted_at?: string | null;
         };
@@ -111,9 +118,11 @@ export type Database = {
           id?: string;
           org_id?: string;
           name?: string;
+          name_kana?: string;
           grade_option_id?: string | null;
           rank?: string;
           is_guest?: boolean;
+          is_active?: boolean;
           guest_org_name?: string | null;
           deleted_at?: string | null;
         };

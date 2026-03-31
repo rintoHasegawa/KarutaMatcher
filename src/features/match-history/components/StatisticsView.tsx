@@ -1,14 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
+import { RANK_VALUES } from '@/constants/match';
+import type { SortField } from '@/constants/sort';
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
 type StatisticsViewProps = {
   statistics: PlayerStatistics[];
   filter: StatisticsFilter;
+  sortOrder?: SortField[];
   onFilterChange: (filter: StatisticsFilter) => void;
 };
 
@@ -23,9 +27,33 @@ function formatDate(date: Date): string {
   return date.toISOString().split('T')[0];
 }
 
+/** 統計をソートする */
+function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): PlayerStatistics[] {
+  return [...statistics].sort((a, b) => {
+    switch (sortField) {
+      case 'rank':
+        return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+      case 'grade':
+        return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
+      default:
+        return a.playerNameKana.localeCompare(b.playerNameKana);
+    }
+  });
+}
+
 /** 統計表示メインコンポーネント */
-export function StatisticsView({ statistics, filter, onFilterChange }: StatisticsViewProps) {
+export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  useEffect(() => {
+    if (sortOrder?.[0]) setSortField(sortOrder[0]);
+  }, [sortOrder]);
+
+  const sortedStatistics = useMemo(
+    () => sortStatistics(statistics, sortField),
+    [statistics, sortField],
+  );
 
   const handlePreset = (days: number) => {
     const dateTo = formatDate(new Date());
@@ -73,8 +101,16 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
         </div>
       </div>
 
+      {/* 並べ替え */}
+      <div className="mb-4 flex items-center gap-2">
+        <span className="text-sm text-gray-600">並べ替え:</span>
+        <div className="w-36">
+          <SortFieldSelect value={sortField} onChange={setSortField} order={sortOrder} />
+        </div>
+      </div>
+
       {/* 統計テーブル */}
-      {statistics.length === 0 ? (
+      {sortedStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
       ) : (
         <div className="overflow-x-auto">
@@ -83,6 +119,7 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
               <tr className="border-b bg-gray-50 text-left text-gray-600">
                 <th className="px-3 py-2">選手名</th>
                 <th className="px-3 py-2">級</th>
+                <th className="px-3 py-2">区分</th>
                 <th className="px-3 py-2 text-right">対戦数</th>
                 <th className="px-3 py-2 text-right">勝</th>
                 <th className="px-3 py-2 text-right">負</th>
@@ -92,7 +129,7 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
               </tr>
             </thead>
             <tbody>
-              {statistics.map((stat) => (
+              {sortedStatistics.map((stat) => (
                 <PlayerStatRow
                   key={stat.playerId}
                   stat={stat}
@@ -123,6 +160,7 @@ function PlayerStatRow({
       <tr className="border-b hover:bg-gray-50">
         <td className="px-3 py-2 font-medium">{stat.playerName}</td>
         <td className="px-3 py-2">{stat.rank}</td>
+        <td className="px-3 py-2 text-gray-600">{stat.gradeLabel ?? '-'}</td>
         <td className="px-3 py-2 text-right">{stat.matchesPlayed}</td>
         <td className="px-3 py-2 text-right">{stat.wins}</td>
         <td className="px-3 py-2 text-right">{stat.losses}</td>
@@ -142,7 +180,7 @@ function PlayerStatRow({
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={8} className="bg-gray-50 px-4 py-3">
+          <td colSpan={9} className="bg-gray-50 px-4 py-3">
             <PlayerDetail stat={stat} />
           </td>
         </tr>

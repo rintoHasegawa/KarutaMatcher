@@ -1,17 +1,20 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { RANK_VALUES } from '@/constants/match';
-import { PARTICIPANT_SORT_OPTIONS } from '@/constants/match';
+import { SORT_FIELDS } from '@/constants/sort';
+import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
+import { toKatakana } from '@/utils/kana';
 
 import type { MatchPlayer } from '../utils/types';
 
 type ParticipantSelectorProps = {
   players: MatchPlayer[];
   selectedIds: Set<string>;
+  sortOrder?: SortField[];
   onToggle: (id: string) => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
@@ -21,20 +24,27 @@ type ParticipantSelectorProps = {
 export function ParticipantSelector({
   players,
   selectedIds,
+  sortOrder,
   onToggle,
   onSelectAll,
   onDeselectAll,
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
-  const [sort, setSort] = useState('name_asc');
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  useEffect(() => {
+    if (sortOrder?.[0]) setSortField(sortOrder[0]);
+  }, [sortOrder]);
 
   const sortPlayers = (list: MatchPlayer[]) => {
     return [...list].sort((a, b) => {
-      switch (sort) {
-        case 'rank_asc':
+      switch (sortField) {
+        case 'rank':
           return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+        case 'grade':
+          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
         default:
-          return a.name.localeCompare(b.name);
+          return a.name_kana.localeCompare(b.name_kana);
       }
     });
   };
@@ -55,12 +65,12 @@ export function ParticipantSelector({
     let filteredSelected = selected;
 
     if (search) {
-      const term = search.toLowerCase();
+      const term = toKatakana(search).toLowerCase();
       filteredUnselected = filteredUnselected.filter((p) =>
-        p.name.toLowerCase().includes(term),
+        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
       );
       filteredSelected = filteredSelected.filter((p) =>
-        p.name.toLowerCase().includes(term),
+        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
       );
     }
 
@@ -68,7 +78,7 @@ export function ParticipantSelector({
       unselectedPlayers: sortPlayers(filteredUnselected),
       selectedPlayers: sortPlayers(filteredSelected),
     };
-  }, [players, selectedIds, search, sort]);
+  }, [players, selectedIds, search, sortField]);
 
   return (
     <div className="space-y-3">
@@ -81,15 +91,18 @@ export function ParticipantSelector({
           className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
+          value={sortField}
+          onChange={(e) => setSortField(e.target.value as SortField)}
           className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
         >
-          {PARTICIPANT_SORT_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
+          {(sortOrder ?? SORT_FIELDS.map((f) => f.value)).map((field) => {
+            const opt = SORT_FIELDS.find((f) => f.value === field);
+            return (
+              <option key={field} value={field}>
+                {opt?.label ?? field}
+              </option>
+            );
+          })}
         </select>
       </div>
 
@@ -127,7 +140,8 @@ export function ParticipantSelector({
                     onClick={() => onToggle(player.id)}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-gray-700 transition-colors hover:bg-blue-50"
                   >
-                    <span className="font-medium">{player.name}</span>
+                    <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    <span className="w-[5.5em] text-xs text-gray-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-blue-400">+</span>
                   </button>
@@ -158,7 +172,8 @@ export function ParticipantSelector({
                     onClick={() => onToggle(player.id)}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-blue-800 transition-colors hover:bg-blue-100"
                   >
-                    <span className="font-medium">{player.name}</span>
+                    <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    <span className="w-[5.5em] text-xs text-blue-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-red-400">-</span>
                   </button>

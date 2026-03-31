@@ -5,6 +5,9 @@ node_modules/
 .next/
 out/
 
+# TypeScript
+tsconfig.tsbuildinfo
+
 # Environment variables
 .env
 .env.local

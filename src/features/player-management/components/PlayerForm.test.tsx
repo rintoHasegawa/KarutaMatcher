@@ -8,9 +8,11 @@ import { PlayerForm } from './PlayerForm';
 
 const defaultFormData: PlayerFormData = {
   name: '',
+  nameKana: '',
   rank: 'C',
   gradeOptionId: '',
   isGuest: false,
+  isActive: true,
   guestOrgName: '',
 };
 

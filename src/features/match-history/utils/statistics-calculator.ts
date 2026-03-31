@@ -3,9 +3,13 @@ import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './t
 /**
  * 対戦データと選手データから選手ごとの統計を計算する
  */
+type PlayerWithGradeOrder = Player & {
+  grade_options?: { label: string; sort_order: number } | null;
+};
+
 export function calculateStatistics(
   matches: Match[],
-  players: Player[],
+  players: PlayerWithGradeOrder[],
 ): PlayerStatistics[] {
   const playerMap = new Map(players.map((p) => [p.id, p]));
 
@@ -25,6 +29,7 @@ export function calculateStatistics(
   for (const playerId of participantIds) {
     const player = playerMap.get(playerId);
     const playerName = player ? player.name : '不明';
+    const playerNameKana = player ? player.name_kana : '';
     const rank = player ? player.rank : '-';
 
     // この選手が参加した全対戦
@@ -50,7 +55,10 @@ export function calculateStatistics(
     stats.push({
       playerId,
       playerName,
+      playerNameKana,
       rank,
+      gradeLabel: player?.grade_options?.label,
+      gradeSortOrder: player?.grade_options?.sort_order,
       matchesPlayed: playerMatches.length,
       wins,
       losses,

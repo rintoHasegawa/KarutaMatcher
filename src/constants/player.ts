@@ -1,6 +1,17 @@
-export const PLAYER_SORT_OPTIONS = [
-  { value: 'name_asc', label: '名前順' },
-  { value: 'rank_asc', label: '級順' },
+/** 選手名の最大文字数 */
+export const PLAYER_NAME_MAX_LENGTH = 8;
+
+/** 選手名（カナ）の最大文字数 */
+export const PLAYER_NAME_KANA_MAX_LENGTH = 20;
+
+/** 所属かるた会名の最大文字数 */
+export const GUEST_ORG_NAME_MAX_LENGTH = 6;
+
+/** アクティブ状態フィルタの選択肢 */
+export const ACTIVE_FILTER_OPTIONS = [
+  { value: 'active', label: 'アクティブ' },
+  { value: 'inactive', label: '非アクティブ' },
+  { value: 'all', label: 'すべて' },
 ] as const;
 
-export type PlayerSortOption = (typeof PLAYER_SORT_OPTIONS)[number]['value'];
+export type ActiveFilter = (typeof ACTIVE_FILTER_OPTIONS)[number]['value'];

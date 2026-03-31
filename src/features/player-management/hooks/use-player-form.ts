@@ -7,9 +7,11 @@ import { RANKS } from '@/constants/rank';
 
 export type PlayerFormData = {
   name: string;
+  nameKana: string;
   rank: Rank;
   gradeOptionId: string;
   isGuest: boolean;
+  isActive: boolean;
   guestOrgName: string;
 };
 
@@ -17,9 +19,11 @@ export type PlayerFormErrors = Partial<Record<keyof PlayerFormData, string>>;
 
 const INITIAL_FORM_DATA: PlayerFormData = {
   name: '',
+  nameKana: '',
   rank: 'C',
   gradeOptionId: '',
   isGuest: false,
+  isActive: true,
   guestOrgName: '',
 };
 
@@ -42,6 +46,10 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
 
     if (!formData.name.trim()) {
       newErrors.name = '名前を入力してください';
+    }
+
+    if (!formData.nameKana.trim()) {
+      newErrors.nameKana = 'ナマエ（カナ）を入力してください';
     }
 
     if (!RANKS.includes(formData.rank)) {

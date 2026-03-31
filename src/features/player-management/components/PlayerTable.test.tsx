@@ -57,7 +57,7 @@ describe('PlayerTable', () => {
 
     render(<PlayerTable players={players} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
-    expect(screen.getByText('ゲスト（東京かるた会）')).toBeInTheDocument();
+    expect(screen.getByText('東京かるた会')).toBeInTheDocument();
   });
 
   test('編集ボタンをクリックすると onEdit が呼ばれる', async () => {
