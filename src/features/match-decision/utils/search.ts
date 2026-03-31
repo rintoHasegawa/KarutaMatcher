@@ -57,6 +57,7 @@ export function searchBestMatches(
     timeLimitMs: DEFAULT_SEARCH_TIME_LIMIT_MS,
     weights: { ...DEFAULT_WEIGHTS },
   },
+  excludePairing?: { player1Id: string; player2Id: string }[],
 ): MatchProposal {
   // 固定ペアの選手を除外して自動ペアリング対象を特定
   const fixedPlayerIds = new Set(
@@ -90,6 +91,10 @@ export function searchBestMatches(
     if (Date.now() - startTime > settings.timeLimitMs) break;
 
     const fullPairing = [...fixedPairsList, ...pairing];
+
+    // 前回と完全一致する組み合わせを除外
+    if (excludePairing && isPairingEqual(fullPairing, excludePairing)) continue;
+
     const score = calculateTotalScore(fullPairing, participants, history, settings);
 
     if (score < bestScore) {
@@ -106,4 +111,16 @@ export function searchBestMatches(
 
   const pairs = buildMatchPairs(bestPairing, participants, history);
   return { pairs, score: bestScore, restPlayer };
+}
+
+/** 2つのペアリングが（順序無視で）完全一致するか判定 */
+function isPairingEqual(
+  a: { player1Id: string; player2Id: string }[],
+  b: { player1Id: string; player2Id: string }[],
+): boolean {
+  if (a.length !== b.length) return false;
+  const normalize = (p: { player1Id: string; player2Id: string }) =>
+    [p.player1Id, p.player2Id].sort().join(':');
+  const setA = new Set(a.map(normalize));
+  return b.every((p) => setA.has(normalize(p)));
 }

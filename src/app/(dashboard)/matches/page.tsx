@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 
-import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
-import { MatchDecisionBoard } from '@/features/match-decision/components/MatchDecisionBoard';
+import { Button } from '@/components/ui/Button';
+import type { MatchPlayer } from '@/features/match-decision/utils/types';
+import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 type PlayerWithGrade = {
@@ -21,31 +23,35 @@ type PlayerWithGrade = {
 };
 
 export default function MatchesPage() {
+  const router = useRouter();
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
-  const [history, setHistory] = useState<MatchRecord[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
+    if (typeof window === 'undefined') return new Set<string>();
+    const stored = sessionStorage.getItem('selectedParticipantIds');
+    if (!stored) return new Set<string>();
+    return new Set<string>(JSON.parse(stored));
+  });
   const [loading, setLoading] = useState(true);
-  const [saved, setSaved] = useState(false);
   const { sortOrder } = useSortSettings();
 
-  const fetchData = useCallback(async () => {
+  const fetchPlayers = useCallback(async () => {
     setLoading(true);
-    setSaved(false);
     try {
-      const [playersRes, historyRes] = await Promise.all([
-        fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
-        fetch('/api/matches'),
-      ]);
-
-      if (playersRes.ok) {
-        const data: PlayerWithGrade[] = await playersRes.json();
+      const res = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
+      if (res.ok) {
+        const data: PlayerWithGrade[] = await res.json();
         setPlayers(
-          data.map((p) => ({ id: p.id, name: p.name, name_kana: p.name_kana, rank: p.rank, grade_option_id: p.grade_option_id, is_active: p.is_active, gradeLabel: p.grade_options?.label, gradeSortOrder: p.grade_options?.sort_order })),
+          data.map((p) => ({
+            id: p.id,
+            name: p.name,
+            name_kana: p.name_kana,
+            rank: p.rank,
+            grade_option_id: p.grade_option_id,
+            is_active: p.is_active,
+            gradeLabel: p.grade_options?.label,
+            gradeSortOrder: p.grade_options?.sort_order,
+          })),
         );
-      }
-
-      if (historyRes.ok) {
-        const data = await historyRes.json();
-        setHistory(data);
       }
     } finally {
       setLoading(false);
@@ -53,12 +59,35 @@ export default function MatchesPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchPlayers();
+  }, [fetchPlayers]);
 
-  const handleSaved = () => {
-    setSaved(true);
-    fetchData();
+  const togglePlayer = useCallback((playerId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(playerId)) {
+        next.delete(playerId);
+      } else {
+        next.add(playerId);
+      }
+      return next;
+    });
+  }, []);
+
+  const selectAll = useCallback((ids: string[]) => {
+    setSelectedIds((prev) => new Set([...prev, ...ids]));
+  }, []);
+
+  const deselectAll = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  const handleProceed = () => {
+    sessionStorage.setItem(
+      'selectedParticipantIds',
+      JSON.stringify([...selectedIds]),
+    );
+    router.push('/matches/decide');
   };
 
   if (loading) {
@@ -73,23 +102,40 @@ export default function MatchesPage() {
     <div className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="mb-6 text-xl font-bold text-gray-900">対戦決定</h1>
 
-      {saved && (
-        <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700">
-          対戦データを保存しました
-        </div>
-      )}
-
       {players.length === 0 ? (
         <p className="text-gray-500">
           選手が登録されていません。先に選手を登録してください。
         </p>
       ) : (
-        <MatchDecisionBoard
-          players={players}
-          history={history}
-          sortOrder={sortOrder}
-          onSaved={handleSaved}
-        />
+        <>
+          <section>
+            <h2 className="mb-2 text-base font-semibold text-gray-800">
+              1. 参加者を選択
+            </h2>
+            <ParticipantSelector
+              players={players}
+              selectedIds={selectedIds}
+              sortOrder={sortOrder}
+              onToggle={togglePlayer}
+              onSelectAll={selectAll}
+              onDeselectAll={deselectAll}
+            />
+          </section>
+
+          <div className="mt-6">
+            <Button
+              onClick={handleProceed}
+              disabled={selectedIds.size < 2}
+            >
+              対戦決めに進む
+            </Button>
+            {selectedIds.size < 2 && selectedIds.size > 0 && (
+              <span className="ml-3 text-sm text-amber-600">
+                2人以上選択してください
+              </span>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

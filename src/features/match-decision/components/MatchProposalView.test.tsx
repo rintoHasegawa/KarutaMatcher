@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
 
 import { MatchProposalView } from './MatchProposalView';
-import type { MatchProposal, MatchPlayer } from '../utils/types';
+import type { MatchPair, MatchPlayer } from '../utils/types';
 
 const players: MatchPlayer[] = [
   { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
@@ -14,93 +14,81 @@ const players: MatchPlayer[] = [
   { id: 'p4', name: '高橋美咲', rank: 'D', grade_option_id: null, name_kana: '', is_active: true },
 ];
 
+const pairs: MatchPair[] = [
+  { player1: players[0], player2: players[1], rankDiff: 1, note: '' },
+  { player1: players[2], player2: players[3], rankDiff: 1, note: '' },
+];
+
+const defaultProps = {
+  pairs,
+  selection: null,
+  onSelectPairPlayer: vi.fn(),
+  onSwap: vi.fn(),
+};
+
 describe('MatchProposalView', () => {
   test('ペアが表示される', () => {
-    const proposal: MatchProposal = {
-      pairs: [
-        { player1: players[0], player2: players[1], rankDiff: 1, note: '' },
-        { player1: players[2], player2: players[3], rankDiff: 1, note: '' },
-      ],
-      score: 20,
-      restPlayer: null,
-    };
+    render(<MatchProposalView {...defaultProps} />);
 
-    render(<MatchProposalView proposal={proposal} onSwap={vi.fn()} />);
-
-    expect(screen.getByText('対戦案')).toBeInTheDocument();
-    const diffs = screen.getAllByText('級差: 1');
+    const diffs = screen.getAllByText('級差1');
     expect(diffs).toHaveLength(2);
   });
 
   test('連続対戦違反が強調表示される', () => {
-    const proposal: MatchProposal = {
-      pairs: [
-        {
-          player1: players[0],
-          player2: players[1],
-          rankDiff: 1,
-          note: CONSECUTIVE_MATCH_NOTE,
-        },
-      ],
-      score: 1000,
-      restPlayer: null,
-    };
+    const violationPairs: MatchPair[] = [
+      {
+        player1: players[0],
+        player2: players[1],
+        rankDiff: 1,
+        note: CONSECUTIVE_MATCH_NOTE,
+      },
+    ];
 
-    render(<MatchProposalView proposal={proposal} onSwap={vi.fn()} />);
+    render(<MatchProposalView {...defaultProps} pairs={violationPairs} />);
 
     expect(screen.getByText(CONSECUTIVE_MATCH_NOTE)).toBeInTheDocument();
   });
 
-  test('休み選手が表示される', () => {
-    const restPlayer = { id: 'p5', name: '田中健太', rank: 'E', grade_option_id: null, name_kana: '', is_active: true };
-    const proposal: MatchProposal = {
-      pairs: [
-        { player1: players[0], player2: players[1], rankDiff: 1, note: '' },
-      ],
-      score: 10,
-      restPlayer,
-    };
+  test('選手カードをクリックで onSelectPairPlayer が呼ばれる', async () => {
+    const onSelect = vi.fn();
 
-    render(<MatchProposalView proposal={proposal} onSwap={vi.fn()} />);
+    render(<MatchProposalView {...defaultProps} onSelectPairPlayer={onSelect} />);
 
-    expect(screen.getByText(/休み: 田中健太/)).toBeInTheDocument();
-  });
-
-  test('選手カードをクリックすると選択状態になる', async () => {
-    const proposal: MatchProposal = {
-      pairs: [
-        { player1: players[0], player2: players[1], rankDiff: 1, note: '' },
-        { player1: players[2], player2: players[3], rankDiff: 1, note: '' },
-      ],
-      score: 20,
-      restPlayer: null,
-    };
-
-    render(<MatchProposalView proposal={proposal} onSwap={vi.fn()} />);
-
-    // 1 人目をクリック
     await userEvent.click(screen.getByText('山田太郎', { exact: false }));
-    expect(screen.getByText(/交換先の選手をクリック/)).toBeInTheDocument();
+    expect(onSelect).toHaveBeenCalledWith(0, 'player1', 'p1');
   });
 
-  test('2 人クリックで onSwap が呼ばれる', async () => {
-    const onSwap = vi.fn();
-    const proposal: MatchProposal = {
-      pairs: [
-        { player1: players[0], player2: players[1], rankDiff: 1, note: '' },
-        { player1: players[2], player2: players[3], rankDiff: 1, note: '' },
-      ],
-      score: 20,
-      restPlayer: null,
-    };
+  test('削除ボタンが onRemovePair を呼ぶ', async () => {
+    const onRemove = vi.fn();
 
-    render(<MatchProposalView proposal={proposal} onSwap={onSwap} />);
+    render(<MatchProposalView {...defaultProps} onRemovePair={onRemove} />);
 
-    // 山田太郎をクリック → 佐藤一郎をクリック
-    const buttons = screen.getAllByRole('button');
-    await userEvent.click(buttons[0]); // 山田太郎
-    await userEvent.click(buttons[2]); // 佐藤一郎
+    const removeButtons = screen.getAllByLabelText('ペアを解除');
+    expect(removeButtons).toHaveLength(2);
 
-    expect(onSwap).toHaveBeenCalledWith(0, 'player1', players[2].id);
+    await userEvent.click(removeButtons[0]);
+    expect(onRemove).toHaveBeenCalledWith(0);
+  });
+
+  test('固定トグルが onToggleLock を呼ぶ', async () => {
+    const onToggle = vi.fn();
+    const locked = new Set([0]);
+
+    render(
+      <MatchProposalView
+        {...defaultProps}
+        lockedIndices={locked}
+        onToggleLock={onToggle}
+      />,
+    );
+
+    const lockButtons = screen.getAllByLabelText(/固定/);
+    expect(lockButtons).toHaveLength(2);
+
+    await userEvent.click(lockButtons[0]);
+    expect(onToggle).toHaveBeenCalledWith(0);
+
+    await userEvent.click(lockButtons[1]);
+    expect(onToggle).toHaveBeenCalledWith(1);
   });
 });
