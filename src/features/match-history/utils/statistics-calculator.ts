@@ -3,9 +3,13 @@ import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './t
 /**
  * 対戦データと選手データから選手ごとの統計を計算する
  */
+type PlayerWithGradeOrder = Player & {
+  grade_options?: { sort_order: number } | null;
+};
+
 export function calculateStatistics(
   matches: Match[],
-  players: Player[],
+  players: PlayerWithGradeOrder[],
 ): PlayerStatistics[] {
   const playerMap = new Map(players.map((p) => [p.id, p]));
 
@@ -51,6 +55,7 @@ export function calculateStatistics(
       playerId,
       playerName,
       rank,
+      gradeSortOrder: player?.grade_options?.sort_order,
       matchesPlayed: playerMatches.length,
       wins,
       losses,

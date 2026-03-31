@@ -31,6 +31,7 @@ export type PlayerStatistics = {
   playerId: string;
   playerName: string;
   rank: string;
+  gradeSortOrder?: number;
   matchesPlayed: number;
   wins: number;
   losses: number;

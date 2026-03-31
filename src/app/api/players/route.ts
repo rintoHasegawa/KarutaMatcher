@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { PLAYER_NAME_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import { createApiClient } from '@/lib/supabase/api';
 
@@ -57,6 +58,10 @@ export async function POST(request: NextRequest) {
 
   if (!name || typeof name !== 'string' || name.trim() === '') {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
+  }
+
+  if (name.trim().length > PLAYER_NAME_MAX_LENGTH) {
+    return NextResponse.json({ error: `名前は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
   if (!rank || !RANKS.includes(rank)) {

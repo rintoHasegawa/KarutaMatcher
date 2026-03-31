@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 
 type GradeOption = {
   id: string;
@@ -199,6 +200,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
                   <input
                     type="text"
                     value={editLabel}
+                    maxLength={GRADE_LABEL_MAX_LENGTH}
                     onChange={(e) => setEditLabel(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleSaveEdit();
@@ -271,6 +273,7 @@ function AddForm({
         type="text"
         placeholder="新しい区分名"
         value={value}
+        maxLength={GRADE_LABEL_MAX_LENGTH}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onAdd();

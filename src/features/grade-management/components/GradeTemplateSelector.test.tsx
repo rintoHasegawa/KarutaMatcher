@@ -68,19 +68,19 @@ describe('GradeTemplateSelector', () => {
     expect(onSelect).toHaveBeenCalledWith('daigakusei');
   });
 
-  test('onSkip が渡された場合「区分を使わない」ボタンが表示される', () => {
+  test('onSkip が渡された場合「戻る」ボタンが表示される', () => {
     render(
       <GradeTemplateSelector hasExisting={false} onSelect={vi.fn()} onSkip={vi.fn()} />,
     );
 
-    expect(screen.getByText('区分を使わない')).toBeInTheDocument();
+    expect(screen.getByText('戻る')).toBeInTheDocument();
   });
 
-  test('onSkip が渡されない場合「区分を使わない」ボタンは表示されない', () => {
+  test('onSkip が渡されない場合「戻る」ボタンは表示されない', () => {
     render(
       <GradeTemplateSelector hasExisting={false} onSelect={vi.fn()} />,
     );
 
-    expect(screen.queryByText('区分を使わない')).not.toBeInTheDocument();
+    expect(screen.queryByText('戻る')).not.toBeInTheDocument();
   });
 });

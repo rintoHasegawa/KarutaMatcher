@@ -68,8 +68,8 @@ export function GradeTemplateSelector({ hasExisting, onSelect, onSkip }: GradeTe
 
         {onSkip && (
           <div className="text-center">
-            <Button variant="ghost" onClick={onSkip} disabled={applying}>
-              区分を使わない
+            <Button variant="secondary" onClick={onSkip} disabled={applying}>
+              戻る
             </Button>
           </div>
         )}

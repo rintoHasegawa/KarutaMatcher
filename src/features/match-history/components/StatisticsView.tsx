@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
+import { RANK_VALUES } from '@/constants/match';
+import type { SortField } from '@/constants/sort';
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
 type StatisticsViewProps = {
@@ -23,9 +26,29 @@ function formatDate(date: Date): string {
   return date.toISOString().split('T')[0];
 }
 
+/** 統計をソートする */
+function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): PlayerStatistics[] {
+  return [...statistics].sort((a, b) => {
+    switch (sortField) {
+      case 'rank':
+        return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+      case 'grade':
+        return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
+      default:
+        return a.playerName.localeCompare(b.playerName);
+    }
+  });
+}
+
 /** 統計表示メインコンポーネント */
 export function StatisticsView({ statistics, filter, onFilterChange }: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
+  const [sortField, setSortField] = useState<SortField>('name');
+
+  const sortedStatistics = useMemo(
+    () => sortStatistics(statistics, sortField),
+    [statistics, sortField],
+  );
 
   const handlePreset = (days: number) => {
     const dateTo = formatDate(new Date());
@@ -73,8 +96,16 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
         </div>
       </div>
 
+      {/* 並べ替え */}
+      <div className="mb-4 flex items-center gap-2">
+        <span className="text-sm text-gray-600">並べ替え:</span>
+        <div className="w-36">
+          <SortFieldSelect value={sortField} onChange={setSortField} />
+        </div>
+      </div>
+
       {/* 統計テーブル */}
-      {statistics.length === 0 ? (
+      {sortedStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
       ) : (
         <div className="overflow-x-auto">
@@ -92,7 +123,7 @@ export function StatisticsView({ statistics, filter, onFilterChange }: Statistic
               </tr>
             </thead>
             <tbody>
-              {statistics.map((stat) => (
+              {sortedStatistics.map((stat) => (
                 <PlayerStatRow
                   key={stat.playerId}
                   stat={stat}

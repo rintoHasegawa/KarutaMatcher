@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { DEFAULT_SORT_FIELD } from '@/constants/player';
-import type { PlayerSortField } from '@/constants/player';
+import { DEFAULT_SORT_FIELD } from '@/constants/sort';
+import type { SortField } from '@/constants/sort';
 import type { Database } from '@/types/database';
 
 type PlayerRow = Database['public']['Tables']['players']['Row'];
@@ -18,7 +18,7 @@ export function usePlayers() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<PlayerSortField>(DEFAULT_SORT_FIELD);
+  const [sortField, setSortField] = useState<SortField>(DEFAULT_SORT_FIELD);
   const isMounted = useRef(false);
 
   const fetchPlayers = useCallback(async () => {

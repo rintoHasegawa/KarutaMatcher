@@ -4,8 +4,8 @@ import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { RANK_VALUES } from '@/constants/match';
-import { PARTICIPANT_SORT_FIELDS } from '@/constants/match';
-import type { ParticipantSortField } from '@/constants/match';
+import { SORT_FIELDS } from '@/constants/sort';
+import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { MatchPlayer } from '../utils/types';
@@ -27,7 +27,7 @@ export function ParticipantSelector({
   onDeselectAll,
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<ParticipantSortField>('name');
+  const [sortField, setSortField] = useState<SortField>('name');
 
   const sortPlayers = (list: MatchPlayer[]) => {
     return [...list].sort((a, b) => {
@@ -85,10 +85,10 @@ export function ParticipantSelector({
         />
         <select
           value={sortField}
-          onChange={(e) => setSortField(e.target.value as ParticipantSortField)}
+          onChange={(e) => setSortField(e.target.value as SortField)}
           className="rounded-md border border-gray-300 px-2 py-1.5 text-sm"
         >
-          {PARTICIPANT_SORT_FIELDS.map((opt) => (
+          {SORT_FIELDS.map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
@@ -130,10 +130,8 @@ export function ParticipantSelector({
                     onClick={() => onToggle(player.id)}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-gray-700 transition-colors hover:bg-blue-50"
                   >
-                    <span className="font-medium">{player.name}</span>
-                    {player.gradeLabel && (
-                      <span className="text-xs text-gray-400">{player.gradeLabel}</span>
-                    )}
+                    <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    <span className="w-[5.5em] text-xs text-gray-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-blue-400">+</span>
                   </button>
@@ -164,10 +162,8 @@ export function ParticipantSelector({
                     onClick={() => onToggle(player.id)}
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-blue-800 transition-colors hover:bg-blue-100"
                   >
-                    <span className="font-medium">{player.name}</span>
-                    {player.gradeLabel && (
-                      <span className="text-xs text-blue-400">{player.gradeLabel}</span>
-                    )}
+                    <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    <span className="w-[5.5em] text-xs text-blue-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-red-400">-</span>
                   </button>

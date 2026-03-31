@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
+import { PLAYER_NAME_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import type { Database } from '@/types/database';
 
@@ -42,6 +43,7 @@ export function PlayerForm({
         label="名前"
         value={formData.name}
         error={errors.name}
+        maxLength={PLAYER_NAME_MAX_LENGTH}
         onChange={(e) => onFieldChange('name', e.target.value)}
         placeholder="選手名を入力"
         required

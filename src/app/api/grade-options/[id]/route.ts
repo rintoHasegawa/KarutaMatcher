@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
 
 type Params = { params: Promise<{ id: string }> };
@@ -13,6 +14,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   if (!label || typeof label !== 'string' || label.trim() === '') {
     return NextResponse.json({ error: '区分名は必須です' }, { status: 400 });
+  }
+
+  if (label.trim().length > GRADE_LABEL_MAX_LENGTH) {
+    return NextResponse.json({ error: `区分名は${GRADE_LABEL_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
   const { data, error } = await supabase

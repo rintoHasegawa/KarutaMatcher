@@ -1,3 +1,6 @@
+/** 区分名の最大文字数 */
+export const GRADE_LABEL_MAX_LENGTH = 5;
+
 /** プリセットテンプレートの区分選択肢 */
 type PresetOption = {
   label: string;

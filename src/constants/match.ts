@@ -51,11 +51,3 @@ export type ReferencePeriodType =
 export const DEFAULT_RECENT_DAYS = 30;
 export const DEFAULT_RECENT_MATCHES = 10;
 
-/** 対戦決定画面の並べ替え項目 */
-export const PARTICIPANT_SORT_FIELDS = [
-  { value: 'name', label: '名前順' },
-  { value: 'rank', label: '級順' },
-  { value: 'grade', label: '区分順' },
-] as const;
-
-export type ParticipantSortField = (typeof PARTICIPANT_SORT_FIELDS)[number]['value'];

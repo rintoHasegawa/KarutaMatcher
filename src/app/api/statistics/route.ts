@@ -34,10 +34,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: matchError.message }, { status: 500 });
   }
 
-  // 選手データを取得（削除済みも含む）
+  // 選手データを取得（削除済みも含む、区分の sort_order も取得）
   const { data: players, error: playerError } = await supabase
     .from('players')
-    .select('*')
+    .select('*, grade_options(sort_order)')
     .eq('org_id', ORG_ID);
 
   if (playerError) {
