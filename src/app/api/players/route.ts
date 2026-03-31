@@ -73,12 +73,8 @@ export async function POST(request: NextRequest) {
 
 function parseSortOption(sort: string): [string, string] {
   switch (sort) {
-    case 'name_desc':
-      return ['name', 'desc'];
     case 'rank_asc':
       return ['rank', 'asc'];
-    case 'rank_desc':
-      return ['rank', 'desc'];
     default:
       return ['name', 'asc'];
   }

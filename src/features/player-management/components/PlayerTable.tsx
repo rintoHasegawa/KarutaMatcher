@@ -1,7 +1,6 @@
 'use client';
 
-import { RANK_LABELS } from '@/constants/rank';
-import type { Rank } from '@/constants/rank';
+import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { PlayerWithGrade } from '../hooks/use-players';
 
@@ -35,9 +34,7 @@ export function PlayerTable({ players, onEdit, onDelete }: PlayerTableProps) {
               <td className="px-4 py-3">{player.name}</td>
               <td className="px-4 py-3 text-gray-600">{player.grade_options?.label ?? '未設定'}</td>
               <td className="px-4 py-3">
-                <span className="inline-block rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
-                  {RANK_LABELS[player.rank as Rank] ?? player.rank}
-                </span>
+                <RankBadge rank={player.rank} />
               </td>
               <td className="px-4 py-3 text-gray-600">
                 {player.is_guest ? (

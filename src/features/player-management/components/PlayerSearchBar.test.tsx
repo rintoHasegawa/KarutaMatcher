@@ -11,7 +11,7 @@ describe('PlayerSearchBar', () => {
     );
 
     expect(screen.getByPlaceholderText('選手名で検索')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('名前（昇順）')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('名前順')).toBeInTheDocument();
   });
 
   test('検索入力で onSearchChange が呼ばれる', async () => {
@@ -44,7 +44,7 @@ describe('PlayerSearchBar', () => {
       />,
     );
 
-    await user.selectOptions(screen.getByDisplayValue('名前（昇順）'), 'rank_asc');
+    await user.selectOptions(screen.getByDisplayValue('名前順'), 'rank_asc');
     expect(onSortChange).toHaveBeenCalledWith('rank_asc');
   });
 });
