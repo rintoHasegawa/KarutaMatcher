@@ -117,14 +117,15 @@ describe('calculateStatistics', () => {
     expect(deletedStat.matchesPlayed).toBe(1);
   });
 
-  test('選手マスタにない選手は「不明」と表示される', () => {
+  test('選手マスタにない選手はスキップされる', () => {
     const matches = [
       createMatch({ player1_id: 'p1', player2_id: 'unknown-id', winner_id: 'p1' }),
     ];
     const result = calculateStatistics(matches, [player1]);
 
-    const unknownStat = result.find((s) => s.playerId === 'unknown-id')!;
-    expect(unknownStat.playerName).toBe('不明');
+    expect(result.find((s) => s.playerId === 'unknown-id')).toBeUndefined();
+    expect(result).toHaveLength(1);
+    expect(result[0].playerId).toBe('p1');
   });
 
   test('記録済みと未記録が混在する場合の集計', () => {

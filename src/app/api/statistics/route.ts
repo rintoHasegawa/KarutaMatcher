@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
 
   const dateFrom = searchParams.get('date_from');
   const dateTo = searchParams.get('date_to');
+  const activeFilter = searchParams.get('active') ?? 'all';
 
   // 対戦データを取得
   let matchQuery = supabase
@@ -35,10 +36,18 @@ export async function GET(request: NextRequest) {
   }
 
   // 選手データを取得（削除済みも含む、区分の sort_order も取得）
-  const { data: players, error: playerError } = await supabase
+  let playerQuery = supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
     .eq('org_id', ORG_ID);
+
+  if (activeFilter === 'active') {
+    playerQuery = playerQuery.eq('is_active', true);
+  } else if (activeFilter === 'inactive') {
+    playerQuery = playerQuery.eq('is_active', false);
+  }
+
+  const { data: players, error: playerError } = await playerQuery;
 
   if (playerError) {
     return NextResponse.json({ error: playerError.message }, { status: 500 });

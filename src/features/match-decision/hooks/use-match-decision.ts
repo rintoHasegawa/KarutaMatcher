@@ -81,13 +81,14 @@ export function useMatchDecision(allPlayers: MatchPlayer[], history: MatchRecord
     });
   }, []);
 
-  /** 全選択 */
-  const selectAll = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      selectedIds: new Set(prev.allPlayers.map((p) => p.id)),
-      proposal: null,
-    }));
+  /** 全選択（IDリストが渡された場合は既存選択にマージ） */
+  const selectAll = useCallback((ids?: string[]) => {
+    setState((prev) => {
+      const newIds = ids
+        ? new Set([...prev.selectedIds, ...ids])
+        : new Set(prev.allPlayers.map((p) => p.id));
+      return { ...prev, selectedIds: newIds, proposal: null };
+    });
   }, []);
 
   /** 全解除 */

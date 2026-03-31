@@ -6,9 +6,9 @@ import { ParticipantSelector } from './ParticipantSelector';
 import type { MatchPlayer } from '../utils/types';
 
 const players: MatchPlayer[] = [
-  { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '' },
-  { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '' },
-  { id: 'p3', name: '佐藤一郎', rank: 'C', grade_option_id: null, name_kana: '' },
+  { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
+  { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '', is_active: true },
+  { id: 'p3', name: '佐藤一郎', rank: 'C', grade_option_id: null, name_kana: '', is_active: true },
 ];
 
 describe('ParticipantSelector', () => {
