@@ -1,9 +1,8 @@
 'use client';
 
+import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
 import { KanaInput } from '@/components/ui/KanaInput';
-import { Select } from '@/components/ui/Select';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
-import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
 
@@ -27,8 +26,6 @@ export function PlayerSearchBar({
   onSortFieldChange,
   onActiveFilterChange,
 }: PlayerSearchBarProps) {
-  const activeOptions = ACTIVE_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
-
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <div className="flex-1">
@@ -40,12 +37,7 @@ export function PlayerSearchBar({
         />
       </div>
       <div className="w-full sm:w-36">
-        <Select
-          id="active-filter"
-          options={activeOptions}
-          value={activeFilter}
-          onChange={(e) => onActiveFilterChange(e.target.value as ActiveFilter)}
-        />
+        <ActiveFilterSelect value={activeFilter} onChange={onActiveFilterChange} />
       </div>
       <div className="w-full sm:w-36">
         <SortFieldSelect value={sortField} onChange={onSortFieldChange} order={sortOrder} />
