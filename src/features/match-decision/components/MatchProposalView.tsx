@@ -14,6 +14,7 @@ type MatchProposalViewProps = {
   onRemovePair?: (index: number) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
+  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
   lockedIndices?: Set<number>;
   onToggleLock?: (index: number) => void;
 };
@@ -26,6 +27,7 @@ export function MatchProposalView({
   onRemovePair,
   onReplaceFromSidebar,
   onSwap,
+  onSwapWithRest,
   lockedIndices,
   onToggleLock,
 }: MatchProposalViewProps) {
@@ -105,6 +107,7 @@ export function MatchProposalView({
                   onClick={() => onSelectPairPlayer(i, 'player1', pair.player1.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}
+                  onSwapWithRest={onSwapWithRest}
                 />
               </div>
               <span className="shrink-0 text-xs text-gray-400">vs</span>
@@ -119,6 +122,7 @@ export function MatchProposalView({
                   onClick={() => onSelectPairPlayer(i, 'player2', pair.player2.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}
+                  onSwapWithRest={onSwapWithRest}
                 />
               </div>
             </div>

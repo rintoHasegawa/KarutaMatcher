@@ -15,12 +15,8 @@ const players: MatchPlayer[] = [
 const defaultProps = {
   unmatchedPlayers: players,
   selection: null,
-  restPlayer: null,
-  isOdd: false,
-  selectedPlayers: players,
   onSelectPlayer: vi.fn(),
   onClearSelection: vi.fn(),
-  onSetRestPlayer: vi.fn(),
 };
 
 describe('UnmatchedSidebar', () => {
@@ -46,87 +42,6 @@ describe('UnmatchedSidebar', () => {
 
     await userEvent.click(screen.getByText('山田太郎'));
     expect(onSelect).toHaveBeenCalledWith('p1');
-  });
-
-  test('奇数時に休み選手の選択UIが表示される', () => {
-    render(<UnmatchedSidebar {...defaultProps} isOdd={true} />);
-
-    expect(screen.getByText(/奇数です/)).toBeInTheDocument();
-    expect(screen.getAllByRole('combobox').length).toBeGreaterThanOrEqual(2);
-  });
-
-  test('休み選手が設定済みの場合に表示される', () => {
-    render(
-      <UnmatchedSidebar
-        {...defaultProps}
-        isOdd={true}
-        restPlayer={players[2]}
-        unmatchedPlayers={players.filter((p) => p.id !== 'p3')}
-      />,
-    );
-
-    expect(screen.getByText('佐藤一郎')).toBeInTheDocument();
-    expect(screen.getByText('解除')).toBeInTheDocument();
-  });
-
-  test('休み選手の解除ボタンが onSetRestPlayer(null) を呼ぶ', async () => {
-    const onSetRest = vi.fn();
-    render(
-      <UnmatchedSidebar
-        {...defaultProps}
-        isOdd={true}
-        restPlayer={players[0]}
-        onSetRestPlayer={onSetRest}
-      />,
-    );
-
-    await userEvent.click(screen.getByText('解除'));
-    expect(onSetRest).toHaveBeenCalledWith(null);
-  });
-
-  test('休みロックボタンをクリックすると onToggleRestLock が呼ばれる', async () => {
-    const onToggleRestLock = vi.fn();
-    render(
-      <UnmatchedSidebar
-        {...defaultProps}
-        isOdd={true}
-        restPlayer={players[0]}
-        onToggleRestLock={onToggleRestLock}
-      />,
-    );
-
-    await userEvent.click(screen.getByLabelText('休みを固定する'));
-    expect(onToggleRestLock).toHaveBeenCalledTimes(1);
-  });
-
-  test('休みロック中は解除ボタンが非表示になる', () => {
-    render(
-      <UnmatchedSidebar
-        {...defaultProps}
-        isOdd={true}
-        restPlayer={players[0]}
-        restLocked={true}
-        onToggleRestLock={vi.fn()}
-      />,
-    );
-
-    expect(screen.getByLabelText('休み固定を解除')).toBeInTheDocument();
-    expect(screen.queryByText('解除')).not.toBeInTheDocument();
-  });
-
-  test('休みロック中はロック領域に青いスタイルが適用される', () => {
-    const { container } = render(
-      <UnmatchedSidebar
-        {...defaultProps}
-        isOdd={true}
-        restPlayer={players[0]}
-        restLocked={true}
-        onToggleRestLock={vi.fn()}
-      />,
-    );
-
-    const restSection = container.querySelector('.bg-blue-50\\/50');
-    expect(restSection).toBeInTheDocument();
   });
 
   test('サイドバー選択中の選手がハイライトされる', () => {

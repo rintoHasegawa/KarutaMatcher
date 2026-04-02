@@ -33,7 +33,6 @@ export function MatchDecisionLayout({
     saving,
     error,
     isOdd,
-    needsRestPlayer,
     reshuffleCount,
     selectSidebarPlayer,
     selectPairPlayer,
@@ -44,6 +43,9 @@ export function MatchDecisionLayout({
     setRestPlayer,
     restLocked,
     toggleRestLock,
+    selectRestPlayer,
+    swapWithRest,
+    replaceRestFromSidebar,
     setReferencePeriod,
     setSearchTimeLimit,
     decideMatches,
@@ -68,15 +70,9 @@ export function MatchDecisionLayout({
         <UnmatchedSidebar
           unmatchedPlayers={unmatchedPlayers}
           selection={selection}
-          restPlayer={restPlayer}
-          isOdd={isOdd}
-          selectedPlayers={selectedPlayers}
           onSelectPlayer={selectSidebarPlayer}
           onClearSelection={clearSelection}
           sortOrder={sortOrder}
-          onSetRestPlayer={setRestPlayer}
-          restLocked={restLocked}
-          onToggleRestLock={toggleRestLock}
           onReplaceFromPair={replaceWithUnmatched}
         />
       </aside>
@@ -87,11 +83,12 @@ export function MatchDecisionLayout({
           lockedIndices={lockedIndices}
           selection={selection}
           restPlayer={restPlayer}
+          restLocked={restLocked}
+          isOdd={isOdd}
           referencePeriod={referencePeriod}
           searchTimeLimit={searchTimeLimit}
           unmatchedCount={unmatchedPlayers.length}
           reshuffleCount={reshuffleCount}
-          needsRestPlayer={needsRestPlayer}
           saving={saving}
           error={error}
           onSetReferencePeriod={setReferencePeriod}
@@ -99,9 +96,14 @@ export function MatchDecisionLayout({
           onDecide={decideMatches}
           onSelectPairPlayer={selectPairPlayer}
           onSwap={swapPlayers}
+          onSwapWithRest={swapWithRest}
           onRemovePair={removePair}
           onToggleLock={toggleLock}
           onReplaceFromSidebar={replaceWithUnmatched}
+          onReplaceRestFromSidebar={replaceRestFromSidebar}
+          onSetRestPlayer={setRestPlayer}
+          onToggleRestLock={toggleRestLock}
+          onSelectRestPlayer={selectRestPlayer}
           onSave={handleSave}
         />
       </main>

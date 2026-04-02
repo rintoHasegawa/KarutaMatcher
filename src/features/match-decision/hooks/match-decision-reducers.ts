@@ -87,6 +87,17 @@ export function handleSelectSidebarPlayer(
     };
   }
 
+  // 前回が休み → サイドバー選手を休みに設定、旧休みは未対戦へ
+  if (prev.selection.source === 'rest') {
+    const newRestPlayer = prev.allPlayers.find((p) => p.id === playerId);
+    if (!newRestPlayer) return { selection: null };
+    const inPair = prev.decidedPairs.some(
+      (p) => p.player1.id === playerId || p.player2.id === playerId,
+    );
+    if (inPair) return { selection: null };
+    return { restPlayer: newRestPlayer, restLocked: false, selection: null };
+  }
+
   // 前回がペア → ペアの選手をこのサイドバー選手で差し替え
   const sel = prev.selection;
   const newPlayer = prev.allPlayers.find((p) => p.id === playerId);
@@ -130,6 +141,14 @@ export function handleSelectPairPlayer(
       decidedPairs: replacePairPlayer(prev.decidedPairs, pairIndex, position, newPlayer),
       selection: null,
     };
+  }
+
+  // 前回が休み → 休み選手とペアの選手を入れ替え
+  if (prev.selection.source === 'rest') {
+    if (!prev.restPlayer || prev.restLocked) return { selection: null };
+    const displacedPlayer = prev.decidedPairs[pairIndex][position];
+    const newPairs = replacePairPlayer(prev.decidedPairs, pairIndex, position, prev.restPlayer);
+    return { decidedPairs: newPairs, restPlayer: displacedPlayer, restLocked: false, selection: null };
   }
 
   // 前回もペア
@@ -217,25 +236,72 @@ export function handleToggleRestLock(
   return { restLocked: !prev.restLocked };
 }
 
-/** 選択中のサイドバー選手を休みに配置 */
-export function handleAssignRestFromSelection(
+/** 休みカードをクリックしたときの状態更新 */
+export function handleSelectRestPlayer(
   prev: MatchDecisionState,
 ): Partial<MatchDecisionState> | null {
-  if (!prev.selection || prev.selection.source !== 'sidebar') return null;
-  const player = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
-  if (!player) return null;
+  if (!prev.restPlayer || prev.restLocked) return null;
 
-  // ペアに含まれていたら除去
-  let { decidedPairs, lockedIndices } = prev;
-  const removeIndex = decidedPairs.findIndex(
-    (p) => p.player1.id === player.id || p.player2.id === player.id,
-  );
-  if (removeIndex >= 0) {
-    decidedPairs = decidedPairs.filter((_, i) => i !== removeIndex);
-    lockedIndices = shiftLockedIndices(lockedIndices, removeIndex);
+  // 同じ選手を再クリック → 選択解除
+  if (prev.selection?.source === 'rest') {
+    return { selection: null };
   }
 
-  return { restPlayer: player, restLocked: false, decidedPairs, lockedIndices, selection: null };
+  // 選択なし → 休み選手を選択状態に
+  if (!prev.selection) {
+    return { selection: { source: 'rest', playerId: prev.restPlayer.id } };
+  }
+
+  // 前回がサイドバー → サイドバー選手を休みに、旧休みは未対戦へ
+  if (prev.selection.source === 'sidebar') {
+    const newRestPlayer = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
+    if (!newRestPlayer) return { selection: null };
+    const inPair = prev.decidedPairs.some(
+      (p) => p.player1.id === newRestPlayer.id || p.player2.id === newRestPlayer.id,
+    );
+    if (inPair) return { selection: null };
+    return { restPlayer: newRestPlayer, restLocked: false, selection: null };
+  }
+
+  // 前回がペア → ペアの選手と休みを入れ替え
+  if (prev.selection.source === 'pair') {
+    const { pairIndex, position } = prev.selection;
+    if (pairIndex < 0 || pairIndex >= prev.decidedPairs.length) return { selection: null };
+    const displacedPlayer = prev.decidedPairs[pairIndex][position];
+    const newPairs = replacePairPlayer(prev.decidedPairs, pairIndex, position, prev.restPlayer);
+    return { decidedPairs: newPairs, restPlayer: displacedPlayer, restLocked: false, selection: null };
+  }
+
+  return { selection: null };
+}
+
+/** 休み選手とペア内の選手を入れ替え */
+export function handleSwapWithRest(
+  prev: MatchDecisionState,
+  pairIndex: number,
+  position: 'player1' | 'player2',
+): Partial<MatchDecisionState> | null {
+  if (!prev.restPlayer || prev.restLocked) return null;
+  if (pairIndex < 0 || pairIndex >= prev.decidedPairs.length) return null;
+
+  const displacedPlayer = prev.decidedPairs[pairIndex][position];
+  const newPairs = replacePairPlayer(prev.decidedPairs, pairIndex, position, prev.restPlayer);
+  return { decidedPairs: newPairs, restPlayer: displacedPlayer, restLocked: false, selection: null };
+}
+
+/** サイドバー選手を休みに設定（旧休みは自動的に未対戦へ） */
+export function handleReplaceRestFromSidebar(
+  prev: MatchDecisionState,
+  sidebarPlayerId: string,
+): Partial<MatchDecisionState> | null {
+  const player = prev.allPlayers.find((p) => p.id === sidebarPlayerId);
+  if (!player) return null;
+  // ペアに含まれている選手は対象外
+  const inPair = prev.decidedPairs.some(
+    (p) => p.player1.id === sidebarPlayerId || p.player2.id === sidebarPlayerId,
+  );
+  if (inPair) return null;
+  return { restPlayer: player, restLocked: false, selection: null };
 }
 
 // ── ドラッグ系 ──

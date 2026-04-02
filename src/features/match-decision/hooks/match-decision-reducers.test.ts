@@ -16,9 +16,11 @@ import {
   handleToggleLock,
   handleSetRestPlayer,
   handleToggleRestLock,
-  handleAssignRestFromSelection,
   handleSwapPlayers,
   handleReplaceWithUnmatched,
+  handleSwapWithRest,
+  handleSelectRestPlayer,
+  handleReplaceRestFromSidebar,
 } from './match-decision-reducers';
 
 // テスト用の選手データ
@@ -311,41 +313,133 @@ describe('handleToggleRestLock', () => {
   });
 });
 
-describe('handleAssignRestFromSelection', () => {
-  test('サイドバー選択中の選手が休みに配置される', () => {
-    const state = makeState({
-      selection: { source: 'sidebar', playerId: 'p3' },
-    });
-    const result = handleAssignRestFromSelection(state);
+// ── 休み↔ペア入れ替え ──
+
+describe('handleSwapWithRest', () => {
+  test('休み選手とペア内の選手を入れ替える', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs, restPlayer: p5, restLocked: false });
+    const result = handleSwapWithRest(state, 0, 'player1');
     expect(result).not.toBeNull();
-    expect(result!.restPlayer).toBe(p3);
+    expect(result!.restPlayer!.id).toBe('p1');
+    expect(result!.decidedPairs![0].player1.id).toBe('p5');
+  });
+
+  test('restLocked が true のとき null を返す', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs, restPlayer: p5, restLocked: true });
+    expect(handleSwapWithRest(state, 0, 'player1')).toBeNull();
+  });
+
+  test('restPlayer が null のとき null を返す', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs, restPlayer: null });
+    expect(handleSwapWithRest(state, 0, 'player1')).toBeNull();
+  });
+
+  test('無効な pairIndex のとき null を返す', () => {
+    const state = makeState({ decidedPairs: [], restPlayer: p5 });
+    expect(handleSwapWithRest(state, 0, 'player1')).toBeNull();
+  });
+});
+
+describe('handleReplaceRestFromSidebar', () => {
+  test('サイドバー選手を休みに設定する', () => {
+    const state = makeState({ restPlayer: p1 });
+    const result = handleReplaceRestFromSidebar(state, 'p5');
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer!.id).toBe('p5');
     expect(result!.restLocked).toBe(false);
+  });
+
+  test('ペアに含まれる選手は対象外', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs, restPlayer: p5 });
+    expect(handleReplaceRestFromSidebar(state, 'p1')).toBeNull();
+  });
+
+  test('存在しない選手 ID は null を返す', () => {
+    const state = makeState();
+    expect(handleReplaceRestFromSidebar(state, 'unknown')).toBeNull();
+  });
+});
+
+// ── 休みカードクリック ──
+
+describe('handleSelectRestPlayer', () => {
+  test('選択なし → 休み選手を選択状態にする', () => {
+    const state = makeState({ restPlayer: p5, selection: null });
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
+    expect(result!.selection).toEqual({ source: 'rest', playerId: 'p5' });
+  });
+
+  test('同じ選手を再クリック → 選択解除', () => {
+    const state = makeState({ restPlayer: p5, selection: { source: 'rest', playerId: 'p5' } });
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
     expect(result!.selection).toBeNull();
   });
 
-  test('ペアに含まれる選手が休みに配置されるとペアから除去される', () => {
-    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+  test('前回がサイドバー → サイドバー選手を休みに設定', () => {
     const state = makeState({
-      decidedPairs: pairs,
-      lockedIndices: new Set([0, 1]),
+      restPlayer: p5,
       selection: { source: 'sidebar', playerId: 'p3' },
     });
-    const result = handleAssignRestFromSelection(state);
+    const result = handleSelectRestPlayer(state);
     expect(result).not.toBeNull();
-    expect(result!.restPlayer).toBe(p3);
-    expect(result!.decidedPairs).toHaveLength(1);
-    expect(result!.decidedPairs![0].player1.id).toBe('p1');
+    expect(result!.restPlayer!.id).toBe('p3');
+    expect(result!.selection).toBeNull();
   });
 
-  test('ペア選択中は null を返す', () => {
+  test('前回がペア → ペア選手と休みを入れ替え', () => {
+    const pairs = [makePair(p1, p2)];
     const state = makeState({
+      decidedPairs: pairs,
+      restPlayer: p5,
       selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
     });
-    expect(handleAssignRestFromSelection(state)).toBeNull();
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer!.id).toBe('p1');
+    expect(result!.decidedPairs![0].player1.id).toBe('p5');
+    expect(result!.selection).toBeNull();
   });
 
-  test('選択なしは null を返す', () => {
-    const state = makeState({ selection: null });
-    expect(handleAssignRestFromSelection(state)).toBeNull();
+  test('restLocked が true のとき null を返す', () => {
+    const state = makeState({ restPlayer: p5, restLocked: true });
+    expect(handleSelectRestPlayer(state)).toBeNull();
+  });
+
+  test('restPlayer が null のとき null を返す', () => {
+    const state = makeState({ restPlayer: null });
+    expect(handleSelectRestPlayer(state)).toBeNull();
+  });
+});
+
+describe('handleSelectPairPlayer（rest 分岐）', () => {
+  test('前回が休み → 休み選手とペア選手を入れ替え', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({
+      decidedPairs: pairs,
+      restPlayer: p5,
+      selection: { source: 'rest', playerId: 'p5' },
+    });
+    const result = handleSelectPairPlayer(state, 0, 'player2', 'p2');
+    expect(result.restPlayer!.id).toBe('p2');
+    expect(result.decidedPairs![0].player2.id).toBe('p5');
+    expect(result.selection).toBeNull();
+  });
+});
+
+describe('handleSelectSidebarPlayer（rest 分岐）', () => {
+  test('前回が休み → サイドバー選手を休みに設定', () => {
+    const state = makeState({
+      restPlayer: p5,
+      selection: { source: 'rest', playerId: 'p5' },
+    });
+    const result = handleSelectSidebarPlayer(state, 'p3');
+    expect(result.restPlayer!.id).toBe('p3');
+    expect(result.selection).toBeNull();
   });
 });

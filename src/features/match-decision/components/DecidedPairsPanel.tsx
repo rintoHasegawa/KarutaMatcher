@@ -1,24 +1,25 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
-import { RankBadge } from '@/components/ui/RankBadge';
 
 import type { MatchPair, MatchPlayer, ReferencePeriod } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
 import { MatchProposalView } from './MatchProposalView';
+import { RestPlayerLane } from './RestPlayerLane';
 
 type DecidedPairsPanelProps = {
   decidedPairs: MatchPair[];
   lockedIndices: Set<number>;
   selection: PlayerSelection | null;
   restPlayer: MatchPlayer | null;
+  restLocked: boolean;
+  isOdd: boolean;
   referencePeriod: ReferencePeriod;
   searchTimeLimit: number;
   unmatchedCount: number;
   reshuffleCount: number;
-  needsRestPlayer: boolean;
   saving: boolean;
   error: string | null;
   onSetReferencePeriod: (p: ReferencePeriod) => void;
@@ -26,9 +27,14 @@ type DecidedPairsPanelProps = {
   onDecide: () => void;
   onSelectPairPlayer: (pairIndex: number, position: 'player1' | 'player2', playerId: string) => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
+  onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2') => void;
   onRemovePair: (index: number) => void;
   onToggleLock: (index: number) => void;
   onReplaceFromSidebar: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
+  onReplaceRestFromSidebar: (sidebarPlayerId: string) => void;
+  onSetRestPlayer: (player: MatchPlayer | null) => void;
+  onToggleRestLock: () => void;
+  onSelectRestPlayer: () => void;
   onSave: () => void;
 };
 
@@ -37,11 +43,12 @@ export function DecidedPairsPanel({
   lockedIndices,
   selection,
   restPlayer,
+  restLocked,
+  isOdd,
   referencePeriod,
   searchTimeLimit,
   unmatchedCount,
   reshuffleCount,
-  needsRestPlayer,
   saving,
   error,
   onSetReferencePeriod,
@@ -49,12 +56,17 @@ export function DecidedPairsPanel({
   onDecide,
   onSelectPairPlayer,
   onSwap,
+  onSwapWithRest,
   onRemovePair,
   onToggleLock,
   onReplaceFromSidebar,
+  onReplaceRestFromSidebar,
+  onSetRestPlayer,
+  onToggleRestLock,
+  onSelectRestPlayer,
   onSave,
 }: DecidedPairsPanelProps) {
-  const canDecide = reshuffleCount >= 2 && !needsRestPlayer && (reshuffleCount >= 4 || unmatchedCount > 0);
+  const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
 
   return (
     <div className="space-y-4">
@@ -81,11 +93,6 @@ export function DecidedPairsPanel({
             残り {unmatchedCount} 名
           </span>
         )}
-        {needsRestPlayer && unmatchedCount > 0 && (
-          <span className="text-xs text-amber-600">
-            休み選手を選択してください
-          </span>
-        )}
       </div>
 
       {error && (
@@ -93,6 +100,18 @@ export function DecidedPairsPanel({
           {error}
         </div>
       )}
+
+      <RestPlayerLane
+        restPlayer={restPlayer}
+        restLocked={restLocked}
+        isOdd={isOdd}
+        selection={selection}
+        onSetRestPlayer={onSetRestPlayer}
+        onToggleRestLock={onToggleRestLock}
+        onSelectRestPlayer={onSelectRestPlayer}
+        onSwapWithRest={onSwapWithRest}
+        onReplaceRestFromSidebar={onReplaceRestFromSidebar}
+      />
 
       {decidedPairs.length > 0 && (
         <section>
@@ -105,17 +124,12 @@ export function DecidedPairsPanel({
             selection={selection}
             onSelectPairPlayer={onSelectPairPlayer}
             onSwap={onSwap}
+            onSwapWithRest={onSwapWithRest}
             onRemovePair={onRemovePair}
             onReplaceFromSidebar={onReplaceFromSidebar}
             lockedIndices={lockedIndices}
             onToggleLock={onToggleLock}
           />
-
-          {restPlayer && (
-            <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-              休み: {restPlayer.name}（<RankBadge rank={restPlayer.rank} />）
-            </div>
-          )}
 
           <div className="mt-4">
             <Button onClick={onSave} disabled={saving || unmatchedCount > 0}>

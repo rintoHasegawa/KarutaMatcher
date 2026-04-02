@@ -27,15 +27,18 @@ import {
   handleToggleLock,
   handleSetRestPlayer,
   handleToggleRestLock,
-  handleAssignRestFromSelection,
   handleSwapPlayers,
   handleReplaceWithUnmatched,
+  handleSwapWithRest,
+  handleReplaceRestFromSidebar,
+  handleSelectRestPlayer,
 } from './match-decision-reducers';
 
 /** 選択中の選手の位置 */
 export type PlayerSelection =
   | { source: 'sidebar'; playerId: string }
-  | { source: 'pair'; playerId: string; pairIndex: number; position: 'player1' | 'player2' };
+  | { source: 'pair'; playerId: string; pairIndex: number; position: 'player1' | 'player2' }
+  | { source: 'rest'; playerId: string };
 
 export type MatchDecisionState = {
   allPlayers: MatchPlayer[];
@@ -181,7 +184,6 @@ export function useMatchDecision(
   }, [selectedPlayers, pairedPlayerIds, state.restPlayer]);
 
   const isOdd = selectedPlayers.length % 2 !== 0;
-  const needsRestPlayer = isOdd && !state.restPlayer;
 
   const reshuffleCount = useMemo(() => {
     const lockedPlayerIds = new Set<string>();
@@ -231,12 +233,33 @@ export function useMatchDecision(
     setState((prev) => ({ ...prev, ...handleToggleRestLock(prev) }));
   }, []);
 
-  const assignRestFromSelection = useCallback(() => {
+  const selectRestPlayer = useCallback(() => {
     setState((prev) => {
-      const update = handleAssignRestFromSelection(prev);
+      const update = handleSelectRestPlayer(prev);
       return update ? { ...prev, ...update } : prev;
     });
   }, []);
+
+
+  const swapWithRest = useCallback(
+    (pairIndex: number, position: 'player1' | 'player2') => {
+      setState((prev) => {
+        const update = handleSwapWithRest(prev, pairIndex, position);
+        return update ? { ...prev, ...update } : prev;
+      });
+    },
+    [],
+  );
+
+  const replaceRestFromSidebar = useCallback(
+    (sidebarPlayerId: string) => {
+      setState((prev) => {
+        const update = handleReplaceRestFromSidebar(prev, sidebarPlayerId);
+        return update ? { ...prev, ...update } : prev;
+      });
+    },
+    [],
+  );
 
   const setReferencePeriod = useCallback((period: ReferencePeriod) => {
     setState((prev) => ({ ...prev, referencePeriod: period }));
@@ -397,7 +420,6 @@ export function useMatchDecision(
     selectedPlayers,
     unmatchedPlayers,
     isOdd,
-    needsRestPlayer,
     reshuffleCount,
     selectSidebarPlayer,
     selectPairPlayer,
@@ -406,7 +428,9 @@ export function useMatchDecision(
     toggleLock,
     setRestPlayer,
     toggleRestLock,
-    assignRestFromSelection,
+    selectRestPlayer,
+    swapWithRest,
+    replaceRestFromSidebar,
     setReferencePeriod,
     setSearchTimeLimit,
     decideMatches,
