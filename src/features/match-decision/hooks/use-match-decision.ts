@@ -1,11 +1,12 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 
 import {
   DEFAULT_WEIGHTS,
   DEFAULT_SEARCH_TIME_LIMIT_MS,
   REFERENCE_PERIOD_TYPES,
+  RANK_VALUES,
 } from '@/constants/match';
 
 import type {
@@ -25,6 +26,8 @@ import {
   handleRemovePair,
   handleToggleLock,
   handleSetRestPlayer,
+  handleToggleRestLock,
+  handleAssignRestFromSelection,
   handleSwapPlayers,
   handleReplaceWithUnmatched,
 } from './match-decision-reducers';
@@ -41,6 +44,7 @@ export type MatchDecisionState = {
   lockedIndices: Set<number>;
   selection: PlayerSelection | null;
   restPlayer: MatchPlayer | null;
+  restLocked: boolean;
   referencePeriod: ReferencePeriod;
   searchTimeLimit: number;
   saving: boolean;
@@ -48,25 +52,116 @@ export type MatchDecisionState = {
   previousPairing: { player1Id: string; player2Id: string }[] | null;
 };
 
+const SESSION_KEY = 'matchDecisionState';
+
+/** sessionStorage に保存する形式（IDベース） */
+type SerializedState = {
+  pairs: { player1Id: string; player2Id: string; note: string }[];
+  lockedIndices: number[];
+  restPlayerId: string | null;
+  restLocked: boolean;
+  referencePeriod: ReferencePeriod;
+  searchTimeLimit: number;
+};
+
+function saveToSession(state: MatchDecisionState): void {
+  const data: SerializedState = {
+    pairs: state.decidedPairs.map((p) => ({
+      player1Id: p.player1.id,
+      player2Id: p.player2.id,
+      note: p.note,
+    })),
+    lockedIndices: [...state.lockedIndices],
+    restPlayerId: state.restPlayer?.id ?? null,
+    restLocked: state.restLocked,
+    referencePeriod: state.referencePeriod,
+    searchTimeLimit: state.searchTimeLimit,
+  };
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
+}
+
+function loadFromSession(): SerializedState | null {
+  if (typeof window === 'undefined') return null;
+  const stored = sessionStorage.getItem(SESSION_KEY);
+  if (!stored) return null;
+  try {
+    return JSON.parse(stored) as SerializedState;
+  } catch {
+    return null;
+  }
+}
+
 /** 対戦決定の状態管理フック */
 export function useMatchDecision(
   allPlayers: MatchPlayer[],
   history: MatchRecord[],
   initialSelectedIds?: Set<string>,
 ) {
-  const [state, setState] = useState<MatchDecisionState>({
-    allPlayers,
-    selectedIds: initialSelectedIds ?? new Set<string>(),
-    decidedPairs: [],
-    lockedIndices: new Set<number>(),
-    selection: null,
-    restPlayer: null,
-    referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
-    searchTimeLimit: DEFAULT_SEARCH_TIME_LIMIT_MS,
-    saving: false,
-    error: null,
-    previousPairing: null,
+  const [state, setState] = useState<MatchDecisionState>(() => {
+    const selectedIds = initialSelectedIds ?? new Set<string>();
+    const base: MatchDecisionState = {
+      allPlayers,
+      selectedIds,
+      decidedPairs: [],
+      lockedIndices: new Set<number>(),
+      selection: null,
+      restPlayer: null,
+      restLocked: false,
+      referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
+      searchTimeLimit: DEFAULT_SEARCH_TIME_LIMIT_MS,
+      saving: false,
+      error: null,
+      previousPairing: null,
+    };
+
+    // sessionStorage から復元
+    const saved = loadFromSession();
+    if (!saved) return base;
+
+    const playerMap = new Map(allPlayers.map((p) => [p.id, p]));
+
+    // ペアを復元（両選手が参加者に含まれる場合のみ）
+    const restoredPairs: MatchPair[] = [];
+    const restoredLocked = new Set<number>();
+    const savedLockedSet = new Set(saved.lockedIndices);
+
+    for (let i = 0; i < saved.pairs.length; i++) {
+      const sp = saved.pairs[i];
+      const p1 = playerMap.get(sp.player1Id);
+      const p2 = playerMap.get(sp.player2Id);
+      if (p1 && p2 && selectedIds.has(p1.id) && selectedIds.has(p2.id)) {
+        const newIndex = restoredPairs.length;
+        restoredPairs.push({
+          player1: p1,
+          player2: p2,
+          rankDiff: Math.abs((RANK_VALUES[p1.rank] ?? 0) - (RANK_VALUES[p2.rank] ?? 0)),
+          note: sp.note,
+        });
+        if (savedLockedSet.has(i)) restoredLocked.add(newIndex);
+      }
+    }
+
+    // 休み選手を復元
+    const restPlayer = saved.restPlayerId
+      ? (playerMap.get(saved.restPlayerId) ?? null)
+      : null;
+    const validRest = restPlayer && selectedIds.has(restPlayer.id) ? restPlayer : null;
+
+    return {
+      ...base,
+      decidedPairs: restoredPairs,
+      lockedIndices: restoredLocked,
+      restPlayer: validRest,
+      restLocked: validRest ? (saved.restLocked ?? false) : false,
+      referencePeriod: saved.referencePeriod,
+      searchTimeLimit: saved.searchTimeLimit,
+    };
   });
+
+  // 状態変更時に sessionStorage に保存
+  useEffect(() => {
+    saveToSession(state);
+  }, [state.decidedPairs, state.lockedIndices, state.restPlayer, state.restLocked, state.referencePeriod, state.searchTimeLimit]);
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
 
@@ -132,6 +227,17 @@ export function useMatchDecision(
     setState((prev) => ({ ...prev, ...handleSetRestPlayer(prev, player) }));
   }, []);
 
+  const toggleRestLock = useCallback(() => {
+    setState((prev) => ({ ...prev, ...handleToggleRestLock(prev) }));
+  }, []);
+
+  const assignRestFromSelection = useCallback(() => {
+    setState((prev) => {
+      const update = handleAssignRestFromSelection(prev);
+      return update ? { ...prev, ...update } : prev;
+    });
+  }, []);
+
   const setReferencePeriod = useCallback((period: ReferencePeriod) => {
     setState((prev) => ({ ...prev, referencePeriod: period }));
   }, []);
@@ -171,19 +277,28 @@ export function useMatchDecision(
         lockedPairs.flatMap((p) => [p.player1.id, p.player2.id]),
       );
 
-      const participants = prev.allPlayers.filter(
+      // 休みロック中なら維持、そうでなければ休みを解除して候補に含める
+      const keepRest = prev.restLocked && prev.restPlayer;
+      let restPlayer = keepRest ? prev.restPlayer : null;
+      let restLocked = keepRest ? true : false;
+
+      let participants = prev.allPlayers.filter(
         (p) =>
           prev.selectedIds.has(p.id) &&
           !lockedPlayerIds.has(p.id) &&
-          p.id !== prev.restPlayer?.id,
+          p.id !== restPlayer?.id,
       );
 
-      if (participants.length < 2) {
-        return { ...prev, decidedPairs: lockedPairs, lockedIndices: rebuildLockedIndices(lockedPairs.length), error: null };
+      // 奇数ならランダムに1人休みを選ぶ
+      if (participants.length % 2 !== 0) {
+        const restIndex = Math.floor(Math.random() * participants.length);
+        restPlayer = participants[restIndex];
+        restLocked = false;
+        participants = participants.filter((_, i) => i !== restIndex);
       }
 
-      if (participants.length % 2 !== 0) {
-        return { ...prev, error: '残りの参加者が奇数です。休み選手を選択してください' };
+      if (participants.length < 2) {
+        return { ...prev, decidedPairs: lockedPairs, lockedIndices: rebuildLockedIndices(lockedPairs.length), restPlayer, restLocked, error: null };
       }
 
       const filteredHistory = filterHistoryByPeriod(history, prev.referencePeriod);
@@ -209,7 +324,7 @@ export function useMatchDecision(
       const newPairs = [...lockedPairs, ...proposal.pairs];
       const newLocked = rebuildLockedIndices(lockedPairs.length);
 
-      return { ...prev, decidedPairs: newPairs, lockedIndices: newLocked, previousPairing: newPreviousPairing, error: null };
+      return { ...prev, decidedPairs: newPairs, lockedIndices: newLocked, restPlayer, restLocked, previousPairing: newPreviousPairing, error: null };
     });
   }, [history]);
 
@@ -251,11 +366,14 @@ export function useMatchDecision(
         throw new Error(errData.error || '保存に失敗しました');
       }
 
+      sessionStorage.removeItem(SESSION_KEY);
       setState((prev) => ({
         ...prev,
         saving: false,
         decidedPairs: [],
         lockedIndices: new Set<number>(),
+        restPlayer: null,
+        restLocked: false,
       }));
       return true;
     } catch (err) {
@@ -287,6 +405,8 @@ export function useMatchDecision(
     removePair,
     toggleLock,
     setRestPlayer,
+    toggleRestLock,
+    assignRestFromSelection,
     setReferencePeriod,
     setSearchTimeLimit,
     decideMatches,

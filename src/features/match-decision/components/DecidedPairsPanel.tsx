@@ -118,9 +118,14 @@ export function DecidedPairsPanel({
           )}
 
           <div className="mt-4">
-            <Button onClick={onSave} disabled={saving}>
+            <Button onClick={onSave} disabled={saving || unmatchedCount > 0}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
+            {unmatchedCount > 0 && (
+              <span className="ml-3 text-xs text-amber-600">
+                未対戦の選手が {unmatchedCount} 名います
+              </span>
+            )}
           </div>
         </section>
       )}

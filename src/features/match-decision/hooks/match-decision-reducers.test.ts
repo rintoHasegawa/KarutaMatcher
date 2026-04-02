@@ -15,6 +15,8 @@ import {
   handleRemovePair,
   handleToggleLock,
   handleSetRestPlayer,
+  handleToggleRestLock,
+  handleAssignRestFromSelection,
   handleSwapPlayers,
   handleReplaceWithUnmatched,
 } from './match-decision-reducers';
@@ -36,6 +38,7 @@ function makeState(overrides: Partial<MatchDecisionState> = {}): MatchDecisionSt
     lockedIndices: new Set<number>(),
     selection: null,
     restPlayer: null,
+    restLocked: false,
     referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
     searchTimeLimit: 3000,
     saving: false,
@@ -291,5 +294,58 @@ describe('handleReplaceWithUnmatched', () => {
     const pairs = [makePair(p1, p2)];
     const state = makeState({ decidedPairs: pairs });
     expect(handleReplaceWithUnmatched(state, 0, 'player1', 'unknown')).toBeNull();
+  });
+});
+
+// ── 休みロック ──
+
+describe('handleToggleRestLock', () => {
+  test('false → true にトグルされる', () => {
+    const state = makeState({ restLocked: false });
+    expect(handleToggleRestLock(state)).toEqual({ restLocked: true });
+  });
+
+  test('true → false にトグルされる', () => {
+    const state = makeState({ restLocked: true });
+    expect(handleToggleRestLock(state)).toEqual({ restLocked: false });
+  });
+});
+
+describe('handleAssignRestFromSelection', () => {
+  test('サイドバー選択中の選手が休みに配置される', () => {
+    const state = makeState({
+      selection: { source: 'sidebar', playerId: 'p3' },
+    });
+    const result = handleAssignRestFromSelection(state);
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer).toBe(p3);
+    expect(result!.restLocked).toBe(false);
+    expect(result!.selection).toBeNull();
+  });
+
+  test('ペアに含まれる選手が休みに配置されるとペアから除去される', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      lockedIndices: new Set([0, 1]),
+      selection: { source: 'sidebar', playerId: 'p3' },
+    });
+    const result = handleAssignRestFromSelection(state);
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer).toBe(p3);
+    expect(result!.decidedPairs).toHaveLength(1);
+    expect(result!.decidedPairs![0].player1.id).toBe('p1');
+  });
+
+  test('ペア選択中は null を返す', () => {
+    const state = makeState({
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    expect(handleAssignRestFromSelection(state)).toBeNull();
+  });
+
+  test('選択なしは null を返す', () => {
+    const state = makeState({ selection: null });
+    expect(handleAssignRestFromSelection(state)).toBeNull();
   });
 });

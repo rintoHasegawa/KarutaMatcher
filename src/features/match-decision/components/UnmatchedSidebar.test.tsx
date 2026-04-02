@@ -52,7 +52,7 @@ describe('UnmatchedSidebar', () => {
     render(<UnmatchedSidebar {...defaultProps} isOdd={true} />);
 
     expect(screen.getByText(/奇数です/)).toBeInTheDocument();
-    expect(screen.getByRole('combobox')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox').length).toBeGreaterThanOrEqual(2);
   });
 
   test('休み選手が設定済みの場合に表示される', () => {
@@ -82,6 +82,51 @@ describe('UnmatchedSidebar', () => {
 
     await userEvent.click(screen.getByText('解除'));
     expect(onSetRest).toHaveBeenCalledWith(null);
+  });
+
+  test('休みロックボタンをクリックすると onToggleRestLock が呼ばれる', async () => {
+    const onToggleRestLock = vi.fn();
+    render(
+      <UnmatchedSidebar
+        {...defaultProps}
+        isOdd={true}
+        restPlayer={players[0]}
+        onToggleRestLock={onToggleRestLock}
+      />,
+    );
+
+    await userEvent.click(screen.getByLabelText('休みを固定する'));
+    expect(onToggleRestLock).toHaveBeenCalledTimes(1);
+  });
+
+  test('休みロック中は解除ボタンが非表示になる', () => {
+    render(
+      <UnmatchedSidebar
+        {...defaultProps}
+        isOdd={true}
+        restPlayer={players[0]}
+        restLocked={true}
+        onToggleRestLock={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('休み固定を解除')).toBeInTheDocument();
+    expect(screen.queryByText('解除')).not.toBeInTheDocument();
+  });
+
+  test('休みロック中はロック領域に青いスタイルが適用される', () => {
+    const { container } = render(
+      <UnmatchedSidebar
+        {...defaultProps}
+        isOdd={true}
+        restPlayer={players[0]}
+        restLocked={true}
+        onToggleRestLock={vi.fn()}
+      />,
+    );
+
+    const restSection = container.querySelector('.bg-blue-50\\/50');
+    expect(restSection).toBeInTheDocument();
   });
 
   test('サイドバー選択中の選手がハイライトされる', () => {

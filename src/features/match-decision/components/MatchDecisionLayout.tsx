@@ -2,6 +2,7 @@
 
 import type { MatchPlayer, MatchRecord } from '../utils/types';
 import { useMatchDecision } from '../hooks/use-match-decision';
+import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 import { UnmatchedSidebar } from './UnmatchedSidebar';
 import { DecidedPairsPanel } from './DecidedPairsPanel';
@@ -18,6 +19,7 @@ export function MatchDecisionLayout({
   onSaved,
 }: MatchDecisionLayoutProps) {
   const initialSelectedIds = new Set(players.map((p) => p.id));
+  const { sortOrder } = useSortSettings();
 
   const {
     selectedPlayers,
@@ -40,6 +42,8 @@ export function MatchDecisionLayout({
     toggleLock,
     replaceWithUnmatched,
     setRestPlayer,
+    restLocked,
+    toggleRestLock,
     setReferencePeriod,
     setSearchTimeLimit,
     decideMatches,
@@ -69,7 +73,10 @@ export function MatchDecisionLayout({
           selectedPlayers={selectedPlayers}
           onSelectPlayer={selectSidebarPlayer}
           onClearSelection={clearSelection}
+          sortOrder={sortOrder}
           onSetRestPlayer={setRestPlayer}
+          restLocked={restLocked}
+          onToggleRestLock={toggleRestLock}
           onReplaceFromPair={replaceWithUnmatched}
         />
       </aside>

@@ -207,7 +207,35 @@ export function handleSetRestPlayer(
       lockedIndices = shiftLockedIndices(lockedIndices, removeIndex);
     }
   }
-  return { restPlayer: player, decidedPairs, lockedIndices };
+  return { restPlayer: player, restLocked: false, decidedPairs, lockedIndices };
+}
+
+/** 休み選手のロック/解除をトグル */
+export function handleToggleRestLock(
+  prev: MatchDecisionState,
+): Partial<MatchDecisionState> {
+  return { restLocked: !prev.restLocked };
+}
+
+/** 選択中のサイドバー選手を休みに配置 */
+export function handleAssignRestFromSelection(
+  prev: MatchDecisionState,
+): Partial<MatchDecisionState> | null {
+  if (!prev.selection || prev.selection.source !== 'sidebar') return null;
+  const player = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
+  if (!player) return null;
+
+  // ペアに含まれていたら除去
+  let { decidedPairs, lockedIndices } = prev;
+  const removeIndex = decidedPairs.findIndex(
+    (p) => p.player1.id === player.id || p.player2.id === player.id,
+  );
+  if (removeIndex >= 0) {
+    decidedPairs = decidedPairs.filter((_, i) => i !== removeIndex);
+    lockedIndices = shiftLockedIndices(lockedIndices, removeIndex);
+  }
+
+  return { restPlayer: player, restLocked: false, decidedPairs, lockedIndices, selection: null };
 }
 
 // ── ドラッグ系 ──

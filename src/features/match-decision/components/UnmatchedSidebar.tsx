@@ -1,8 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 
 import { RankBadge } from '@/components/ui/RankBadge';
+import { RANK_VALUES } from '@/constants/match';
+import { SORT_FIELDS } from '@/constants/sort';
+import type { SortField } from '@/constants/sort';
 
 import type { MatchPlayer, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
@@ -12,11 +15,14 @@ type UnmatchedSidebarProps = {
   unmatchedPlayers: MatchPlayer[];
   selection: PlayerSelection | null;
   restPlayer: MatchPlayer | null;
+  restLocked?: boolean;
   isOdd: boolean;
   selectedPlayers: MatchPlayer[];
+  sortOrder?: SortField[];
   onSelectPlayer: (playerId: string) => void;
   onClearSelection: () => void;
   onSetRestPlayer: (player: MatchPlayer | null) => void;
+  onToggleRestLock?: () => void;
   onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
 };
 
@@ -25,16 +31,33 @@ export function UnmatchedSidebar({
   unmatchedPlayers,
   selection,
   restPlayer,
+  restLocked = false,
   isOdd,
   selectedPlayers,
+  sortOrder,
   onSelectPlayer,
   onClearSelection,
   onSetRestPlayer,
+  onToggleRestLock,
   onReplaceFromPair,
 }: UnmatchedSidebarProps) {
   const restCandidates = selectedPlayers;
   const pendingPlayerId = selection?.source === 'sidebar' ? selection.playerId : null;
   const hasPairSelection = selection?.source === 'pair';
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  const sortedPlayers = useMemo(() => {
+    return [...unmatchedPlayers].sort((a, b) => {
+      switch (sortField) {
+        case 'rank':
+          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+        case 'grade':
+          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
+        default:
+          return a.name_kana.localeCompare(b.name_kana);
+      }
+    });
+  }, [unmatchedPlayers, sortField]);
 
   const handleDragStart = (e: React.DragEvent, playerId: string) => {
     const dragData: DragData = { playerId, source: 'sidebar' };
@@ -44,28 +67,66 @@ export function UnmatchedSidebar({
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
-      <div className="border-b border-gray-200 px-3 py-2">
+      <div className="flex items-center justify-between border-b border-gray-200 px-3 py-2">
         <h2 className="text-sm font-semibold text-gray-800">
           未対戦（{unmatchedPlayers.length}名）
         </h2>
+        <select
+          value={sortField}
+          onChange={(e) => setSortField(e.target.value as SortField)}
+          className="rounded border border-gray-300 px-1.5 py-0.5 text-xs"
+        >
+          {(sortOrder ?? SORT_FIELDS.map((f) => f.value)).map((field) => {
+            const opt = SORT_FIELDS.find((f) => f.value === field);
+            return (
+              <option key={field} value={field}>
+                {opt?.label ?? field}
+              </option>
+            );
+          })}
+        </select>
       </div>
 
       {/* 奇数時の休み選手 */}
       {isOdd && (
-        <div className="border-b border-gray-200 px-3 py-2">
+        <div className={`border-b px-3 py-2 ${restLocked ? 'border-blue-200 bg-blue-50/50' : 'border-gray-200'}`}>
           {restPlayer ? (
             <div className="flex items-center gap-2">
+              {onToggleRestLock && (
+                <button
+                  type="button"
+                  onClick={() => onToggleRestLock()}
+                  className={`shrink-0 rounded p-1 transition-colors ${
+                    restLocked
+                      ? 'text-blue-600 hover:text-blue-800'
+                      : 'text-gray-300 hover:text-gray-500'
+                  }`}
+                  aria-label={restLocked ? '休み固定を解除' : '休みを固定する'}
+                >
+                  {restLocked ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
+                    </svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path d="M10 2a5 5 0 00-5 5v2a2 2 0 00-2 2v5a2 2 0 002 2h10a2 2 0 002-2v-5a2 2 0 00-2-2H7V7a3 3 0 015.905-.75 1 1 0 001.937-.5A5.002 5.002 0 0010 2z" />
+                    </svg>
+                  )}
+                </button>
+              )}
               <span className="text-xs text-amber-700">休み:</span>
               <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
                 {restPlayer.name}
               </span>
-              <button
-                type="button"
-                onClick={() => onSetRestPlayer(null)}
-                className="text-xs text-gray-400 hover:text-red-500"
-              >
-                解除
-              </button>
+              {!restLocked && (
+                <button
+                  type="button"
+                  onClick={() => onSetRestPlayer(null)}
+                  className="text-xs text-gray-400 hover:text-red-500"
+                >
+                  解除
+                </button>
+              )}
             </div>
           ) : (
             <div className="space-y-1">
@@ -100,7 +161,7 @@ export function UnmatchedSidebar({
           </p>
         ) : (
           <div className="space-y-1">
-            {unmatchedPlayers.map((player) => (
+            {sortedPlayers.map((player) => (
               <SidebarPlayerCard
                 key={player.id}
                 player={player}
