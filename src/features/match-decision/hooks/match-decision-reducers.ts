@@ -288,18 +288,27 @@ export function handleSelectRestPlayer(
   return { selection: null };
 }
 
-/** 休み選手とペア内の選手を入れ替え */
+/** 休み選手とペア内の選手を入れ替え（休みが空ならペアから除去して休みに設定） */
 export function handleSwapWithRest(
   prev: MatchDecisionState,
   pairIndex: number,
   position: 'player1' | 'player2',
 ): Partial<MatchDecisionState> | null {
-  if (!prev.restPlayer || prev.restLocked) return null;
+  if (prev.restLocked) return null;
   if (pairIndex < 0 || pairIndex >= prev.decidedPairs.length) return null;
 
   const displacedPlayer = prev.decidedPairs[pairIndex][position];
-  const newPairs = replacePairPlayer(prev.decidedPairs, pairIndex, position, prev.restPlayer);
-  return { decidedPairs: newPairs, restPlayer: displacedPlayer, restLocked: false, selection: null };
+
+  if (prev.restPlayer) {
+    // 休みあり → 入れ替え
+    const newPairs = replacePairPlayer(prev.decidedPairs, pairIndex, position, prev.restPlayer);
+    return { decidedPairs: newPairs, restPlayer: displacedPlayer, restLocked: false, selection: null };
+  }
+
+  // 休みなし → ペアから除去して休みに設定
+  const newPairs = prev.decidedPairs.filter((_, i) => i !== pairIndex);
+  const newLocked = shiftLockedIndices(prev.lockedIndices, pairIndex);
+  return { decidedPairs: newPairs, lockedIndices: newLocked, restPlayer: displacedPlayer, restLocked: false, selection: null };
 }
 
 /** サイドバー選手を休みに設定（旧休みは自動的に未対戦へ） */
@@ -307,6 +316,7 @@ export function handleReplaceRestFromSidebar(
   prev: MatchDecisionState,
   sidebarPlayerId: string,
 ): Partial<MatchDecisionState> | null {
+  if (prev.restLocked) return null;
   const player = prev.allPlayers.find((p) => p.id === sidebarPlayerId);
   if (!player) return null;
   // ペアに含まれている選手は対象外
@@ -379,6 +389,7 @@ export function handleReplaceWithUnmatched(
   unmatchedPlayerId: string,
 ): Partial<MatchDecisionState> | null {
   if (pairIndex < 0 || pairIndex >= prev.decidedPairs.length) return null;
+  if (prev.lockedIndices.has(pairIndex)) return null;
 
   const newPlayer = prev.allPlayers.find((p) => p.id === unmatchedPlayerId);
   if (!newPlayer) return null;

@@ -134,11 +134,16 @@ export function MatchProposalView({
                 {pair.note}
               </span>
             )}
-            {onRemovePair && !isLocked && (
+            {onRemovePair && (
               <button
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onRemovePair(i); }}
-                className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+                className={`shrink-0 rounded p-1 ${
+                  isLocked
+                    ? 'invisible'
+                    : 'text-gray-400 hover:bg-gray-100 hover:text-red-500'
+                }`}
+                disabled={isLocked}
                 aria-label="ペアを解除"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
