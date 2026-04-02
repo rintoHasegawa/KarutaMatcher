@@ -55,3 +55,48 @@ export type HistoryFilter = {
   dateTo: string;
   playerName: string;
 };
+
+// ── 試合編集ページ用 ──
+
+/** 編集ページ用の簡易選手型 */
+export type EditPlayer = {
+  id: string;
+  name: string;
+  deleted_at: string | null;
+};
+
+/** API から取得した生の対戦データ */
+export type MatchRaw = {
+  id: string;
+  match_no: number;
+  player1_id: string;
+  player2_id: string;
+  winner_id: string | null;
+  card_diff: number | null;
+  note: string;
+};
+
+/** 選手情報を結合した対戦データ */
+export type MatchEditData = MatchRaw & {
+  player1: EditPlayer | null;
+  player2: EditPlayer | null;
+};
+
+/** 結果編集の状態 */
+export type ResultEditState = {
+  winnerId: string | null;
+  cardDiff: string;
+  note: string;
+};
+
+/** 対戦編集の選択状態 */
+export type PairingSelection = {
+  matchId: string;
+  position: 'player1' | 'player2';
+} | null;
+
+/** 対戦ペアの編集データ */
+export type PairingEdit = {
+  player1Id: string;
+  player2Id: string;
+};
