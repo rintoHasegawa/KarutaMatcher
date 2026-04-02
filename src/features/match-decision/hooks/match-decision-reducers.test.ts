@@ -21,6 +21,7 @@ import {
   handleSwapWithRest,
   handleSelectRestPlayer,
   handleReplaceRestFromSidebar,
+  handleClearAllPairs,
 } from './match-decision-reducers';
 
 // テスト用の選手データ
@@ -205,6 +206,17 @@ describe('handleRemovePair', () => {
   });
 });
 
+describe('handleClearAllPairs', () => {
+  test('全ペア・休み・ロック・選択を初期化する', () => {
+    const result = handleClearAllPairs();
+    expect(result.decidedPairs).toEqual([]);
+    expect(result.lockedIndices).toEqual(new Set());
+    expect(result.selection).toBeNull();
+    expect(result.restPlayer).toBeNull();
+    expect(result.restLocked).toBe(false);
+  });
+});
+
 describe('handleToggleLock', () => {
   test('未固定 → 固定', () => {
     const state = makeState({ lockedIndices: new Set() });
@@ -297,6 +309,12 @@ describe('handleReplaceWithUnmatched', () => {
     const state = makeState({ decidedPairs: pairs });
     expect(handleReplaceWithUnmatched(state, 0, 'player1', 'unknown')).toBeNull();
   });
+
+  test('ロック済みペアへの差し替えは null', () => {
+    const pairs = [makePair(p1, p2)];
+    const state = makeState({ decidedPairs: pairs, lockedIndices: new Set([0]) });
+    expect(handleReplaceWithUnmatched(state, 0, 'player1', 'p3')).toBeNull();
+  });
 });
 
 // ── 休みロック ──
@@ -331,10 +349,16 @@ describe('handleSwapWithRest', () => {
     expect(handleSwapWithRest(state, 0, 'player1')).toBeNull();
   });
 
-  test('restPlayer が null のとき null を返す', () => {
-    const pairs = [makePair(p1, p2)];
-    const state = makeState({ decidedPairs: pairs, restPlayer: null });
-    expect(handleSwapWithRest(state, 0, 'player1')).toBeNull();
+  test('restPlayer が null のときペアから除去して休みに設定する', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({ decidedPairs: pairs, restPlayer: null, lockedIndices: new Set([1]) });
+    const result = handleSwapWithRest(state, 0, 'player1');
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer!.id).toBe('p1');
+    expect(result!.decidedPairs).toHaveLength(1);
+    expect(result!.decidedPairs![0].player1.id).toBe('p3');
+    // ロックインデックスが1つシフトされる
+    expect(result!.lockedIndices).toEqual(new Set([0]));
   });
 
   test('無効な pairIndex のとき null を返す', () => {
@@ -361,6 +385,11 @@ describe('handleReplaceRestFromSidebar', () => {
   test('存在しない選手 ID は null を返す', () => {
     const state = makeState();
     expect(handleReplaceRestFromSidebar(state, 'unknown')).toBeNull();
+  });
+
+  test('restLocked が true のとき null を返す', () => {
+    const state = makeState({ restPlayer: p1, restLocked: true });
+    expect(handleReplaceRestFromSidebar(state, 'p5')).toBeNull();
   });
 });
 

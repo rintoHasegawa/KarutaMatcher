@@ -13,12 +13,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { winner_id, card_diff, note } = body;
+  const { winner_id, card_diff, note, player1_id, player2_id } = body;
 
   const updateData: Record<string, unknown> = {};
   if (winner_id !== undefined) updateData.winner_id = winner_id;
   if (card_diff !== undefined) updateData.card_diff = card_diff;
   if (note !== undefined) updateData.note = note;
+  if (player1_id !== undefined) updateData.player1_id = player1_id;
+  if (player2_id !== undefined) updateData.player2_id = player2_id;
 
   if (Object.keys(updateData).length === 0) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });

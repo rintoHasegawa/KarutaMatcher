@@ -32,6 +32,7 @@ import {
   handleSwapWithRest,
   handleReplaceRestFromSidebar,
   handleSelectRestPlayer,
+  handleClearAllPairs,
 } from './match-decision-reducers';
 
 /** 選択中の選手の位置 */
@@ -220,6 +221,10 @@ export function useMatchDecision(
 
   const removePair = useCallback((index: number) => {
     setState((prev) => ({ ...prev, ...handleRemovePair(prev, index) }));
+  }, []);
+
+  const clearAllPairs = useCallback(() => {
+    setState((prev) => ({ ...prev, ...handleClearAllPairs() }));
   }, []);
 
   const toggleLock = useCallback((index: number) => {
@@ -426,6 +431,7 @@ export function useMatchDecision(
     selectPairPlayer,
     clearSelection,
     removePair,
+    clearAllPairs,
     toggleLock,
     setRestPlayer,
     toggleRestLock,
