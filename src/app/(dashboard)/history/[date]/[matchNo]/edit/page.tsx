@@ -51,11 +51,23 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     savePairing,
     switchMode,
     discardAndSwitchMode,
+    deleteMatch,
+    replacingPlayer,
+    replaceSearch,
+    replaceCandidate,
+    replaceSearchResults,
+    startReplacePlayer,
+    selectReplacePosition,
+    cancelReplacePlayer,
+    setReplaceSearch,
+    selectReplaceCandidate,
+    confirmReplacePlayer,
   } = useMatchEdit({ date, matchNo });
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [showModeChangeConfirm, setShowModeChangeConfirm] = useState(false);
+  const [showDeleteMatchConfirm, setShowDeleteMatchConfirm] = useState(false);
   const [pendingMode, setPendingMode] = useState<'result' | 'pairing' | null>(null);
 
   const handleSwitchMode = (target: 'result' | 'pairing') => {
@@ -91,7 +103,17 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     );
   }
 
+  const handleBackgroundClick = () => {
+    if (replacingPlayer) {
+      cancelReplacePlayer();
+    }
+    if (pairingSelection) {
+      selectPairingPlayer(pairingSelection.matchId, pairingSelection.position);
+    }
+  };
+
   return (
+    <div className="min-h-screen" onClick={handleBackgroundClick}>
     <div className="mx-auto max-w-4xl px-4 py-8">
       {/* ヘッダー */}
       <div className="mb-6">
@@ -123,7 +145,31 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         <h1 className="text-xl font-bold text-gray-900">
           {date} 第{matchNo}試合の編集
         </h1>
+        {matches.length > 0 && (
+          <Button variant="danger" onClick={() => setShowDeleteMatchConfirm(true)} disabled={saving}>
+            試合を削除
+          </Button>
+        )}
       </div>
+
+      <ConfirmDialog
+        open={showDeleteMatchConfirm}
+        title="試合を削除"
+        message={`${date} 第${matchNo}試合のすべての対戦データを削除しますか？この操作は元に戻せません。`}
+        confirmLabel="削除"
+        confirmVariant="danger"
+        cancelLabel="キャンセル"
+        onConfirm={async () => {
+          setShowDeleteMatchConfirm(false);
+          try {
+            await deleteMatch();
+            router.push('/history');
+          } catch {
+            // エラーはフック内で処理済み
+          }
+        }}
+        onCancel={() => setShowDeleteMatchConfirm(false)}
+      />
 
       {/* モード切替 */}
       {matches.length > 0 && (
@@ -211,6 +257,16 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
             onSelectAddPairPlayer={selectAddPairPlayer}
             onStartAddingPair={startAddingPair}
             onCancelAddingPair={cancelAddingPair}
+            replacingPlayer={replacingPlayer}
+            replaceSearch={replaceSearch}
+            replaceCandidate={replaceCandidate}
+            replaceSearchResults={replaceSearchResults}
+            onStartReplace={startReplacePlayer}
+            onCancelReplace={cancelReplacePlayer}
+            onReplaceSearchChange={setReplaceSearch}
+            onSelectCandidate={selectReplaceCandidate}
+            onConfirmReplace={confirmReplacePlayer}
+            onSelectReplacePosition={selectReplacePosition}
           />
           <div className="mt-6 flex gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || !hasPairingChanges()}>
@@ -229,6 +285,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
           </div>
         </>
       )}
+    </div>
     </div>
   );
 }

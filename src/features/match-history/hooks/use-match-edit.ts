@@ -39,6 +39,11 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const [addingPair, setAddingPair] = useState(false);
   const [addPairSelection, setAddPairSelection] = useState<string[]>([]);
 
+  // ── 選手変更 state ──
+  const [replacingPlayer, setReplacingPlayer] = useState<{ matchId: string; position?: 'player1' | 'player2' } | null>(null);
+  const [replaceSearch, setReplaceSearch] = useState('');
+  const [replaceCandidate, setReplaceCandidate] = useState<string | null>(null);
+
   // ── データ取得 ──
 
   const fetchMatches = useCallback(async () => {
@@ -287,6 +292,63 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     setNewPairs((prev) => prev.filter((_, i) => i !== index));
   };
 
+  // ── 対戦編集: 選手変更 ──
+
+  const startReplacePlayer = (matchId: string) => {
+    if (pairingSelection && pairingSelection.matchId === matchId) {
+      setReplacingPlayer({ matchId, position: pairingSelection.position });
+    } else {
+      setReplacingPlayer({ matchId });
+    }
+    setReplaceSearch('');
+    setReplaceCandidate(null);
+    setPairingSelection(null);
+  };
+
+  const selectReplacePosition = (matchId: string, position: 'player1' | 'player2') => {
+    setReplacingPlayer({ matchId, position });
+    setReplaceSearch('');
+    setReplaceCandidate(null);
+  };
+
+  const cancelReplacePlayer = () => {
+    setReplacingPlayer(null);
+    setReplaceSearch('');
+    setReplaceCandidate(null);
+  };
+
+  const selectReplaceCandidate = (playerId: string) => {
+    setReplaceCandidate(playerId);
+  };
+
+  const confirmReplacePlayer = () => {
+    if (!replacingPlayer || !replacingPlayer.position || !replaceCandidate) return;
+    const { matchId, position } = replacingPlayer;
+    const key = position === 'player1' ? 'player1Id' : 'player2Id';
+    setPairingEdits((prev) => {
+      const next = new Map(prev);
+      const pairing = next.get(matchId);
+      if (!pairing) return prev;
+      next.set(matchId, { ...pairing, [key]: replaceCandidate });
+      return next;
+    });
+    setReplacingPlayer(null);
+    setReplaceSearch('');
+    setReplaceCandidate(null);
+    setSaved(false);
+  };
+
+  const replaceSearchResults = useMemo(() => {
+    if (!replacingPlayer) return [];
+    const query = replaceSearch.trim().toLowerCase();
+    return players.filter((p) => {
+      if (p.deleted_at) return false;
+      if (usedPlayerIds.has(p.id)) return false;
+      if (!query) return true;
+      return p.name.toLowerCase().includes(query) || p.name_kana.toLowerCase().includes(query);
+    });
+  }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
+
   // ── 対戦編集: 保存 ──
 
   const savePairing = async () => {
@@ -422,8 +484,41 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     removeNewPair,
     savePairing,
 
+    // 選手変更
+    replacingPlayer,
+    replaceSearch,
+    replaceCandidate,
+    replaceSearchResults,
+    startReplacePlayer,
+    selectReplacePosition,
+    cancelReplacePlayer,
+    setReplaceSearch,
+    selectReplaceCandidate,
+    confirmReplacePlayer,
+
     // モード切替
     switchMode,
     discardAndSwitchMode,
+
+    // 試合削除
+    deleteMatch: async () => {
+      setSaving(true);
+      setError(null);
+      try {
+        for (const match of matches) {
+          const res = await fetch(`/api/matches/${match.id}`, { method: 'DELETE' });
+          if (!res.ok) {
+            const data = await res.json();
+            throw new Error(data.error || '削除に失敗しました');
+          }
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '削除に失敗しました');
+        setSaving(false);
+        throw e;
+      } finally {
+        setSaving(false);
+      }
+    },
   };
 }
