@@ -219,37 +219,17 @@ bash scripts/dump-seed.sh
 - 循環参照（`grade_templates` ↔ `organizations`）を考慮した順序で出力される．
 - Supabase ローカル環境が起動している必要がある．
 
-#### pre-push フックのセットアップ
+#### pre-push フックについて
 
-`git push` 時に `seed.sql` を自動更新するフックを設定する．Dev Container を新規構築した場合や，他のメンバーが参加する際に実行する:
+`git push` 時に `seed.sql` を自動更新する pre-push フックが設定されている．Dev Container 構築時に `scripts/setup-hooks.sh` が自動実行されるため，手動セットアップは不要．
+
+手動でセットアップし直す場合:
 
 ```bash
-cp scripts/dump-seed.sh /dev/null  # スクリプトの存在確認
-cat > .git/hooks/pre-push << 'HOOK'
-#!/bin/bash
-set -euo pipefail
-SCRIPT="scripts/dump-seed.sh"
-if [ ! -f "$SCRIPT" ]; then exit 0; fi
-if ! docker ps --format '{{.Names}}' | grep -q '^supabase_db_KarutaMatcher$'; then
-  echo "[pre-push] Supabase DB が起動していないため seed.sql の更新をスキップします"
-  exit 0
-fi
-echo "[pre-push] seed.sql を更新しています..."
-bash "$SCRIPT"
-if ! git diff --quiet supabase/seed.sql; then
-  echo "[pre-push] seed.sql に変更がありました。コミットに追加します..."
-  git add supabase/seed.sql
-  git commit -m "[update] seed.sql を最新のDBデータで更新"
-  echo "[pre-push] seed.sql のコミットを追加しました"
-else
-  echo "[pre-push] seed.sql に変更はありません"
-fi
-exit 0
-HOOK
-chmod +x .git/hooks/pre-push
+bash scripts/setup-hooks.sh
 ```
 
-- `.git/hooks/` は Git 管理対象外のため，環境ごとに1回実行が必要．
+- `.git/hooks/` は Git 管理対象外のため，Dev Container の再構築時に自動で再設定される．
 - Supabase DB が未起動の場合は自動でスキップされる（push は中断しない）．
 
 ## 動作確認 (Verification)
