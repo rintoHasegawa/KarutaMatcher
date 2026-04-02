@@ -100,8 +100,6 @@ export default function MatchesPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="mb-6 text-xl font-bold text-gray-900">対戦決定</h1>
-
       {players.length === 0 ? (
         <p className="text-gray-500">
           選手が登録されていません。先に選手を登録してください。
@@ -110,7 +108,7 @@ export default function MatchesPage() {
         <>
           <section>
             <h2 className="mb-2 text-base font-semibold text-gray-800">
-              1. 参加者を選択
+              参加者を選択
             </h2>
             <ParticipantSelector
               players={players}

@@ -110,12 +110,11 @@ export default function MatchDecidePage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <div className="mb-6 flex items-center gap-4">
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <div className="mb-6">
         <Link href="/matches" className="text-sm text-blue-600 hover:underline">
           ← 参加者選択に戻る
         </Link>
-        <h1 className="text-xl font-bold text-gray-900">対戦決定</h1>
       </div>
 
       {saved && (

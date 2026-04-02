@@ -8,7 +8,7 @@ import type { MatchPlayer, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
 
 /** カード幅（最大8文字の名前に対応） */
-export const PLAYER_CARD_WIDTH = 'w-[6.5rem]';
+export const PLAYER_CARD_WIDTH = 'w-[7rem]';
 
 type DraggablePlayerCardProps = {
   player: MatchPlayer;
@@ -78,7 +78,7 @@ export function DraggablePlayerCard({
 
   if (disabled) {
     return (
-      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
+      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
         {player.name}
       </span>
     );
@@ -93,7 +93,7 @@ export function DraggablePlayerCard({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
+      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
         isDragOver
           ? 'border-green-500 ring-2 ring-green-300'
           : isSelected

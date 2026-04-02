@@ -411,13 +411,53 @@ describe('handleSelectRestPlayer', () => {
     expect(handleSelectRestPlayer(state)).toBeNull();
   });
 
-  test('restPlayer が null のとき null を返す', () => {
-    const state = makeState({ restPlayer: null });
-    expect(handleSelectRestPlayer(state)).toBeNull();
+  test('休み未設定 & 選択なし → 空の休みレーンを選択状態にする', () => {
+    const state = makeState({ restPlayer: null, selection: null });
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
+    expect(result!.selection).toEqual({ source: 'rest', playerId: '' });
+  });
+
+  test('休み未設定 & サイドバー選択 → サイドバー選手を休みに設定', () => {
+    const state = makeState({
+      restPlayer: null,
+      selection: { source: 'sidebar', playerId: 'p3' },
+    });
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer!.id).toBe('p3');
+    expect(result!.selection).toBeNull();
+  });
+
+  test('休み未設定 & ペア選択 → ペアから選手を除去して休みに設定', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      restPlayer: null,
+      selection: { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+    });
+    const result = handleSelectRestPlayer(state);
+    expect(result).not.toBeNull();
+    expect(result!.restPlayer!.id).toBe('p1');
+    expect(result!.decidedPairs).toHaveLength(1);
+    expect(result!.decidedPairs![0].player1.id).toBe('p3');
   });
 });
 
 describe('handleSelectPairPlayer（rest 分岐）', () => {
+  test('前回が空の休みレーン → ペアから除去して休みに設定', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      restPlayer: null,
+      selection: { source: 'rest', playerId: '' },
+    });
+    const result = handleSelectPairPlayer(state, 0, 'player1', 'p1');
+    expect(result.restPlayer!.id).toBe('p1');
+    expect(result.decidedPairs).toHaveLength(1);
+    expect(result.selection).toBeNull();
+  });
+
   test('前回が休み → 休み選手とペア選手を入れ替え', () => {
     const pairs = [makePair(p1, p2)];
     const state = makeState({
@@ -433,6 +473,16 @@ describe('handleSelectPairPlayer（rest 分岐）', () => {
 });
 
 describe('handleSelectSidebarPlayer（rest 分岐）', () => {
+  test('前回が空の休みレーン → サイドバー選手を休みに設定', () => {
+    const state = makeState({
+      restPlayer: null,
+      selection: { source: 'rest', playerId: '' },
+    });
+    const result = handleSelectSidebarPlayer(state, 'p3');
+    expect(result.restPlayer!.id).toBe('p3');
+    expect(result.selection).toBeNull();
+  });
+
   test('前回が休み → サイドバー選手を休みに設定', () => {
     const state = makeState({
       restPlayer: p5,

@@ -124,7 +124,7 @@ export function RestPlayerLane({
               draggable={!restLocked}
               onDragStart={handleDragStart}
               onClick={(e) => { e.stopPropagation(); onSelectRestPlayer(); }}
-              className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors ${
                 restLocked
                   ? `${rankStyles!.border} ${rankStyles!.bg} text-gray-900`
                   : isSelected
@@ -141,12 +141,14 @@ export function RestPlayerLane({
               type="button"
               onClick={(e) => { e.stopPropagation(); onSelectRestPlayer(); }}
               className={`inline-flex w-full items-center justify-center truncate rounded-md border border-dashed px-2 py-1 text-xs ${
-                hasOtherSelection
-                  ? 'border-blue-300 bg-blue-50/50 text-blue-400 ring-1 ring-blue-300 cursor-pointer'
-                  : 'border-amber-300 bg-amber-50/50 text-amber-400'
+                isSelected
+                  ? 'border-blue-500 bg-blue-50 text-blue-600 ring-2 ring-blue-400 cursor-pointer'
+                  : hasOtherSelection
+                    ? 'border-blue-300 bg-blue-50/50 text-blue-400 ring-1 ring-blue-300 cursor-pointer'
+                    : 'border-amber-300 bg-amber-50/50 text-amber-400 cursor-pointer'
               }`}
             >
-              {hasOtherSelection ? 'ここをクリック' : 'ドラッグ'}
+              {isSelected ? '選手をクリック' : hasOtherSelection ? 'ここをクリック' : '休みを選択'}
             </button>
           )}
         </div>
