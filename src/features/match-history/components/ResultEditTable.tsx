@@ -1,3 +1,5 @@
+import { DeletedBadge } from '@/components/ui/DeletedBadge';
+
 import type { MatchEditData, ResultEditState } from '../utils/types';
 
 type ResultEditTableProps = {
@@ -43,7 +45,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 onClick={() => onUpdateEdit(match.id, 'winnerId', edit.winnerId === match.player1_id ? null : match.player1_id)}
               >
                 {player1Name}
-                {match.player1?.deleted_at && <span className="ml-1 text-xs text-gray-400">(削除済み)</span>}
+                {match.player1?.deleted_at && <DeletedBadge />}
               </button>
             </td>
             <td className="px-2 py-2 text-center">
@@ -68,7 +70,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 onClick={() => onUpdateEdit(match.id, 'winnerId', edit.winnerId === match.player2_id ? null : match.player2_id)}
               >
                 {player2Name}
-                {match.player2?.deleted_at && <span className="ml-1 text-xs text-gray-400">(削除済み)</span>}
+                {match.player2?.deleted_at && <DeletedBadge />}
               </button>
             </td>
             <td className="px-3 py-2">

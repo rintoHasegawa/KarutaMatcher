@@ -1,4 +1,8 @@
 import { Button } from '@/components/ui/Button';
+import { DeletedBadge } from '@/components/ui/DeletedBadge';
+import { KanaInput } from '@/components/ui/KanaInput';
+import { CloseIcon } from '@/components/icons/CloseIcon';
+import { EditIcon } from '@/components/icons/EditIcon';
 
 import type { MatchEditData, PairingEdit, PairingSelection, EditPlayer } from '../utils/types';
 
@@ -94,12 +98,6 @@ export function PairingEditTable({
           : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
     }`;
 
-  const removeIcon = (
-    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-      <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-    </svg>
-  );
-
   return (
     <>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
@@ -182,7 +180,7 @@ export function PairingEditTable({
                   onClick={handleP1Click}
                 >
                   {playerName(pairing.player1Id)}
-                  {isDeletedPlayer(pairing.player1Id) && <span className="ml-1 text-xs text-gray-400">(削除済み)</span>}
+                  {isDeletedPlayer(pairing.player1Id) && <DeletedBadge />}
                 </button>
               </td>
               <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
@@ -197,7 +195,7 @@ export function PairingEditTable({
                   onClick={handleP2Click}
                 >
                   {playerName(pairing.player2Id)}
-                  {isDeletedPlayer(pairing.player2Id) && <span className="ml-1 text-xs text-gray-400">(削除済み)</span>}
+                  {isDeletedPlayer(pairing.player2Id) && <DeletedBadge />}
                 </button>
               </td>
               <td className="px-3 py-2">
@@ -209,9 +207,7 @@ export function PairingEditTable({
                     aria-label="選手変更"
                     title="選手変更"
                   >
-                    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                      <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
-                    </svg>
+                    <EditIcon />
                   </button>
                   <button
                     type="button"
@@ -219,7 +215,7 @@ export function PairingEditTable({
                     className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
                     aria-label="ペアを削除"
                   >
-                    {removeIcon}
+                    <CloseIcon />
                   </button>
                 </div>
               </td>
@@ -232,12 +228,11 @@ export function PairingEditTable({
                 <td colSpan={4} className="px-3 py-2">
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
-                      <input
-                        type="text"
+                      <KanaInput
                         value={replaceSearch}
-                        onChange={(e) => onReplaceSearchChange(e.target.value)}
-                        className="w-48 rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        placeholder="選手名で検索"
+                        onChange={onReplaceSearchChange}
+                        className="w-48"
+                        placeholder="カタカナで検索"
                         autoFocus
                       />
                       <span className="text-xs text-gray-500">
@@ -293,7 +288,7 @@ export function PairingEditTable({
                 className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
                 aria-label="追加を取消"
               >
-                {removeIcon}
+                <CloseIcon />
               </button>
             </td>
           </tr>
