@@ -5,7 +5,7 @@ import { MatchHistoryTable } from '@/features/match-history/components/MatchHist
 import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-history-page';
 
 export default function HistoryPage() {
-  const { matches, loading, error, filter, setFilter } =
+  const { matches, loading, error, filter, setFilter, toggleLock } =
     useMatchHistoryPage();
 
   return (
@@ -26,6 +26,7 @@ export default function HistoryPage() {
         <MatchHistoryTable
           matches={matches}
           isFiltered={!!filter.playerName}
+          onToggleLock={toggleLock}
         />
       )}
     </div>

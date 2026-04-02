@@ -7,6 +7,7 @@ import type { MatchWithPlayers } from '../utils/types';
 type MatchHistoryTableProps = {
   matches: MatchWithPlayers[];
   isFiltered: boolean;
+  onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
 
 /** 試合グループ（日付 + 試合番号でまとめた単位） */
@@ -41,13 +42,13 @@ function PlayerName({
 function MatchRow({ match }: { match: MatchWithPlayers }) {
   return (
     <tr className="border-b hover:bg-gray-50">
-      <td className="px-3 py-2">
+      <td className="px-3 py-2 text-center">
         <PlayerName name={match.player1?.name ?? '不明'} deletedAt={match.player1?.deleted_at} isWinner={match.winner_id === match.player1_id} />
       </td>
-      <td className="px-3 py-2">
+      <td className="px-3 py-2 text-center">{match.card_diff !== null ? match.card_diff : '-'}</td>
+      <td className="px-3 py-2 text-center">
         <PlayerName name={match.player2?.name ?? '不明'} deletedAt={match.player2?.deleted_at} isWinner={match.winner_id === match.player2_id} />
       </td>
-      <td className="px-3 py-2">{match.card_diff !== null ? match.card_diff : '-'}</td>
       <td className="max-w-[120px] truncate px-3 py-2 text-gray-500">{match.note || '-'}</td>
     </tr>
   );
@@ -58,9 +59,9 @@ function PairTableHead() {
   return (
     <thead>
       <tr className="border-b bg-gray-50 text-left text-gray-600">
-        <th className="px-3 py-2">選手1</th>
-        <th className="px-3 py-2">選手2</th>
-        <th className="px-3 py-2">枚差</th>
+        <th className="w-[11rem] px-3 py-2 text-center">選手1</th>
+        <th className="w-16 px-3 py-2 text-center">枚差</th>
+        <th className="w-[11rem] px-3 py-2 text-center">選手2</th>
         <th className="px-3 py-2">備考</th>
       </tr>
     </thead>
@@ -103,6 +104,7 @@ function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
 export function MatchHistoryTable({
   matches,
   isFiltered,
+  onToggleLock,
 }: MatchHistoryTableProps) {
   const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
 
@@ -126,8 +128,8 @@ export function MatchHistoryTable({
               <th className="px-3 py-2">日付</th>
               <th className="px-3 py-2">試合</th>
               <th className="px-3 py-2">選手1</th>
+              <th className="px-3 py-2 text-center">枚差</th>
               <th className="px-3 py-2">選手2</th>
-              <th className="px-3 py-2">枚差</th>
               <th className="px-3 py-2">備考</th>
             </tr>
           </thead>
@@ -143,15 +145,15 @@ export function MatchHistoryTable({
                     isWinner={match.winner_id === match.player1_id}
                   />
                 </td>
+                <td className="px-3 py-2 text-center">
+                  {match.card_diff !== null ? match.card_diff : '-'}
+                </td>
                 <td className="px-3 py-2">
                   <PlayerName
                     name={match.player2?.name ?? '不明'}
                     deletedAt={match.player2?.deleted_at}
                     isWinner={match.winner_id === match.player2_id}
                   />
-                </td>
-                <td className="px-3 py-2">
-                  {match.card_diff !== null ? match.card_diff : '-'}
                 </td>
                 <td className="max-w-[120px] truncate px-3 py-2 text-gray-500">
                   {match.note || '-'}
@@ -169,8 +171,10 @@ export function MatchHistoryTable({
     <div className="space-y-2">
       {groups.map((group) => {
         const isExpanded = expandedGroupKey === group.key;
+        const hasUnrecorded = group.matches.some((m) => m.winner_id === null || m.card_diff === null);
+        const isLocked = group.matches.some((m) => m.is_locked);
         return (
-          <div key={group.key} className="rounded-lg border border-gray-200">
+          <div key={group.key} className={`rounded-lg border ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
             <button
               type="button"
               className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-gray-50"
@@ -179,15 +183,31 @@ export function MatchHistoryTable({
               <div className="flex items-center gap-4">
                 <span className="font-medium">{group.date}</span>
                 <span className="text-gray-600">第{group.matchNo}試合</span>
-                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
+                <span className="inline-block w-[5.5rem] rounded-full bg-gray-100 px-2 py-0.5 text-center text-xs text-gray-600">
                   {group.participantCount}人参加
                 </span>
+                {hasUnrecorded && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+                    未記録あり
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleLock?.(group.date, group.matchNo, !isLocked);
+                    }}
+                    className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${isLocked ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
+                    aria-label={isLocked ? '編集ロックを解除' : '編集をロック'}
+                  >
+                    {isLocked ? '保護中' : '保護する'}
+                  </button>
                 <a
                   href={`/history/${group.date}/${group.matchNo}/edit`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="rounded px-2 py-1 text-xs text-blue-600 hover:bg-blue-50"
+                  onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
+                  className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
                 >
                   編集
                 </a>
@@ -197,7 +217,7 @@ export function MatchHistoryTable({
 
             {isExpanded && (
               <div className="border-t px-2 pb-2">
-                <table className="w-full border-collapse text-sm">
+                <table className="w-full table-fixed border-collapse text-sm">
                   <PairTableHead />
                   <tbody>
                     {group.matches.map((match) => (

@@ -1,7 +1,7 @@
 'use client';
 
 import { use, useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -40,8 +40,10 @@ type EditState = {
 
 export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const { date, matchNo } = use(params);
+  const router = useRouter();
   const [matches, setMatches] = useState<MatchData[]>([]);
   const [edits, setEdits] = useState<Map<string, EditState>>(new Map());
+  const [initialEdits, setInitialEdits] = useState<Map<string, EditState>>(new Map());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -79,6 +81,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         });
       }
       setEdits(initial);
+      setInitialEdits(new Map(initial));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'エラーが発生しました');
     } finally {
@@ -89,6 +92,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   useEffect(() => {
     fetchMatches();
   }, [fetchMatches]);
+
+  const hasChanges = () => {
+    for (const [id, edit] of edits) {
+      const initial = initialEdits.get(id);
+      if (!initial) return true;
+      if (edit.winnerId !== initial.winnerId || edit.cardDiff !== initial.cardDiff || edit.note !== initial.note) return true;
+    }
+    return false;
+  };
 
   const updateEdit = (id: string, field: keyof EditState, value: string | null) => {
     setEdits((prev) => {
@@ -124,6 +136,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         }
       }
       setSaved(true);
+      setInitialEdits(new Map(edits));
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存に失敗しました');
     } finally {
@@ -132,6 +145,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   };
 
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  const handleBack = () => {
+    if (hasChanges()) {
+      setShowLeaveConfirm(true);
+    } else {
+      router.push('/history');
+    }
+  };
 
   if (loading) {
     return (
@@ -144,9 +166,28 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-6">
-        <Link href="/history" className="text-sm text-blue-600 hover:underline">
+        <button type="button" onClick={handleBack} className="text-sm text-blue-600 hover:underline">
           ← 対戦履歴に戻る
-        </Link>
+        </button>
+        {showLeaveConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div className="w-80 rounded-lg bg-white p-6 shadow-lg">
+              <h2 className="mb-2 text-lg font-bold">確認</h2>
+              <p className="mb-6 text-sm text-gray-600">変更が保存されていません。</p>
+              <div className="flex flex-col gap-2">
+                <Button onClick={async () => { setShowLeaveConfirm(false); await handleSave(); router.push('/history'); }}>
+                  保存して戻る
+                </Button>
+                <Button variant="danger" onClick={() => router.push('/history')}>
+                  破棄して戻る
+                </Button>
+                <Button variant="secondary" onClick={() => setShowLeaveConfirm(false)}>
+                  編集を続ける
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <h1 className="mb-4 text-xl font-bold text-gray-900">
@@ -169,7 +210,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         <p className="text-sm text-gray-500">対戦データが見つかりません</p>
       ) : (
         <>
-          <table className="mx-auto w-[42rem] table-fixed rounded-lg border border-gray-200 bg-white text-sm">
+          <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm">
             <colgroup>
               <col className="w-[11rem]" />
               <col className="w-[5rem]" />
