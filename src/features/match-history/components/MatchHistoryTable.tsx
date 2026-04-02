@@ -165,10 +165,12 @@ function MatchGroupRow({
   return (
     <div className={`${indent ? 'ml-4' : ''}`}>
       <div className={`rounded-lg border ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
-        <button
-          type="button"
-          className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-gray-50"
+        <div
+          role="button"
+          tabIndex={0}
+          className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-sm hover:bg-gray-50"
           onClick={onToggle}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
         >
           <div className="flex items-center gap-4">
             {!indent && <span className="font-medium">{group.date}</span>}
@@ -203,7 +205,7 @@ function MatchGroupRow({
             </a>
             <span className="text-gray-400">{isExpanded ? '▲' : '▼'}</span>
           </div>
-        </button>
+        </div>
 
         {isExpanded && (
           <div className="border-t px-2 pb-2">

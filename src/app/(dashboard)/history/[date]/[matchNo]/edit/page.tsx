@@ -26,6 +26,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     error,
     editMode,
     hasChanges,
+    hasResultChanges,
     hasPairingChanges,
     playerName,
     isDeletedPlayer,
@@ -174,7 +175,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         <>
           <ResultEditTable matches={matches} edits={edits} onUpdateEdit={updateEdit} />
           <div className="mt-6 flex gap-2">
-            <Button onClick={() => setShowConfirm(true)} disabled={saving}>
+            <Button onClick={() => setShowConfirm(true)} disabled={saving || !hasResultChanges()}>
               {saving ? '保存中...' : '保存'}
             </Button>
             <ConfirmDialog

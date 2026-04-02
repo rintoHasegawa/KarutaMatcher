@@ -394,6 +394,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     error,
     editMode,
     hasChanges,
+    hasResultChanges,
     hasPairingChanges,
     playerName,
     isDeletedPlayer,
