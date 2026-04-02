@@ -1,6 +1,9 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 import type { MatchPair, MatchPlayer, ReferencePeriod } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
@@ -67,6 +70,7 @@ export function DecidedPairsPanel({
   onSave,
 }: DecidedPairsPanelProps) {
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   return (
     <div className="space-y-4">
@@ -132,9 +136,19 @@ export function DecidedPairsPanel({
           />
 
           <div className="mt-4">
-            <Button onClick={onSave} disabled={saving || unmatchedCount > 0}>
+            <Button onClick={() => setShowConfirm(true)} disabled={saving || unmatchedCount > 0}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
+            <ConfirmDialog
+              open={showConfirm}
+              title="確認"
+              message="対戦データを保存しますか？"
+              confirmLabel="保存"
+              confirmVariant="primary"
+              cancelLabel="キャンセル"
+              onConfirm={() => { setShowConfirm(false); onSave(); }}
+              onCancel={() => setShowConfirm(false)}
+            />
             {unmatchedCount > 0 && (
               <span className="ml-3 text-xs text-amber-600">
                 未対戦の選手が {unmatchedCount} 名います
