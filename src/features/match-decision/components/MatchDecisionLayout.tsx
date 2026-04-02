@@ -67,7 +67,7 @@ export function MatchDecisionLayout({
 
   return (
     <>
-    <div className="fixed inset-0 z-0" onClick={handleBackgroundClick} />
+    {selection && <div className="fixed inset-0 z-0" onClick={handleBackgroundClick} />}
     <div className="relative z-10">
     <div className="flex flex-col gap-4 lg:flex-row">
       <aside className="shrink-0 lg:w-64">
