@@ -1,12 +1,6 @@
-import { describe, test, expect, vi, beforeAll } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-
-beforeAll(() => {
-  // jsdom には dialog の showModal/close が存在しないためモック
-  HTMLDialogElement.prototype.showModal = vi.fn();
-  HTMLDialogElement.prototype.close = vi.fn();
-});
 
 import { MatchHistoryTable } from './MatchHistoryTable';
 import type { MatchWithPlayers } from '../utils/types';
@@ -37,7 +31,7 @@ function createMatchWithPlayers(
 describe('MatchHistoryTable', () => {
   test('対戦データがない場合、メッセージを表示する', () => {
     render(
-      <MatchHistoryTable matches={[]} isFiltered={false} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+      <MatchHistoryTable matches={[]} isFiltered={false} />,
     );
     expect(screen.getByText('対戦履歴がありません')).toBeInTheDocument();
   });
@@ -49,7 +43,7 @@ describe('MatchHistoryTable', () => {
       ];
 
       render(
-        <MatchHistoryTable matches={matches} isFiltered={false} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
       expect(screen.getByText('2026-03-15')).toBeInTheDocument();
@@ -64,10 +58,9 @@ describe('MatchHistoryTable', () => {
       ];
 
       render(
-        <MatchHistoryTable matches={matches} isFiltered={false} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
-      // 展開前は選手名が見えない
       expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
 
       await user.click(screen.getByText('2026-03-15'));
@@ -85,12 +78,25 @@ describe('MatchHistoryTable', () => {
       ];
 
       render(
-        <MatchHistoryTable matches={matches} isFiltered={false} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
-      // グループは1つだけ
       expect(screen.getAllByText('第1試合')).toHaveLength(1);
       expect(screen.getByText('4人参加')).toBeInTheDocument();
+    });
+
+    test('編集リンクが表示される', () => {
+      const matches = [
+        createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
+      ];
+
+      render(
+        <MatchHistoryTable matches={matches} isFiltered={false} />,
+      );
+
+      const editLink = screen.getByText('編集');
+      expect(editLink).toBeInTheDocument();
+      expect(editLink.closest('a')).toHaveAttribute('href', '/history/2026-03-15/1/edit');
     });
   });
 
@@ -107,7 +113,7 @@ describe('MatchHistoryTable', () => {
       });
 
       render(
-        <MatchHistoryTable matches={[match]} isFiltered={true} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 
       expect(screen.getByText('2026-03-15')).toBeInTheDocument();
@@ -120,10 +126,9 @@ describe('MatchHistoryTable', () => {
       const match = createMatchWithPlayers({ id: 'm1', winner_id: null, card_diff: null });
 
       render(
-        <MatchHistoryTable matches={[match]} isFiltered={true} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 
-      // 両選手名ともハイライトなし（bg-green-100 クラスがない）
       const player1El = screen.getByText('山田太郎');
       const player2El = screen.getByText('鈴木花子');
       expect(player1El.className).not.toContain('bg-green-100');
@@ -138,35 +143,10 @@ describe('MatchHistoryTable', () => {
       };
 
       render(
-        <MatchHistoryTable matches={[match]} isFiltered={true} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
+        <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 
       expect(screen.getByText('削除太郎(削除済み)')).toBeInTheDocument();
-    });
-
-    test('編集ボタンで結果入力フォームが表示される', async () => {
-      const user = userEvent.setup();
-      const match = createMatchWithPlayers({ id: 'm1' });
-
-      render(
-        <MatchHistoryTable matches={[match]} isFiltered={true} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
-      );
-
-      await user.click(screen.getByRole('button', { name: '編集' }));
-      expect(screen.getByLabelText('枚数差')).toBeInTheDocument();
-    });
-
-    test('削除ボタンで確認ダイアログが表示される', async () => {
-      const user = userEvent.setup();
-      const match = createMatchWithPlayers({ id: 'm1' });
-
-      render(
-        <MatchHistoryTable matches={[match]} isFiltered={true} onUpdateResult={vi.fn()} onDelete={vi.fn()} />,
-      );
-
-      const deleteButtons = screen.getAllByRole('button', { name: '削除' });
-      await user.click(deleteButtons[0]);
-      expect(screen.getByText('対戦データの削除')).toBeInTheDocument();
     });
   });
 });

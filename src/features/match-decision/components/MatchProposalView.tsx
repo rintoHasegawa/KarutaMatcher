@@ -14,6 +14,7 @@ type MatchProposalViewProps = {
   onRemovePair?: (index: number) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
+  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
   lockedIndices?: Set<number>;
   onToggleLock?: (index: number) => void;
 };
@@ -26,6 +27,7 @@ export function MatchProposalView({
   onRemovePair,
   onReplaceFromSidebar,
   onSwap,
+  onSwapWithRest,
   lockedIndices,
   onToggleLock,
 }: MatchProposalViewProps) {
@@ -55,7 +57,7 @@ export function MatchProposalView({
         })}
       </div>
 
-      <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+      <div className="flex flex-wrap gap-2">
       {pairs.map((pair, i) => {
         const isViolation = pair.note === CONSECUTIVE_MATCH_NOTE;
         const isLocked = lockedIndices?.has(i) ?? false;
@@ -63,7 +65,7 @@ export function MatchProposalView({
         return (
           <div
             key={`pair-${i}`}
-            className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 ${
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
               isViolation
                 ? 'border-red-300 bg-red-50'
                 : isLocked
@@ -93,7 +95,7 @@ export function MatchProposalView({
                 )}
               </button>
             )}
-            <div className="flex flex-1 items-center gap-2">
+            <div className="flex items-center gap-2">
               <div className={`${PLAYER_CARD_WIDTH} text-right`}>
                 <DraggablePlayerCard
                   player={pair.player1}
@@ -105,6 +107,7 @@ export function MatchProposalView({
                   onClick={() => onSelectPairPlayer(i, 'player1', pair.player1.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}
+                  onSwapWithRest={onSwapWithRest}
                 />
               </div>
               <span className="shrink-0 text-xs text-gray-400">vs</span>
@@ -119,6 +122,7 @@ export function MatchProposalView({
                   onClick={() => onSelectPairPlayer(i, 'player2', pair.player2.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}
+                  onSwapWithRest={onSwapWithRest}
                 />
               </div>
             </div>

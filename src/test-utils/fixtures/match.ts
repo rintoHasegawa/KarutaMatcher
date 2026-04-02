@@ -13,6 +13,7 @@ export function createMatch(overrides?: Partial<Match>): Match {
     winner_id: null,
     card_diff: null,
     note: '',
+    is_locked: false,
     ...overrides,
   };
 }

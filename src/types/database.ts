@@ -154,6 +154,7 @@ export type Database = {
           winner_id: string | null;
           card_diff: number | null;
           note: string;
+          is_locked: boolean;
         };
         Insert: {
           id?: string;
@@ -165,6 +166,7 @@ export type Database = {
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;
+          is_locked?: boolean;
         };
         Update: {
           id?: string;
@@ -176,6 +178,7 @@ export type Database = {
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;
+          is_locked?: boolean;
         };
         Relationships: [
           {

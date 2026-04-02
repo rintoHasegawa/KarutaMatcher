@@ -1,8 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 
 import { RankBadge } from '@/components/ui/RankBadge';
+import { RANK_VALUES } from '@/constants/match';
+import { SORT_FIELDS } from '@/constants/sort';
+import type { SortField } from '@/constants/sort';
 
 import type { MatchPlayer, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
@@ -11,12 +14,9 @@ import type { PlayerSelection } from '../hooks/use-match-decision';
 type UnmatchedSidebarProps = {
   unmatchedPlayers: MatchPlayer[];
   selection: PlayerSelection | null;
-  restPlayer: MatchPlayer | null;
-  isOdd: boolean;
-  selectedPlayers: MatchPlayer[];
+  sortOrder?: SortField[];
   onSelectPlayer: (playerId: string) => void;
   onClearSelection: () => void;
-  onSetRestPlayer: (player: MatchPlayer | null) => void;
   onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
 };
 
@@ -24,17 +24,27 @@ type UnmatchedSidebarProps = {
 export function UnmatchedSidebar({
   unmatchedPlayers,
   selection,
-  restPlayer,
-  isOdd,
-  selectedPlayers,
+  sortOrder,
   onSelectPlayer,
   onClearSelection,
-  onSetRestPlayer,
   onReplaceFromPair,
 }: UnmatchedSidebarProps) {
-  const restCandidates = selectedPlayers;
   const pendingPlayerId = selection?.source === 'sidebar' ? selection.playerId : null;
   const hasPairSelection = selection?.source === 'pair';
+  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
+
+  const sortedPlayers = useMemo(() => {
+    return [...unmatchedPlayers].sort((a, b) => {
+      switch (sortField) {
+        case 'rank':
+          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+        case 'grade':
+          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
+        default:
+          return a.name_kana.localeCompare(b.name_kana);
+      }
+    });
+  }, [unmatchedPlayers, sortField]);
 
   const handleDragStart = (e: React.DragEvent, playerId: string) => {
     const dragData: DragData = { playerId, source: 'sidebar' };
@@ -44,53 +54,25 @@ export function UnmatchedSidebar({
 
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
-      <div className="border-b border-gray-200 px-3 py-2">
+      <div className="flex items-center justify-between border-b border-gray-200 px-3 py-2">
         <h2 className="text-sm font-semibold text-gray-800">
           未対戦（{unmatchedPlayers.length}名）
         </h2>
+        <select
+          value={sortField}
+          onChange={(e) => setSortField(e.target.value as SortField)}
+          className="rounded border border-gray-300 px-1.5 py-0.5 text-xs"
+        >
+          {(sortOrder ?? SORT_FIELDS.map((f) => f.value)).map((field) => {
+            const opt = SORT_FIELDS.find((f) => f.value === field);
+            return (
+              <option key={field} value={field}>
+                {opt?.label ?? field}
+              </option>
+            );
+          })}
+        </select>
       </div>
-
-      {/* 奇数時の休み選手 */}
-      {isOdd && (
-        <div className="border-b border-gray-200 px-3 py-2">
-          {restPlayer ? (
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-amber-700">休み:</span>
-              <span className="rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
-                {restPlayer.name}
-              </span>
-              <button
-                type="button"
-                onClick={() => onSetRestPlayer(null)}
-                className="text-xs text-gray-400 hover:text-red-500"
-              >
-                解除
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-amber-700">
-                奇数です。休み選手を選択:
-              </p>
-              <select
-                value=""
-                onChange={(e) => {
-                  const player = restCandidates.find((p) => p.id === e.target.value) ?? null;
-                  onSetRestPlayer(player);
-                }}
-                className="w-full rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs"
-              >
-                <option value="">選択...</option>
-                {restCandidates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}（{p.rank}級）
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* 選手一覧 */}
       <div className="max-h-[60vh] overflow-y-auto p-2">
@@ -100,7 +82,7 @@ export function UnmatchedSidebar({
           </p>
         ) : (
           <div className="space-y-1">
-            {unmatchedPlayers.map((player) => (
+            {sortedPlayers.map((player) => (
               <SidebarPlayerCard
                 key={player.id}
                 player={player}

@@ -208,23 +208,40 @@ supabase db reset
 - マイグレーション → シードの順に実行され，全データがリセットされる．
 - 別の Dev Container 環境でも同じコマンドで同一のデータを再現できる．
 
-#### ブラウザでの変更をシードデータに反映する
+#### シードデータの更新
 
-ブラウザでデバッグ中にデータを変更した場合，以下の手順でシードデータに反映できる:
-
-1. 現在の DB データをダンプする:
+ブラウザでデバッグ中にデータを変更した場合，以下のスクリプトで `seed.sql` を最新の DB データに更新できる:
 
 ```bash
-docker exec supabase_db_KarutaMatcher pg_dump -U postgres --data-only --schema=public --inserts --no-owner --no-privileges postgres
+bash scripts/dump-seed.sh
 ```
 
-2. 出力内容を確認し，`supabase/seed.sql` を更新する．
+- 循環参照（`grade_templates` ↔ `organizations`）を考慮した順序で出力される．
+- Supabase ローカル環境が起動している必要がある．
 
-#### シードデータ更新時の注意
+#### pre-push フックについて
 
-- `seed.sql` は固定 UUID を使用しており，テーブル間の参照が追いやすい構造になっている．
-- ダンプから丸ごと差し替えると UUID が自動生成値に変わり可読性が下がるため，**小さい変更は手動編集**，**大きく作り直した場合はダンプで差し替え** を推奨する．
-- 更新後はコミットして共有すること．
+`git push` 時に `seed.sql` を自動更新する pre-push フックが設定されている．Dev Container 構築時に `scripts/setup-hooks.sh` が自動実行されるため，手動セットアップは不要．
+
+手動でセットアップし直す場合:
+
+```bash
+bash scripts/setup-hooks.sh
+```
+
+- `.git/hooks/` は Git 管理対象外のため，Dev Container の再構築時に自動で再設定される．
+- Supabase DB が未起動の場合は自動でスキップされる（push は中断しない）．
+
+#### pull 後のシードデータ反映
+
+`git pull` で `supabase/seed.sql` やマイグレーションが更新された場合，ローカル DB には自動反映されない．以下を実行してデータを最新にする:
+
+```bash
+supabase db reset
+```
+
+- 全データがリセットされ，最新のマイグレーションとシードデータが適用される．
+- ローカルでデータを変更していた場合は先に `bash scripts/dump-seed.sh` で退避すること．
 
 ## 動作確認 (Verification)
 

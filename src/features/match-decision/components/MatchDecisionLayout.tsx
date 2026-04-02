@@ -2,6 +2,7 @@
 
 import type { MatchPlayer, MatchRecord } from '../utils/types';
 import { useMatchDecision } from '../hooks/use-match-decision';
+import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 import { UnmatchedSidebar } from './UnmatchedSidebar';
 import { DecidedPairsPanel } from './DecidedPairsPanel';
@@ -18,6 +19,7 @@ export function MatchDecisionLayout({
   onSaved,
 }: MatchDecisionLayoutProps) {
   const initialSelectedIds = new Set(players.map((p) => p.id));
+  const { sortOrder } = useSortSettings();
 
   const {
     selectedPlayers,
@@ -31,7 +33,6 @@ export function MatchDecisionLayout({
     saving,
     error,
     isOdd,
-    needsRestPlayer,
     reshuffleCount,
     selectSidebarPlayer,
     selectPairPlayer,
@@ -40,6 +41,11 @@ export function MatchDecisionLayout({
     toggleLock,
     replaceWithUnmatched,
     setRestPlayer,
+    restLocked,
+    toggleRestLock,
+    selectRestPlayer,
+    swapWithRest,
+    replaceRestFromSidebar,
     setReferencePeriod,
     setSearchTimeLimit,
     decideMatches,
@@ -64,12 +70,9 @@ export function MatchDecisionLayout({
         <UnmatchedSidebar
           unmatchedPlayers={unmatchedPlayers}
           selection={selection}
-          restPlayer={restPlayer}
-          isOdd={isOdd}
-          selectedPlayers={selectedPlayers}
           onSelectPlayer={selectSidebarPlayer}
           onClearSelection={clearSelection}
-          onSetRestPlayer={setRestPlayer}
+          sortOrder={sortOrder}
           onReplaceFromPair={replaceWithUnmatched}
         />
       </aside>
@@ -80,11 +83,12 @@ export function MatchDecisionLayout({
           lockedIndices={lockedIndices}
           selection={selection}
           restPlayer={restPlayer}
+          restLocked={restLocked}
+          isOdd={isOdd}
           referencePeriod={referencePeriod}
           searchTimeLimit={searchTimeLimit}
           unmatchedCount={unmatchedPlayers.length}
           reshuffleCount={reshuffleCount}
-          needsRestPlayer={needsRestPlayer}
           saving={saving}
           error={error}
           onSetReferencePeriod={setReferencePeriod}
@@ -92,9 +96,14 @@ export function MatchDecisionLayout({
           onDecide={decideMatches}
           onSelectPairPlayer={selectPairPlayer}
           onSwap={swapPlayers}
+          onSwapWithRest={swapWithRest}
           onRemovePair={removePair}
           onToggleLock={toggleLock}
           onReplaceFromSidebar={replaceWithUnmatched}
+          onReplaceRestFromSidebar={replaceRestFromSidebar}
+          onSetRestPlayer={setRestPlayer}
+          onToggleRestLock={toggleRestLock}
+          onSelectRestPlayer={selectRestPlayer}
           onSave={handleSave}
         />
       </main>

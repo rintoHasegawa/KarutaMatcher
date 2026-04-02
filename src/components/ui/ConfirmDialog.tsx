@@ -9,6 +9,7 @@ type ConfirmDialogProps = {
   title: string;
   message: string;
   confirmLabel?: string;
+  confirmVariant?: 'danger' | 'primary';
   cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
@@ -20,6 +21,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel = '削除',
+  confirmVariant = 'danger',
   cancelLabel = 'キャンセル',
   onConfirm,
   onCancel,
@@ -46,7 +48,7 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant="danger" onClick={onConfirm}>
+          <Button variant={confirmVariant} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

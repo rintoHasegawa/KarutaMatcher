@@ -58,7 +58,8 @@ export type FixedPair = {
 /** ドラッグ&ドロップで転送するデータ */
 export type DragData =
   | { playerId: string; source: 'sidebar' }
-  | { playerId: string; source: 'pair'; pairIndex: number; position: 'player1' | 'player2' };
+  | { playerId: string; source: 'pair'; pairIndex: number; position: 'player1' | 'player2' }
+  | { playerId: string; source: 'rest' };
 
 /** DragData の型ガード */
 export function isDragData(data: unknown): data is DragData {
@@ -66,6 +67,7 @@ export function isDragData(data: unknown): data is DragData {
   const d = data as Record<string, unknown>;
   if (typeof d.playerId !== 'string') return false;
   if (d.source === 'sidebar') return true;
+  if (d.source === 'rest') return true;
   if (d.source === 'pair' && typeof d.pairIndex === 'number' && (d.position === 'player1' || d.position === 'player2')) return true;
   return false;
 }

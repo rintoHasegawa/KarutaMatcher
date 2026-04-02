@@ -8,7 +8,7 @@ import type { MatchPlayer, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
 
 /** カード幅（最大8文字の名前に対応） */
-export const PLAYER_CARD_WIDTH = 'w-[6.5rem]';
+export const PLAYER_CARD_WIDTH = 'w-[7rem]';
 
 type DraggablePlayerCardProps = {
   player: MatchPlayer;
@@ -20,6 +20,7 @@ type DraggablePlayerCardProps = {
   onClick: () => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
+  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
 };
 
 /** ドラッグ&ドロップ + クリックで交換対象を選ぶ選手カード */
@@ -33,6 +34,7 @@ export function DraggablePlayerCard({
   onClick,
   onSwap,
   onReplaceFromSidebar,
+  onSwapWithRest,
 }: DraggablePlayerCardProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const rankStyles = getRankStyles(player.rank);
@@ -66,6 +68,8 @@ export function DraggablePlayerCard({
         onReplaceFromSidebar(pairIndex, position, raw.playerId);
       } else if (raw.source === 'pair') {
         onSwap(raw.pairIndex, raw.position, player.id);
+      } else if (raw.source === 'rest' && onSwapWithRest) {
+        onSwapWithRest(pairIndex, position);
       }
     } catch {
       // invalid drag data
@@ -74,7 +78,7 @@ export function DraggablePlayerCard({
 
   if (disabled) {
     return (
-      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
+      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
         {player.name}
       </span>
     );
@@ -89,7 +93,7 @@ export function DraggablePlayerCard({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-xs font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
+      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
         isDragOver
           ? 'border-green-500 ring-2 ring-green-300'
           : isSelected

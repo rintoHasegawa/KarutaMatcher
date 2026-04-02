@@ -25,7 +25,6 @@ const defaultProps = {
   searchTimeLimit: 3000,
   unmatchedCount: 4,
   reshuffleCount: 4,
-  needsRestPlayer: false,
   saving: false,
   error: null,
   onSetReferencePeriod: vi.fn(),
@@ -36,7 +35,14 @@ const defaultProps = {
   onRemovePair: vi.fn(),
   onToggleLock: vi.fn(),
   onReplaceFromSidebar: vi.fn(),
+  onSwapWithRest: vi.fn(),
+  onReplaceRestFromSidebar: vi.fn(),
+  onSetRestPlayer: vi.fn(),
+  onToggleRestLock: vi.fn(),
+  onSelectRestPlayer: vi.fn(),
   onSave: vi.fn(),
+  restLocked: false,
+  isOdd: false,
 };
 
 describe('DecidedPairsPanel', () => {
@@ -92,14 +98,8 @@ describe('DecidedPairsPanel', () => {
     expect(screen.getByText('保存中...')).toBeDisabled();
   });
 
-  test('休み選手未選択のとき警告が表示される', () => {
-    render(<DecidedPairsPanel {...defaultProps} needsRestPlayer={true} />);
-
-    expect(screen.getByText('休み選手を選択してください')).toBeInTheDocument();
-  });
-
   test('休み選手が表示される', () => {
-    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} restPlayer={p1} />);
+    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} restPlayer={p1} isOdd={true} />);
 
     expect(screen.getByText(/休み/)).toBeInTheDocument();
   });

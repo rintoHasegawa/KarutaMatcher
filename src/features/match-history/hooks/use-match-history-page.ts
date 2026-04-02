@@ -6,19 +6,15 @@ import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
 type UseMatchHistoryPageReturn = {
   matches: MatchWithPlayers[];
-  players: Player[];
   loading: boolean;
   error: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
-  updateResult: (id: string, winnerId: string | null, cardDiff: number | null) => Promise<void>;
-  deleteMatch: (id: string) => Promise<void>;
-  refresh: () => void;
+  toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
 
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
-  const [players, setPlayers] = useState<Player[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>({
@@ -40,14 +36,11 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       setError(null);
 
       try {
-        // 選手データを取得
-        const playersRes = await fetch('/api/players?sort_field=name&sort_order=asc');
+        const playersRes = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;
-        setPlayers(playersData);
 
-        // 対戦データを取得
         const params = new URLSearchParams();
         if (filter.dateFrom) params.set('date_from', filter.dateFrom);
         if (filter.dateTo) params.set('date_to', filter.dateTo);
@@ -57,10 +50,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         const matchesData = await matchesRes.json();
         if (cancelled) return;
 
-        // 選手名マップを作成
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
 
-        // 選手名フィルターを適用し、選手情報を付与
         let filtered = matchesData.map((m: MatchWithPlayers) => ({
           ...m,
           player1: playerMap.get(m.player1_id) ?? null,
@@ -94,31 +85,17 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     };
   }, [filter, refreshKey]);
 
-  const updateResult = useCallback(
-    async (id: string, winnerId: string | null, cardDiff: number | null) => {
-      const res = await fetch(`/api/matches/${id}`, {
+  const toggleLock = useCallback(
+    async (date: string, matchNo: number, isLocked: boolean) => {
+      const res = await fetch('/api/matches/lock', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ winner_id: winnerId, card_diff: cardDiff }),
+        body: JSON.stringify({ date, matchNo, isLocked }),
       });
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.error ?? '更新に失敗しました');
-      }
-
-      refresh();
-    },
-    [refresh],
-  );
-
-  const deleteMatch = useCallback(
-    async (id: string) => {
-      const res = await fetch(`/api/matches/${id}`, { method: 'DELETE' });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? '削除に失敗しました');
+        throw new Error(data.error ?? 'ロック切替に失敗しました');
       }
 
       refresh();
@@ -128,13 +105,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
   return {
     matches,
-    players,
     loading,
     error,
     filter,
     setFilter,
-    updateResult,
-    deleteMatch,
-    refresh,
+    toggleLock,
   };
 }

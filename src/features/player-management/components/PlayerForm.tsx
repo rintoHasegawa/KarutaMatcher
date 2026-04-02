@@ -46,7 +46,8 @@ export function PlayerForm({
     isOverSoftLimit(formData.name, PLAYER_NAME_MAX_LENGTH) ||
     isOverSoftLimit(formData.nameKana, PLAYER_NAME_KANA_MAX_LENGTH) ||
     isOverSoftLimit(formData.guestOrgName, GUEST_ORG_NAME_MAX_LENGTH);
-  const hasValidationError = kanaHasInvalidChars || hasLimitError;
+  const isRequiredEmpty = formData.name.trim() === '' || formData.nameKana.trim() === '';
+  const hasValidationError = isRequiredEmpty || kanaHasInvalidChars || hasLimitError;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
@@ -57,7 +58,7 @@ export function PlayerForm({
         error={errors.name}
         softLimit={PLAYER_NAME_MAX_LENGTH}
         hint={`表示用の名前です（最大${PLAYER_NAME_MAX_LENGTH}文字）`}
-        onChange={(e) => onFieldChange('name', e.target.value)}
+        onChange={(e) => onFieldChange('name', e.target.value.replace(/\s/g, ''))}
         placeholder="選手名を入力"
         required
       />
