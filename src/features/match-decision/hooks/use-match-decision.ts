@@ -148,7 +148,8 @@ export function useMatchDecision(
     const restPlayer = saved.restPlayerId
       ? (playerMap.get(saved.restPlayerId) ?? null)
       : null;
-    const validRest = restPlayer && selectedIds.has(restPlayer.id) ? restPlayer : null;
+    const isOddCount = selectedIds.size % 2 !== 0;
+    const validRest = isOddCount && restPlayer && selectedIds.has(restPlayer.id) ? restPlayer : null;
 
     return {
       ...base,
