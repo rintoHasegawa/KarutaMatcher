@@ -30,11 +30,13 @@ type PairingEditTableProps = {
   // 選手変更
   replacingPlayer: { matchId: string; position?: 'player1' | 'player2' } | null;
   replaceSearch: string;
+  replaceCandidate: string | null;
   replaceSearchResults: EditPlayer[];
   onStartReplace: (matchId: string) => void;
   onCancelReplace: () => void;
   onReplaceSearchChange: (query: string) => void;
-  onConfirmReplace: (newPlayerId: string) => void;
+  onSelectCandidate: (playerId: string) => void;
+  onConfirmReplace: () => void;
   onSelectReplacePosition: (matchId: string, position: 'player1' | 'player2') => void;
 };
 
@@ -59,10 +61,12 @@ export function PairingEditTable({
   onCancelAddingPair,
   replacingPlayer,
   replaceSearch,
+  replaceCandidate,
   replaceSearchResults,
   onStartReplace,
   onCancelReplace,
   onReplaceSearchChange,
+  onSelectCandidate,
   onConfirmReplace,
   onSelectReplacePosition,
 }: PairingEditTableProps) {
@@ -103,17 +107,17 @@ export function PairingEditTable({
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
       <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm" onClick={(e) => e.stopPropagation()}>
         <colgroup>
-          <col className="w-[11rem]" />
-          <col className="w-8" />
-          <col className="w-[11rem]" />
           <col />
+          <col className="w-8" />
+          <col />
+          <col className="w-16" />
         </colgroup>
         <thead>
           <tr className="border-b bg-gray-50 text-gray-600">
             <th className="px-3 py-2 text-center">選手1</th>
             <th className="px-1 py-2" />
             <th className="px-3 py-2 text-center">選手2</th>
-            <th className="px-3 py-2 text-center">操作</th>
+            <th className="px-2 py-2" />
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -238,6 +242,11 @@ export function PairingEditTable({
                       <span className="text-xs text-gray-500">
                         {playerName(pairing[replacingPlayer.position === 'player1' ? 'player1Id' : 'player2Id'])} を変更
                       </span>
+                      {replaceCandidate && (
+                        <Button onClick={onConfirmReplace}>
+                          確定
+                        </Button>
+                      )}
                       <button type="button" onClick={onCancelReplace} className="text-xs text-gray-500 hover:underline">
                         キャンセル
                       </button>
@@ -252,8 +261,12 @@ export function PairingEditTable({
                           <button
                             key={p.id}
                             type="button"
-                            onClick={() => onConfirmReplace(p.id)}
-                            className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 transition-colors hover:bg-gray-50"
+                            onClick={() => onSelectCandidate(p.id)}
+                            className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                              replaceCandidate === p.id
+                                ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
+                                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                            }`}
                           >
                             {p.name}
                           </button>

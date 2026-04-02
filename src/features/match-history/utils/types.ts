@@ -62,6 +62,7 @@ export type HistoryFilter = {
 export type EditPlayer = {
   id: string;
   name: string;
+  name_kana: string;
   deleted_at: string | null;
 };
 

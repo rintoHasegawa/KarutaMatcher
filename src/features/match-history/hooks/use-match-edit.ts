@@ -42,6 +42,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   // ── 選手変更 state ──
   const [replacingPlayer, setReplacingPlayer] = useState<{ matchId: string; position?: 'player1' | 'player2' } | null>(null);
   const [replaceSearch, setReplaceSearch] = useState('');
+  const [replaceCandidate, setReplaceCandidate] = useState<string | null>(null);
 
   // ── データ取得 ──
 
@@ -294,39 +295,46 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   // ── 対戦編集: 選手変更 ──
 
   const startReplacePlayer = (matchId: string) => {
-    // 同じ行の選手が選択中ならその position で直接開始
     if (pairingSelection && pairingSelection.matchId === matchId) {
       setReplacingPlayer({ matchId, position: pairingSelection.position });
     } else {
       setReplacingPlayer({ matchId });
     }
     setReplaceSearch('');
+    setReplaceCandidate(null);
     setPairingSelection(null);
   };
 
   const selectReplacePosition = (matchId: string, position: 'player1' | 'player2') => {
     setReplacingPlayer({ matchId, position });
     setReplaceSearch('');
+    setReplaceCandidate(null);
   };
 
   const cancelReplacePlayer = () => {
     setReplacingPlayer(null);
     setReplaceSearch('');
+    setReplaceCandidate(null);
   };
 
-  const confirmReplacePlayer = (newPlayerId: string) => {
-    if (!replacingPlayer || !replacingPlayer.position) return;
+  const selectReplaceCandidate = (playerId: string) => {
+    setReplaceCandidate(playerId);
+  };
+
+  const confirmReplacePlayer = () => {
+    if (!replacingPlayer || !replacingPlayer.position || !replaceCandidate) return;
     const { matchId, position } = replacingPlayer;
     const key = position === 'player1' ? 'player1Id' : 'player2Id';
     setPairingEdits((prev) => {
       const next = new Map(prev);
       const pairing = next.get(matchId);
       if (!pairing) return prev;
-      next.set(matchId, { ...pairing, [key]: newPlayerId });
+      next.set(matchId, { ...pairing, [key]: replaceCandidate });
       return next;
     });
     setReplacingPlayer(null);
     setReplaceSearch('');
+    setReplaceCandidate(null);
     setSaved(false);
   };
 
@@ -337,7 +345,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       if (p.deleted_at) return false;
       if (usedPlayerIds.has(p.id)) return false;
       if (!query) return true;
-      return p.name.toLowerCase().includes(query);
+      return p.name.toLowerCase().includes(query) || p.name_kana.toLowerCase().includes(query);
     });
   }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
 
@@ -479,11 +487,13 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     // 選手変更
     replacingPlayer,
     replaceSearch,
+    replaceCandidate,
     replaceSearchResults,
     startReplacePlayer,
     selectReplacePosition,
     cancelReplacePlayer,
     setReplaceSearch,
+    selectReplaceCandidate,
     confirmReplacePlayer,
 
     // モード切替

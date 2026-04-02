@@ -54,11 +54,13 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     deleteMatch,
     replacingPlayer,
     replaceSearch,
+    replaceCandidate,
     replaceSearchResults,
     startReplacePlayer,
     selectReplacePosition,
     cancelReplacePlayer,
     setReplaceSearch,
+    selectReplaceCandidate,
     confirmReplacePlayer,
   } = useMatchEdit({ date, matchNo });
 
@@ -257,10 +259,12 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
             onCancelAddingPair={cancelAddingPair}
             replacingPlayer={replacingPlayer}
             replaceSearch={replaceSearch}
+            replaceCandidate={replaceCandidate}
             replaceSearchResults={replaceSearchResults}
             onStartReplace={startReplacePlayer}
             onCancelReplace={cancelReplacePlayer}
             onReplaceSearchChange={setReplaceSearch}
+            onSelectCandidate={selectReplaceCandidate}
             onConfirmReplace={confirmReplacePlayer}
             onSelectReplacePosition={selectReplacePosition}
           />
