@@ -33,6 +33,7 @@ const defaultProps = {
   onSelectPairPlayer: vi.fn(),
   onSwap: vi.fn(),
   onRemovePair: vi.fn(),
+  onClearAllPairs: vi.fn(),
   onToggleLock: vi.fn(),
   onReplaceFromSidebar: vi.fn(),
   onSwapWithRest: vi.fn(),

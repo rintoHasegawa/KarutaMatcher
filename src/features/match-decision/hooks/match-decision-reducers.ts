@@ -203,6 +203,17 @@ export function handleRemovePair(
   };
 }
 
+/** 全ペアを解除 */
+export function handleClearAllPairs(): Partial<MatchDecisionState> {
+  return {
+    decidedPairs: [],
+    lockedIndices: new Set<number>(),
+    selection: null,
+    restPlayer: null,
+    restLocked: false,
+  };
+}
+
 /** ペアの固定/解除をトグル */
 export function handleToggleLock(
   prev: MatchDecisionState,

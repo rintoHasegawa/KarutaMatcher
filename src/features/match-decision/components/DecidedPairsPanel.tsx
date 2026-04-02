@@ -32,6 +32,7 @@ type DecidedPairsPanelProps = {
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
   onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2') => void;
   onRemovePair: (index: number) => void;
+  onClearAllPairs: () => void;
   onToggleLock: (index: number) => void;
   onReplaceFromSidebar: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
   onReplaceRestFromSidebar: (sidebarPlayerId: string) => void;
@@ -61,6 +62,7 @@ export function DecidedPairsPanel({
   onSwap,
   onSwapWithRest,
   onRemovePair,
+  onClearAllPairs,
   onToggleLock,
   onReplaceFromSidebar,
   onReplaceRestFromSidebar,
@@ -71,6 +73,7 @@ export function DecidedPairsPanel({
 }: DecidedPairsPanelProps) {
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   return (
     <div className="space-y-4">
@@ -135,9 +138,12 @@ export function DecidedPairsPanel({
             onToggleLock={onToggleLock}
           />
 
-          <div className="mt-4">
+          <div className="mt-4 flex items-center gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || unmatchedCount > 0}>
               {saving ? '保存中...' : '確定・保存'}
+            </Button>
+            <Button variant="danger" onClick={() => setShowClearConfirm(true)} disabled={saving}>
+              全ペア解除
             </Button>
             <ConfirmDialog
               open={showConfirm}
@@ -148,6 +154,16 @@ export function DecidedPairsPanel({
               cancelLabel="キャンセル"
               onConfirm={() => { setShowConfirm(false); onSave(); }}
               onCancel={() => setShowConfirm(false)}
+            />
+            <ConfirmDialog
+              open={showClearConfirm}
+              title="全ペア解除"
+              message="すべての対戦ペアを解除しますか？この操作は元に戻せません。"
+              confirmLabel="解除"
+              confirmVariant="danger"
+              cancelLabel="キャンセル"
+              onConfirm={() => { setShowClearConfirm(false); onClearAllPairs(); }}
+              onCancel={() => setShowClearConfirm(false)}
             />
             {unmatchedCount > 0 && (
               <span className="ml-3 text-xs text-amber-600">

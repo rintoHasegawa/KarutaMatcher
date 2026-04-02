@@ -21,6 +21,7 @@ import {
   handleSwapWithRest,
   handleSelectRestPlayer,
   handleReplaceRestFromSidebar,
+  handleClearAllPairs,
 } from './match-decision-reducers';
 
 // テスト用の選手データ
@@ -202,6 +203,17 @@ describe('handleRemovePair', () => {
     expect(result.decidedPairs).toHaveLength(1);
     expect(result.decidedPairs![0].player1.id).toBe('p3');
     expect(result.lockedIndices).toEqual(new Set([0]));
+  });
+});
+
+describe('handleClearAllPairs', () => {
+  test('全ペア・休み・ロック・選択を初期化する', () => {
+    const result = handleClearAllPairs();
+    expect(result.decidedPairs).toEqual([]);
+    expect(result.lockedIndices).toEqual(new Set());
+    expect(result.selection).toBeNull();
+    expect(result.restPlayer).toBeNull();
+    expect(result.restLocked).toBe(false);
   });
 });
 

@@ -38,6 +38,7 @@ export function MatchDecisionLayout({
     selectPairPlayer,
     clearSelection,
     removePair,
+    clearAllPairs,
     toggleLock,
     replaceWithUnmatched,
     setRestPlayer,
@@ -98,6 +99,7 @@ export function MatchDecisionLayout({
           onSwap={swapPlayers}
           onSwapWithRest={swapWithRest}
           onRemovePair={removePair}
+          onClearAllPairs={clearAllPairs}
           onToggleLock={toggleLock}
           onReplaceFromSidebar={replaceWithUnmatched}
           onReplaceRestFromSidebar={replaceRestFromSidebar}
