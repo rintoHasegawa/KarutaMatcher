@@ -232,6 +232,17 @@ bash scripts/setup-hooks.sh
 - `.git/hooks/` は Git 管理対象外のため，Dev Container の再構築時に自動で再設定される．
 - Supabase DB が未起動の場合は自動でスキップされる（push は中断しない）．
 
+#### pull 後のシードデータ反映
+
+`git pull` で `supabase/seed.sql` やマイグレーションが更新された場合，ローカル DB には自動反映されない．以下を実行してデータを最新にする:
+
+```bash
+supabase db reset
+```
+
+- 全データがリセットされ，最新のマイグレーションとシードデータが適用される．
+- ローカルでデータを変更していた場合は先に `bash scripts/dump-seed.sh` で退避すること．
+
 ## 動作確認 (Verification)
 
 - 以下を確認できれば環境構築は完了:
