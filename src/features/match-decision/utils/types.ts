@@ -31,6 +31,12 @@ export type MatchProposal = {
   restPlayer: MatchPlayer | null;
 };
 
+/** 対戦希望の種類 */
+export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach';
+
+/** 選手ID → 対戦希望のマップ（未設定の選手はマップに含まない） */
+export type PreferenceMap = Map<string, MatchPreference>;
+
 /** 探索設定 */
 export type SearchSettings = {
   timeLimitMs: number;

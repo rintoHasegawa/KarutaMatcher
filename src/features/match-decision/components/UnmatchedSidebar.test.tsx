@@ -15,8 +15,10 @@ const players: MatchPlayer[] = [
 const defaultProps = {
   unmatchedPlayers: players,
   selection: null,
+  preferences: new Map(),
   onSelectPlayer: vi.fn(),
   onClearSelection: vi.fn(),
+  onSetPreference: vi.fn(),
 };
 
 describe('UnmatchedSidebar', () => {

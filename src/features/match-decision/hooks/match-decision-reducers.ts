@@ -3,7 +3,7 @@
  * フックから切り出してテスタビリティを向上させる
  */
 
-import type { MatchPlayer, MatchPair } from '../utils/types';
+import type { MatchPlayer, MatchPair, MatchPreference } from '../utils/types';
 import { calculateRankDiff } from '../utils/scoring';
 
 import type { PlayerSelection, MatchDecisionState } from './use-match-decision';
@@ -390,6 +390,28 @@ export function handleSwapPlayers(
   newPairs[pairIndex] = targetPair;
 
   return { decidedPairs: newPairs };
+}
+
+// ── 対戦希望系 ──
+
+/** 選手の対戦希望を設定/解除 */
+export function handleSetPreference(
+  prev: MatchDecisionState,
+  playerId: string,
+  preference: MatchPreference | null,
+): Partial<MatchDecisionState> {
+  const next = new Map(prev.preferences);
+  if (preference === null) {
+    next.delete(playerId);
+  } else {
+    next.set(playerId, preference);
+  }
+  return { preferences: next };
+}
+
+/** 全対戦希望をクリア */
+export function handleClearAllPreferences(): Partial<MatchDecisionState> {
+  return { preferences: new Map() };
 }
 
 /** サイドバーの未対戦選手でペア内の選手を差し替える */

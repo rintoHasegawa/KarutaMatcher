@@ -7,16 +7,19 @@ import { RANK_VALUES } from '@/constants/match';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 
-import type { MatchPlayer, DragData } from '../utils/types';
+import type { MatchPlayer, MatchPreference, PreferenceMap, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
+import { PreferenceMenu, PreferenceBadge } from './PreferenceSelector';
 
 type UnmatchedSidebarProps = {
   unmatchedPlayers: MatchPlayer[];
   selection: PlayerSelection | null;
   sortOrder?: SortField[];
+  preferences: PreferenceMap;
   onSelectPlayer: (playerId: string) => void;
   onClearSelection: () => void;
+  onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
   onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
 };
 
@@ -25,8 +28,10 @@ export function UnmatchedSidebar({
   unmatchedPlayers,
   selection,
   sortOrder,
+  preferences,
   onSelectPlayer,
   onClearSelection,
+  onSetPreference,
   onReplaceFromPair,
 }: UnmatchedSidebarProps) {
   const pendingPlayerId = selection?.source === 'sidebar' ? selection.playerId : null;
@@ -88,8 +93,10 @@ export function UnmatchedSidebar({
                 player={player}
                 isPending={player.id === pendingPlayerId}
                 isSwapTarget={hasPairSelection}
+                currentPreference={preferences.get(player.id)}
                 onSelect={() => onSelectPlayer(player.id)}
                 onDragStart={(e) => handleDragStart(e, player.id)}
+                onSetPreference={onSetPreference}
                 onReplaceFromPair={onReplaceFromPair}
               />
             ))}
@@ -104,8 +111,10 @@ type SidebarPlayerCardProps = {
   player: MatchPlayer;
   isPending: boolean;
   isSwapTarget: boolean;
+  currentPreference: MatchPreference | undefined;
   onSelect: () => void;
   onDragStart: (e: React.DragEvent) => void;
+  onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
   onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
 };
 
@@ -113,8 +122,10 @@ function SidebarPlayerCard({
   player,
   isPending,
   isSwapTarget,
+  currentPreference,
   onSelect,
   onDragStart,
+  onSetPreference,
   onReplaceFromPair,
 }: SidebarPlayerCardProps) {
   const [isDragOver, setIsDragOver] = useState(false);
@@ -147,26 +158,33 @@ function SidebarPlayerCard({
   };
 
   return (
-    <button
-      type="button"
-      draggable
-      onClick={(e) => { e.stopPropagation(); onSelect(); }}
-      onDragStart={onDragStart}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-      className={`flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors cursor-grab active:cursor-grabbing ${
-        isDragOver
-          ? 'border border-green-500 bg-green-100 text-green-800 ring-2 ring-green-200'
-          : isPending
-            ? 'border border-blue-500 bg-blue-100 text-blue-800 ring-2 ring-blue-300'
-            : isSwapTarget
-              ? 'text-gray-700 hover:bg-blue-50 border border-blue-200'
-              : 'text-gray-700 hover:bg-blue-50'
-      }`}
+    <PreferenceMenu
+      playerId={player.id}
+      currentPreference={currentPreference}
+      onSetPreference={onSetPreference}
     >
-      <span className="flex-1 truncate font-medium">{player.name}</span>
-      <RankBadge rank={player.rank} />
-    </button>
+      <button
+        type="button"
+        draggable
+        onClick={(e) => { e.stopPropagation(); onSelect(); }}
+        onDragStart={onDragStart}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors cursor-grab active:cursor-grabbing ${
+          isDragOver
+            ? 'border border-green-500 bg-green-100 text-green-800 ring-2 ring-green-200'
+            : isPending
+              ? 'border border-blue-500 bg-blue-100 text-blue-800 ring-2 ring-blue-300'
+              : isSwapTarget
+                ? 'text-gray-700 hover:bg-blue-50 border border-blue-200'
+                : 'text-gray-700 hover:bg-blue-50'
+        }`}
+      >
+        <span className="flex-1 truncate font-medium">{player.name}</span>
+        {currentPreference && <PreferenceBadge preference={currentPreference} />}
+        <RankBadge rank={player.rank} />
+      </button>
+    </PreferenceMenu>
   );
 }

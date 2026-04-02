@@ -4,8 +4,9 @@ import { useState } from 'react';
 
 import { getRankStyles } from '@/constants/rank';
 
-import type { MatchPlayer, DragData } from '../utils/types';
+import type { MatchPlayer, MatchPreference, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
+import { PREFERENCE_UNDERLINE_COLOR } from './PreferenceSelector';
 
 /** カード幅（最大8文字の名前に対応） */
 export const PLAYER_CARD_WIDTH = 'w-[7rem]';
@@ -17,6 +18,7 @@ type DraggablePlayerCardProps = {
   isSelected: boolean;
   isSwapTarget: boolean;
   disabled?: boolean;
+  preference?: MatchPreference;
   onClick: () => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
@@ -31,6 +33,7 @@ export function DraggablePlayerCard({
   isSelected,
   isSwapTarget,
   disabled,
+  preference,
   onClick,
   onSwap,
   onReplaceFromSidebar,
@@ -76,10 +79,14 @@ export function DraggablePlayerCard({
     }
   };
 
+  const underlineClass = preference
+    ? `border-b-2 ${PREFERENCE_UNDERLINE_COLOR[preference]}`
+    : '';
+
   if (disabled) {
     return (
       <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
-        {player.name}
+        <span className={underlineClass}>{player.name}</span>
       </span>
     );
   }
@@ -103,7 +110,7 @@ export function DraggablePlayerCard({
               : `${rankStyles.border} hover:ring-1 hover:ring-gray-300`
       }`}
     >
-      {player.name}
+      <span className={underlineClass}>{player.name}</span>
     </button>
   );
 }

@@ -130,7 +130,7 @@ describe('searchBestMatches', () => {
 
     const result = searchBestMatches(manyPlayers, [], [], null, {
       timeLimitMs: 100,
-      weights: { W1: 1000, W2: 10, W3: 5, W4: 3 },
+      weights: { W1: 1000, W2: 5, W3: 3, W4: 15 },
     });
 
     expect(result.pairs).toHaveLength(6);
