@@ -13,13 +13,13 @@ const PREFERENCE_BADGE: Record<MatchPreference, { label: string; color: string }
   coach: { label: '指導', color: 'bg-green-100 text-green-700' },
 };
 
-/** アンダーバー用のボーダー色（DraggablePlayerCard 等で使用） */
-export const PREFERENCE_UNDERLINE_COLOR: Record<MatchPreference, string> = {
-  coached: 'border-purple-400',
-  stronger: 'border-red-400',
-  even: 'border-gray-400',
-  weaker: 'border-blue-400',
-  coach: 'border-green-400',
+/** ミニバッジ用の色（DraggablePlayerCard の右上に表示） */
+export const PREFERENCE_MINI_BADGE: Record<MatchPreference, { label: string; color: string }> = {
+  coached: { label: '被', color: 'bg-purple-500 text-white' },
+  stronger: { label: '強', color: 'bg-red-500 text-white' },
+  even: { label: '同', color: 'bg-gray-500 text-white' },
+  weaker: { label: '弱', color: 'bg-blue-500 text-white' },
+  coach: { label: '指', color: 'bg-green-500 text-white' },
 };
 
 type PreferenceBadgeProps = {
