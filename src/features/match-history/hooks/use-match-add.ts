@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
 import type { EditPlayer } from '../utils/types';
+import { useNextMatchNo } from './use-next-match-no';
 
 /** 追加するペアの入力状態 */
 export type AddPairEntry = {
@@ -71,26 +72,14 @@ export function useMatchAdd(): UseMatchAddReturn {
     return () => { cancelled = true; };
   }, []);
 
-  // 日付変更時に次の試合番号を取得
+  // 日付変更時に次の試合番号を反映
+  const fetchedNextNo = useNextMatchNo(date);
   useEffect(() => {
-    let cancelled = false;
-    async function fetchNextNo() {
-      try {
-        const res = await fetch(`/api/matches/next-match-no?date=${date}`);
-        if (res.ok) {
-          const { matchNo: nextNo } = await res.json();
-          if (!cancelled) {
-            setMatchNo(nextNo);
-            setMaxMatchNo(nextNo);
-          }
-        }
-      } catch {
-        // エラー時はデフォルト値のまま
-      }
+    if (fetchedNextNo != null) {
+      setMatchNo(fetchedNextNo);
+      setMaxMatchNo(fetchedNextNo);
     }
-    fetchNextNo();
-    return () => { cancelled = true; };
-  }, [date]);
+  }, [fetchedNextNo]);
 
   const usedPlayerIds = useMemo(() => {
     const ids = new Set<string>();
