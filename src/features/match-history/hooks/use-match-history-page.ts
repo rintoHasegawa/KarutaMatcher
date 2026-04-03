@@ -46,11 +46,15 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
 
-        let filtered = matchesData.map((m: MatchWithPlayers) => ({
-          ...m,
-          player1: playerMap.get(m.player1_id) ?? null,
-          player2: playerMap.get(m.player2_id) ?? null,
-        }));
+        let filtered = matchesData.map((m: MatchWithPlayers) => {
+          const p1 = playerMap.get(m.player1_id);
+          const p2 = playerMap.get(m.player2_id);
+          return {
+            ...m,
+            player1: p1 ? { ...p1, rank: m.player1_rank } : null,
+            player2: p2 ? { ...p2, rank: m.player2_rank } : null,
+          };
+        });
 
         if (filter.playerName) {
           const keyword = filter.playerName.toLowerCase();

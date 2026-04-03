@@ -54,10 +54,11 @@ export function useMatchAdd(): UseMatchAddReturn {
         const data = await res.json();
         if (!cancelled) {
           setPlayers(
-            data.map((p: EditPlayer & { deleted_at: string | null }) => ({
+            data.map((p: EditPlayer) => ({
               id: p.id,
               name: p.name,
               name_kana: p.name_kana,
+              rank: p.rank,
               deleted_at: p.deleted_at,
             })),
           );
@@ -125,11 +126,17 @@ export function useMatchAdd(): UseMatchAddReturn {
         date,
         matchNo,
         shiftExisting: true,
-        pairs: pairs.map((p) => ({
-          player1Id: p.player1Id,
-          player2Id: p.player2Id,
-          note: p.note,
-        })),
+        pairs: pairs.map((p) => {
+          const p1 = players.find((pl) => pl.id === p.player1Id);
+          const p2 = players.find((pl) => pl.id === p.player2Id);
+          return {
+            player1Id: p.player1Id,
+            player2Id: p.player2Id,
+            player1Rank: p1?.rank ?? 'F',
+            player2Rank: p2?.rank ?? 'F',
+            note: p.note,
+          };
+        }),
       };
 
       const res = await fetch('/api/matches', {

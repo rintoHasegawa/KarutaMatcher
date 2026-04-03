@@ -26,6 +26,23 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });
   }
 
+  // 選手が変更された場合、対戦時の級もあわせて更新する
+  const playerIdsToLookup: string[] = [];
+  if (player1_id) playerIdsToLookup.push(player1_id);
+  if (player2_id) playerIdsToLookup.push(player2_id);
+
+  if (playerIdsToLookup.length > 0) {
+    const { data: playerData } = await supabase
+      .from('players')
+      .select('id, rank')
+      .in('id', playerIdsToLookup);
+    if (playerData) {
+      const rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
+      if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
+      if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
+    }
+  }
+
   const { data, error } = await supabase
     .from('matches')
     .update(updateData)

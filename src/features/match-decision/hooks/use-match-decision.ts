@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 
@@ -406,6 +406,8 @@ export function useMatchDecision(
       const pairsPayload = pairs.map((pair) => ({
         player1Id: pair.player1.id,
         player2Id: pair.player2.id,
+        player1Rank: pair.player1.rank,
+        player2Rank: pair.player2.rank,
         note: pair.note,
       }));
 

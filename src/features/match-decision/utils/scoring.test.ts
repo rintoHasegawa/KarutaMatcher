@@ -311,9 +311,9 @@ describe('calculateBiasScore', () => {
       mkPlayer('p3', 'P3', 'D'),
     ];
     const history: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-20', match_no: 3 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-15', match_no: 2 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-10', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'B', player2_rank: 'D', date: '2026-03-20', match_no: 3 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'B', player2_rank: 'D', date: '2026-03-15', match_no: 2 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'B', player2_rank: 'D', date: '2026-03-10', match_no: 1 }),
     ];
 
     // p1 vs p2(A級) → 格上と組む → 偏りが改善
@@ -338,8 +338,8 @@ describe('calculateBiasScore', () => {
     ];
     // p1(C級) が A級、E級と交互に対戦 → バランス良い
     const balancedHistory: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', date: '2026-03-20', match_no: 2 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-15', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'C', player2_rank: 'A', date: '2026-03-20', match_no: 2 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'C', player2_rank: 'E', date: '2026-03-15', match_no: 1 }),
     ];
 
     // p1 vs p4(C級) → 同級、バランス維持
@@ -349,8 +349,8 @@ describe('calculateBiasScore', () => {
 
     // p1(C級) が E級ばかりと対戦 → 偏りあり
     const biasedHistory: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-20', match_no: 2 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', date: '2026-03-15', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'C', player2_rank: 'E', date: '2026-03-20', match_no: 2 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'C', player2_rank: 'E', date: '2026-03-15', match_no: 1 }),
     ];
 
     // さらに p1 vs p3(E級) → 偏り悪化
@@ -463,7 +463,7 @@ describe('calculateTotalScore', () => {
 
   test('連続対戦違反があるとスコアが大幅に高くなる', () => {
     const history: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', date: '2026-03-22', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', date: '2026-03-22', match_no: 1 }),
     ];
 
     const scoreWithViolation = calculateTotalScore(
@@ -524,7 +524,7 @@ describe('buildMatchPairs', () => {
 
   test('連続対戦違反がある場合は注釈を付与する', () => {
     const history: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', date: '2026-03-22', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'C', date: '2026-03-22', match_no: 1 }),
     ];
 
     const pairs = buildMatchPairs(

@@ -13,7 +13,7 @@ export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'name_kana' | 'rank' |
 /** 対戦履歴レコード */
 export type MatchRecord = Pick<
   MatchRow,
-  'id' | 'date' | 'match_no' | 'player1_id' | 'player2_id' | 'note'
+  'id' | 'date' | 'match_no' | 'player1_id' | 'player2_id' | 'player1_rank' | 'player2_rank' | 'note'
 >;
 
 /** 対戦ペア */

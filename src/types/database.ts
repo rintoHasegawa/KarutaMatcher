@@ -153,6 +153,8 @@ export type Database = {
           player2_id: string;
           winner_id: string | null;
           card_diff: number | null;
+          player1_rank: string;
+          player2_rank: string;
           note: string;
           is_locked: boolean;
         };
@@ -163,6 +165,8 @@ export type Database = {
           match_no: number;
           player1_id: string;
           player2_id: string;
+          player1_rank: string;
+          player2_rank: string;
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;
@@ -175,6 +179,8 @@ export type Database = {
           match_no?: number;
           player1_id?: string;
           player2_id?: string;
+          player1_rank?: string;
+          player2_rank?: string;
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;

@@ -88,13 +88,33 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得する
+  const playerIds = new Set<string>();
+  for (const pair of pairs) {
+    if (!pair.player1Rank) playerIds.add(pair.player1Id);
+    if (!pair.player2Rank) playerIds.add(pair.player2Id);
+  }
+
+  let rankMap: Record<string, string> = {};
+  if (playerIds.size > 0) {
+    const { data: playerData } = await supabase
+      .from('players')
+      .select('id, rank')
+      .in('id', [...playerIds]);
+    if (playerData) {
+      rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
+    }
+  }
+
   const inserts = pairs.map(
-    (pair: { player1Id: string; player2Id: string; note?: string }) => ({
+    (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({
       org_id: ORG_ID,
       date,
       match_no: matchNo,
       player1_id: pair.player1Id,
       player2_id: pair.player2Id,
+      player1_rank: pair.player1Rank ?? rankMap[pair.player1Id] ?? 'F',
+      player2_rank: pair.player2Rank ?? rankMap[pair.player2Id] ?? 'F',
       note: pair.note ?? '',
     }),
   );

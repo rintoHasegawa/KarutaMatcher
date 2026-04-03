@@ -63,6 +63,7 @@ export type EditPlayer = {
   id: string;
   name: string;
   name_kana: string;
+  rank: string;
   deleted_at: string | null;
 };
 
@@ -72,6 +73,8 @@ export type MatchRaw = {
   match_no: number;
   player1_id: string;
   player2_id: string;
+  player1_rank: string;
+  player2_rank: string;
   winner_id: string | null;
   card_diff: number | null;
   note: string;
