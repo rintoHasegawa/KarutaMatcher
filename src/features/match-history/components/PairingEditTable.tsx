@@ -99,14 +99,77 @@ export function PairingEditTable({
     }
   };
 
-  const playerButtonClass = (isSelected: boolean, isSwapTarget: boolean) =>
-    `block w-full cursor-grab truncate rounded-md border px-3 py-1.5 text-center text-sm transition-colors ${
-      isSelected
-        ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-        : isSwapTarget
-          ? 'border-blue-300 bg-white text-gray-700 hover:bg-blue-50'
-          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-    }`;
+  type ButtonState = {
+    isPickingPosition: boolean;
+    isReplacingTarget: boolean;
+    isSelected: boolean;
+    isSwapTarget: boolean;
+    defaultBorder?: string;
+  };
+
+  const playerButtonClass = ({ isPickingPosition, isReplacingTarget, isSelected, isSwapTarget, defaultBorder = 'border-gray-300' }: ButtonState) => {
+    if (isPickingPosition) {
+      return 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer';
+    }
+    if (isReplacingTarget) {
+      return 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700';
+    }
+    const base = 'block w-full cursor-grab truncate rounded-md border px-3 py-1.5 text-center text-sm transition-colors';
+    if (isSelected) return `${base} border-blue-500 bg-blue-100 font-bold text-blue-700`;
+    if (isSwapTarget) return `${base} border-blue-300 bg-white text-gray-700 hover:bg-blue-50`;
+    return `${base} ${defaultBorder} bg-white text-gray-700 hover:bg-gray-50`;
+  };
+
+  const renderReplaceRow = (key: string, targetName: string) => (
+    <tr key={key} className="bg-blue-50">
+      <td colSpan={4} className="px-3 py-2">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <KanaInput
+              value={replaceSearch}
+              onChange={onReplaceSearchChange}
+              className="w-48"
+              placeholder="カタカナで検索"
+              autoFocus
+            />
+            <span className="text-xs text-gray-500">
+              {targetName} を変更
+            </span>
+            {replaceCandidate && (
+              <Button onClick={onConfirmReplace}>
+                確定
+              </Button>
+            )}
+            <button type="button" onClick={onCancelReplace} className="text-xs text-gray-500 hover:underline">
+              キャンセル
+            </button>
+          </div>
+          {replaceSearchResults.length === 0 ? (
+            <p className="text-xs text-gray-400">
+              {replaceSearch ? '該当する選手がいません' : '候補がありません'}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {replaceSearchResults.slice(0, 20).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectCandidate(p.id)}
+                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                    replaceCandidate === p.id
+                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
 
   return (
     <>
@@ -159,17 +222,8 @@ export function PairingEditTable({
             ? () => onSelectReplacePosition(match.id, 'player2')
             : () => onSelectPlayer(match.id, 'player2');
 
-          const p1Class = isPickingPosition
-            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
-            : isP1ReplacingTarget
-              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700'
-              : playerButtonClass(isP1Selected, isSwapTarget);
-
-          const p2Class = isPickingPosition
-            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
-            : isP2ReplacingTarget
-              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700'
-              : playerButtonClass(isP2Selected, isSwapTarget);
+          const p1Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP1ReplacingTarget, isSelected: isP1Selected, isSwapTarget });
+          const p2Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP2ReplacingTarget, isSelected: isP2Selected, isSwapTarget });
 
           const rows: React.JSX.Element[] = [
             <tr key={match.id}>
@@ -227,85 +281,94 @@ export function PairingEditTable({
           ];
           // 選手変更の展開行
           if (replacingPlayer?.matchId === match.id && replacingPlayer.position) {
-            rows.push(
-              <tr key={`replace-${match.id}`} className="bg-blue-50">
-                <td colSpan={4} className="px-3 py-2">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <KanaInput
-                        value={replaceSearch}
-                        onChange={onReplaceSearchChange}
-                        className="w-48"
-                        placeholder="カタカナで検索"
-                        autoFocus
-                      />
-                      <span className="text-xs text-gray-500">
-                        {playerName(pairing[replacingPlayer.position === 'player1' ? 'player1Id' : 'player2Id'])} を変更
-                      </span>
-                      {replaceCandidate && (
-                        <Button onClick={onConfirmReplace}>
-                          確定
-                        </Button>
-                      )}
-                      <button type="button" onClick={onCancelReplace} className="text-xs text-gray-500 hover:underline">
-                        キャンセル
-                      </button>
-                    </div>
-                    {replaceSearchResults.length === 0 ? (
-                      <p className="text-xs text-gray-400">
-                        {replaceSearch ? '該当する選手がいません' : '候補がありません'}
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-1.5">
-                        {replaceSearchResults.slice(0, 20).map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => onSelectCandidate(p.id)}
-                            className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                              replaceCandidate === p.id
-                                ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                                : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                            }`}
-                          >
-                            {p.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </td>
-              </tr>,
-            );
+            const targetId = pairing[replacingPlayer.position === 'player1' ? 'player1Id' : 'player2Id'];
+            rows.push(renderReplaceRow(`replace-${match.id}`, playerName(targetId)));
           }
           return rows;
         })}
 
-        {newPairs.map((pair, i) => (
-          <tr key={`new-${i}`} className="bg-green-50">
-            <td className="overflow-hidden px-3 py-2">
-              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-center text-sm">
-                {playerName(pair.player1Id)}
-              </span>
-            </td>
-            <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
-            <td className="overflow-hidden px-3 py-2">
-              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-center text-sm">
-                {playerName(pair.player2Id)}
-              </span>
-            </td>
-            <td className="px-3 py-2 text-right">
-              <button
-                type="button"
-                onClick={() => onRemoveNewPair(i)}
-                className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
-                aria-label="追加を取消"
-              >
-                <CloseIcon />
-              </button>
-            </td>
-          </tr>
-        ))}
+        {newPairs.flatMap((pair, i) => {
+          const newMatchId = `new-${i}`;
+          const isReplacing = replacingPlayer?.matchId === newMatchId;
+          const isPickingPosition = isReplacing && !replacingPlayer?.position;
+          const isP1Target = replacingPlayer?.matchId === newMatchId && replacingPlayer?.position === 'player1';
+          const isP2Target = replacingPlayer?.matchId === newMatchId && replacingPlayer?.position === 'player2';
+
+          const isNewP1Selected = pairingSelection?.matchId === newMatchId && pairingSelection?.position === 'player1';
+          const isNewP2Selected = pairingSelection?.matchId === newMatchId && pairingSelection?.position === 'player2';
+          const isNewSwapTarget = pairingSelection !== null && !isNewP1Selected && !isNewP2Selected;
+
+          const newP1Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP1Target, isSelected: isNewP1Selected, isSwapTarget: isNewSwapTarget, defaultBorder: 'border-green-300' });
+          const newP2Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP2Target, isSelected: isNewP2Selected, isSwapTarget: isNewSwapTarget, defaultBorder: 'border-green-300' });
+
+          const handleNewP1Click = isPickingPosition
+            ? () => onSelectReplacePosition(newMatchId, 'player1')
+            : () => onSelectPlayer(newMatchId, 'player1');
+
+          const handleNewP2Click = isPickingPosition
+            ? () => onSelectReplacePosition(newMatchId, 'player2')
+            : () => onSelectPlayer(newMatchId, 'player2');
+
+          const rows: React.JSX.Element[] = [
+            <tr key={`new-${i}`} className="bg-green-50">
+              <td className="overflow-hidden px-3 py-2">
+                <button
+                  type="button"
+                  draggable={!isPickingPosition}
+                  onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, newMatchId, 'player1')}
+                  onDragOver={isPickingPosition ? undefined : handleDragOver}
+                  onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, newMatchId, 'player1')}
+                  className={newP1Class}
+                  onClick={handleNewP1Click}
+                >
+                  {playerName(pair.player1Id)}
+                </button>
+              </td>
+              <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
+              <td className="overflow-hidden px-3 py-2">
+                <button
+                  type="button"
+                  draggable={!isPickingPosition}
+                  onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, newMatchId, 'player2')}
+                  onDragOver={isPickingPosition ? undefined : handleDragOver}
+                  onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, newMatchId, 'player2')}
+                  className={newP2Class}
+                  onClick={handleNewP2Click}
+                >
+                  {playerName(pair.player2Id)}
+                </button>
+              </td>
+              <td className="px-3 py-2">
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onStartReplace(newMatchId)}
+                    className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-blue-500"
+                    aria-label="選手変更"
+                    title="選手変更"
+                  >
+                    <EditIcon />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveNewPair(i)}
+                    className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+                    aria-label="追加を取消"
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+              </td>
+            </tr>,
+          ];
+
+          if (isReplacing && replacingPlayer.position) {
+            const targetId = pair[replacingPlayer.position === 'player1' ? 'player1Id' : 'player2Id'];
+            rows.push(renderReplaceRow(`replace-new-${i}`, playerName(targetId)));
+          }
+
+          return rows;
+        })}
         </tbody>
       </table>
 

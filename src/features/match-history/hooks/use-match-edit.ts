@@ -172,32 +172,50 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   // ── 対戦編集: 選手入れ替え ──
 
+  /** matchId または new-N の仮IDからペアデータを取得する */
+  const getPairing = (id: string): PairingEdit | undefined => {
+    if (id.startsWith('new-')) {
+      return newPairs[Number(id.slice(4))];
+    }
+    return pairingEdits.get(id);
+  };
+
+  /** matchId または new-N の仮IDでペアデータを更新する */
+  const updatePairing = (id: string, pairing: PairingEdit) => {
+    if (id.startsWith('new-')) {
+      const index = Number(id.slice(4));
+      setNewPairs((prev) => prev.map((p, i) => (i === index ? pairing : p)));
+    } else {
+      setPairingEdits((prev) => {
+        const next = new Map(prev);
+        next.set(id, pairing);
+        return next;
+      });
+    }
+  };
+
   const swapPairingPlayers = (
     srcMatchId: string,
     srcPosition: 'player1' | 'player2',
     dstMatchId: string,
     dstPosition: 'player1' | 'player2',
   ) => {
-    setPairingEdits((prev) => {
-      const next = new Map(prev);
-      const srcPairing = next.get(srcMatchId);
-      const dstPairing = next.get(dstMatchId);
-      if (!srcPairing || !dstPairing) return prev;
+    const srcPairing = getPairing(srcMatchId);
+    const dstPairing = getPairing(dstMatchId);
+    if (!srcPairing || !dstPairing) return;
 
-      const srcKey = srcPosition === 'player1' ? 'player1Id' : 'player2Id';
-      const dstKey = dstPosition === 'player1' ? 'player1Id' : 'player2Id';
+    const srcKey = srcPosition === 'player1' ? 'player1Id' : 'player2Id';
+    const dstKey = dstPosition === 'player1' ? 'player1Id' : 'player2Id';
 
-      const srcPlayerId = srcPairing[srcKey];
-      const dstPlayerId = dstPairing[dstKey];
+    const srcPlayerId = srcPairing[srcKey];
+    const dstPlayerId = dstPairing[dstKey];
 
-      if (srcMatchId === dstMatchId) {
-        next.set(dstMatchId, { ...srcPairing, [srcKey]: dstPlayerId, [dstKey]: srcPlayerId });
-      } else {
-        next.set(srcMatchId, { ...srcPairing, [srcKey]: dstPlayerId });
-        next.set(dstMatchId, { ...dstPairing, [dstKey]: srcPlayerId });
-      }
-      return next;
-    });
+    if (srcMatchId === dstMatchId) {
+      updatePairing(dstMatchId, { ...srcPairing, [srcKey]: dstPlayerId, [dstKey]: srcPlayerId });
+    } else {
+      updatePairing(srcMatchId, { ...srcPairing, [srcKey]: dstPlayerId });
+      updatePairing(dstMatchId, { ...dstPairing, [dstKey]: srcPlayerId });
+    }
     setSaved(false);
   };
 
@@ -338,13 +356,10 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     if (!replacingPlayer || !replacingPlayer.position || !replaceCandidate) return;
     const { matchId, position } = replacingPlayer;
     const key = position === 'player1' ? 'player1Id' : 'player2Id';
-    setPairingEdits((prev) => {
-      const next = new Map(prev);
-      const pairing = next.get(matchId);
-      if (!pairing) return prev;
-      next.set(matchId, { ...pairing, [key]: replaceCandidate });
-      return next;
-    });
+    const pairing = getPairing(matchId);
+    if (pairing) {
+      updatePairing(matchId, { ...pairing, [key]: replaceCandidate });
+    }
     setReplacingPlayer(null);
     setReplaceSearch('');
     setReplaceCandidate(null);
