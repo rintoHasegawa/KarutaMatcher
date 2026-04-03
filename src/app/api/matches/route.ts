@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { date, matchNo, pairs } = body;
+  const { date, matchNo, pairs, shiftExisting } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
@@ -56,6 +56,36 @@ export async function POST(request: NextRequest) {
 
   if (!Array.isArray(pairs) || pairs.length === 0) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
+  }
+
+  // 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応、明示的に要求された場合のみ）
+  if (shiftExisting) {
+    const { data: existing } = await supabase
+      .from('matches')
+      .select('match_no')
+      .eq('org_id', ORG_ID)
+      .eq('date', date)
+      .eq('match_no', matchNo)
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      const { data: toShift } = await supabase
+        .from('matches')
+        .select('id, match_no')
+        .eq('org_id', ORG_ID)
+        .eq('date', date)
+        .gte('match_no', matchNo)
+        .order('match_no', { ascending: false });
+
+      if (toShift) {
+        for (const row of toShift) {
+          await supabase
+            .from('matches')
+            .update({ match_no: row.match_no + 1 })
+            .eq('id', row.id);
+        }
+      }
+    }
   }
 
   const inserts = pairs.map(

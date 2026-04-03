@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from 'react';
 
+import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
+
 import type { MatchWithPlayers } from '../utils/types';
 
 type GroupMode = 'match' | 'date';
@@ -191,10 +193,10 @@ function MatchGroupRow({
                 e.stopPropagation();
                 onToggleLock?.(group.date, group.matchNo, !isLocked);
               }}
-              className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${isLocked ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
-              aria-label={isLocked ? '編集ロックを解除' : '編集をロック'}
+              className={`shrink-0 rounded p-1 transition-colors ${isLocked ? 'text-blue-600 hover:text-blue-800' : 'text-gray-300 hover:text-gray-500'}`}
+              aria-label={isLocked ? '保護を解除' : '保護する'}
             >
-              {isLocked ? '保護中' : '保護する'}
+              {isLocked ? <LockIcon /> : <UnlockIcon />}
             </button>
             <a
               href={`/history/${group.date}/${group.matchNo}/edit`}

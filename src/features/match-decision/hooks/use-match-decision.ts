@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo } from 'react';
+
+import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 
 import {
   DEFAULT_WEIGHTS,
@@ -108,6 +110,9 @@ export function useMatchDecision(
   history: MatchRecord[],
   initialSelectedIds?: Set<string>,
 ) {
+  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const nextMatchNo = useNextMatchNo(today);
+
   const [state, setState] = useState<MatchDecisionState>(() => {
     const selectedIds = initialSelectedIds ?? new Set<string>();
     const base: MatchDecisionState = {
@@ -444,6 +449,8 @@ export function useMatchDecision(
 
   return {
     ...state,
+    today,
+    nextMatchNo,
     selectedPlayers,
     unmatchedPlayers,
     isOdd,

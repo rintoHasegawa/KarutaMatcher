@@ -1,0 +1,194 @@
+'use client';
+
+import { useState, useEffect, useCallback, useMemo } from 'react';
+
+import type { EditPlayer } from '../utils/types';
+import { useNextMatchNo } from './use-next-match-no';
+
+/** 追加するペアの入力状態 */
+export type AddPairEntry = {
+  player1Id: string;
+  player2Id: string;
+  winnerId: string | null;
+  cardDiff: string;
+  note: string;
+};
+
+type UseMatchAddReturn = {
+  date: string;
+  setDate: (date: string) => void;
+  matchNo: number;
+  setMatchNo: (n: number) => void;
+  maxMatchNo: number;
+  pairs: AddPairEntry[];
+  players: EditPlayer[];
+  loading: boolean;
+  saving: boolean;
+  error: string | null;
+  addPair: (player1Id: string, player2Id: string) => void;
+  removePair: (index: number) => void;
+  updatePair: (index: number, field: keyof AddPairEntry, value: string | null) => void;
+  save: () => Promise<boolean>;
+  usedPlayerIds: Set<string>;
+};
+
+export function useMatchAdd(): UseMatchAddReturn {
+  const today = new Date().toISOString().slice(0, 10);
+  const [date, setDate] = useState(today);
+  const [matchNo, setMatchNo] = useState(1);
+  const [maxMatchNo, setMaxMatchNo] = useState(1);
+  const [pairs, setPairs] = useState<AddPairEntry[]>([]);
+  const [players, setPlayers] = useState<EditPlayer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // 選手一覧を取得
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setLoading(true);
+      try {
+        const res = await fetch('/api/players?sort_field=name&sort_order=asc&active=active');
+        if (!res.ok) throw new Error('選手データの取得に失敗しました');
+        const data = await res.json();
+        if (!cancelled) {
+          setPlayers(
+            data.map((p: EditPlayer & { deleted_at: string | null }) => ({
+              id: p.id,
+              name: p.name,
+              name_kana: p.name_kana,
+              deleted_at: p.deleted_at,
+            })),
+          );
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'エラーが発生しました');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    load();
+    return () => { cancelled = true; };
+  }, []);
+
+  // 日付変更時に次の試合番号を反映
+  const fetchedNextNo = useNextMatchNo(date);
+  useEffect(() => {
+    if (fetchedNextNo != null) {
+      setMatchNo(fetchedNextNo);
+      setMaxMatchNo(fetchedNextNo);
+    }
+  }, [fetchedNextNo]);
+
+  const usedPlayerIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const pair of pairs) {
+      ids.add(pair.player1Id);
+      ids.add(pair.player2Id);
+    }
+    return ids;
+  }, [pairs]);
+
+  const addPair = useCallback((player1Id: string, player2Id: string) => {
+    setPairs((prev) => [
+      ...prev,
+      { player1Id, player2Id, winnerId: null, cardDiff: '', note: '' },
+    ]);
+  }, []);
+
+  const removePair = useCallback((index: number) => {
+    setPairs((prev) => prev.filter((_, i) => i !== index));
+  }, []);
+
+  const updatePair = useCallback(
+    (index: number, field: keyof AddPairEntry, value: string | null) => {
+      setPairs((prev) =>
+        prev.map((p, i) => (i === index ? { ...p, [field]: value } : p)),
+      );
+    },
+    [],
+  );
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (pairs.length === 0) {
+      setError('ペアを1つ以上追加してください');
+      return false;
+    }
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      // 1. ペアを一括作成
+      const postBody = {
+        date,
+        matchNo,
+        shiftExisting: true,
+        pairs: pairs.map((p) => ({
+          player1Id: p.player1Id,
+          player2Id: p.player2Id,
+          note: p.note,
+        })),
+      };
+
+      const res = await fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(postBody),
+      });
+
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error ?? '保存に失敗しました');
+      }
+
+      const created = await res.json();
+
+      // 2. 勝敗・枚差が入力されているペアを更新
+      for (let i = 0; i < pairs.length; i++) {
+        const pair = pairs[i];
+        const record = created[i];
+        if (!record) continue;
+
+        const hasResult = pair.winnerId || pair.cardDiff;
+        if (!hasResult) continue;
+
+        const updateBody: Record<string, unknown> = {};
+        if (pair.winnerId) updateBody.winner_id = pair.winnerId;
+        if (pair.cardDiff) updateBody.card_diff = Number(pair.cardDiff);
+
+        await fetch(`/api/matches/${record.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updateBody),
+        });
+      }
+
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '保存に失敗しました');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }, [date, matchNo, pairs]);
+
+  return {
+    date,
+    setDate,
+    matchNo,
+    setMatchNo,
+    maxMatchNo,
+    pairs,
+    players,
+    loading,
+    saving,
+    error,
+    addPair,
+    removePair,
+    updatePair,
+    save,
+    usedPlayerIds,
+  };
+}

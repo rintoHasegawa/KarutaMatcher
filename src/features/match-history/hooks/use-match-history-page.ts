@@ -22,12 +22,6 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     dateTo: '',
     playerName: '',
   });
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const refresh = useCallback(() => {
-    setRefreshKey((prev) => prev + 1);
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -83,7 +77,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     return () => {
       cancelled = true;
     };
-  }, [filter, refreshKey]);
+  }, [filter]);
 
   const toggleLock = useCallback(
     async (date: string, matchNo: number, isLocked: boolean) => {
@@ -98,9 +92,15 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         throw new Error(data.error ?? 'ロック切替に失敗しました');
       }
 
-      refresh();
+      setMatches((prev) =>
+        prev.map((m) =>
+          m.date === date && m.match_no === matchNo
+            ? { ...m, is_locked: isLocked }
+            : m,
+        ),
+      );
     },
-    [refresh],
+    [],
   );
 
   return {

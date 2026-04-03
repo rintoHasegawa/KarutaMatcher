@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
-import type { MatchPair, MatchPlayer, PreferenceMap, ReferencePeriod } from '../utils/types';
+import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
@@ -41,6 +41,9 @@ type DecidedPairsPanelProps = {
   onSelectRestPlayer: () => void;
   onSave: () => void;
   preferences?: PreferenceMap;
+  onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
+  today?: string;
+  nextMatchNo?: number | null;
 };
 
 export function DecidedPairsPanel({
@@ -72,6 +75,9 @@ export function DecidedPairsPanel({
   onSelectRestPlayer,
   onSave,
   preferences,
+  onSetPreference,
+  today,
+  nextMatchNo,
 }: DecidedPairsPanelProps) {
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -79,6 +85,15 @@ export function DecidedPairsPanel({
 
   return (
     <div className="space-y-4">
+      {today && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2">
+          <span className="text-base font-bold text-blue-800">{today}</span>
+          {nextMatchNo != null && (
+            <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
+          )}
+        </div>
+      )}
+
       <section>
         <h2 className="mb-2 text-sm font-semibold text-gray-800">設定</h2>
         <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
@@ -138,6 +153,7 @@ export function DecidedPairsPanel({
             onReplaceFromSidebar={onReplaceFromSidebar}
             lockedIndices={lockedIndices}
             preferences={preferences}
+            onSetPreference={onSetPreference}
             onToggleLock={onToggleLock}
           />
 

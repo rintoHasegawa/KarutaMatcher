@@ -30,6 +30,8 @@ export function MatchDecisionLayout({
     restPlayer,
     referencePeriod,
     searchTimeLimit,
+    today,
+    nextMatchNo,
     saving,
     error,
     isOdd,
@@ -115,6 +117,9 @@ export function MatchDecisionLayout({
           onSelectRestPlayer={selectRestPlayer}
           onSave={handleSave}
           preferences={preferences}
+          onSetPreference={setPreference}
+          today={today}
+          nextMatchNo={nextMatchNo}
         />
       </main>
     </div>

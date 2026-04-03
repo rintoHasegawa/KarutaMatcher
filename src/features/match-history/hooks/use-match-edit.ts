@@ -38,6 +38,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const [pairingSelection, setPairingSelection] = useState<PairingSelection>(null);
   const [addingPair, setAddingPair] = useState(false);
   const [addPairSelection, setAddPairSelection] = useState<string[]>([]);
+  const [addPairSearch, setAddPairSearch] = useState('');
 
   // ── 選手変更 state ──
   const [replacingPlayer, setReplacingPlayer] = useState<{ matchId: string; position?: 'player1' | 'player2' } | null>(null);
@@ -171,32 +172,50 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   // ── 対戦編集: 選手入れ替え ──
 
+  /** matchId または new-N の仮IDからペアデータを取得する */
+  const getPairing = (id: string): PairingEdit | undefined => {
+    if (id.startsWith('new-')) {
+      return newPairs[Number(id.slice(4))];
+    }
+    return pairingEdits.get(id);
+  };
+
+  /** matchId または new-N の仮IDでペアデータを更新する */
+  const updatePairing = (id: string, pairing: PairingEdit) => {
+    if (id.startsWith('new-')) {
+      const index = Number(id.slice(4));
+      setNewPairs((prev) => prev.map((p, i) => (i === index ? pairing : p)));
+    } else {
+      setPairingEdits((prev) => {
+        const next = new Map(prev);
+        next.set(id, pairing);
+        return next;
+      });
+    }
+  };
+
   const swapPairingPlayers = (
     srcMatchId: string,
     srcPosition: 'player1' | 'player2',
     dstMatchId: string,
     dstPosition: 'player1' | 'player2',
   ) => {
-    setPairingEdits((prev) => {
-      const next = new Map(prev);
-      const srcPairing = next.get(srcMatchId);
-      const dstPairing = next.get(dstMatchId);
-      if (!srcPairing || !dstPairing) return prev;
+    const srcPairing = getPairing(srcMatchId);
+    const dstPairing = getPairing(dstMatchId);
+    if (!srcPairing || !dstPairing) return;
 
-      const srcKey = srcPosition === 'player1' ? 'player1Id' : 'player2Id';
-      const dstKey = dstPosition === 'player1' ? 'player1Id' : 'player2Id';
+    const srcKey = srcPosition === 'player1' ? 'player1Id' : 'player2Id';
+    const dstKey = dstPosition === 'player1' ? 'player1Id' : 'player2Id';
 
-      const srcPlayerId = srcPairing[srcKey];
-      const dstPlayerId = dstPairing[dstKey];
+    const srcPlayerId = srcPairing[srcKey];
+    const dstPlayerId = dstPairing[dstKey];
 
-      if (srcMatchId === dstMatchId) {
-        next.set(dstMatchId, { ...srcPairing, [srcKey]: dstPlayerId, [dstKey]: srcPlayerId });
-      } else {
-        next.set(srcMatchId, { ...srcPairing, [srcKey]: dstPlayerId });
-        next.set(dstMatchId, { ...dstPairing, [dstKey]: srcPlayerId });
-      }
-      return next;
-    });
+    if (srcMatchId === dstMatchId) {
+      updatePairing(dstMatchId, { ...srcPairing, [srcKey]: dstPlayerId, [dstKey]: srcPlayerId });
+    } else {
+      updatePairing(srcMatchId, { ...srcPairing, [srcKey]: dstPlayerId });
+      updatePairing(dstMatchId, { ...dstPairing, [dstKey]: srcPlayerId });
+    }
     setSaved(false);
   };
 
@@ -263,6 +282,16 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     [players, usedPlayerIds],
   );
 
+  const addPairSearchResults = useMemo(() => {
+    if (!addPairSearch) return availablePlayers;
+    const q = addPairSearch.toLowerCase();
+    return availablePlayers.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.name_kana.toLowerCase().includes(q),
+    );
+  }, [availablePlayers, addPairSearch]);
+
   const selectAddPairPlayer = (playerId: string) => {
     if (addPairSelection.includes(playerId)) {
       setAddPairSelection(addPairSelection.filter((id) => id !== playerId));
@@ -274,6 +303,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     if (next.length === 2) {
       setNewPairs((pairs) => [...pairs, { player1Id: next[0], player2Id: next[1] }]);
       setAddPairSelection([]);
+      setAddPairSearch('');
       setAddingPair(false);
       setSaved(false);
     } else {
@@ -286,6 +316,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const cancelAddingPair = () => {
     setAddingPair(false);
     setAddPairSelection([]);
+    setAddPairSearch('');
   };
 
   const removeNewPair = (index: number) => {
@@ -325,13 +356,10 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     if (!replacingPlayer || !replacingPlayer.position || !replaceCandidate) return;
     const { matchId, position } = replacingPlayer;
     const key = position === 'player1' ? 'player1Id' : 'player2Id';
-    setPairingEdits((prev) => {
-      const next = new Map(prev);
-      const pairing = next.get(matchId);
-      if (!pairing) return prev;
-      next.set(matchId, { ...pairing, [key]: replaceCandidate });
-      return next;
-    });
+    const pairing = getPairing(matchId);
+    if (pairing) {
+      updatePairing(matchId, { ...pairing, [key]: replaceCandidate });
+    }
     setReplacingPlayer(null);
     setReplaceSearch('');
     setReplaceCandidate(null);
@@ -398,6 +426,16 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
           const data = await res.json();
           throw new Error(data.error || '追加に失敗しました');
         }
+      }
+
+      // 全ペア削除で試合が空になった場合は番号を詰める
+      const allDeleted = deletedIds.size === matches.length && newPairs.length === 0;
+      if (allDeleted) {
+        await fetch('/api/matches/shift', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date }),
+        });
       }
 
       setSaved(true);
@@ -473,6 +511,9 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     pairingSelection,
     addingPair,
     addPairSelection,
+    addPairSearch,
+    setAddPairSearch,
+    addPairSearchResults,
     availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
@@ -512,6 +553,12 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
             throw new Error(data.error || '削除に失敗しました');
           }
         }
+        // 削除後に試合番号を詰める
+        await fetch('/api/matches/shift', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date }),
+        });
       } catch (e) {
         setError(e instanceof Error ? e.message : '削除に失敗しました');
         setSaving(false);
