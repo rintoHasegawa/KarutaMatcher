@@ -49,6 +49,8 @@ export function MatchDecisionLayout({
     replaceRestFromSidebar,
     setReferencePeriod,
     setSearchTimeLimit,
+    preferences,
+    setPreference,
     decideMatches,
     swapPlayers,
     saveMatches,
@@ -74,9 +76,11 @@ export function MatchDecisionLayout({
         <UnmatchedSidebar
           unmatchedPlayers={unmatchedPlayers}
           selection={selection}
+          sortOrder={sortOrder}
+          preferences={preferences}
           onSelectPlayer={selectSidebarPlayer}
           onClearSelection={clearSelection}
-          sortOrder={sortOrder}
+          onSetPreference={setPreference}
           onReplaceFromPair={replaceWithUnmatched}
         />
       </aside>
@@ -110,6 +114,7 @@ export function MatchDecisionLayout({
           onToggleRestLock={toggleRestLock}
           onSelectRestPlayer={selectRestPlayer}
           onSave={handleSave}
+          preferences={preferences}
         />
       </main>
     </div>

@@ -12,6 +12,8 @@ import {
 import type {
   MatchPlayer,
   MatchPair,
+  MatchPreference,
+  PreferenceMap,
   ReferencePeriod,
   SearchSettings,
 } from '../utils/types';
@@ -33,6 +35,8 @@ import {
   handleReplaceRestFromSidebar,
   handleSelectRestPlayer,
   handleClearAllPairs,
+  handleSetPreference,
+  handleClearAllPreferences,
 } from './match-decision-reducers';
 
 /** 選択中の選手の位置 */
@@ -51,6 +55,7 @@ export type MatchDecisionState = {
   restLocked: boolean;
   referencePeriod: ReferencePeriod;
   searchTimeLimit: number;
+  preferences: PreferenceMap;
   saving: boolean;
   error: string | null;
   previousPairing: { player1Id: string; player2Id: string }[] | null;
@@ -66,6 +71,7 @@ type SerializedState = {
   restLocked: boolean;
   referencePeriod: ReferencePeriod;
   searchTimeLimit: number;
+  preferences?: Record<string, MatchPreference>;
 };
 
 function saveToSession(state: MatchDecisionState): void {
@@ -80,6 +86,7 @@ function saveToSession(state: MatchDecisionState): void {
     restLocked: state.restLocked,
     referencePeriod: state.referencePeriod,
     searchTimeLimit: state.searchTimeLimit,
+    preferences: Object.fromEntries(state.preferences),
   };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
 }
@@ -113,6 +120,7 @@ export function useMatchDecision(
       restLocked: false,
       referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
       searchTimeLimit: DEFAULT_SEARCH_TIME_LIMIT_MS,
+      preferences: new Map(),
       saving: false,
       error: null,
       previousPairing: null,
@@ -152,6 +160,10 @@ export function useMatchDecision(
     const isOddCount = selectedIds.size % 2 !== 0;
     const validRest = isOddCount && restPlayer && selectedIds.has(restPlayer.id) ? restPlayer : null;
 
+    const restoredPreferences: PreferenceMap = new Map(
+      Object.entries(saved.preferences ?? {}) as [string, MatchPreference][],
+    );
+
     return {
       ...base,
       decidedPairs: restoredPairs,
@@ -160,13 +172,14 @@ export function useMatchDecision(
       restLocked: validRest ? (saved.restLocked ?? false) : false,
       referencePeriod: saved.referencePeriod,
       searchTimeLimit: saved.searchTimeLimit,
+      preferences: restoredPreferences,
     };
   });
 
   // 状態変更時に sessionStorage に保存
   useEffect(() => {
     saveToSession(state);
-  }, [state.decidedPairs, state.lockedIndices, state.restPlayer, state.restLocked, state.referencePeriod, state.searchTimeLimit]);
+  }, [state.decidedPairs, state.lockedIndices, state.restPlayer, state.restLocked, state.referencePeriod, state.searchTimeLimit, state.preferences]);
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
 
@@ -275,6 +288,16 @@ export function useMatchDecision(
     setState((prev) => ({ ...prev, searchTimeLimit: ms }));
   }, []);
 
+  // ── 対戦希望系 ──
+
+  const setPreference = useCallback((playerId: string, preference: MatchPreference | null) => {
+    setState((prev) => ({ ...prev, ...handleSetPreference(prev, playerId, preference) }));
+  }, []);
+
+  const clearAllPreferences = useCallback(() => {
+    setState((prev) => ({ ...prev, ...handleClearAllPreferences() }));
+  }, []);
+
   // ── ドラッグ系 ──
 
   const swapPlayers = useCallback(
@@ -336,14 +359,11 @@ export function useMatchDecision(
         weights: { ...DEFAULT_WEIGHTS },
       };
 
-      const proposal = searchBestMatches(
-        participants,
-        filteredHistory,
-        [],
-        null,
+      const proposal = searchBestMatches(participants, filteredHistory, {
         settings,
-        prev.previousPairing ?? undefined,
-      );
+        excludePairing: prev.previousPairing ?? undefined,
+        preferences: prev.preferences,
+      });
 
       const newPreviousPairing = proposal.pairs.map((p) => ({
         player1Id: p.player1.id,
@@ -403,6 +423,7 @@ export function useMatchDecision(
         lockedIndices: new Set<number>(),
         restPlayer: null,
         restLocked: false,
+        preferences: new Map(),
       }));
       return true;
     } catch (err) {
@@ -440,6 +461,8 @@ export function useMatchDecision(
     replaceRestFromSidebar,
     setReferencePeriod,
     setSearchTimeLimit,
+    setPreference,
+    clearAllPreferences,
     decideMatches,
     swapPlayers,
     replaceWithUnmatched,

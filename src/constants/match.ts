@@ -2,12 +2,24 @@
 export const DEFAULT_WEIGHTS = {
   /** 連続対戦違反（最優先） */
   W1: 1000,
-  /** 級差 */
-  W2: 10,
-  /** 対戦経験スコア */
-  W3: 5,
-  /** 級差偏りスコア */
-  W4: 3,
+  /** 対戦経験スコア（同じ相手との重複回避） */
+  W2: 5,
+  /** 級差偏りスコア（長期バランス） */
+  W3: 10,
+  /** 対戦希望スペクトルスコア */
+  W4: 15,
+} as const;
+
+/** 指導ペア（coached + coach）の結合/不一致ペナルティ */
+export const COACH_BINDING_PENALTY = 800;
+
+/** 対戦希望のラベル */
+export const MATCH_PREFERENCE_LABELS = {
+  coached: '指導される',
+  stronger: '強い相手',
+  even: '同じくらい',
+  weaker: '弱い相手',
+  coach: '指導する',
 } as const;
 
 /** 級を数値に変換するマッピング（A=0 が最上位） */
@@ -22,6 +34,12 @@ export const RANK_VALUES: Record<string, number> = {
 
 /** 連続対戦違反の判定対象とする直近試合数 */
 export const CONSECUTIVE_MATCH_LOOKBACK = 2;
+
+/** W2・W3 で参照する直近試合数 */
+export const BIAS_LOOKBACK = 10;
+
+/** W2（対戦経験）の日数減衰: この日数で重みがゼロになる */
+export const DAY_DECAY_DAYS = 30;
 
 /** 連続対戦違反時に付与する注釈 */
 export const CONSECUTIVE_MATCH_NOTE = '連続対戦（止むを得ず）';

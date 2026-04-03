@@ -4,7 +4,7 @@ import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
 import { RANK_COLORS, RANKS, RANK_LABELS } from '@/constants/rank';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 
-import type { MatchPair } from '../utils/types';
+import type { MatchPair, PreferenceMap } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { DraggablePlayerCard, PLAYER_CARD_WIDTH } from './DraggablePlayerCard';
 
@@ -17,6 +17,7 @@ type MatchProposalViewProps = {
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
   onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
   lockedIndices?: Set<number>;
+  preferences?: PreferenceMap;
   onToggleLock?: (index: number) => void;
 };
 
@@ -30,6 +31,7 @@ export function MatchProposalView({
   onSwap,
   onSwapWithRest,
   lockedIndices,
+  preferences,
   onToggleLock,
 }: MatchProposalViewProps) {
   const isSelected = (pairIndex: number, position: 'player1' | 'player2') =>
@@ -105,6 +107,7 @@ export function MatchProposalView({
                   isSelected={isSelected(i, 'player1')}
                   isSwapTarget={hasSelection && !isSelected(i, 'player1')}
                   disabled={isLocked}
+                  preference={preferences?.get(pair.player1.id)}
                   onClick={() => onSelectPairPlayer(i, 'player1', pair.player1.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}
@@ -120,6 +123,7 @@ export function MatchProposalView({
                   isSelected={isSelected(i, 'player2')}
                   isSwapTarget={hasSelection && !isSelected(i, 'player2')}
                   disabled={isLocked}
+                  preference={preferences?.get(pair.player2.id)}
                   onClick={() => onSelectPairPlayer(i, 'player2', pair.player2.id)}
                   onSwap={onSwap}
                   onReplaceFromSidebar={onReplaceFromSidebar}

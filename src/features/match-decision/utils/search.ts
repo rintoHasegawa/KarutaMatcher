@@ -4,8 +4,7 @@ import type {
   MatchPlayer,
   MatchRecord,
   MatchProposal,
-  SearchSettings,
-  FixedPair,
+  SearchOptions,
 } from './types';
 import { calculateTotalScore, buildMatchPairs } from './scoring';
 
@@ -51,14 +50,15 @@ export function generateAllPairings(
 export function searchBestMatches(
   participants: MatchPlayer[],
   history: MatchRecord[],
-  fixedPairs: FixedPair[] = [],
-  restPlayer: MatchPlayer | null = null,
-  settings: SearchSettings = {
-    timeLimitMs: DEFAULT_SEARCH_TIME_LIMIT_MS,
-    weights: { ...DEFAULT_WEIGHTS },
-  },
-  excludePairing?: { player1Id: string; player2Id: string }[],
+  options: SearchOptions = {},
 ): MatchProposal {
+  const {
+    fixedPairs = [],
+    restPlayer = null,
+    settings = { timeLimitMs: DEFAULT_SEARCH_TIME_LIMIT_MS, weights: { ...DEFAULT_WEIGHTS } },
+    excludePairing,
+    preferences = new Map(),
+  } = options;
   // 固定ペアの選手を除外して自動ペアリング対象を特定
   const fixedPlayerIds = new Set(
     fixedPairs.flatMap((fp) => [fp.player1Id, fp.player2Id]),
@@ -74,7 +74,7 @@ export function searchBestMatches(
 
   // 自動ペアリング対象が 0 人の場合は固定ペアのみ
   if (autoPlayerIds.length === 0) {
-    const score = calculateTotalScore(fixedPairsList, participants, history, settings);
+    const score = calculateTotalScore(fixedPairsList, participants, history, { settings, preferences });
     const pairs = buildMatchPairs(fixedPairsList, participants, history);
     return { pairs, score, restPlayer };
   }
@@ -95,7 +95,7 @@ export function searchBestMatches(
     // 前回と完全一致する組み合わせを除外
     if (excludePairing && isPairingEqual(fullPairing, excludePairing)) continue;
 
-    const score = calculateTotalScore(fullPairing, participants, history, settings);
+    const score = calculateTotalScore(fullPairing, participants, history, { settings, preferences });
 
     if (score < bestScore) {
       bestScore = score;
@@ -106,7 +106,7 @@ export function searchBestMatches(
   // 探索結果が見つからなかった場合（全パターンが時間切れ）はフォールバック
   if (bestPairing.length === 0 && allPairings.length > 0) {
     bestPairing = [...fixedPairsList, ...allPairings[0]];
-    bestScore = calculateTotalScore(bestPairing, participants, history, settings);
+    bestScore = calculateTotalScore(bestPairing, participants, history, { settings, preferences });
   }
 
   const pairs = buildMatchPairs(bestPairing, participants, history);

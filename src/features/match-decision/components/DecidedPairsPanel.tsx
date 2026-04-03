@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
-import type { MatchPair, MatchPlayer, ReferencePeriod } from '../utils/types';
+import type { MatchPair, MatchPlayer, PreferenceMap, ReferencePeriod } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
@@ -40,6 +40,7 @@ type DecidedPairsPanelProps = {
   onToggleRestLock: () => void;
   onSelectRestPlayer: () => void;
   onSave: () => void;
+  preferences?: PreferenceMap;
 };
 
 export function DecidedPairsPanel({
@@ -70,6 +71,7 @@ export function DecidedPairsPanel({
   onToggleRestLock,
   onSelectRestPlayer,
   onSave,
+  preferences,
 }: DecidedPairsPanelProps) {
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -135,6 +137,7 @@ export function DecidedPairsPanel({
             onRemovePair={onRemovePair}
             onReplaceFromSidebar={onReplaceFromSidebar}
             lockedIndices={lockedIndices}
+            preferences={preferences}
             onToggleLock={onToggleLock}
           />
 

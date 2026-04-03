@@ -85,6 +85,13 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     setShowModeChangeConfirm(false);
   };
 
+  const saveAndSwitchMode = async () => {
+    setShowModeChangeConfirm(false);
+    await handleSave();
+    switchMode(pendingMode!);
+    setPendingMode(null);
+  };
+
   const handleBack = () => {
     if (hasChanges()) {
       setShowLeaveConfirm(true);
@@ -192,16 +199,25 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         </div>
       )}
 
-      <ConfirmDialog
-        open={showModeChangeConfirm}
-        title="確認"
-        message="変更が保存されていません。破棄してモードを切り替えますか？"
-        confirmLabel="破棄して切替"
-        confirmVariant="danger"
-        cancelLabel="キャンセル"
-        onConfirm={confirmModeChange}
-        onCancel={() => { setShowModeChangeConfirm(false); setPendingMode(null); }}
-      />
+      {showModeChangeConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div className="w-80 rounded-lg bg-white p-6 shadow-lg">
+            <h2 className="mb-2 text-lg font-bold">確認</h2>
+            <p className="mb-6 text-sm text-gray-600">変更が保存されていません。</p>
+            <div className="flex flex-col gap-2">
+              <Button onClick={saveAndSwitchMode}>
+                保存して切替
+              </Button>
+              <Button variant="danger" onClick={confirmModeChange}>
+                破棄して切替
+              </Button>
+              <Button variant="secondary" onClick={() => { setShowModeChangeConfirm(false); setPendingMode(null); }}>
+                編集を続ける
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">

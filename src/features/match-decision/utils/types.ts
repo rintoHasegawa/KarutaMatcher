@@ -31,6 +31,12 @@ export type MatchProposal = {
   restPlayer: MatchPlayer | null;
 };
 
+/** 対戦希望の種類 */
+export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach';
+
+/** 選手ID → 対戦希望のマップ（未設定の選手はマップに含まない） */
+export type PreferenceMap = Map<string, MatchPreference>;
+
 /** 探索設定 */
 export type SearchSettings = {
   timeLimitMs: number;
@@ -47,6 +53,22 @@ export type ReferencePeriod = {
   type: ReferencePeriodType;
   days?: number;
   matches?: number;
+};
+
+/** calculateTotalScore のオプション引数 */
+export type ScoreOptions = {
+  settings?: SearchSettings;
+  today?: Date;
+  preferences?: PreferenceMap;
+};
+
+/** searchBestMatches のオプション引数 */
+export type SearchOptions = {
+  fixedPairs?: FixedPair[];
+  restPlayer?: MatchPlayer | null;
+  settings?: SearchSettings;
+  excludePairing?: { player1Id: string; player2Id: string }[];
+  preferences?: PreferenceMap;
 };
 
 /** 固定ペア（ユーザーが事前指定） */

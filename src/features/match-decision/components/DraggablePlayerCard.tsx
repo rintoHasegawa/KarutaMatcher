@@ -4,8 +4,9 @@ import { useState } from 'react';
 
 import { getRankStyles } from '@/constants/rank';
 
-import type { MatchPlayer, DragData } from '../utils/types';
+import type { MatchPlayer, MatchPreference, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
+import { PREFERENCE_MINI_BADGE } from './PreferenceSelector';
 
 /** カード幅（最大8文字の名前に対応） */
 export const PLAYER_CARD_WIDTH = 'w-[7rem]';
@@ -17,6 +18,7 @@ type DraggablePlayerCardProps = {
   isSelected: boolean;
   isSwapTarget: boolean;
   disabled?: boolean;
+  preference?: MatchPreference;
   onClick: () => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
@@ -31,6 +33,7 @@ export function DraggablePlayerCard({
   isSelected,
   isSwapTarget,
   disabled,
+  preference,
   onClick,
   onSwap,
   onReplaceFromSidebar,
@@ -76,10 +79,19 @@ export function DraggablePlayerCard({
     }
   };
 
+  const miniBadge = preference ? PREFERENCE_MINI_BADGE[preference] : null;
+
+  const badgeEl = miniBadge && (
+    <span className={`absolute right-0.5 top-0 rounded-sm px-0.5 text-[8px] font-bold leading-tight opacity-80 ${miniBadge.color}`}>
+      {miniBadge.label}
+    </span>
+  );
+
   if (disabled) {
     return (
-      <span className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
+      <span className={`relative inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium ${rankStyles.border} ${rankStyles.bg} text-gray-900`}>
         {player.name}
+        {badgeEl}
       </span>
     );
   }
@@ -93,7 +105,7 @@ export function DraggablePlayerCard({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
+      className={`relative inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors cursor-grab active:cursor-grabbing ${rankStyles.bg} text-gray-900 ${
         isDragOver
           ? 'border-green-500 ring-2 ring-green-300'
           : isSelected
@@ -104,6 +116,7 @@ export function DraggablePlayerCard({
       }`}
     >
       {player.name}
+      {badgeEl}
     </button>
   );
 }
