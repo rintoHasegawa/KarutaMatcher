@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { KanaInput } from '@/components/ui/KanaInput';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 
 import type { EditPlayer } from '../utils/types';
@@ -41,16 +42,33 @@ export function MatchAddForm({
   onUpdatePair,
   onSave,
 }: MatchAddFormProps) {
-  const [sel1, setSel1] = useState('');
-  const [sel2, setSel2] = useState('');
+  const [search, setSearch] = useState('');
+  const [selection, setSelection] = useState<string[]>([]);
 
   const availablePlayers = players.filter((p) => !usedPlayerIds.has(p.id));
 
-  const handleAddPair = () => {
-    if (sel1 && sel2 && sel1 !== sel2) {
-      onAddPair(sel1, sel2);
-      setSel1('');
-      setSel2('');
+  const searchResults = useMemo(() => {
+    if (!search) return availablePlayers;
+    const q = search.toLowerCase();
+    return availablePlayers.filter(
+      (p) => p.name.toLowerCase().includes(q) || p.name_kana.toLowerCase().includes(q),
+    );
+  }, [availablePlayers, search]);
+
+  const handleSelectPlayer = (playerId: string) => {
+    if (selection.includes(playerId)) {
+      setSelection(selection.filter((id) => id !== playerId));
+      return;
+    }
+    if (selection.length >= 2) return;
+
+    const next = [...selection, playerId];
+    if (next.length === 2) {
+      onAddPair(next[0], next[1]);
+      setSelection([]);
+      setSearch('');
+    } else {
+      setSelection(next);
     }
   };
 
@@ -100,35 +118,40 @@ export function MatchAddForm({
       {/* ペア追加 */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-gray-800">ペアを追加</h2>
-        <div className="flex flex-wrap items-end gap-2">
-          <select
-            value={sel1}
-            onChange={(e) => setSel1(e.target.value)}
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">選手1を選択</option>
-            {availablePlayers
-              .filter((p) => p.id !== sel2)
-              .map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <div className="mb-2 flex items-center gap-2">
+            <KanaInput
+              value={search}
+              onChange={setSearch}
+              className="w-48"
+              placeholder="カタカナで検索"
+            />
+            <span className="text-sm font-medium text-gray-700">
+              選手を2名選択{selection.length > 0 && `（${selection.length}/2）`}
+            </span>
+          </div>
+          {searchResults.length === 0 ? (
+            <p className="text-xs text-gray-400">
+              {search ? '該当する選手がいません' : '追加可能な選手がいません'}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {searchResults.slice(0, 20).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleSelectPlayer(p.id)}
+                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                    selection.includes(p.id)
+                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {p.name}
+                </button>
               ))}
-          </select>
-          <span className="text-sm text-gray-400">vs</span>
-          <select
-            value={sel2}
-            onChange={(e) => setSel2(e.target.value)}
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="">選手2を選択</option>
-            {availablePlayers
-              .filter((p) => p.id !== sel1)
-              .map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-          </select>
-          <Button onClick={handleAddPair} disabled={!sel1 || !sel2 || sel1 === sel2}>
-            追加
-          </Button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -138,69 +161,85 @@ export function MatchAddForm({
           <h2 className="text-sm font-semibold text-gray-800">
             対戦ペア（{pairs.length}組）
           </h2>
-          <div className="space-y-2">
-            {pairs.map((pair, i) => (
-              <div
-                key={i}
-                className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2"
-              >
-                {/* 選手名・勝敗トグル */}
-                <button
-                  type="button"
-                  onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player1Id ? null : pair.player1Id)}
-                  className={`rounded-md border px-3 py-1 text-sm font-medium transition-colors ${
-                    pair.winnerId === pair.player1Id
-                      ? 'border-blue-500 bg-blue-100 text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {playerName(pair.player1Id)}
-                </button>
-                <span className="text-xs text-gray-400">vs</span>
-                <button
-                  type="button"
-                  onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player2Id ? null : pair.player2Id)}
-                  className={`rounded-md border px-3 py-1 text-sm font-medium transition-colors ${
-                    pair.winnerId === pair.player2Id
-                      ? 'border-blue-500 bg-blue-100 text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {playerName(pair.player2Id)}
-                </button>
-
-                {/* 枚差 */}
-                <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  placeholder="枚差"
-                  value={pair.cardDiff}
-                  onChange={(e) => onUpdatePair(i, 'cardDiff', e.target.value)}
-                  className="w-16 rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-
-                {/* 備考 */}
-                <input
-                  type="text"
-                  placeholder="備考"
-                  value={pair.note}
-                  onChange={(e) => onUpdatePair(i, 'note', e.target.value)}
-                  className="w-24 rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-
-                {/* 削除 */}
-                <button
-                  type="button"
-                  onClick={() => onRemovePair(i)}
-                  className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
-                  aria-label="ペアを削除"
-                >
-                  <CloseIcon />
-                </button>
-              </div>
-            ))}
-          </div>
+          <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm">
+            <colgroup>
+              <col className="w-[11rem]" />
+              <col className="w-[5rem]" />
+              <col className="w-[11rem]" />
+              <col />
+              <col className="w-10" />
+            </colgroup>
+            <thead>
+              <tr className="border-b bg-gray-50 text-gray-600">
+                <th className="px-3 py-2 text-center">選手1</th>
+                <th className="px-2 py-2 text-center">枚差</th>
+                <th className="px-3 py-2 text-center">選手2</th>
+                <th className="px-3 py-2 text-center">備考</th>
+                <th className="px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {pairs.map((pair, i) => (
+                <tr key={i}>
+                  <td className="overflow-hidden px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player1Id ? null : pair.player1Id)}
+                      className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
+                        pair.winnerId === pair.player1Id
+                          ? 'border-green-500 bg-green-100 text-green-700'
+                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      {playerName(pair.player1Id)}
+                    </button>
+                  </td>
+                  <td className="px-2 py-2 text-center">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="-"
+                      value={pair.cardDiff}
+                      onChange={(e) => onUpdatePair(i, 'cardDiff', e.target.value.replace(/[^0-9]/g, ''))}
+                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </td>
+                  <td className="overflow-hidden px-3 py-2">
+                    <button
+                      type="button"
+                      onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player2Id ? null : pair.player2Id)}
+                      className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
+                        pair.winnerId === pair.player2Id
+                          ? 'border-green-500 bg-green-100 text-green-700'
+                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      {playerName(pair.player2Id)}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="text"
+                      placeholder="備考"
+                      value={pair.note}
+                      onChange={(e) => onUpdatePair(i, 'note', e.target.value)}
+                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </td>
+                  <td className="px-2 py-2 text-center">
+                    <button
+                      type="button"
+                      onClick={() => onRemovePair(i)}
+                      className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+                      aria-label="ペアを削除"
+                    >
+                      <CloseIcon />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
 
