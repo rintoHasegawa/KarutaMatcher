@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { date, matchNo, pairs, shiftExisting } = body;
+  const { date, matchNo, pairs, shiftExisting, restPlayerId } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
@@ -78,11 +78,24 @@ export async function POST(request: NextRequest) {
         .order('match_no', { ascending: false });
 
       if (toShift) {
+        // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
+        const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
+
         for (const row of toShift) {
           await supabase
             .from('matches')
             .update({ match_no: row.match_no + 1 })
             .eq('id', row.id);
+        }
+
+        // match_rests も連動して +1 ずらす
+        for (const oldNo of affectedNos) {
+          await supabase
+            .from('match_rests')
+            .update({ match_no: oldNo + 1 })
+            .eq('org_id', ORG_ID)
+            .eq('date', date)
+            .eq('match_no', oldNo);
         }
       }
     }
@@ -123,6 +136,16 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // 休み選手を記録
+  if (restPlayerId && typeof restPlayerId === 'string') {
+    await supabase.from('match_rests').insert({
+      org_id: ORG_ID,
+      date,
+      match_no: matchNo,
+      player_id: restPlayerId,
+    });
   }
 
   return NextResponse.json(data, { status: 201 });

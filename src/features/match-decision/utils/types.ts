@@ -32,7 +32,7 @@ export type MatchProposal = {
 };
 
 /** 対戦希望の種類 */
-export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach';
+export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach' | 'rest';
 
 /** 選手ID → 対戦希望のマップ（未設定の選手はマップに含まない） */
 export type PreferenceMap = Map<string, MatchPreference>;

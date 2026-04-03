@@ -21,6 +21,8 @@ import type {
 } from '../utils/types';
 import { searchBestMatches } from '../utils/search';
 import { filterHistoryByPeriod } from '../utils/history-filter';
+import { selectRestPlayer as selectRestPlayerByScore } from '../utils/rest-scoring';
+import type { RestRecord } from '../utils/rest-scoring';
 import type { MatchRecord } from '../utils/types';
 
 import {
@@ -108,6 +110,7 @@ function loadFromSession(): SerializedState | null {
 export function useMatchDecision(
   allPlayers: MatchPlayer[],
   history: MatchRecord[],
+  restHistory: RestRecord[],
   initialSelectedIds?: Set<string>,
 ) {
   const today = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -346,12 +349,14 @@ export function useMatchDecision(
           p.id !== restPlayer?.id,
       );
 
-      // 奇数ならランダムに1人休みを選ぶ
-      if (participants.length % 2 !== 0) {
-        const restIndex = Math.floor(Math.random() * participants.length);
-        restPlayer = participants[restIndex];
-        restLocked = false;
-        participants = participants.filter((_, i) => i !== restIndex);
+      // 奇数なら休みスコアが最も低い選手を休みに選出
+      if (participants.length % 2 !== 0 && participants.length > 0) {
+        const selected = selectRestPlayerByScore(participants, restHistory, prev.preferences);
+        if (selected) {
+          restPlayer = selected;
+          restLocked = false;
+          participants = participants.filter((p) => p.id !== selected.id);
+        }
       }
 
       if (participants.length < 2) {
@@ -380,7 +385,7 @@ export function useMatchDecision(
 
       return { ...prev, decidedPairs: newPairs, lockedIndices: newLocked, restPlayer, restLocked, previousPairing: newPreviousPairing, error: null };
     });
-  }, [history]);
+  }, [history, restHistory]);
 
   // ── 保存 ──
 
@@ -414,7 +419,7 @@ export function useMatchDecision(
       const res = await fetch('/api/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: today, matchNo, pairs: pairsPayload }),
+        body: JSON.stringify({ date: today, matchNo, pairs: pairsPayload, restPlayerId: state.restPlayer?.id ?? null }),
       });
 
       if (!res.ok) {

@@ -11,6 +11,7 @@ const PREFERENCE_LABEL: Record<MatchPreference, string> = {
   even: '同',
   weaker: '弱',
   coach: '指',
+  rest: '休',
 };
 
 const PREFERENCE_BADGE: Record<MatchPreference, { label: string; color: string }> = {
@@ -19,6 +20,7 @@ const PREFERENCE_BADGE: Record<MatchPreference, { label: string; color: string }
   even: { label: PREFERENCE_LABEL.even, color: 'bg-gray-200 text-gray-700' },
   weaker: { label: PREFERENCE_LABEL.weaker, color: 'bg-blue-100 text-blue-700' },
   coach: { label: PREFERENCE_LABEL.coach, color: 'bg-green-100 text-green-700' },
+  rest: { label: PREFERENCE_LABEL.rest, color: 'bg-amber-100 text-amber-700' },
 };
 
 /** ミニバッジ用の色（DraggablePlayerCard の右上に表示） */
@@ -28,6 +30,7 @@ export const PREFERENCE_MINI_BADGE: Record<MatchPreference, { label: string; col
   even: { label: PREFERENCE_LABEL.even, color: 'bg-gray-500 text-white' },
   weaker: { label: PREFERENCE_LABEL.weaker, color: 'bg-blue-500 text-white' },
   coach: { label: PREFERENCE_LABEL.coach, color: 'bg-green-500 text-white' },
+  rest: { label: PREFERENCE_LABEL.rest, color: 'bg-amber-500 text-white' },
 };
 
 type PreferenceBadgeProps = {

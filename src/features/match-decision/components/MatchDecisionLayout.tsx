@@ -1,6 +1,7 @@
 'use client';
 
 import type { MatchPlayer, MatchRecord } from '../utils/types';
+import type { RestRecord } from '../utils/rest-scoring';
 import { useMatchDecision } from '../hooks/use-match-decision';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
@@ -10,12 +11,14 @@ import { DecidedPairsPanel } from './DecidedPairsPanel';
 type MatchDecisionLayoutProps = {
   players: MatchPlayer[];
   history: MatchRecord[];
+  restHistory: RestRecord[];
   onSaved: () => void;
 };
 
 export function MatchDecisionLayout({
   players,
   history,
+  restHistory,
   onSaved,
 }: MatchDecisionLayoutProps) {
   const initialSelectedIds = new Set(players.map((p) => p.id));
@@ -56,7 +59,7 @@ export function MatchDecisionLayout({
     decideMatches,
     swapPlayers,
     saveMatches,
-  } = useMatchDecision(players, history, initialSelectedIds);
+  } = useMatchDecision(players, history, restHistory, initialSelectedIds);
 
   const handleSave = async () => {
     const success = await saveMatches();

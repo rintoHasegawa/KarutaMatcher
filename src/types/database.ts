@@ -217,6 +217,45 @@ export type Database = {
           },
         ];
       };
+      match_rests: {
+        Row: {
+          id: string;
+          org_id: string;
+          date: string;
+          match_no: number;
+          player_id: string;
+        };
+        Insert: {
+          id?: string;
+          org_id: string;
+          date: string;
+          match_no: number;
+          player_id: string;
+        };
+        Update: {
+          id?: string;
+          org_id?: string;
+          date?: string;
+          match_no?: number;
+          player_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'match_rests_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'match_rests_player_id_fkey';
+            columns: ['player_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

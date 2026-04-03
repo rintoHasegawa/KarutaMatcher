@@ -281,7 +281,7 @@ function evaluateSpectrum(
   myRank: number,
   oppRank: number,
 ): number {
-  if (!pref || pref === 'coached' || pref === 'coach') return 0;
+  if (!pref || pref === 'coached' || pref === 'coach' || pref === 'rest') return 0;
 
   const signedDiff = oppRank - myRank; // 正=格下、負=格上
 

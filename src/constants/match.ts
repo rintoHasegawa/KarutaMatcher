@@ -20,6 +20,7 @@ export const MATCH_PREFERENCE_LABELS = {
   even: '同じくらい',
   weaker: '弱い相手',
   coach: '指導する',
+  rest: '休み',
 } as const;
 
 /** 級を数値に変換するマッピング（A=0 が最上位） */

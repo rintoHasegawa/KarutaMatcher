@@ -52,6 +52,28 @@ export async function PUT(request: NextRequest) {
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 });
     }
+
+    // match_rests の試合番号も連動して更新
+    await supabase
+      .from('match_rests')
+      .update({ match_no: newNo })
+      .eq('org_id', ORG_ID)
+      .eq('date', date)
+      .eq('match_no', oldNo);
+  }
+
+  // matches に存在しない試合番号の休みレコードを削除（試合全体削除時の連動）
+  const remainingNos = new Set(matchNos.map((_, i) => i + 1));
+  const { data: restRows } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', ORG_ID)
+    .eq('date', date);
+  if (restRows) {
+    const orphanIds = restRows.filter((r) => !remainingNos.has(r.match_no)).map((r) => r.id);
+    if (orphanIds.length > 0) {
+      await supabase.from('match_rests').delete().in('id', orphanIds);
+    }
   }
 
   return NextResponse.json({ success: true });
