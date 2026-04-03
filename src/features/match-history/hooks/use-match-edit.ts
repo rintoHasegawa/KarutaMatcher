@@ -413,6 +413,16 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
         }
       }
 
+      // 全ペア削除で試合が空になった場合は番号を詰める
+      const allDeleted = deletedIds.size === matches.length && newPairs.length === 0;
+      if (allDeleted) {
+        await fetch('/api/matches/shift', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date }),
+        });
+      }
+
       setSaved(true);
       await fetchMatches();
     } catch (e) {
@@ -528,6 +538,12 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
             throw new Error(data.error || '削除に失敗しました');
           }
         }
+        // 削除後に試合番号を詰める
+        await fetch('/api/matches/shift', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date }),
+        });
       } catch (e) {
         setError(e instanceof Error ? e.message : '削除に失敗しました');
         setSaving(false);
