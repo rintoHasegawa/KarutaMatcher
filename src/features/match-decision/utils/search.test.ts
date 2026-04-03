@@ -62,8 +62,8 @@ describe('searchBestMatches', () => {
 
   test('連続対戦を回避する組み合わせが選ばれる', () => {
     const history: MatchRecord[] = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', date: '2026-03-22', match_no: 1 }),
-      createMatch({ player1_id: 'p3', player2_id: 'p4', date: '2026-03-22', match_no: 1 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', date: '2026-03-22', match_no: 1 }),
+      createMatch({ player1_id: 'p3', player2_id: 'p4', player1_rank: 'C', player2_rank: 'D', date: '2026-03-22', match_no: 1 }),
     ];
 
     const result = searchBestMatches(players, history);

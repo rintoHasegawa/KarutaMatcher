@@ -13,7 +13,7 @@ export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'name_kana' | 'rank' |
 /** 対戦履歴レコード */
 export type MatchRecord = Pick<
   MatchRow,
-  'id' | 'date' | 'match_no' | 'player1_id' | 'player2_id' | 'note'
+  'id' | 'date' | 'match_no' | 'player1_id' | 'player2_id' | 'player1_rank' | 'player2_rank' | 'note'
 >;
 
 /** 対戦ペア */
@@ -32,7 +32,7 @@ export type MatchProposal = {
 };
 
 /** 対戦希望の種類 */
-export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach';
+export type MatchPreference = 'coached' | 'stronger' | 'even' | 'weaker' | 'coach' | 'rest';
 
 /** 選手ID → 対戦希望のマップ（未設定の選手はマップに含まない） */
 export type PreferenceMap = Map<string, MatchPreference>;

@@ -211,22 +211,26 @@ export function calculateBiasScore(
   const matchCounts = new Map<string, number>();
 
   for (const match of history) {
-    const p1 = playerMap.get(match.player1_id);
-    const p2 = playerMap.get(match.player2_id);
-    if (!p1 || !p2) continue;
+    const p1Id = match.player1_id;
+    const p2Id = match.player2_id;
+    if (!playerMap.has(p1Id) || !playerMap.has(p2Id)) continue;
 
-    const count1 = matchCounts.get(p1.id) ?? 0;
+    // 対戦時点の級を使用（級変更後も正確な偏りを計算するため）
+    const p1Rank = match.player1_rank;
+    const p2Rank = match.player2_rank;
+
+    const count1 = matchCounts.get(p1Id) ?? 0;
     if (count1 < BIAS_LOOKBACK) {
-      if (!recentSignedDiffs.has(p1.id)) recentSignedDiffs.set(p1.id, []);
-      recentSignedDiffs.get(p1.id)!.push(calculateSignedRankDiff(p1.rank, p2.rank));
-      matchCounts.set(p1.id, count1 + 1);
+      if (!recentSignedDiffs.has(p1Id)) recentSignedDiffs.set(p1Id, []);
+      recentSignedDiffs.get(p1Id)!.push(calculateSignedRankDiff(p1Rank, p2Rank));
+      matchCounts.set(p1Id, count1 + 1);
     }
 
-    const count2 = matchCounts.get(p2.id) ?? 0;
+    const count2 = matchCounts.get(p2Id) ?? 0;
     if (count2 < BIAS_LOOKBACK) {
-      if (!recentSignedDiffs.has(p2.id)) recentSignedDiffs.set(p2.id, []);
-      recentSignedDiffs.get(p2.id)!.push(calculateSignedRankDiff(p2.rank, p1.rank));
-      matchCounts.set(p2.id, count2 + 1);
+      if (!recentSignedDiffs.has(p2Id)) recentSignedDiffs.set(p2Id, []);
+      recentSignedDiffs.get(p2Id)!.push(calculateSignedRankDiff(p2Rank, p1Rank));
+      matchCounts.set(p2Id, count2 + 1);
     }
   }
 
@@ -277,7 +281,7 @@ function evaluateSpectrum(
   myRank: number,
   oppRank: number,
 ): number {
-  if (!pref || pref === 'coached' || pref === 'coach') return 0;
+  if (!pref || pref === 'coached' || pref === 'coach' || pref === 'rest') return 0;
 
   const signedDiff = oppRank - myRank; // 正=格下、負=格上
 

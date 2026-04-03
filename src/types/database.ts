@@ -153,6 +153,8 @@ export type Database = {
           player2_id: string;
           winner_id: string | null;
           card_diff: number | null;
+          player1_rank: string;
+          player2_rank: string;
           note: string;
           is_locked: boolean;
         };
@@ -163,6 +165,8 @@ export type Database = {
           match_no: number;
           player1_id: string;
           player2_id: string;
+          player1_rank: string;
+          player2_rank: string;
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;
@@ -175,6 +179,8 @@ export type Database = {
           match_no?: number;
           player1_id?: string;
           player2_id?: string;
+          player1_rank?: string;
+          player2_rank?: string;
           winner_id?: string | null;
           card_diff?: number | null;
           note?: string;
@@ -205,6 +211,45 @@ export type Database = {
           {
             foreignKeyName: 'matches_winner_id_fkey';
             columns: ['winner_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      match_rests: {
+        Row: {
+          id: string;
+          org_id: string;
+          date: string;
+          match_no: number;
+          player_id: string;
+        };
+        Insert: {
+          id?: string;
+          org_id: string;
+          date: string;
+          match_no: number;
+          player_id: string;
+        };
+        Update: {
+          id?: string;
+          org_id?: string;
+          date?: string;
+          match_no?: number;
+          player_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'match_rests_org_id_fkey';
+            columns: ['org_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'match_rests_player_id_fkey';
+            columns: ['player_id'];
             isOneToOne: false;
             referencedRelation: 'players';
             referencedColumns: ['id'];

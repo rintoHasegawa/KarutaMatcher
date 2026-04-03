@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
+import { ORG_ID } from '@/constants/api';
 
-// TODO: 認証・マルチテナント対応時に動的に取得する
-const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /** 対戦履歴を取得する（日付・試合番号の降順） */
 export async function GET(request: NextRequest) {
@@ -44,7 +43,7 @@ export async function POST(request: NextRequest) {
   const supabase = createApiClient();
   const body = await request.json();
 
-  const { date, matchNo, pairs, shiftExisting } = body;
+  const { date, matchNo, pairs, shiftExisting, restPlayerId } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
@@ -78,23 +77,56 @@ export async function POST(request: NextRequest) {
         .order('match_no', { ascending: false });
 
       if (toShift) {
+        // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
+        const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
+
         for (const row of toShift) {
           await supabase
             .from('matches')
             .update({ match_no: row.match_no + 1 })
             .eq('id', row.id);
         }
+
+        // match_rests も連動して +1 ずらす
+        for (const oldNo of affectedNos) {
+          await supabase
+            .from('match_rests')
+            .update({ match_no: oldNo + 1 })
+            .eq('org_id', ORG_ID)
+            .eq('date', date)
+            .eq('match_no', oldNo);
+        }
       }
     }
   }
 
+  // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得する
+  const playerIds = new Set<string>();
+  for (const pair of pairs) {
+    if (!pair.player1Rank) playerIds.add(pair.player1Id);
+    if (!pair.player2Rank) playerIds.add(pair.player2Id);
+  }
+
+  let rankMap: Record<string, string> = {};
+  if (playerIds.size > 0) {
+    const { data: playerData } = await supabase
+      .from('players')
+      .select('id, rank')
+      .in('id', [...playerIds]);
+    if (playerData) {
+      rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
+    }
+  }
+
   const inserts = pairs.map(
-    (pair: { player1Id: string; player2Id: string; note?: string }) => ({
+    (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({
       org_id: ORG_ID,
       date,
       match_no: matchNo,
       player1_id: pair.player1Id,
       player2_id: pair.player2Id,
+      player1_rank: pair.player1Rank ?? rankMap[pair.player1Id] ?? 'F',
+      player2_rank: pair.player2Rank ?? rankMap[pair.player2Id] ?? 'F',
       note: pair.note ?? '',
     }),
   );
@@ -103,6 +135,16 @@ export async function POST(request: NextRequest) {
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // 休み選手を記録
+  if (restPlayerId && typeof restPlayerId === 'string') {
+    await supabase.from('match_rests').insert({
+      org_id: ORG_ID,
+      date,
+      match_no: matchNo,
+      player_id: restPlayerId,
+    });
   }
 
   return NextResponse.json(data, { status: 201 });

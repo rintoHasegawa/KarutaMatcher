@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
+import { ORG_ID } from '@/constants/api';
 
-// TODO: 認証・マルチテナント対応時に動的に取得する
-const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /**
  * 指定日の試合番号を詰める（歯抜け解消）
@@ -51,6 +50,28 @@ export async function PUT(request: NextRequest) {
 
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 });
+    }
+
+    // match_rests の試合番号も連動して更新
+    await supabase
+      .from('match_rests')
+      .update({ match_no: newNo })
+      .eq('org_id', ORG_ID)
+      .eq('date', date)
+      .eq('match_no', oldNo);
+  }
+
+  // matches に存在しない試合番号の休みレコードを削除（試合全体削除時の連動）
+  const remainingNos = new Set(matchNos.map((_, i) => i + 1));
+  const { data: restRows } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', ORG_ID)
+    .eq('date', date);
+  if (restRows) {
+    const orphanIds = restRows.filter((r) => !remainingNos.has(r.match_no)).map((r) => r.id);
+    if (orphanIds.length > 0) {
+      await supabase.from('match_rests').delete().in('id', orphanIds);
     }
   }
 

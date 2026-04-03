@@ -4,8 +4,12 @@ import { useState, useEffect, useCallback } from 'react';
 
 import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
+/** 休み情報: date+matchNo → 選手名 */
+export type RestPlayerMap = Map<string, { name: string; deleted: boolean }>;
+
 type UseMatchHistoryPageReturn = {
   matches: MatchWithPlayers[];
+  restPlayerMap: RestPlayerMap;
   loading: boolean;
   error: string | null;
   filter: HistoryFilter;
@@ -15,6 +19,7 @@ type UseMatchHistoryPageReturn = {
 
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
+  const [restPlayerMap, setRestPlayerMap] = useState<RestPlayerMap>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>({
@@ -39,18 +44,40 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         if (filter.dateFrom) params.set('date_from', filter.dateFrom);
         if (filter.dateTo) params.set('date_to', filter.dateTo);
 
-        const matchesRes = await fetch(`/api/matches?${params.toString()}`);
+        const [matchesRes, restRes] = await Promise.all([
+          fetch(`/api/matches?${params.toString()}`),
+          fetch(`/api/match-rests?${filter.dateFrom ? `date_from=${filter.dateFrom}` : ''}`),
+        ]);
         if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
         const matchesData = await matchesRes.json();
         if (cancelled) return;
 
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
 
-        let filtered = matchesData.map((m: MatchWithPlayers) => ({
-          ...m,
-          player1: playerMap.get(m.player1_id) ?? null,
-          player2: playerMap.get(m.player2_id) ?? null,
-        }));
+        // 休み情報を構築
+        const rMap: RestPlayerMap = new Map();
+        if (restRes.ok) {
+          const restData: { player_id: string; date: string; match_no: number }[] = await restRes.json();
+          for (const r of restData) {
+            const player = playerMap.get(r.player_id);
+            const key = `${r.date}:${r.match_no}`;
+            rMap.set(key, {
+              name: player?.name ?? '不明',
+              deleted: player?.deleted_at != null,
+            });
+          }
+        }
+        setRestPlayerMap(rMap);
+
+        let filtered = matchesData.map((m: MatchWithPlayers) => {
+          const p1 = playerMap.get(m.player1_id);
+          const p2 = playerMap.get(m.player2_id);
+          return {
+            ...m,
+            player1: p1 ? { ...p1, rank: m.player1_rank } : null,
+            player2: p2 ? { ...p2, rank: m.player2_rank } : null,
+          };
+        });
 
         if (filter.playerName) {
           const keyword = filter.playerName.toLowerCase();
@@ -105,6 +132,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
   return {
     matches,
+    restPlayerMap,
     loading,
     error,
     filter,

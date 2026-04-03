@@ -112,18 +112,17 @@ function calculateHeadToHead(
   return result;
 }
 
-/** 級別勝率を計算する */
+/** 級別勝率を計算する（対戦時点の級を使用） */
 function calculateGradeStats(
   playerId: string,
   recordedMatches: Match[],
-  playerMap: Map<string, Player>,
+  _playerMap: Map<string, Player>,
 ): GradeStat[] {
   const gradeMap = new Map<string, { matches: number; wins: number }>();
 
   for (const m of recordedMatches) {
-    const opponentId = m.player1_id === playerId ? m.player2_id : m.player1_id;
-    const opponent = playerMap.get(opponentId);
-    const rank = opponent ? opponent.rank : '不明';
+    const isPlayer1 = m.player1_id === playerId;
+    const rank = isPlayer1 ? m.player2_rank : m.player1_rank;
 
     const current = gradeMap.get(rank) ?? { matches: 0, wins: 0 };
     current.matches += 1;

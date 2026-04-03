@@ -17,7 +17,7 @@ describe('calculateStatistics', () => {
 
   test('勝者未記録の対戦のみの場合、勝率は0', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: null }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: null }),
     ];
     const result = calculateStatistics(matches, [player1, player2]);
 
@@ -32,9 +32,9 @@ describe('calculateStatistics', () => {
 
   test('勝敗を正しく集計する', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1', card_diff: 5 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p2', card_diff: 3 }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p1', card_diff: 10 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1', card_diff: 5 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p2', card_diff: 3 }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1', card_diff: 10 }),
     ];
     const result = calculateStatistics(matches, [player1, player2, player3]);
 
@@ -53,9 +53,9 @@ describe('calculateStatistics', () => {
 
   test('直接対決統計が正しく計算される', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p2', player2_id: 'p1', winner_id: 'p2' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p2', player2_id: 'p1', player1_rank: 'B', player2_rank: 'A', winner_id: 'p2' }),
     ];
     const result = calculateStatistics(matches, [player1, player2]);
 
@@ -68,8 +68,8 @@ describe('calculateStatistics', () => {
 
   test('級別勝率が正しく計算される', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p3' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'A', player2_rank: 'C', winner_id: 'p3' }),
     ];
     const result = calculateStatistics(matches, [player1, player2, player3]);
 
@@ -88,9 +88,9 @@ describe('calculateStatistics', () => {
 
   test('対戦数の降順でソートされる', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p1', player2_id: 'p3', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p2' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p2' }),
     ];
     const result = calculateStatistics(matches, [player1, player2, player3]);
 
@@ -107,7 +107,7 @@ describe('calculateStatistics', () => {
       deleted_at: '2026-01-01T00:00:00Z',
     });
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p-deleted', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p-deleted', player1_rank: 'A', player2_rank: 'D', winner_id: 'p1' }),
     ];
     const result = calculateStatistics(matches, [player1, deletedPlayer]);
 
@@ -119,7 +119,7 @@ describe('calculateStatistics', () => {
 
   test('選手マスタにない選手はスキップされる', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'unknown-id', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'unknown-id', player1_rank: 'A', player2_rank: 'F', winner_id: 'p1' }),
     ];
     const result = calculateStatistics(matches, [player1]);
 
@@ -130,8 +130,8 @@ describe('calculateStatistics', () => {
 
   test('記録済みと未記録が混在する場合の集計', () => {
     const matches = [
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: 'p1' }),
-      createMatch({ player1_id: 'p1', player2_id: 'p2', winner_id: null }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p1' }),
+      createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: null }),
     ];
     const result = calculateStatistics(matches, [player1, player2]);
 

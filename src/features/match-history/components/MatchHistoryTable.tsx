@@ -5,11 +5,13 @@ import { useState, useMemo } from 'react';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
 
 import type { MatchWithPlayers } from '../utils/types';
+import type { RestPlayerMap } from '../hooks/use-match-history-page';
 
 type GroupMode = 'match' | 'date';
 
 type MatchHistoryTableProps = {
   matches: MatchWithPlayers[];
+  restPlayerMap?: RestPlayerMap;
   isFiltered: boolean;
   onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
@@ -154,12 +156,14 @@ function MatchGroupRow({
   onToggle,
   onToggleLock,
   indent,
+  restInfo,
 }: {
   group: MatchGroup;
   isExpanded: boolean;
   onToggle: () => void;
   onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
   indent?: boolean;
+  restInfo?: { name: string; deleted: boolean };
 }) {
   const hasUnrecorded = group.matches.some((m) => m.winner_id === null || m.card_diff === null);
   const isLocked = group.matches.some((m) => m.is_locked);
@@ -219,6 +223,11 @@ function MatchGroupRow({
                 ))}
               </tbody>
             </table>
+            {restInfo && (
+              <div className="mt-1 px-3 pb-1 text-xs text-gray-500">
+                休み: <span className={restInfo.deleted ? 'text-gray-400' : ''}>{restInfo.name}{restInfo.deleted && '（削除済み）'}</span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -229,6 +238,7 @@ function MatchGroupRow({
 /** 対戦履歴テーブル */
 export function MatchHistoryTable({
   matches,
+  restPlayerMap,
   isFiltered,
   onToggleLock,
 }: MatchHistoryTableProps) {
@@ -328,6 +338,7 @@ export function MatchHistoryTable({
               isExpanded={expandedKeys.has(group.key)}
               onToggle={() => toggleKey(group.key)}
               onToggleLock={onToggleLock}
+              restInfo={restPlayerMap?.get(`${group.date}:${group.matchNo}`)}
             />
           ))}
         </div>
@@ -375,6 +386,7 @@ export function MatchHistoryTable({
                           onToggle={() => toggleKey(group.key)}
                           onToggleLock={onToggleLock}
                           indent
+                          restInfo={restPlayerMap?.get(`${group.date}:${group.matchNo}`)}
                         />
                       ))}
                   </div>

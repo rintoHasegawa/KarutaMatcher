@@ -10,6 +10,8 @@ export function createMatch(overrides?: Partial<Match>): Match {
     match_no: 1,
     player1_id: 'player-1',
     player2_id: 'player-2',
+    player1_rank: 'F',
+    player2_rank: 'F',
     winner_id: null,
     card_diff: null,
     note: '',

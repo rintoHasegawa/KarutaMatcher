@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
+import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
 
 type PlayerWithGrade = {
@@ -26,6 +27,7 @@ export default function MatchDecidePage() {
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);
+  const [restHistory, setRestHistory] = useState<RestRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
 
@@ -46,9 +48,10 @@ export default function MatchDecidePage() {
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [playersRes, historyRes] = await Promise.all([
+      const [playersRes, historyRes, restRes] = await Promise.all([
         fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
         fetch('/api/matches'),
+        fetch('/api/match-rests'),
       ]);
 
       if (playersRes.ok) {
@@ -70,6 +73,11 @@ export default function MatchDecidePage() {
       if (historyRes.ok) {
         const data = await historyRes.json();
         setHistory(data);
+      }
+
+      if (restRes.ok) {
+        const data = await restRes.json();
+        setRestHistory(data);
       }
     } finally {
       setLoading(false);
@@ -126,6 +134,7 @@ export default function MatchDecidePage() {
       <MatchDecisionLayout
         players={selectedPlayers}
         history={history}
+        restHistory={restHistory}
         onSaved={handleSaved}
       />
     </div>
