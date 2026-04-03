@@ -468,12 +468,12 @@ describe('calculateTotalScore', () => {
 
     const scoreWithViolation = calculateTotalScore(
       [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }],
-      players, history, settings, today,
+      players, history, { settings, today },
     );
 
     const scoreWithout = calculateTotalScore(
       [{ player1Id: 'p1', player2Id: 'p3' }, { player1Id: 'p2', player2Id: 'p4' }],
-      players, history, settings, today,
+      players, history, { settings, today },
     );
 
     expect(scoreWithViolation).toBeGreaterThan(scoreWithout);
@@ -482,11 +482,11 @@ describe('calculateTotalScore', () => {
   test('級差が小さいペアの方がスコアが低い（W3経由）', () => {
     const score1 = calculateTotalScore(
       [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }],
-      players, [], settings, today,
+      players, [], { settings, today },
     );
     const score2 = calculateTotalScore(
       [{ player1Id: 'p1', player2Id: 'p4' }, { player1Id: 'p2', player2Id: 'p3' }],
-      players, [], settings, today,
+      players, [], { settings, today },
     );
 
     // パターン1: A-B(diff=1) + C-D(diff=1) → W3の偏りが小さい
@@ -497,7 +497,7 @@ describe('calculateTotalScore', () => {
   test('履歴なし・違反なしでもスコアは 0 以上', () => {
     const score = calculateTotalScore(
       [{ player1Id: 'p1', player2Id: 'p2' }],
-      players, [], settings, today,
+      players, [], { settings, today },
     );
     expect(score).toBeGreaterThanOrEqual(0);
   });

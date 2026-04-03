@@ -359,15 +359,11 @@ export function useMatchDecision(
         weights: { ...DEFAULT_WEIGHTS },
       };
 
-      const proposal = searchBestMatches(
-        participants,
-        filteredHistory,
-        [],
-        null,
+      const proposal = searchBestMatches(participants, filteredHistory, {
         settings,
-        prev.previousPairing ?? undefined,
-        prev.preferences,
-      );
+        excludePairing: prev.previousPairing ?? undefined,
+        preferences: prev.preferences,
+      });
 
       const newPreviousPairing = proposal.pairs.map((p) => ({
         player1Id: p.player1.id,

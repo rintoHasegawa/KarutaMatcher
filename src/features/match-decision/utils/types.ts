@@ -55,6 +55,22 @@ export type ReferencePeriod = {
   matches?: number;
 };
 
+/** calculateTotalScore のオプション引数 */
+export type ScoreOptions = {
+  settings?: SearchSettings;
+  today?: Date;
+  preferences?: PreferenceMap;
+};
+
+/** searchBestMatches のオプション引数 */
+export type SearchOptions = {
+  fixedPairs?: FixedPair[];
+  restPlayer?: MatchPlayer | null;
+  settings?: SearchSettings;
+  excludePairing?: { player1Id: string; player2Id: string }[];
+  preferences?: PreferenceMap;
+};
+
 /** 固定ペア（ユーザーが事前指定） */
 export type FixedPair = {
   player1Id: string;

@@ -78,11 +78,9 @@ describe('searchBestMatches', () => {
   });
 
   test('固定ペアが含まれる', () => {
-    const result = searchBestMatches(
-      players,
-      [],
-      [{ player1Id: 'p1', player2Id: 'p4' }],
-    );
+    const result = searchBestMatches(players, [], {
+      fixedPairs: [{ player1Id: 'p1', player2Id: 'p4' }],
+    });
 
     const hasFixedPair = result.pairs.some(
       (p) =>
@@ -94,19 +92,17 @@ describe('searchBestMatches', () => {
 
   test('休み選手が設定される', () => {
     const restPlayer = { id: 'p5', name: 'E選手', rank: 'E', grade_option_id: null, name_kana: '', is_active: true };
-    const result = searchBestMatches(players, [], [], restPlayer);
+    const result = searchBestMatches(players, [], { restPlayer });
     expect(result.restPlayer).toEqual(restPlayer);
   });
 
   test('全員が固定ペアの場合も動作する', () => {
-    const result = searchBestMatches(
-      players,
-      [],
-      [
+    const result = searchBestMatches(players, [], {
+      fixedPairs: [
         { player1Id: 'p1', player2Id: 'p2' },
         { player1Id: 'p3', player2Id: 'p4' },
       ],
-    );
+    });
     expect(result.pairs).toHaveLength(2);
   });
 
@@ -128,9 +124,8 @@ describe('searchBestMatches', () => {
       is_active: true,
     }));
 
-    const result = searchBestMatches(manyPlayers, [], [], null, {
-      timeLimitMs: 100,
-      weights: { W1: 1000, W2: 5, W3: 3, W4: 15 },
+    const result = searchBestMatches(manyPlayers, [], {
+      settings: { timeLimitMs: 100, weights: { W1: 1000, W2: 5, W3: 3, W4: 15 } },
     });
 
     expect(result.pairs).toHaveLength(6);
@@ -143,7 +138,7 @@ describe('searchBestMatches', () => {
       player2Id: p.player2.id,
     }));
 
-    const result2 = searchBestMatches(players, [], [], null, undefined, prevPairing);
+    const result2 = searchBestMatches(players, [], { excludePairing: prevPairing });
 
     // 4人3通りなので別の組み合わせが返る
     const isSame = isPairingEqual(
@@ -158,7 +153,7 @@ describe('searchBestMatches', () => {
     const twoPlayers = players.slice(0, 2);
     const prevPairing = [{ player1Id: 'p1', player2Id: 'p2' }];
 
-    const result = searchBestMatches(twoPlayers, [], [], null, undefined, prevPairing);
+    const result = searchBestMatches(twoPlayers, [], { excludePairing: prevPairing });
     // フォールバックで結果が返る
     expect(result.pairs).toHaveLength(1);
   });

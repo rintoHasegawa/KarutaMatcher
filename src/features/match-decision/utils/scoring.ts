@@ -5,9 +5,10 @@ import {
   BIAS_LOOKBACK,
   DAY_DECAY_DAYS,
   COACH_BINDING_PENALTY,
+  DEFAULT_WEIGHTS,
 } from '@/constants/match';
 
-import type { MatchPlayer, MatchRecord, MatchPair, SearchSettings, MatchPreference, PreferenceMap } from './types';
+import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
 
 /**
  * 2 選手間の級差を計算する
@@ -332,10 +333,14 @@ export function calculateTotalScore(
   pairs: { player1Id: string; player2Id: string }[],
   players: MatchPlayer[],
   history: MatchRecord[],
-  settings: SearchSettings,
-  today: Date = new Date(),
-  preferences: PreferenceMap = new Map(),
+  options: ScoreOptions = {},
 ): number {
+  const {
+    settings = { timeLimitMs: 0, weights: { ...DEFAULT_WEIGHTS } },
+    today = new Date(),
+    preferences = new Map(),
+  } = options;
+
   const recentOpponents = buildRecentOpponentMap(history);
   const matchCountMap = buildMatchCountMap(history, today);
 
