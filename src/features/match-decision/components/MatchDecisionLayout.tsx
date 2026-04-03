@@ -115,6 +115,7 @@ export function MatchDecisionLayout({
           onSelectRestPlayer={selectRestPlayer}
           onSave={handleSave}
           preferences={preferences}
+          onSetPreference={setPreference}
         />
       </main>
     </div>

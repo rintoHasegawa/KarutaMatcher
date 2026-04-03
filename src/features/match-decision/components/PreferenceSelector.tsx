@@ -5,21 +5,29 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { MATCH_PREFERENCE_LABELS } from '@/constants/match';
 import type { MatchPreference } from '../utils/types';
 
+const PREFERENCE_LABEL: Record<MatchPreference, string> = {
+  coached: '被',
+  stronger: '強',
+  even: '同',
+  weaker: '弱',
+  coach: '指',
+};
+
 const PREFERENCE_BADGE: Record<MatchPreference, { label: string; color: string }> = {
-  coached: { label: '被指導', color: 'bg-purple-100 text-purple-700' },
-  stronger: { label: '強', color: 'bg-red-100 text-red-700' },
-  even: { label: '同', color: 'bg-gray-200 text-gray-700' },
-  weaker: { label: '弱', color: 'bg-blue-100 text-blue-700' },
-  coach: { label: '指導', color: 'bg-green-100 text-green-700' },
+  coached: { label: PREFERENCE_LABEL.coached, color: 'bg-purple-100 text-purple-700' },
+  stronger: { label: PREFERENCE_LABEL.stronger, color: 'bg-red-100 text-red-700' },
+  even: { label: PREFERENCE_LABEL.even, color: 'bg-gray-200 text-gray-700' },
+  weaker: { label: PREFERENCE_LABEL.weaker, color: 'bg-blue-100 text-blue-700' },
+  coach: { label: PREFERENCE_LABEL.coach, color: 'bg-green-100 text-green-700' },
 };
 
 /** ミニバッジ用の色（DraggablePlayerCard の右上に表示） */
 export const PREFERENCE_MINI_BADGE: Record<MatchPreference, { label: string; color: string }> = {
-  coached: { label: '被', color: 'bg-purple-500 text-white' },
-  stronger: { label: '強', color: 'bg-red-500 text-white' },
-  even: { label: '同', color: 'bg-gray-500 text-white' },
-  weaker: { label: '弱', color: 'bg-blue-500 text-white' },
-  coach: { label: '指', color: 'bg-green-500 text-white' },
+  coached: { label: PREFERENCE_LABEL.coached, color: 'bg-purple-500 text-white' },
+  stronger: { label: PREFERENCE_LABEL.stronger, color: 'bg-red-500 text-white' },
+  even: { label: PREFERENCE_LABEL.even, color: 'bg-gray-500 text-white' },
+  weaker: { label: PREFERENCE_LABEL.weaker, color: 'bg-blue-500 text-white' },
+  coach: { label: PREFERENCE_LABEL.coach, color: 'bg-green-500 text-white' },
 };
 
 type PreferenceBadgeProps = {
@@ -30,7 +38,7 @@ type PreferenceBadgeProps = {
 export function PreferenceBadge({ preference }: PreferenceBadgeProps) {
   const { label, color } = PREFERENCE_BADGE[preference];
   return (
-    <span className={`inline-block shrink-0 rounded px-1 py-0.5 text-[10px] font-bold leading-none ${color}`}>
+    <span className={`inline-block shrink-0 rounded px-1.5 py-0.5 text-xs font-bold leading-none ${color}`}>
       {label}
     </span>
   );
