@@ -16,6 +16,8 @@ type PairingEditTableProps = {
   pairingSelection: PairingSelection;
   addingPair: boolean;
   addPairSelection: string[];
+  addPairSearch: string;
+  addPairSearchResults: EditPlayer[];
   availablePlayers: EditPlayer[];
   playerName: (id: string) => string;
   isDeletedPlayer: (id: string) => boolean;
@@ -27,6 +29,7 @@ type PairingEditTableProps = {
   onSelectAddPairPlayer: (playerId: string) => void;
   onStartAddingPair: () => void;
   onCancelAddingPair: () => void;
+  onAddPairSearchChange: (query: string) => void;
   // 選手変更
   replacingPlayer: { matchId: string; position?: 'player1' | 'player2' } | null;
   replaceSearch: string;
@@ -48,6 +51,8 @@ export function PairingEditTable({
   pairingSelection,
   addingPair,
   addPairSelection,
+  addPairSearch,
+  addPairSearchResults,
   availablePlayers,
   playerName,
   isDeletedPlayer,
@@ -59,6 +64,7 @@ export function PairingEditTable({
   onSelectAddPairPlayer,
   onStartAddingPair,
   onCancelAddingPair,
+  onAddPairSearchChange,
   replacingPlayer,
   replaceSearch,
   replaceCandidate,
@@ -94,7 +100,7 @@ export function PairingEditTable({
   };
 
   const playerButtonClass = (isSelected: boolean, isSwapTarget: boolean) =>
-    `block w-full cursor-grab truncate rounded-md border px-3 py-1.5 text-sm transition-colors ${
+    `block w-full cursor-grab truncate rounded-md border px-3 py-1.5 text-center text-sm transition-colors ${
       isSelected
         ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
         : isSwapTarget
@@ -106,17 +112,11 @@ export function PairingEditTable({
     <>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
       <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm" onClick={(e) => e.stopPropagation()}>
-        <colgroup>
-          <col />
-          <col className="w-8" />
-          <col />
-          <col className="w-16" />
-        </colgroup>
         <thead>
           <tr className="border-b bg-gray-50 text-gray-600">
-            <th className="px-3 py-2 text-center">選手1</th>
-            <th className="px-1 py-2" />
-            <th className="px-3 py-2 text-center">選手2</th>
+            <th className="w-[42%] px-3 py-2 text-center">選手1</th>
+            <th className="w-8 px-1 py-2" />
+            <th className="w-[42%] px-3 py-2 text-center">選手2</th>
             <th className="px-2 py-2" />
           </tr>
         </thead>
@@ -160,20 +160,20 @@ export function PairingEditTable({
             : () => onSelectPlayer(match.id, 'player2');
 
           const p1Class = isPickingPosition
-            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
+            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
             : isP1ReplacingTarget
-              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-700'
+              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700'
               : playerButtonClass(isP1Selected, isSwapTarget);
 
           const p2Class = isPickingPosition
-            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
+            ? 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer'
             : isP2ReplacingTarget
-              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-sm font-bold text-amber-700'
+              ? 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700'
               : playerButtonClass(isP2Selected, isSwapTarget);
 
           const rows: React.JSX.Element[] = [
             <tr key={match.id}>
-              <td className="overflow-hidden px-3 py-2 text-right">
+              <td className="overflow-hidden px-3 py-2">
                 <button
                   type="button"
                   draggable={!isPickingPosition}
@@ -283,14 +283,14 @@ export function PairingEditTable({
 
         {newPairs.map((pair, i) => (
           <tr key={`new-${i}`} className="bg-green-50">
-            <td className="overflow-hidden px-3 py-2 text-right">
-              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-sm">
+            <td className="overflow-hidden px-3 py-2">
+              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-center text-sm">
                 {playerName(pair.player1Id)}
               </span>
             </td>
             <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
             <td className="overflow-hidden px-3 py-2">
-              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-sm">
+              <span className="block truncate rounded-md border border-green-300 bg-white px-3 py-1.5 text-center text-sm">
                 {playerName(pair.player2Id)}
               </span>
             </td>
@@ -311,19 +311,28 @@ export function PairingEditTable({
 
       {addingPair ? (
         <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center gap-2">
+            <KanaInput
+              value={addPairSearch}
+              onChange={onAddPairSearchChange}
+              className="w-48"
+              placeholder="カタカナで検索"
+              autoFocus
+            />
             <span className="text-sm font-medium text-gray-700">
-              選手を2名選択してください{addPairSelection.length > 0 && `（${addPairSelection.length}/2）`}
+              選手を2名選択{addPairSelection.length > 0 && `（${addPairSelection.length}/2）`}
             </span>
             <button type="button" onClick={onCancelAddingPair} className="text-xs text-gray-500 hover:underline">
               キャンセル
             </button>
           </div>
-          {availablePlayers.length === 0 ? (
-            <p className="text-xs text-gray-400">追加可能な選手がいません</p>
+          {addPairSearchResults.length === 0 ? (
+            <p className="text-xs text-gray-400">
+              {addPairSearch ? '該当する選手がいません' : '追加可能な選手がいません'}
+            </p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
-              {availablePlayers.map((p) => (
+              {addPairSearchResults.slice(0, 20).map((p) => (
                 <button
                   key={p.id}
                   type="button"

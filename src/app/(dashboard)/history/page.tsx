@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+
+import { Button } from '@/components/ui/Button';
 import { MatchHistoryFilter } from '@/features/match-history/components/MatchHistoryFilter';
 import { MatchHistoryTable } from '@/features/match-history/components/MatchHistoryTable';
 import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-history-page';
@@ -10,7 +13,12 @@ export default function HistoryPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
-      <h1 className="mb-6 text-xl font-bold text-gray-900">対戦履歴</h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-xl font-bold text-gray-900">対戦履歴</h1>
+        <Link href="/history/new">
+          <Button>追加</Button>
+        </Link>
+      </div>
 
       <MatchHistoryFilter filter={filter} onFilterChange={setFilter} />
 

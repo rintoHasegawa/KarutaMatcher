@@ -191,10 +191,18 @@ function MatchGroupRow({
                 e.stopPropagation();
                 onToggleLock?.(group.date, group.matchNo, !isLocked);
               }}
-              className={`shrink-0 rounded px-2 py-1 text-xs font-medium transition-colors ${isLocked ? 'bg-gray-200 text-gray-600 hover:bg-gray-300' : 'bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
-              aria-label={isLocked ? '編集ロックを解除' : '編集をロック'}
+              className={`shrink-0 rounded p-1 transition-colors ${isLocked ? 'text-blue-600 hover:text-blue-800' : 'text-gray-300 hover:text-gray-500'}`}
+              aria-label={isLocked ? '保護を解除' : '保護する'}
             >
-              {isLocked ? '保護中' : '保護する'}
+              {isLocked ? (
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd" />
+                </svg>
+              ) : (
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M10 2a5 5 0 00-5 5v2a2 2 0 00-2 2v5a2 2 0 002 2h10a2 2 0 002-2v-5a2 2 0 00-2-2H7V7a3 3 0 015.905-.75 1 1 0 001.937-.5A5.002 5.002 0 0010 2z" />
+                </svg>
+              )}
             </button>
             <a
               href={`/history/${group.date}/${group.matchNo}/edit`}

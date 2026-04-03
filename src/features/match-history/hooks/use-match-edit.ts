@@ -38,6 +38,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const [pairingSelection, setPairingSelection] = useState<PairingSelection>(null);
   const [addingPair, setAddingPair] = useState(false);
   const [addPairSelection, setAddPairSelection] = useState<string[]>([]);
+  const [addPairSearch, setAddPairSearch] = useState('');
 
   // ── 選手変更 state ──
   const [replacingPlayer, setReplacingPlayer] = useState<{ matchId: string; position?: 'player1' | 'player2' } | null>(null);
@@ -263,6 +264,16 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     [players, usedPlayerIds],
   );
 
+  const addPairSearchResults = useMemo(() => {
+    if (!addPairSearch) return availablePlayers;
+    const q = addPairSearch.toLowerCase();
+    return availablePlayers.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.name_kana.toLowerCase().includes(q),
+    );
+  }, [availablePlayers, addPairSearch]);
+
   const selectAddPairPlayer = (playerId: string) => {
     if (addPairSelection.includes(playerId)) {
       setAddPairSelection(addPairSelection.filter((id) => id !== playerId));
@@ -274,6 +285,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     if (next.length === 2) {
       setNewPairs((pairs) => [...pairs, { player1Id: next[0], player2Id: next[1] }]);
       setAddPairSelection([]);
+      setAddPairSearch('');
       setAddingPair(false);
       setSaved(false);
     } else {
@@ -286,6 +298,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const cancelAddingPair = () => {
     setAddingPair(false);
     setAddPairSelection([]);
+    setAddPairSearch('');
   };
 
   const removeNewPair = (index: number) => {
@@ -473,6 +486,9 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     pairingSelection,
     addingPair,
     addPairSelection,
+    addPairSearch,
+    setAddPairSearch,
+    addPairSearchResults,
     availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
