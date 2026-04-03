@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { MAX_CARD_DIFF } from '@/constants/match';
 import type {
   EditPlayer,
   MatchRaw,
@@ -145,8 +146,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     try {
       for (const [id, edit] of edits) {
         const diff = edit.cardDiff ? parseInt(edit.cardDiff, 10) : null;
-        if (edit.cardDiff && (isNaN(diff!) || diff! < 0 || diff! > 50)) {
-          setError('枚数差は0〜50の整数で入力してください');
+        if (edit.cardDiff && (isNaN(diff!) || diff! < 0 || diff! > MAX_CARD_DIFF)) {
+          setError(`枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`);
           setSaving(false);
           return;
         }

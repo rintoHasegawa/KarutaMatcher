@@ -45,6 +45,9 @@ export const DAY_DECAY_DAYS = 30;
 /** 連続対戦違反時に付与する注釈 */
 export const CONSECUTIVE_MATCH_NOTE = '連続対戦（止むを得ず）';
 
+/** 枚数差の上限値 */
+export const MAX_CARD_DIFF = 50;
+
 /** デフォルトの探索時間上限（ミリ秒） */
 export const DEFAULT_SEARCH_TIME_LIMIT_MS = 3000;
 

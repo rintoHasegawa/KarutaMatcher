@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
+import { ORG_ID } from '@/constants/api';
 
-// TODO: 認証・マルチテナント対応時に動的に取得する
-const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /** 選手ごとの統計データを取得する */
 export async function GET(request: NextRequest) {

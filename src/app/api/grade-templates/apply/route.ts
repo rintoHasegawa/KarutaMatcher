@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_PRESETS } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
+import { ORG_ID } from '@/constants/api';
 
-// TODO: 認証・マルチテナント対応時に動的に取得する
-const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /** プリセットテンプレートを適用する（コピーして org 所有にする） */
 export async function POST(request: NextRequest) {

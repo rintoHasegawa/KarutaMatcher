@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
+import { ORG_ID } from '@/constants/api';
 
-const ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
 /** 試合グループのロック状態を切り替える */
 export async function PUT(request: NextRequest) {
