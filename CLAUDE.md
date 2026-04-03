@@ -21,7 +21,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### 次にやること
 
-- ステップ 6 以降（docs/03_PLAN/PLAN_02_開発ステップ.md を参照）
+- ステップ 6 以降（docs/03_PLAN/PLAN_03_開発ステップ.md を参照）
 
 ## 実装の進め方
 
@@ -80,8 +80,9 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### 03_PLAN（計画）
 
-- 要件定義書: docs/03_PLAN/PLAN_01_要件定義書.md
-- 開発ステップ: docs/03_PLAN/PLAN_02_開発ステップ.md
+- ビジネスモデル構想: docs/03_PLAN/PLAN_01_ビジネスモデル構想.md
+- 要件定義書: docs/03_PLAN/PLAN_02_要件定義書.md
+- 開発ステップ: docs/03_PLAN/PLAN_03_開発ステップ.md
 
 ### 04_SPEC（仕様・設計）
 
