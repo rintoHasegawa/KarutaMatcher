@@ -89,3 +89,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 - アーキテクチャ設計: docs/04_SPEC/SPEC_01_アーキテクチャ設計.md
 - セキュリティ・アクセス設計: docs/04_SPEC/SPEC_02_セキュリティ・アクセス設計.md
+
+### 05_POLICY（方針・ポリシー）
+
+- セキュリティ・品質方針: docs/05_POLICY/POLICY_01_セキュリティ・品質方針.md
