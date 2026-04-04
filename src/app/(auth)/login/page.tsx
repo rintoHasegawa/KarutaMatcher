@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { createClient } from '@/lib/supabase/client';
 
 function LoginForm() {
@@ -59,9 +60,8 @@ function LoginForm() {
         <label htmlFor="password" className="block text-sm font-medium text-gray-700">
           パスワード
         </label>
-        <input
+        <PasswordInput
           id="password"
-          type="password"
           required
           minLength={6}
           value={password}

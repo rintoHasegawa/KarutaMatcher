@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
 
 export default function SignupPage() {
@@ -102,9 +103,8 @@ export default function SignupPage() {
           <label htmlFor="password" className="block text-sm font-medium text-gray-700">
             パスワード
           </label>
-          <input
+          <PasswordInput
             id="password"
-            type="password"
             required
             minLength={6}
             value={password}
@@ -116,9 +116,8 @@ export default function SignupPage() {
           <label htmlFor="passwordConfirm" className="block text-sm font-medium text-gray-700">
             パスワード（確認）
           </label>
-          <input
+          <PasswordInput
             id="passwordConfirm"
-            type="password"
             required
             minLength={6}
             value={passwordConfirm}
