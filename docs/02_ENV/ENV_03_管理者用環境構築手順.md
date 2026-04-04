@@ -86,15 +86,18 @@ supabase --version
 
 ### テーブルの作成
 
-- Supabase CLI でマイグレーションを適用する:
+- マイグレーションは GitHub Actions で自動適用される（`.github/workflows/supabase-migrate.yml`）
+- `main` ブランチに `supabase/migrations/` の変更が push されると自動実行
+- 手動実行: GitHub Actions タブ → Supabase Migration → Run workflow
+- GitHub Actions に必要な Secrets（Settings > Secrets and variables > Actions）:
+  - `SUPABASE_ACCESS_TOKEN`: Supabase Dashboard > Account > Access Tokens で生成
+  - `SUPABASE_DB_PASSWORD`: プロジェクト作成時の DB パスワード
 
-```bash
-supabase link --project-ref <project-ref>
-supabase db push
-```
+#### Dev Container からの直接接続について
 
-※ マイグレーションファイルはリポジトリの `supabase/migrations/` に格納されている．
-※ 初回は手動で SQL Editor から作成してもよい（SPEC_01 のスキーマ定義を参照）．
+- Dev Container から `supabase db push` を直接実行すると DNS 解決に失敗する場合がある
+- これは Docker のネットワーク制限によるもので，GitHub Actions 経由であれば問題ない
+- 緊急時は Supabase Dashboard の SQL Editor からマイグレーション SQL を直接実行する
 
 ### RLS ポリシーの設定
 
@@ -118,8 +121,20 @@ CREATE POLICY "Users can view own org"
   - Google: 必要に応じて有効化
     - Google Cloud Console で OAuth クライアント ID を取得し設定する
 - Authentication > URL Configuration:
-  - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に設定）
-  - Redirect URLs: `http://localhost:3000/**`（開発用）
+  - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に必ず変更すること）
+  - Redirect URLs: 以下の 2 つを追加する
+    - `https://<app-name>.vercel.app/**`（本番用）
+    - `http://localhost:3000/**`（開発用）
+  - ※ Site URL が `http://localhost:3000` のままだと，本番環境でサインアップ・メール確認が失敗する
+
+### メール確認に関する注意事項
+
+- Supabase Free プランではメール送信にレート制限がある（1 時間に数通）
+- 確認メールが届かない場合の対処法:
+  - 迷惑メールフォルダを確認する
+  - SQL Editor で手動でメール確認済みにする: `UPDATE auth.users SET email_confirmed_at = now() WHERE email = '<email>';`
+  - Authentication > Providers > Email で「Confirm email」をオフにする（開発中のみ推奨）
+- 本番運用時はカスタム SMTP（SendGrid 等）の設定を推奨する
 
 ### メンバーの招待
 
@@ -136,14 +151,15 @@ CREATE POLICY "Users can view own org"
 
 ### 環境変数の設定
 
-- Settings > Environment Variables に以下を設定する:
+- Settings > Environment Variables に以下の 3 つを設定する:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 ```
 
-※ service_role key は必要な場合のみ設定し，Preview / Production のみに制限する．
+※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
 ### デプロイの確認
 
