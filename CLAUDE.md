@@ -21,7 +21,10 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### 次にやること
 
-- ステップ 6 以降（docs/03_PLAN/PLAN_02_開発ステップ.md を参照）
+- フェーズ 1（ステップ 6〜7）: 認証・マルチテナント → デプロイ → かるた会に導入
+- フェーズ 2（ステップ 8〜9）: 団体戦対応・出欠管理
+- フェーズ 3（ステップ 10〜12）: モノレポ移行 → 個人アプリ基盤・機能
+- 詳細は docs/03_PLAN/PLAN_03_開発ステップ.md を参照
 
 ## 実装の進め方
 
@@ -80,10 +83,15 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### 03_PLAN（計画）
 
-- 要件定義書: docs/03_PLAN/PLAN_01_要件定義書.md
-- 開発ステップ: docs/03_PLAN/PLAN_02_開発ステップ.md
+- ビジネスモデル構想: docs/03_PLAN/PLAN_01_ビジネスモデル構想.md
+- 要件定義書: docs/03_PLAN/PLAN_02_要件定義書.md
+- 開発ステップ: docs/03_PLAN/PLAN_03_開発ステップ.md
 
 ### 04_SPEC（仕様・設計）
 
 - アーキテクチャ設計: docs/04_SPEC/SPEC_01_アーキテクチャ設計.md
 - セキュリティ・アクセス設計: docs/04_SPEC/SPEC_02_セキュリティ・アクセス設計.md
+
+### 05_POLICY（方針・ポリシー）
+
+- セキュリティ・品質方針: docs/05_POLICY/POLICY_01_セキュリティ・品質方針.md
