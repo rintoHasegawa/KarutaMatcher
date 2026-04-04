@@ -3,16 +3,16 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import { useSession } from '@/contexts/auth-context';
 import type { Rank } from '@/constants/rank';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 export default function EditPlayerPage() {
   const router = useRouter();
-  const session = useSession();
-  if (session.role === 'viewer') { router.replace('/players'); return null; }
+  const isRedirecting = useViewerRedirect('/players');
+  if (isRedirecting) return null;
   const { id } = useParams<{ id: string }>();
   const { gradeOptions } = useGradeOptions();
   const { formData, errors, submitting, setSubmitting, updateField, validate, setFormData } =

@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
-import { useSession } from '@/contexts/auth-context';
 import type { MatchPlayer } from '@/features/match-decision/utils/types';
 import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 type PlayerWithGrade = {
   id: string;
@@ -27,8 +27,8 @@ type PlayerWithGrade = {
 
 export default function MatchesPage() {
   const router = useRouter();
-  const session = useSession();
-  if (session.role === 'viewer') { router.replace('/history'); return null; }
+  const isRedirecting = useViewerRedirect('/history');
+  if (isRedirecting) return null;
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();

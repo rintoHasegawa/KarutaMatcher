@@ -25,21 +25,19 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // auth.users からメールアドレスを取得（admin client が必要）
+  // auth.users からメールアドレスを一括取得
   const adminClient = createAdminClient();
-  const userIds = data.map((u) => u.id);
-
-  const members = await Promise.all(
-    data.map(async (u) => {
-      const { data: authUser } = await adminClient.auth.admin.getUserById(u.id);
-      return {
-        id: u.id,
-        email: authUser?.user?.email ?? '',
-        role: u.role,
-        createdAt: u.created_at,
-      };
-    }),
+  const { data: authUsers } = await adminClient.auth.admin.listUsers();
+  const emailMap = new Map(
+    (authUsers?.users ?? []).map((u) => [u.id, u.email ?? '']),
   );
+
+  const members = data.map((u) => ({
+    id: u.id,
+    email: emailMap.get(u.id) ?? '',
+    role: u.role,
+    createdAt: u.created_at,
+  }));
 
   return NextResponse.json(members);
 }

@@ -3,14 +3,14 @@
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
-import { useSession } from '@/contexts/auth-context';
 import { useMatchAdd } from '@/features/match-history/hooks/use-match-add';
 import { MatchAddForm } from '@/features/match-history/components/MatchAddForm';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 export default function MatchAddPage() {
   const router = useRouter();
-  const session = useSession();
-  if (session.role === 'viewer') { router.replace('/history'); return null; }
+  const isRedirecting = useViewerRedirect('/history');
+  if (isRedirecting) return null;
   const {
     date,
     setDate,
