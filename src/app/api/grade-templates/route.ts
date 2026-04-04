@@ -1,17 +1,19 @@
 import { NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** かるた会の現在のテンプレート情報を取得する */
 export async function GET() {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
 
   const { data: org, error: orgError } = await supabase
     .from('organizations')
     .select('grade_template_id')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (orgError) {
@@ -37,12 +39,16 @@ export async function GET() {
 
 /** かるた会のテンプレートを削除する（区分なしにする） */
 export async function DELETE() {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
 
   const { data: org, error: orgError } = await supabase
     .from('organizations')
     .select('grade_template_id')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (orgError) {
@@ -55,7 +61,7 @@ export async function DELETE() {
   const { error: updateError } = await supabase
     .from('organizations')
     .update({ grade_template_id: null })
-    .eq('id', ORG_ID);
+    .eq('id', session.orgId);
 
   if (updateError) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });

@@ -3,13 +3,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import { createApiClient } from '@/lib/supabase/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
 /** 選手を 1 件取得する */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
 
   const { data, error } = await supabase
     .from('players')
@@ -28,7 +31,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 /** 選手を更新する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
 
   const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
@@ -53,7 +61,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
-  const updateData: Record<string, unknown> = {};
+  const updateData: Record<string, unknown> = { updated_by: session.userId };
   if (name !== undefined) updateData.name = name.trim();
   if (nameKana !== undefined) updateData.name_kana = nameKana.trim();
   if (rank !== undefined) updateData.rank = rank;
@@ -85,11 +93,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 /** 選手をソフトデリートする */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
 
   const { error } = await supabase
     .from('players')
-    .update({ deleted_at: new Date().toISOString() })
+    .update({ deleted_at: new Date().toISOString(), updated_by: session.userId })
     .eq('id', id)
     .is('deleted_at', null);
 

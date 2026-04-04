@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
+import { RoleGuard } from '@/components/ui/RoleGuard';
 
 import type { MatchWithPlayers } from '../utils/types';
 import type { RestPlayerMap } from '../hooks/use-match-history-page';
@@ -191,24 +192,26 @@ function MatchGroupRow({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleLock?.(group.date, group.matchNo, !isLocked);
-              }}
-              className={`shrink-0 rounded p-1 transition-colors ${isLocked ? 'text-blue-600 hover:text-blue-800' : 'text-gray-300 hover:text-gray-500'}`}
-              aria-label={isLocked ? '保護を解除' : '保護する'}
-            >
-              {isLocked ? <LockIcon /> : <UnlockIcon />}
-            </button>
-            <a
-              href={`/history/${group.date}/${group.matchNo}/edit`}
-              onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
-              className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
-            >
-              編集
-            </a>
+            <RoleGuard roles={['admin', 'master', 'editor']}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleLock?.(group.date, group.matchNo, !isLocked);
+                }}
+                className={`shrink-0 rounded p-1 transition-colors ${isLocked ? 'text-blue-600 hover:text-blue-800' : 'text-gray-300 hover:text-gray-500'}`}
+                aria-label={isLocked ? '保護を解除' : '保護する'}
+              >
+                {isLocked ? <LockIcon /> : <UnlockIcon />}
+              </button>
+              <a
+                href={`/history/${group.date}/${group.matchNo}/edit`}
+                onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
+                className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
+              >
+                編集
+              </a>
+            </RoleGuard>
             <span className="text-gray-400">{isExpanded ? '▲' : '▼'}</span>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
+import { useSession } from '@/contexts/auth-context';
 import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
 import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
@@ -24,6 +25,8 @@ type PlayerWithGrade = {
 
 export default function MatchDecidePage() {
   const router = useRouter();
+  const session = useSession();
+  if (session.role === 'viewer') { router.replace('/matches'); return null; }
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useSession } from '@/contexts/auth-context';
 import { useMatchEdit } from '@/features/match-history/hooks/use-match-edit';
 import { ResultEditTable } from '@/features/match-history/components/ResultEditTable';
 import { PairingEditTable } from '@/features/match-history/components/PairingEditTable';
@@ -17,6 +18,8 @@ type Params = {
 export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const { date, matchNo } = use(params);
   const router = useRouter();
+  const session = useSession();
+  if (session.role === 'viewer') { router.replace('/history'); return null; }
 
   const {
     matches,

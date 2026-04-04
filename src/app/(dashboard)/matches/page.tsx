@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { Button } from '@/components/ui/Button';
+import { RoleGuard } from '@/components/ui/RoleGuard';
+import { useSession } from '@/contexts/auth-context';
 import type { MatchPlayer } from '@/features/match-decision/utils/types';
 import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
@@ -25,6 +27,8 @@ type PlayerWithGrade = {
 
 export default function MatchesPage() {
   const router = useRouter();
+  const session = useSession();
+  if (session.role === 'viewer') { router.replace('/history'); return null; }
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
@@ -131,19 +135,21 @@ export default function MatchesPage() {
             />
           </section>
 
-          <div className="mt-6">
-            <Button
-              onClick={handleProceed}
-              disabled={selectedIds.size < 2}
-            >
-              対戦決めに進む
-            </Button>
-            {selectedIds.size < 2 && selectedIds.size > 0 && (
-              <span className="ml-3 text-sm text-amber-600">
-                2人以上選択してください
-              </span>
-            )}
-          </div>
+          <RoleGuard roles={['admin', 'master', 'editor']}>
+            <div className="mt-6">
+              <Button
+                onClick={handleProceed}
+                disabled={selectedIds.size < 2}
+              >
+                対戦決めに進む
+              </Button>
+              {selectedIds.size < 2 && selectedIds.size > 0 && (
+                <span className="ml-3 text-sm text-amber-600">
+                  2人以上選択してください
+                </span>
+              )}
+            </div>
+          </RoleGuard>
         </>
       )}
     </div>

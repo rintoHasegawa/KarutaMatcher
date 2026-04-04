@@ -14,6 +14,7 @@ export function createPlayer(overrides?: Partial<Player>): Player {
     is_active: true,
     guest_org_name: null,
     deleted_at: null,
+    updated_by: null,
     ...overrides,
   };
 }

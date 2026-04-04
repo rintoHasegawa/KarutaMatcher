@@ -2,12 +2,15 @@
 
 import { useRouter } from 'next/navigation';
 
+import { useSession } from '@/contexts/auth-context';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
 
 export default function NewPlayerPage() {
   const router = useRouter();
+  const session = useSession();
+  if (session.role === 'viewer') { router.replace('/players'); return null; }
   const { gradeOptions } = useGradeOptions();
   const { formData, errors, submitting, setSubmitting, updateField, validate } = usePlayerForm();
 

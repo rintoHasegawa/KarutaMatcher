@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -9,19 +9,24 @@ type RouteParams = { params: Promise<{ id: string }> };
 /** 対戦結果を更新する（勝者・枚数差） */
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
 
   const { winner_id, card_diff, note, player1_id, player2_id } = body;
 
-  const updateData: Record<string, unknown> = {};
+  const updateData: Record<string, unknown> = { updated_by: session.userId };
   if (winner_id !== undefined) updateData.winner_id = winner_id;
   if (card_diff !== undefined) updateData.card_diff = card_diff;
   if (note !== undefined) updateData.note = note;
   if (player1_id !== undefined) updateData.player1_id = player1_id;
   if (player2_id !== undefined) updateData.player2_id = player2_id;
 
-  if (Object.keys(updateData).length === 0) {
+  if (Object.keys(updateData).length <= 1) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });
   }
 
@@ -46,7 +51,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     .from('matches')
     .update(updateData)
     .eq('id', id)
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .select('*')
     .single();
 
@@ -64,13 +69,17 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 /** 対戦データを削除する */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
 
   const { error } = await supabase
     .from('matches')
     .delete()
     .eq('id', id)
-    .eq('org_id', ORG_ID);
+    .eq('org_id', session.orgId);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

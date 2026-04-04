@@ -2,12 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth } from '@/lib/auth/session';
 
 
 /** 選手ごとの統計データを取得する */
 export async function GET(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+
   const { searchParams } = request.nextUrl;
 
   const dateFrom = searchParams.get('date_from');
@@ -18,7 +21,7 @@ export async function GET(request: NextRequest) {
   let matchQuery = supabase
     .from('matches')
     .select('*')
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .order('date', { ascending: false });
 
   if (dateFrom) {
@@ -38,7 +41,7 @@ export async function GET(request: NextRequest) {
   let playerQuery = supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
-    .eq('org_id', ORG_ID);
+    .eq('org_id', session.orgId);
 
   if (activeFilter === 'active') {
     playerQuery = playerQuery.eq('is_active', true);

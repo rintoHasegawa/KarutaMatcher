@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 type Params = { params: Promise<{ id: string }> };
 
 /** 区分選択肢を更新する */
 export async function PATCH(request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
   const { label } = body;
 
@@ -37,7 +43,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 /** 区分選択肢を削除する（players の grade_option_id は SET NULL） */
 export async function DELETE(_request: NextRequest, { params }: Params) {
   const { id } = await params;
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
 
   const { error } = await supabase
     .from('grade_options')

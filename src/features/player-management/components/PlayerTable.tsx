@@ -1,6 +1,7 @@
 'use client';
 
 import { RankBadge } from '@/components/ui/RankBadge';
+import { RoleGuard } from '@/components/ui/RoleGuard';
 import type { ActiveFilter } from '@/constants/player';
 
 import type { PlayerWithGrade } from '../hooks/use-players';
@@ -27,7 +28,9 @@ export function PlayerTable({ players, activeFilter, onEdit, onDelete }: PlayerT
             <th className="px-4 py-3 font-medium text-gray-700">区分</th>
             <th className="px-4 py-3 font-medium text-gray-700">級</th>
             <th className="px-4 py-3 font-medium text-gray-700">種別</th>
-            <th className="px-4 py-3 font-medium text-gray-700">操作</th>
+            <RoleGuard roles={['admin', 'master', 'editor']}>
+              <th className="px-4 py-3 font-medium text-gray-700">操作</th>
+            </RoleGuard>
           </tr>
         </thead>
         <tbody>
@@ -47,19 +50,21 @@ export function PlayerTable({ players, activeFilter, onEdit, onDelete }: PlayerT
                   '正規'
                 )}
               </td>
-              <td className="px-4 py-3">
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => onEdit(player.id)}
-                    className="text-blue-600 hover:underline"
-                  >
-                    編集
-                  </button>
-                  <button onClick={() => onDelete(player)} className="text-red-600 hover:underline">
-                    削除
-                  </button>
-                </div>
-              </td>
+              <RoleGuard roles={['admin', 'master', 'editor']}>
+                <td className="px-4 py-3">
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => onEdit(player.id)}
+                      className="text-blue-600 hover:underline"
+                    >
+                      編集
+                    </button>
+                    <button onClick={() => onDelete(player)} className="text-red-600 hover:underline">
+                      削除
+                    </button>
+                  </div>
+                </td>
+              </RoleGuard>
             </tr>
           ))}
         </tbody>
