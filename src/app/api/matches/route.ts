@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** 対戦履歴を取得する（日付・試合番号の降順） */
 export async function GET(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+
   const { searchParams } = request.nextUrl;
 
   const dateFrom = searchParams.get('date_from');
@@ -15,7 +18,7 @@ export async function GET(request: NextRequest) {
   let query = supabase
     .from('matches')
     .select('*')
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .order('date', { ascending: false })
     .order('match_no', { ascending: false });
 
@@ -40,7 +43,12 @@ export async function GET(request: NextRequest) {
  * ボディ: { date: string, matchNo: number, pairs: { player1Id, player2Id, note }[] }
  */
 export async function POST(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
 
   const { date, matchNo, pairs, shiftExisting, restPlayerId } = body;
@@ -62,7 +70,7 @@ export async function POST(request: NextRequest) {
     const { data: existing } = await supabase
       .from('matches')
       .select('match_no')
-      .eq('org_id', ORG_ID)
+      .eq('org_id', session.orgId)
       .eq('date', date)
       .eq('match_no', matchNo)
       .limit(1);
@@ -71,7 +79,7 @@ export async function POST(request: NextRequest) {
       const { data: toShift } = await supabase
         .from('matches')
         .select('id, match_no')
-        .eq('org_id', ORG_ID)
+        .eq('org_id', session.orgId)
         .eq('date', date)
         .gte('match_no', matchNo)
         .order('match_no', { ascending: false });
@@ -92,7 +100,7 @@ export async function POST(request: NextRequest) {
           await supabase
             .from('match_rests')
             .update({ match_no: oldNo + 1 })
-            .eq('org_id', ORG_ID)
+            .eq('org_id', session.orgId)
             .eq('date', date)
             .eq('match_no', oldNo);
         }
@@ -120,7 +128,7 @@ export async function POST(request: NextRequest) {
 
   const inserts = pairs.map(
     (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({
-      org_id: ORG_ID,
+      org_id: session.orgId,
       date,
       match_no: matchNo,
       player1_id: pair.player1Id,
@@ -128,6 +136,7 @@ export async function POST(request: NextRequest) {
       player1_rank: pair.player1Rank ?? rankMap[pair.player1Id] ?? 'F',
       player2_rank: pair.player2Rank ?? rankMap[pair.player2Id] ?? 'F',
       note: pair.note ?? '',
+      updated_by: session.userId,
     }),
   );
 
@@ -140,10 +149,11 @@ export async function POST(request: NextRequest) {
   // 休み選手を記録
   if (restPlayerId && typeof restPlayerId === 'string') {
     await supabase.from('match_rests').insert({
-      org_id: ORG_ID,
+      org_id: session.orgId,
       date,
       match_no: matchNo,
       player_id: restPlayerId,
+      updated_by: session.userId,
     });
   }
 

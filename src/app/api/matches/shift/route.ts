@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /**
@@ -9,7 +9,12 @@ import { ORG_ID } from '@/constants/api';
  * ボディ: { date: string }
  */
 export async function PUT(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
   const { date } = body;
 
@@ -21,7 +26,7 @@ export async function PUT(request: NextRequest) {
   const { data: rows, error: fetchError } = await supabase
     .from('matches')
     .select('id, match_no')
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .eq('date', date)
     .order('match_no', { ascending: true });
 
@@ -44,7 +49,7 @@ export async function PUT(request: NextRequest) {
     const { error: updateError } = await supabase
       .from('matches')
       .update({ match_no: newNo })
-      .eq('org_id', ORG_ID)
+      .eq('org_id', session.orgId)
       .eq('date', date)
       .eq('match_no', oldNo);
 
@@ -56,7 +61,7 @@ export async function PUT(request: NextRequest) {
     await supabase
       .from('match_rests')
       .update({ match_no: newNo })
-      .eq('org_id', ORG_ID)
+      .eq('org_id', session.orgId)
       .eq('date', date)
       .eq('match_no', oldNo);
   }
@@ -66,7 +71,7 @@ export async function PUT(request: NextRequest) {
   const { data: restRows } = await supabase
     .from('match_rests')
     .select('id, match_no')
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .eq('date', date);
   if (restRows) {
     const orphanIds = restRows.filter((r) => !remainingNos.has(r.match_no)).map((r) => r.id);

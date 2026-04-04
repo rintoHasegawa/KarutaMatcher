@@ -3,12 +3,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** 選手一覧を取得する */
 export async function GET(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+
   const { searchParams } = request.nextUrl;
 
   const search = searchParams.get('search') ?? '';
@@ -19,7 +22,7 @@ export async function GET(request: NextRequest) {
   let query = supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .is('deleted_at', null);
 
   if (activeFilter === 'active') {
@@ -57,7 +60,12 @@ export async function GET(request: NextRequest) {
 
 /** 選手を新規登録する */
 export async function POST(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
 
   const { name, nameKana, rank, gradeOptionId, isGuest, guestOrgName } = body;
@@ -85,13 +93,14 @@ export async function POST(request: NextRequest) {
   const { data, error } = await supabase
     .from('players')
     .insert({
-      org_id: ORG_ID,
+      org_id: session.orgId,
       name: name.trim(),
       name_kana: nameKana.trim(),
       rank,
       grade_option_id: gradeOptionId ?? null,
       is_guest: isGuest ?? false,
       guest_org_name: isGuest ? guestOrgName?.trim() || null : null,
+      updated_by: session.userId,
     })
     .select('*, grade_options(label, sort_order)')
     .single();

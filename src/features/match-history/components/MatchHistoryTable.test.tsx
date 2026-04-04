@@ -1,6 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { renderWithAuth } from '@/test-utils/auth';
 
 import { MatchHistoryTable } from './MatchHistoryTable';
 import type { MatchWithPlayers } from '../utils/types';
@@ -30,7 +31,7 @@ function createMatchWithPlayers(
 
 describe('MatchHistoryTable', () => {
   test('対戦データがない場合、メッセージを表示する', () => {
-    render(
+    renderWithAuth(
       <MatchHistoryTable matches={[]} isFiltered={false} />,
     );
     expect(screen.getByText('対戦履歴がありません')).toBeInTheDocument();
@@ -42,7 +43,7 @@ describe('MatchHistoryTable', () => {
         createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
       ];
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
@@ -57,7 +58,7 @@ describe('MatchHistoryTable', () => {
         createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
       ];
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
@@ -77,7 +78,7 @@ describe('MatchHistoryTable', () => {
         { ...createMatch({ id: 'm2', date: '2026-03-15', match_no: 1, player1_id: 'p3', player2_id: 'p4' }), player1: player3, player2: player4 },
       ];
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
@@ -90,7 +91,7 @@ describe('MatchHistoryTable', () => {
         createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
       ];
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={matches} isFiltered={false} />,
       );
 
@@ -112,7 +113,7 @@ describe('MatchHistoryTable', () => {
         card_diff: 5,
       });
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 
@@ -125,7 +126,7 @@ describe('MatchHistoryTable', () => {
     test('勝者未記録の場合、選手名がハイライトされない', () => {
       const match = createMatchWithPlayers({ id: 'm1', winner_id: null, card_diff: null });
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 
@@ -142,7 +143,7 @@ describe('MatchHistoryTable', () => {
         player2: player2,
       };
 
-      render(
+      renderWithAuth(
         <MatchHistoryTable matches={[match]} isFiltered={true} />,
       );
 

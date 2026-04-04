@@ -67,6 +67,9 @@ Vercel（Next.js）
 | `players` | 選手 |
 | `matches` | 対戦履歴 |
 | `match_rests` | 休み選手の記録 |
+| `users` | ユーザー（認証・権限管理） |
+| `audit_logs` | 変更ログ（Undo 用） |
+| `invitations` | メンバー招待 |
 
 ### organizations
 
@@ -161,6 +164,49 @@ Vercel（Next.js）
 ※ 奇数人数時に休みになった選手を記録する．
 ※ `date` + `match_no` で対応する `matches` レコード群と紐づく．
 ※ 休み選手の自動選出時に，直近の休み回数（日数減衰付き）を参照して偏りを防ぐ．
+
+### users
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | Supabase Auth のユーザー ID |
+| `org_id` | UUID (FK) | 所属かるた会の ID |
+| `role` | TEXT | 権限（`admin` / `master` / `editor` / `viewer`） |
+| `created_at` | TIMESTAMPTZ | 作成日時 |
+
+### audit_logs
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | ログ ID |
+| `org_id` | UUID (FK) | かるた会 ID |
+| `user_id` | UUID (FK) | 操作したユーザーの ID |
+| `action` | TEXT | 操作種別（`INSERT` / `UPDATE` / `DELETE`） |
+| `table_name` | TEXT | 対象テーブル名 |
+| `record_id` | UUID | 対象レコードの ID |
+| `old_data` | JSONB (NULL) | 変更前のデータ（INSERT 時は NULL） |
+| `new_data` | JSONB (NULL) | 変更後のデータ（DELETE 時は NULL） |
+| `created_at` | TIMESTAMPTZ | 操作日時 |
+
+※ Undo 用に最小限の変更履歴を記録する．短期間（24 時間）で削除する想定．
+
+### invitations
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | 招待 ID |
+| `org_id` | UUID (FK) | かるた会 ID |
+| `email` | TEXT | 招待先メールアドレス |
+| `role` | TEXT | 付与する権限（`editor` / `viewer`） |
+| `invited_by` | UUID (FK) | 招待したユーザーの ID |
+| `token` | TEXT (UNIQUE) | 招待トークン |
+| `expires_at` | TIMESTAMPTZ | 有効期限（デフォルト 7 日） |
+| `accepted_at` | TIMESTAMPTZ (NULL) | 承認日時 |
+| `created_at` | TIMESTAMPTZ | 作成日時 |
+
+### updated_by（共通カラム）
+
+`players`，`matches`，`match_rests` テーブルに `updated_by UUID REFERENCES auth.users(id)` カラムを追加．最終編集者を記録する．
 
 ## 機能仕様 (Feature Specification)
 
@@ -304,6 +350,24 @@ Vercel（Next.js）
 - 区分設定: テンプレート選択（かるた会用・中高生用・大学生用）またはテンプレートなし
 - テンプレート適用後: 区分選択肢の一覧表示・追加・名前変更・削除・並べ替え
 - テンプレート変更時: 全選手の区分がリセットされる旨の確認ダイアログ
+
+### ログイン画面
+
+- メールアドレス + パスワードのフォーム
+- 新規登録ページへのリンク
+
+### サインアップ画面
+
+- かるた会名 + メールアドレス + パスワード + パスワード確認のフォーム
+- 登録後にメール確認を案内
+- ログインページへのリンク
+
+### メンバー管理画面（master / admin のみ）
+
+- メンバー一覧テーブル（メールアドレス，権限）
+- 招待フォーム（メールアドレス + 権限を入力して招待メール送信）
+- 権限変更（editor / viewer の切り替え）
+- メンバー削除
 
 ## 未決定事項 (Open Issues)
 

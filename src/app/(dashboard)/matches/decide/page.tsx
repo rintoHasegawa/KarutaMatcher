@@ -7,6 +7,7 @@ import Link from 'next/link';
 import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
 import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 type PlayerWithGrade = {
   id: string;
@@ -24,6 +25,8 @@ type PlayerWithGrade = {
 
 export default function MatchDecidePage() {
   const router = useRouter();
+  const isRedirecting = useViewerRedirect('/matches');
+  if (isRedirecting) return null;
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);

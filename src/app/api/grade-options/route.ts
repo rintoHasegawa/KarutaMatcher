@@ -2,17 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** かるた会の区分選択肢を取得する */
 export async function GET() {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
 
   const { data: org, error: orgError } = await supabase
     .from('organizations')
     .select('grade_template_id')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (orgError || !org?.grade_template_id) {
@@ -34,7 +36,12 @@ export async function GET() {
 
 /** 区分選択肢を追加する */
 export async function POST(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
   const { label } = body;
 
@@ -49,7 +56,7 @@ export async function POST(request: NextRequest) {
   const { data: org, error: orgError } = await supabase
     .from('organizations')
     .select('grade_template_id')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (orgError || !org?.grade_template_id) {

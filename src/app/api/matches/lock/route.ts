@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** 試合グループのロック状態を切り替える */
 export async function PUT(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
 
   const { date, matchNo, isLocked } = body;
@@ -18,7 +23,7 @@ export async function PUT(request: NextRequest) {
   const { error } = await supabase
     .from('matches')
     .update({ is_locked: isLocked })
-    .eq('org_id', ORG_ID)
+    .eq('org_id', session.orgId)
     .eq('date', date)
     .eq('match_no', matchNo);
 

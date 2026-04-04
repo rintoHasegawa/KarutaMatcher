@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 const VALID_FIELDS = ['name', 'rank', 'grade'];
@@ -17,12 +17,14 @@ function isValidSortOrder(arr: unknown): arr is string[] {
 
 /** ソート順設定を取得する */
 export async function GET() {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
 
   const { data, error } = await supabase
     .from('organizations')
     .select('sort_order')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (error) {
@@ -34,7 +36,12 @@ export async function GET() {
 
 /** ソート順設定を更新する */
 export async function PATCH(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
   const { sortOrder } = body;
 
@@ -45,7 +52,7 @@ export async function PATCH(request: NextRequest) {
   const { error } = await supabase
     .from('organizations')
     .update({ sort_order: sortOrder })
-    .eq('id', ORG_ID);
+    .eq('id', session.orgId);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

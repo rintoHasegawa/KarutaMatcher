@@ -5,9 +5,12 @@ import Link from 'next/link';
 
 import { useMatchAdd } from '@/features/match-history/hooks/use-match-add';
 import { MatchAddForm } from '@/features/match-history/components/MatchAddForm';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 export default function MatchAddPage() {
   const router = useRouter();
+  const isRedirecting = useViewerRedirect('/history');
+  if (isRedirecting) return null;
   const {
     date,
     setDate,

@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { RoleGuard } from '@/components/ui/RoleGuard';
 import { PlayerSearchBar } from '@/features/player-management/components/PlayerSearchBar';
 import { PlayerTable } from '@/features/player-management/components/PlayerTable';
 import type { PlayerWithGrade } from '@/features/player-management/hooks/use-players';
@@ -39,7 +40,9 @@ export default function PlayersPage() {
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold">選手一覧</h1>
-        <Button onClick={() => router.push('/players/new')}>選手を登録</Button>
+        <RoleGuard roles={['admin', 'master', 'editor']}>
+          <Button onClick={() => router.push('/players/new')}>選手を登録</Button>
+        </RoleGuard>
       </div>
 
       <div className="mb-4">

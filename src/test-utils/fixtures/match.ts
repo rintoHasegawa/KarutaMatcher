@@ -16,6 +16,7 @@ export function createMatch(overrides?: Partial<Match>): Match {
     card_diff: null,
     note: '',
     is_locked: false,
+    updated_by: null,
     ...overrides,
   };
 }

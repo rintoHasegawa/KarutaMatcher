@@ -2,12 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_PRESETS } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
-import { ORG_ID } from '@/constants/api';
+import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** プリセットテンプレートを適用する（コピーして org 所有にする） */
 export async function POST(request: NextRequest) {
-  const supabase = createApiClient();
+  const supabase = await createApiClient();
+  const session = await requireAuth(supabase);
+  if (session instanceof NextResponse) return session;
+  const roleError = requireRole(session, WRITE_ROLES);
+  if (roleError) return roleError;
+
   const body = await request.json();
   const { presetKey } = body;
 
@@ -20,7 +25,7 @@ export async function POST(request: NextRequest) {
   const { data: org, error: orgError } = await supabase
     .from('organizations')
     .select('grade_template_id')
-    .eq('id', ORG_ID)
+    .eq('id', session.orgId)
     .single();
 
   if (orgError) {
@@ -34,7 +39,7 @@ export async function POST(request: NextRequest) {
     const { error: clearError } = await supabase
       .from('organizations')
       .update({ grade_template_id: null })
-      .eq('id', ORG_ID);
+      .eq('id', session.orgId);
 
     if (clearError) {
       return NextResponse.json({ error: clearError.message }, { status: 500 });
@@ -47,7 +52,7 @@ export async function POST(request: NextRequest) {
   // 新しいテンプレートを作成（org 所有）
   const { data: newTemplate, error: templateError } = await supabase
     .from('grade_templates')
-    .insert({ name: preset.name, org_id: ORG_ID })
+    .insert({ name: preset.name, org_id: session.orgId })
     .select('id')
     .single();
 
@@ -74,7 +79,7 @@ export async function POST(request: NextRequest) {
   const { error: updateError } = await supabase
     .from('organizations')
     .update({ grade_template_id: newTemplate.id })
-    .eq('id', ORG_ID);
+    .eq('id', session.orgId);
 
   if (updateError) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
@@ -84,7 +89,7 @@ export async function POST(request: NextRequest) {
   await supabase
     .from('players')
     .update({ grade_option_id: null })
-    .eq('org_id', ORG_ID);
+    .eq('org_id', session.orgId);
 
   return NextResponse.json({ templateId: newTemplate.id, name: preset.name });
 }

@@ -5,9 +5,12 @@ import { useRouter } from 'next/navigation';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
+import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 
 export default function NewPlayerPage() {
   const router = useRouter();
+  const isRedirecting = useViewerRedirect('/players');
+  if (isRedirecting) return null;
   const { gradeOptions } = useGradeOptions();
   const { formData, errors, submitting, setSubmitting, updateField, validate } = usePlayerForm();
 

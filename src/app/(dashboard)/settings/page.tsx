@@ -3,8 +3,10 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { RoleGuard } from '@/components/ui/RoleGuard';
 import type { SortField } from '@/constants/sort';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useSession } from '@/contexts/auth-context';
 import { GradeOptionList } from '@/features/grade-management/components/GradeOptionList';
 import { GradeTemplateSelector } from '@/features/grade-management/components/GradeTemplateSelector';
 import { SortOrderEditor } from '@/features/grade-management/components/SortOrderEditor';
@@ -23,6 +25,8 @@ export default function SettingsPage() {
   const { template, loading: templateLoading, error: templateError, applyPreset, removeTemplate } = useGradeTemplate();
   const { options, loading: optionsLoading, error: optionsError, addOption, updateOption, deleteOption, reorderOptions, refetch: refetchOptions } = useGradeOptionsManager();
   const { sortOrder, error: sortError, updateSortOrder } = useSortSettings();
+  const session = useSession();
+  const isViewer = session.role === 'viewer';
   const [activeSection, setActiveSection] = useState<SettingsSection>('grade');
   const [showSelector, setShowSelector] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -57,6 +61,10 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-bold">設定</h1>
+
+      {isViewer && (
+        <p className="mb-4 rounded bg-gray-50 px-3 py-2 text-sm text-gray-500">閲覧のみ可能です。変更するには編集権限が必要です。</p>
+      )}
 
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
 
@@ -153,16 +161,18 @@ function GradeSection({
     <section>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">区分設定</h2>
-        {template && !showSelector && (
-          <div className="flex gap-2">
-            <Button variant="secondary" className="text-xs" onClick={onShowSelector}>
-              テンプレートを変更
-            </Button>
-            <Button variant="ghost" className="text-xs text-red-600" onClick={onConfirmRemove}>
-              区分を削除
-            </Button>
-          </div>
-        )}
+        <RoleGuard roles={['admin', 'master', 'editor']}>
+          {template && !showSelector && (
+            <div className="flex gap-2">
+              <Button variant="secondary" className="text-xs" onClick={onShowSelector}>
+                テンプレートを変更
+              </Button>
+              <Button variant="ghost" className="text-xs text-red-600" onClick={onConfirmRemove}>
+                区分を削除
+              </Button>
+            </div>
+          )}
+        </RoleGuard>
       </div>
 
       {!template && !showSelector && (

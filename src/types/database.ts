@@ -1,265 +1,556 @@
-/**
- * Supabase データベースの型定義
- * supabase gen types で生成した型に置き換える予定
- */
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
 export type Database = {
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
-      organizations: {
+      audit_logs: {
         Row: {
-          id: string;
-          name: string;
-          grade_template_id: string | null;
-          sort_order: string[];
-        };
+          action: string
+          created_at: string
+          id: string
+          new_data: Json | null
+          old_data: Json | null
+          org_id: string
+          record_id: string
+          table_name: string
+          user_id: string
+        }
         Insert: {
-          id?: string;
-          name: string;
-          grade_template_id?: string | null;
-          sort_order?: string[];
-        };
+          action: string
+          created_at?: string
+          id?: string
+          new_data?: Json | null
+          old_data?: Json | null
+          org_id: string
+          record_id: string
+          table_name: string
+          user_id: string
+        }
         Update: {
-          id?: string;
-          name?: string;
-          grade_template_id?: string | null;
-          sort_order?: string[];
-        };
+          action?: string
+          created_at?: string
+          id?: string
+          new_data?: Json | null
+          old_data?: Json | null
+          org_id?: string
+          record_id?: string
+          table_name?: string
+          user_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: 'organizations_grade_template_id_fkey';
-            columns: ['grade_template_id'];
-            isOneToOne: false;
-            referencedRelation: 'grade_templates';
-            referencedColumns: ['id'];
+            foreignKeyName: "audit_logs_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
-        ];
-      };
-      grade_templates: {
-        Row: {
-          id: string;
-          name: string;
-          org_id: string | null;
-        };
-        Insert: {
-          id?: string;
-          name: string;
-          org_id?: string | null;
-        };
-        Update: {
-          id?: string;
-          name?: string;
-          org_id?: string | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: 'grade_templates_org_id_fkey';
-            columns: ['org_id'];
-            isOneToOne: false;
-            referencedRelation: 'organizations';
-            referencedColumns: ['id'];
-          },
-        ];
-      };
+        ]
+      }
       grade_options: {
         Row: {
-          id: string;
-          template_id: string;
-          label: string;
-          sort_order: number;
-        };
+          id: string
+          label: string
+          sort_order: number
+          template_id: string
+        }
         Insert: {
-          id?: string;
-          template_id: string;
-          label: string;
-          sort_order?: number;
-        };
+          id?: string
+          label: string
+          sort_order?: number
+          template_id: string
+        }
         Update: {
-          id?: string;
-          template_id?: string;
-          label?: string;
-          sort_order?: number;
-        };
+          id?: string
+          label?: string
+          sort_order?: number
+          template_id?: string
+        }
         Relationships: [
           {
-            foreignKeyName: 'grade_options_template_id_fkey';
-            columns: ['template_id'];
-            isOneToOne: false;
-            referencedRelation: 'grade_templates';
-            referencedColumns: ['id'];
+            foreignKeyName: "grade_options_template_id_fkey"
+            columns: ["template_id"]
+            isOneToOne: false
+            referencedRelation: "grade_templates"
+            referencedColumns: ["id"]
           },
-        ];
-      };
-      players: {
+        ]
+      }
+      grade_templates: {
         Row: {
-          id: string;
-          org_id: string;
-          name: string;
-          name_kana: string;
-          grade_option_id: string | null;
-          rank: string;
-          is_guest: boolean;
-          is_active: boolean;
-          guest_org_name: string | null;
-          deleted_at: string | null;
-        };
+          id: string
+          name: string
+          org_id: string | null
+        }
         Insert: {
-          id?: string;
-          org_id: string;
-          name: string;
-          name_kana?: string;
-          grade_option_id?: string | null;
-          rank?: string;
-          is_guest?: boolean;
-          is_active?: boolean;
-          guest_org_name?: string | null;
-          deleted_at?: string | null;
-        };
+          id?: string
+          name: string
+          org_id?: string | null
+        }
         Update: {
-          id?: string;
-          org_id?: string;
-          name?: string;
-          name_kana?: string;
-          grade_option_id?: string | null;
-          rank?: string;
-          is_guest?: boolean;
-          is_active?: boolean;
-          guest_org_name?: string | null;
-          deleted_at?: string | null;
-        };
+          id?: string
+          name?: string
+          org_id?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: 'players_org_id_fkey';
-            columns: ['org_id'];
-            isOneToOne: false;
-            referencedRelation: 'organizations';
-            referencedColumns: ['id'];
+            foreignKeyName: "grade_templates_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: 'players_grade_option_id_fkey';
-            columns: ['grade_option_id'];
-            isOneToOne: false;
-            referencedRelation: 'grade_options';
-            referencedColumns: ['id'];
-          },
-        ];
-      };
-      matches: {
+        ]
+      }
+      invitations: {
         Row: {
-          id: string;
-          org_id: string;
-          date: string;
-          match_no: number;
-          player1_id: string;
-          player2_id: string;
-          winner_id: string | null;
-          card_diff: number | null;
-          player1_rank: string;
-          player2_rank: string;
-          note: string;
-          is_locked: boolean;
-        };
+          accepted_at: string | null
+          created_at: string
+          email: string
+          expires_at: string
+          id: string
+          invited_by: string
+          org_id: string
+          role: string
+          token: string
+        }
         Insert: {
-          id?: string;
-          org_id: string;
-          date: string;
-          match_no: number;
-          player1_id: string;
-          player2_id: string;
-          player1_rank: string;
-          player2_rank: string;
-          winner_id?: string | null;
-          card_diff?: number | null;
-          note?: string;
-          is_locked?: boolean;
-        };
+          accepted_at?: string | null
+          created_at?: string
+          email: string
+          expires_at?: string
+          id?: string
+          invited_by: string
+          org_id: string
+          role?: string
+          token?: string
+        }
         Update: {
-          id?: string;
-          org_id?: string;
-          date?: string;
-          match_no?: number;
-          player1_id?: string;
-          player2_id?: string;
-          player1_rank?: string;
-          player2_rank?: string;
-          winner_id?: string | null;
-          card_diff?: number | null;
-          note?: string;
-          is_locked?: boolean;
-        };
+          accepted_at?: string | null
+          created_at?: string
+          email?: string
+          expires_at?: string
+          id?: string
+          invited_by?: string
+          org_id?: string
+          role?: string
+          token?: string
+        }
         Relationships: [
           {
-            foreignKeyName: 'matches_org_id_fkey';
-            columns: ['org_id'];
-            isOneToOne: false;
-            referencedRelation: 'organizations';
-            referencedColumns: ['id'];
+            foreignKeyName: "invitations_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: 'matches_player1_id_fkey';
-            columns: ['player1_id'];
-            isOneToOne: false;
-            referencedRelation: 'players';
-            referencedColumns: ['id'];
-          },
-          {
-            foreignKeyName: 'matches_player2_id_fkey';
-            columns: ['player2_id'];
-            isOneToOne: false;
-            referencedRelation: 'players';
-            referencedColumns: ['id'];
-          },
-          {
-            foreignKeyName: 'matches_winner_id_fkey';
-            columns: ['winner_id'];
-            isOneToOne: false;
-            referencedRelation: 'players';
-            referencedColumns: ['id'];
-          },
-        ];
-      };
+        ]
+      }
       match_rests: {
         Row: {
-          id: string;
-          org_id: string;
-          date: string;
-          match_no: number;
-          player_id: string;
-        };
+          date: string
+          id: string
+          match_no: number
+          org_id: string
+          player_id: string
+          updated_by: string | null
+        }
         Insert: {
-          id?: string;
-          org_id: string;
-          date: string;
-          match_no: number;
-          player_id: string;
-        };
+          date: string
+          id?: string
+          match_no: number
+          org_id: string
+          player_id: string
+          updated_by?: string | null
+        }
         Update: {
-          id?: string;
-          org_id?: string;
-          date?: string;
-          match_no?: number;
-          player_id?: string;
-        };
+          date?: string
+          id?: string
+          match_no?: number
+          org_id?: string
+          player_id?: string
+          updated_by?: string | null
+        }
         Relationships: [
           {
-            foreignKeyName: 'match_rests_org_id_fkey';
-            columns: ['org_id'];
-            isOneToOne: false;
-            referencedRelation: 'organizations';
-            referencedColumns: ['id'];
+            foreignKeyName: "match_rests_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: 'match_rests_player_id_fkey';
-            columns: ['player_id'];
-            isOneToOne: false;
-            referencedRelation: 'players';
-            referencedColumns: ['id'];
+            foreignKeyName: "match_rests_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
           },
-        ];
-      };
-    };
-    Views: Record<string, never>;
-    Functions: Record<string, never>;
-    Enums: Record<string, never>;
-    CompositeTypes: Record<string, never>;
-  };
-};
+        ]
+      }
+      matches: {
+        Row: {
+          card_diff: number | null
+          date: string
+          id: string
+          is_locked: boolean
+          match_no: number
+          note: string
+          org_id: string
+          player1_id: string
+          player1_rank: string
+          player2_id: string
+          player2_rank: string
+          updated_by: string | null
+          winner_id: string | null
+        }
+        Insert: {
+          card_diff?: number | null
+          date: string
+          id?: string
+          is_locked?: boolean
+          match_no: number
+          note?: string
+          org_id: string
+          player1_id: string
+          player1_rank?: string
+          player2_id: string
+          player2_rank?: string
+          updated_by?: string | null
+          winner_id?: string | null
+        }
+        Update: {
+          card_diff?: number | null
+          date?: string
+          id?: string
+          is_locked?: boolean
+          match_no?: number
+          note?: string
+          org_id?: string
+          player1_id?: string
+          player1_rank?: string
+          player2_id?: string
+          player2_rank?: string
+          updated_by?: string | null
+          winner_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matches_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_player1_id_fkey"
+            columns: ["player1_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_player2_id_fkey"
+            columns: ["player2_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_winner_id_fkey"
+            columns: ["winner_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      organizations: {
+        Row: {
+          grade_template_id: string | null
+          id: string
+          name: string
+          sort_order: Json
+        }
+        Insert: {
+          grade_template_id?: string | null
+          id?: string
+          name: string
+          sort_order?: Json
+        }
+        Update: {
+          grade_template_id?: string | null
+          id?: string
+          name?: string
+          sort_order?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organizations_grade_template_id_fkey"
+            columns: ["grade_template_id"]
+            isOneToOne: false
+            referencedRelation: "grade_templates"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      players: {
+        Row: {
+          deleted_at: string | null
+          grade_option_id: string | null
+          guest_org_name: string | null
+          id: string
+          is_active: boolean
+          is_guest: boolean
+          name: string
+          name_kana: string
+          org_id: string
+          rank: string
+          updated_by: string | null
+        }
+        Insert: {
+          deleted_at?: string | null
+          grade_option_id?: string | null
+          guest_org_name?: string | null
+          id?: string
+          is_active?: boolean
+          is_guest?: boolean
+          name: string
+          name_kana?: string
+          org_id: string
+          rank?: string
+          updated_by?: string | null
+        }
+        Update: {
+          deleted_at?: string | null
+          grade_option_id?: string | null
+          guest_org_name?: string | null
+          id?: string
+          is_active?: boolean
+          is_guest?: boolean
+          name?: string
+          name_kana?: string
+          org_id?: string
+          rank?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "players_grade_option_id_fkey"
+            columns: ["grade_option_id"]
+            isOneToOne: false
+            referencedRelation: "grade_options"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "players_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      users: {
+        Row: {
+          created_at: string
+          id: string
+          org_id: string
+          role: string
+        }
+        Insert: {
+          created_at?: string
+          id: string
+          org_id: string
+          role?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          org_id?: string
+          role?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "users_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      current_user_org_id: { Args: never; Returns: string }
+      current_user_role: { Args: never; Returns: string }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
+  public: {
+    Enums: {},
+  },
+} as const
+

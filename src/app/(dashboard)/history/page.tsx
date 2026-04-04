@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
+import { RoleGuard } from '@/components/ui/RoleGuard';
 import { MatchHistoryFilter } from '@/features/match-history/components/MatchHistoryFilter';
 import { MatchHistoryTable } from '@/features/match-history/components/MatchHistoryTable';
 import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-history-page';
@@ -15,9 +16,11 @@ export default function HistoryPage() {
     <div className="mx-auto max-w-4xl px-4 py-8">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-900">対戦履歴</h1>
-        <Link href="/history/new">
-          <Button>追加</Button>
-        </Link>
+        <RoleGuard roles={['admin', 'master', 'editor']}>
+          <Link href="/history/new">
+            <Button>追加</Button>
+          </Link>
+        </RoleGuard>
       </div>
 
       <MatchHistoryFilter filter={filter} onFilterChange={setFilter} />
