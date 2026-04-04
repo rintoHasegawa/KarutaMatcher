@@ -77,9 +77,23 @@ src/components/
 
 ```text
 src/lib/
+├── auth/
+│   └── session.ts          # 認証セッション取得・ロールチェック
 └── supabase/
     ├── client.ts           # ブラウザ用 Supabase クライアント
-    └── server.ts           # サーバー用 Supabase クライアント
+    ├── server.ts           # サーバー用 Supabase クライアント
+    ├── api.ts              # API Route 用 Supabase クライアント（Cookie 対応）
+    └── admin.ts            # サービスロール用クライアント（RLS バイパス）
+```
+
+### src/contexts/
+
+認証やアプリ全体の状態を管理するコンテキスト．
+
+```text
+src/contexts/
+├── auth-context.tsx        # 認証セッション（userId, orgId, role）
+└── undo-context.tsx        # Undo 状態管理
 ```
 
 ### src/types/

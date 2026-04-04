@@ -48,11 +48,11 @@
 | `id` | UUID (PK) | ログ ID |
 | `org_id` | UUID (FK) | かるた会 ID |
 | `user_id` | UUID (FK) | 操作したユーザーの ID |
-| `action` | TEXT | 操作種別（`create` / `update` / `delete`） |
+| `action` | TEXT | 操作種別（`INSERT` / `UPDATE` / `DELETE`） |
 | `table_name` | TEXT | 対象テーブル名 |
 | `record_id` | UUID | 対象レコードの ID |
-| `old_data` | JSONB (NULL) | 変更前のデータ（create 時は NULL） |
-| `new_data` | JSONB (NULL) | 変更後のデータ（delete 時は NULL） |
+| `old_data` | JSONB (NULL) | 変更前のデータ（INSERT 時は NULL） |
+| `new_data` | JSONB (NULL) | 変更後のデータ（DELETE 時は NULL） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
 ## 個人アプリの権限モデル（実装予定）
@@ -119,27 +119,3 @@ MVP 導入後のフィードバックを踏まえ，以下の方式への移行�
 - 最終的には「Google 連携 + マジックリンク」のみ（パスワード廃止）も選択肢
 - ステップ 7（デプロイ）後に本番ドメイン確定 → Google OAuth 追加 → ユーザーのフィードバックを見て判断
 - `audit_logs` は短期保持（24 時間）でストレージコストを最小化
-
-## 認証方式の将来検討
-
-### 現在の方式（MVP）
-
-- メールアドレス + パスワード認証（Supabase Auth）
-
-### 将来の移行候補
-
-MVP 導入後のフィードバックを踏まえ，以下の方式への移行を検討する．
-
-| 方式 | メリット | デメリット |
-| --- | --- | --- |
-| OAuth 連携（Google 等） | パスワード忘れゼロ，セキュリティ高い | プロバイダー依存，学校アカウントの制限 |
-| マジックリンク（メールにログイン URL 送信） | パスワード不要，実装簡単 | 毎回メール確認が必要 |
-| パスキー（指紋・顔認証） | 最も安全，UX も良い | 対応端末が必要，普及途上 |
-
-### 方針
-
-- Notion・Slack 等の一般的なアプリでは，パスワードを廃止し OAuth 連携やマジックリンクのみにする傾向がある
-- セキュリティ面でも，パスワードを個別管理するより OAuth で一括管理する方が安全
-- KarutaMatcher のユーザー層（中高生〜社会人）を考慮し，Google 連携を最優先で追加する
-- 最終的には「Google 連携 + マジックリンク」のみ（パスワード廃止）も選択肢
-- ステップ 7（デプロイ）後に本番ドメイン確定 → Google OAuth 追加 → ユーザーのフィードバックを見て判断
