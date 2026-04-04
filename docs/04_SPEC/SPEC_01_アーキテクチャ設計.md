@@ -24,7 +24,7 @@ Vercel（Next.js）
 - **RLS (Row Level Security)**: Supabase の RLS で DB レベルでデータを分離
   - ユーザーは自分が所属するかるた会のデータのみ参照・操作可能
 
-## 個人アカウント連携（将来構想）
+## 個人アカウント連携（実装予定）
 
 ### 概要
 
@@ -49,7 +49,7 @@ Vercel（Next.js）
 
 ### DB 設計への影響
 
-- `players` テーブルに `user_id`（個人アカウントの ID，NULL 許容）を将来追加する想定
+- `players` テーブルに `user_id`（個人アカウントの ID，NULL 許容）を追加する想定
 - 個人アプリは `user_id` で全かるた会の `matches` を横断検索する
 - **かるた会の既存テーブル（`matches` 等）は変更しない**
 - 手動記録用に個人アカウント側に別テーブル（`personal_matches` 等）を追加する

@@ -21,7 +21,8 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### 次にやること
 
-- ステップ 6 以降（docs/03_PLAN/PLAN_03_開発ステップ.md を参照）
+- ステップ 6〜7: かるた会アプリの認証・マルチテナント・デプロイ
+- ステップ 8〜10: モノレポ移行・個人アプリ開発（docs/03_PLAN/PLAN_03_開発ステップ.md を参照）
 
 ## 実装の進め方
 
