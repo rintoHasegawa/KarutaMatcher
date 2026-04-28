@@ -25,4 +25,4 @@ Thumbs.db
 *.swo
 
 # Claude Code
-.claude/
+.claude/commit-context.md
