@@ -51,7 +51,8 @@ describe('selectRestPlayer', () => {
   test('休み履歴がない場合はいずれかの選手を返す', () => {
     const players = [mkPlayer('p1'), mkPlayer('p2')];
     const result = selectRestPlayer(players, [], new Map(), today);
-    expect(['p1', 'p2']).toContain(result.id);
+    expect(result).not.toBeNull();
+    expect(['p1', 'p2']).toContain(result!.id);
   });
 
   test('最近休んでいない選手が選ばれる', () => {
@@ -62,7 +63,8 @@ describe('selectRestPlayer', () => {
     ];
     // p3 は休み履歴なし → スコア最小 → 選ばれる
     const result = selectRestPlayer(players, restHistory, new Map(), today);
-    expect(result.id).toBe('p3');
+    expect(result).not.toBeNull();
+    expect(result!.id).toBe('p3');
   });
 
   test('「休み」希望の選手が優先される', () => {
@@ -80,12 +82,14 @@ describe('selectRestPlayer', () => {
     const prefs2: PreferenceMap = new Map([['p1', 'rest']]);
     const result2 = selectRestPlayer(players, [], prefs2, today);
     // p1: -0.5、p2: 0 → p1 が選ばれる
-    expect(result2.id).toBe('p1');
+    expect(result2).not.toBeNull();
+    expect(result2!.id).toBe('p1');
   });
 
   test('候補が1人の場合はその選手を返す', () => {
     const players = [mkPlayer('p1')];
     const result = selectRestPlayer(players, [], new Map(), today);
-    expect(result.id).toBe('p1');
+    expect(result).not.toBeNull();
+    expect(result!.id).toBe('p1');
   });
 });

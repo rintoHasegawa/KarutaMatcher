@@ -44,6 +44,7 @@ function makeState(overrides: Partial<MatchDecisionState> = {}): MatchDecisionSt
     restLocked: false,
     referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
     searchTimeLimit: 3000,
+    preferences: new Map(),
     saving: false,
     error: null,
     previousPairing: null,

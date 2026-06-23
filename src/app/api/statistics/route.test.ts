@@ -1,0 +1,65 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+
+import {
+  createAuthUser,
+  createAuthedMockClient,
+  createMockSupabaseClient,
+} from '@/test-utils/supabase-mock';
+
+const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
+
+vi.mock('@/lib/supabase/api', () => ({
+  createApiClient: vi.fn(async () => mockApiClient.current),
+}));
+
+import { GET } from './route';
+
+const USER = createAuthUser();
+
+function buildRequest(url: string): NextRequest {
+  return new NextRequest(new Request(url));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('GET /api/statistics', () => {
+  test('未認証なら 401', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    expect(res.status).toBe(401);
+  });
+
+  test('matches 取得エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: null, error: { message: 'fail' } }] },
+    });
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    expect(res.status).toBe(500);
+  });
+
+  test('players 取得エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [] }],
+        players: [{ data: null, error: { message: 'fail' } }],
+      },
+    });
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    expect(res.status).toBe(500);
+  });
+
+  test('正常時は統計データ（配列）を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [] }],
+        players: [{ data: [] }],
+      },
+    });
+    const res = await GET(buildRequest('http://localhost/api/statistics?active=active'));
+    expect(res.status).toBe(200);
+    expect(Array.isArray(await res.json())).toBe(true);
+  });
+});

@@ -1,0 +1,156 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+
+import {
+  createAuthUser,
+  createAuthedMockClient,
+  createMockSupabaseClient,
+} from '@/test-utils/supabase-mock';
+import type { MockSupabaseClient } from '@/test-utils/supabase-mock';
+
+const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
+const mockAdminClient = vi.hoisted(() => ({ current: null as unknown }));
+
+vi.mock('@/lib/supabase/api', () => ({
+  createApiClient: vi.fn(async () => mockApiClient.current),
+}));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: vi.fn(() => mockAdminClient.current),
+}));
+
+import { GET, POST } from './route';
+
+const USER = createAuthUser({ role: 'master' });
+
+function buildRequest(init?: RequestInit): NextRequest {
+  return new NextRequest(new Request('http://localhost/api/members', init));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockAdminClient.current = createMockSupabaseClient();
+});
+
+describe('GET /api/members', () => {
+  test('未認証なら 401', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+    const res = await GET();
+    expect(res.status).toBe(401);
+  });
+
+  test('editor は権限不足で 403', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'editor' });
+    const res = await GET();
+    expect(res.status).toBe(403);
+  });
+
+  test('メンバー一覧を返す（email は admin から付与）', async () => {
+    // users キュー: [0]=auth 用, [1]=一覧取得用
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        users: [{ data: [{ id: 'user-1', role: 'master', created_at: '2026-01-01' }] }],
+      },
+    });
+    const admin = createMockSupabaseClient();
+    admin.auth.admin.listUsers.mockResolvedValue({
+      data: { users: [{ id: 'user-1', email: 'a@example.com' }] },
+      error: null,
+    });
+    mockAdminClient.current = admin;
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([
+      { id: 'user-1', email: 'a@example.com', role: 'master', createdAt: '2026-01-01' },
+    ]);
+  });
+
+  test('users 取得エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { users: [{ data: null, error: { message: 'fail' } }] },
+    });
+    const res = await GET();
+    expect(res.status).toBe(500);
+  });
+});
+
+describe('POST /api/members', () => {
+  test('editor は 403', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'editor' });
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'viewer' }) }),
+    );
+    expect(res.status).toBe(403);
+  });
+
+  test('メールアドレスがなければ 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ role: 'viewer' }) }),
+    );
+    expect(res.status).toBe(400);
+  });
+
+  test('権限が不正なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'admin' }) }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('権限が不正です');
+  });
+
+  test('正常時は 201 で success を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { invitations: [{ data: null, error: null }] },
+    });
+    const admin = createMockSupabaseClient({
+      tables: { users: [{ data: null, error: null }] },
+    });
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({
+      data: { user: { id: 'new-user' } },
+      error: null,
+    });
+    mockAdminClient.current = admin;
+
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'viewer' }) }),
+    );
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ success: true });
+  });
+
+  test('招待エラー（登録済み）なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    const admin = createMockSupabaseClient();
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({
+      data: null,
+      error: { message: 'User already been registered' },
+    });
+    mockAdminClient.current = admin;
+
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'viewer' }) }),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('このメールアドレスは既に登録されています');
+  });
+
+  test('users 登録失敗なら 500 でロールバックする', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    const admin: MockSupabaseClient = createMockSupabaseClient({
+      tables: { users: [{ data: null, error: { message: 'insert fail' } }] },
+    });
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({
+      data: { user: { id: 'new-user' } },
+      error: null,
+    });
+    mockAdminClient.current = admin;
+
+    const res = await POST(
+      buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'viewer' }) }),
+    );
+    expect(res.status).toBe(500);
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith('new-user');
+  });
+});
