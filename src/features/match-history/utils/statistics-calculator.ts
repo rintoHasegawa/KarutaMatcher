@@ -7,6 +7,11 @@ type PlayerWithGradeOrder = Player & {
   grade_options?: { label: string; sort_order: number } | null;
 };
 
+/** 勝率を百分率（小数第 1 位）で計算する．対戦数 0 のときは 0 を返す */
+function toWinRate(wins: number, total: number): number {
+  return total > 0 ? Math.round((wins / total) * 1000) / 10 : 0;
+}
+
 export function calculateStatistics(
   matches: Match[],
   players: PlayerWithGradeOrder[],
@@ -47,9 +52,7 @@ export function calculateStatistics(
     const wins = playerRecordedMatches.filter((m) => m.winner_id === playerId).length;
     const losses = playerRecordedMatches.length - wins;
     const unrecorded = playerMatches.length - playerRecordedMatches.length;
-    const winRate = playerRecordedMatches.length > 0
-      ? Math.round((wins / playerRecordedMatches.length) * 1000) / 10
-      : 0;
+    const winRate = toWinRate(wins, playerRecordedMatches.length);
 
     const headToHead = calculateHeadToHead(playerId, playerRecordedMatches, playerMap);
     const gradeStats = calculateGradeStats(playerId, playerRecordedMatches);
@@ -137,9 +140,7 @@ function calculateGradeStats(
       rank,
       matches: data.matches,
       wins: data.wins,
-      winRate: data.matches > 0
-        ? Math.round((data.wins / data.matches) * 1000) / 10
-        : 0,
+      winRate: toWinRate(data.wins, data.matches),
     });
   }
 
