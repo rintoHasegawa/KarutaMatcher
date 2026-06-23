@@ -3,11 +3,12 @@ import {
   CONSECUTIVE_MATCH_LOOKBACK,
   CONSECUTIVE_MATCH_NOTE,
   BIAS_LOOKBACK,
-  DAY_DECAY_DAYS,
   COACH_BINDING_PENALTY,
   DEFAULT_WEIGHTS,
 } from '@/constants/match';
 import { mapById } from '@/utils/collection';
+
+import { dayDecayWeight } from './decay';
 
 import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
 
@@ -126,8 +127,7 @@ export function buildMatchCountMap(history: MatchRecord[], today: Date): Map<str
       const indexWeight = (indexWeight1 + indexWeight2) / 2;
 
       // 日数減衰
-      const daysAgo = Math.max(0, (todayMs - new Date(match.date).getTime()) / (1000 * 60 * 60 * 24));
-      const dayWeight = Math.max(0, (DAY_DECAY_DAYS - daysAgo) / DAY_DECAY_DAYS);
+      const dayWeight = dayDecayWeight(match.date, todayMs);
 
       const weight = indexWeight * dayWeight;
       if (weight > 0) {
