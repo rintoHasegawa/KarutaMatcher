@@ -7,6 +7,7 @@ import {
   COACH_BINDING_PENALTY,
   DEFAULT_WEIGHTS,
 } from '@/constants/match';
+import { mapById } from '@/utils/collection';
 
 import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
 
@@ -204,7 +205,7 @@ export function calculateBiasScore(
   players: MatchPlayer[],
   history: MatchRecord[],
 ): number {
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   // 各選手の直近の符号付き級差履歴を構築（新しい順）
   const recentSignedDiffs = new Map<string, number[]>();
@@ -308,7 +309,7 @@ export function calculatePreferenceScore(
 ): { bindingScore: number; spectrumScore: number } {
   if (preferences.size === 0) return { bindingScore: 0, spectrumScore: 0 };
 
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
   let bindingScore = 0;
   let spectrumScore = 0;
 
@@ -371,7 +372,7 @@ export function buildMatchPairs(
   history: MatchRecord[],
 ): MatchPair[] {
   const recentOpponents = buildRecentOpponentMap(history);
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   return pairs.map((pair) => {
     const player1 = playerMap.get(pair.player1Id)!;

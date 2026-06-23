@@ -1,3 +1,5 @@
+import { mapById } from '@/utils/collection';
+
 import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './types';
 
 /**
@@ -16,7 +18,7 @@ export function calculateStatistics(
   matches: Match[],
   players: PlayerWithGradeOrder[],
 ): PlayerStatistics[] {
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   // 結果が記録済みの対戦のみを統計対象とする
   const recordedMatches = matches.filter((m) => m.winner_id !== null);
