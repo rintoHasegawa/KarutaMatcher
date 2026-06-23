@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import type {
   EditPlayer,
@@ -53,7 +54,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     try {
       const [matchesRes, playersRes] = await Promise.all([
         fetch(`/api/matches?date_from=${date}&date_to=${date}`),
-        fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
+        fetch(playersApiPath()),
       ]);
       if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
       if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');

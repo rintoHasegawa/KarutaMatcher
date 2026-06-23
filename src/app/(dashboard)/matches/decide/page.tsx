@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
+import { playersApiPath } from '@/constants/api';
 import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
 import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
@@ -52,7 +53,7 @@ export default function MatchDecidePage() {
     setLoading(true);
     try {
       const [playersRes, historyRes, restRes] = await Promise.all([
-        fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
+        fetch(playersApiPath()),
         fetch('/api/matches'),
         fetch('/api/match-rests'),
       ]);

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { playersApiPath } from '@/constants/api';
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import type { MatchPlayer } from '@/features/match-decision/utils/types';
@@ -44,7 +45,7 @@ export default function MatchesPage() {
   const fetchPlayers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
+      const res = await fetch(playersApiPath());
       if (res.ok) {
         const data: PlayerWithGrade[] = await res.json();
         setPlayers(

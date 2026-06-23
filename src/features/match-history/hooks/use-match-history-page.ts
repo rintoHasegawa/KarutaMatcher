@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import { playersApiPath } from '@/constants/api';
+
 import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
 /** 休み情報: date+matchNo → 選手名 */
@@ -35,7 +37,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       setError(null);
 
       try {
-        const playersRes = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
+        const playersRes = await fetch(playersApiPath());
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;
