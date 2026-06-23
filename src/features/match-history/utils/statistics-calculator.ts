@@ -1,3 +1,4 @@
+import { RANK_VALUES } from '@/constants/match';
 import { mapById } from '@/utils/collection';
 
 import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './types';
@@ -147,7 +148,6 @@ function calculateGradeStats(
   }
 
   // 級の昇順でソート
-  const rankOrder: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 };
-  result.sort((a, b) => (rankOrder[a.rank] ?? 99) - (rankOrder[b.rank] ?? 99));
+  result.sort((a, b) => (RANK_VALUES[a.rank] ?? 99) - (RANK_VALUES[b.rank] ?? 99));
   return result;
 }
