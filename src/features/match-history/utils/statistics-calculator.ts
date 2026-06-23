@@ -52,7 +52,7 @@ export function calculateStatistics(
       : 0;
 
     const headToHead = calculateHeadToHead(playerId, playerRecordedMatches, playerMap);
-    const gradeStats = calculateGradeStats(playerId, playerRecordedMatches, playerMap);
+    const gradeStats = calculateGradeStats(playerId, playerRecordedMatches);
 
     stats.push({
       playerId,
@@ -116,7 +116,6 @@ function calculateHeadToHead(
 function calculateGradeStats(
   playerId: string,
   recordedMatches: Match[],
-  _playerMap: Map<string, Player>,
 ): GradeStat[] {
   const gradeMap = new Map<string, { matches: number; wins: number }>();
 
