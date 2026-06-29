@@ -10,6 +10,11 @@ import type { PlayerSelection, MatchDecisionState } from './use-match-decision';
 
 // ── ヘルパー ──
 
+/** allPlayers から id で選手を検索する（見つからなければ undefined） */
+function findPlayerById(players: MatchPlayer[], id: string): MatchPlayer | undefined {
+  return players.find((p) => p.id === id);
+}
+
 /** 0〜count-1 の Set を作る（固定ペアのインデックス再構築用） */
 export function rebuildLockedIndices(count: number): Set<number> {
   const set = new Set<number>();
@@ -77,8 +82,8 @@ export function handleSelectSidebarPlayer(
 
   // 前回もサイドバー → 未対戦同士でペア作成
   if (prev.selection.source === 'sidebar') {
-    const player1 = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
-    const player2 = prev.allPlayers.find((p) => p.id === playerId);
+    const player1 = findPlayerById(prev.allPlayers, prev.selection!.playerId);
+    const player2 = findPlayerById(prev.allPlayers, playerId);
     if (!player1 || !player2) return { selection: null };
 
     return {
@@ -89,7 +94,7 @@ export function handleSelectSidebarPlayer(
 
   // 前回が休み → サイドバー選手を休みに設定、旧休みは未対戦へ
   if (prev.selection.source === 'rest') {
-    const newRestPlayer = prev.allPlayers.find((p) => p.id === playerId);
+    const newRestPlayer = findPlayerById(prev.allPlayers, playerId);
     if (!newRestPlayer) return { selection: null };
     const inPair = prev.decidedPairs.some(
       (p) => p.player1.id === playerId || p.player2.id === playerId,
@@ -100,7 +105,7 @@ export function handleSelectSidebarPlayer(
 
   // 前回がペア → ペアの選手をこのサイドバー選手で差し替え
   const sel = prev.selection;
-  const newPlayer = prev.allPlayers.find((p) => p.id === playerId);
+  const newPlayer = findPlayerById(prev.allPlayers, playerId);
   if (!newPlayer) return { selection: null };
 
   return {
@@ -134,7 +139,7 @@ export function handleSelectPairPlayer(
 
   // 前回がサイドバー → サイドバーの選手でペアの選手を差し替え
   if (prev.selection.source === 'sidebar') {
-    const newPlayer = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
+    const newPlayer = findPlayerById(prev.allPlayers, prev.selection!.playerId);
     if (!newPlayer) return { selection: null };
 
     return {
@@ -266,7 +271,7 @@ export function handleSelectRestPlayer(
 
   // 前回がサイドバー → サイドバー選手を休みに（休み未設定でもOK）
   if (prev.selection?.source === 'sidebar') {
-    const newRestPlayer = prev.allPlayers.find((p) => p.id === prev.selection!.playerId);
+    const newRestPlayer = findPlayerById(prev.allPlayers, prev.selection!.playerId);
     if (!newRestPlayer) return { selection: null };
     const inPair = prev.decidedPairs.some(
       (p) => p.player1.id === newRestPlayer.id || p.player2.id === newRestPlayer.id,
@@ -328,7 +333,7 @@ export function handleReplaceRestFromSidebar(
   sidebarPlayerId: string,
 ): Partial<MatchDecisionState> | null {
   if (prev.restLocked) return null;
-  const player = prev.allPlayers.find((p) => p.id === sidebarPlayerId);
+  const player = findPlayerById(prev.allPlayers, sidebarPlayerId);
   if (!player) return null;
   // ペアに含まれている選手は対象外
   const inPair = prev.decidedPairs.some(
@@ -351,7 +356,7 @@ export function handleSwapPlayers(
 
   const newPairs = [...prev.decidedPairs];
   const targetPair = { ...newPairs[pairIndex] };
-  const newPlayer = prev.allPlayers.find((p) => p.id === newPlayerId);
+  const newPlayer = findPlayerById(prev.allPlayers, newPlayerId);
   if (!newPlayer) return null;
 
   // 同一ペア内の入れ替え
@@ -424,7 +429,7 @@ export function handleReplaceWithUnmatched(
   if (pairIndex < 0 || pairIndex >= prev.decidedPairs.length) return null;
   if (prev.lockedIndices.has(pairIndex)) return null;
 
-  const newPlayer = prev.allPlayers.find((p) => p.id === unmatchedPlayerId);
+  const newPlayer = findPlayerById(prev.allPlayers, unmatchedPlayerId);
   if (!newPlayer) return null;
 
   const isInPair = prev.decidedPairs.some(
