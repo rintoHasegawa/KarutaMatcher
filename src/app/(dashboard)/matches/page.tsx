@@ -29,7 +29,6 @@ type PlayerWithGrade = {
 export default function MatchesPage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/history');
-  if (isRedirecting) return null;
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
@@ -67,8 +66,9 @@ export default function MatchesPage() {
   }, []);
 
   useEffect(() => {
+    if (isRedirecting) return;
     fetchPlayers();
-  }, [fetchPlayers]);
+  }, [isRedirecting, fetchPlayers]);
 
 
   const togglePlayer = useCallback((playerId: string) => {
@@ -98,6 +98,8 @@ export default function MatchesPage() {
     );
     router.push('/matches/decide');
   };
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (

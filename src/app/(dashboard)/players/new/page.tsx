@@ -10,7 +10,6 @@ import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 export default function NewPlayerPage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/players');
-  if (isRedirecting) return null;
   const { gradeOptions } = useGradeOptions();
   const { formData, errors, submitting, setSubmitting, updateField, validate } = usePlayerForm();
 
@@ -38,6 +37,8 @@ export default function NewPlayerPage() {
       router.push('/players');
     }
   }
+
+  if (isRedirecting) return null;
 
   return (
     <div className="mx-auto max-w-lg px-4 py-8">

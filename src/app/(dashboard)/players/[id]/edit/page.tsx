@@ -12,7 +12,6 @@ import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 export default function EditPlayerPage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/players');
-  if (isRedirecting) return null;
   const { id } = useParams<{ id: string }>();
   const { gradeOptions } = useGradeOptions();
   const { formData, errors, submitting, setSubmitting, updateField, validate, setFormData } =
@@ -21,6 +20,7 @@ export default function EditPlayerPage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
+    if (isRedirecting) return;
     async function fetchPlayer() {
       const res = await fetch(`/api/players/${id}`);
       if (!res.ok) {
@@ -42,7 +42,7 @@ export default function EditPlayerPage() {
       setLoading(false);
     }
     fetchPlayer();
-  }, [id, setFormData]);
+  }, [isRedirecting, id, setFormData]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -69,6 +69,8 @@ export default function EditPlayerPage() {
       router.push('/players');
     }
   }
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (

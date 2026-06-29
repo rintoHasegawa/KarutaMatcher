@@ -27,7 +27,6 @@ type PlayerWithGrade = {
 export default function MatchDecidePage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/matches');
-  if (isRedirecting) return null;
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);
@@ -89,10 +88,11 @@ export default function MatchDecidePage() {
   }, []);
 
   useEffect(() => {
+    if (isRedirecting) return;
     if (participantIds.length >= 2) {
       fetchData();
     }
-  }, [participantIds, fetchData]);
+  }, [isRedirecting, participantIds, fetchData]);
 
   const selectedPlayers = players.filter((p) =>
     participantIds.includes(p.id),
@@ -101,6 +101,8 @@ export default function MatchDecidePage() {
   const handleSaved = () => {
     setSaved(true);
   };
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (
