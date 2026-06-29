@@ -1,16 +1,16 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { KanaInput } from '@/components/ui/KanaInput';
-import { Select } from '@/components/ui/Select';
 import { RANK_VALUES } from '@/constants/match';
 import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
+import { playerMatchesKeyword } from '@/utils/player-search';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -22,6 +22,20 @@ type ParticipantSelectorProps = {
   onSelectAll: (ids: string[]) => void;
   onDeselectAll: () => void;
 };
+
+/** 選手リストを指定フィールドで並べ替える（元配列は変更しない） */
+function sortPlayers(list: MatchPlayer[], sortField: SortField): MatchPlayer[] {
+  return [...list].sort((a, b) => {
+    switch (sortField) {
+      case 'rank':
+        return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
+      case 'grade':
+        return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
+      default:
+        return a.name_kana.localeCompare(b.name_kana);
+    }
+  });
+}
 
 /** 参加者選択エリア（左右パネル形式） */
 export function ParticipantSelector({
@@ -36,22 +50,13 @@ export function ParticipantSelector({
   const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
 
-  useEffect(() => {
-    if (sortOrder?.[0]) setSortField(sortOrder[0]);
-  }, [sortOrder]);
-
-  const sortPlayers = (list: MatchPlayer[]) => {
-    return [...list].sort((a, b) => {
-      switch (sortField) {
-        case 'rank':
-          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
-        case 'grade':
-          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
-        default:
-          return a.name_kana.localeCompare(b.name_kana);
-      }
-    });
-  };
+  // sortOrder プロップの先頭が変わったら sortField を追従させる（レンダー中の調整）
+  const desiredSortField = sortOrder?.[0];
+  const [prevSortField, setPrevSortField] = useState(desiredSortField);
+  if (desiredSortField !== prevSortField) {
+    setPrevSortField(desiredSortField);
+    if (desiredSortField) setSortField(desiredSortField);
+  }
 
   const { unselectedPlayers, selectedPlayers } = useMemo(() => {
     const unselected: MatchPlayer[] = [];
@@ -77,17 +82,13 @@ export function ParticipantSelector({
 
     if (search) {
       const term = search.toLowerCase();
-      filteredUnselected = filteredUnselected.filter((p) =>
-        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
-      );
-      filteredSelected = filteredSelected.filter((p) =>
-        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
-      );
+      filteredUnselected = filteredUnselected.filter((p) => playerMatchesKeyword(p, term));
+      filteredSelected = filteredSelected.filter((p) => playerMatchesKeyword(p, term));
     }
 
     return {
-      unselectedPlayers: sortPlayers(filteredUnselected),
-      selectedPlayers: sortPlayers(filteredSelected),
+      unselectedPlayers: sortPlayers(filteredUnselected, sortField),
+      selectedPlayers: sortPlayers(filteredSelected, sortField),
     };
   }, [players, selectedIds, search, sortField, activeFilter]);
 

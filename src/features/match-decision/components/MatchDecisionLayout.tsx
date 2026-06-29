@@ -25,7 +25,6 @@ export function MatchDecisionLayout({
   const { sortOrder } = useSortSettings();
 
   const {
-    selectedPlayers,
     unmatchedPlayers,
     decidedPairs,
     lockedIndices,
@@ -84,7 +83,6 @@ export function MatchDecisionLayout({
           sortOrder={sortOrder}
           preferences={preferences}
           onSelectPlayer={selectSidebarPlayer}
-          onClearSelection={clearSelection}
           onSetPreference={setPreference}
           onReplaceFromPair={replaceWithUnmatched}
         />

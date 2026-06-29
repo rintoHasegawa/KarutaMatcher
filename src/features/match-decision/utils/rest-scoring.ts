@@ -1,4 +1,4 @@
-import { DAY_DECAY_DAYS } from '@/constants/match';
+import { dayDecayWeight } from './decay';
 import type { MatchPlayer, PreferenceMap } from './types';
 
 /** 休み履歴レコード */
@@ -35,8 +35,7 @@ export function calculateRestScores(
     const current = scores.get(rest.player_id);
     if (current === undefined) continue;
 
-    const daysAgo = Math.max(0, (todayMs - new Date(rest.date).getTime()) / (1000 * 60 * 60 * 24));
-    const weight = Math.max(0, (DAY_DECAY_DAYS - daysAgo) / DAY_DECAY_DAYS);
+    const weight = dayDecayWeight(rest.date, todayMs);
 
     scores.set(rest.player_id, current + weight);
   }

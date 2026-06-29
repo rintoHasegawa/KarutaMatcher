@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
+import { playerMatchesKeyword } from '@/utils/player-search';
+import { mapById } from '@/utils/collection';
 import type {
   EditPlayer,
   MatchRaw,
@@ -53,7 +56,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     try {
       const [matchesRes, playersRes] = await Promise.all([
         fetch(`/api/matches?date_from=${date}&date_to=${date}`),
-        fetch('/api/players?sort_field=name&sort_order=asc&active=all'),
+        fetch(playersApiPath()),
       ]);
       if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
       if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
@@ -61,7 +64,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       const matchesRaw: MatchRaw[] = await matchesRes.json();
       const playersData: EditPlayer[] = await playersRes.json();
       setPlayers(playersData);
-      const playerMap = new Map(playersData.map((p) => [p.id, p]));
+      const playerMap = mapById(playersData);
 
       const filtered: MatchEditData[] = matchesRaw
         .filter((m) => m.match_no === Number(matchNo))
@@ -286,11 +289,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const addPairSearchResults = useMemo(() => {
     if (!addPairSearch) return availablePlayers;
     const q = addPairSearch.toLowerCase();
-    return availablePlayers.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.name_kana.toLowerCase().includes(q),
-    );
+    return availablePlayers.filter((p) => playerMatchesKeyword(p, q));
   }, [availablePlayers, addPairSearch]);
 
   const selectAddPairPlayer = (playerId: string) => {
@@ -374,7 +373,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       if (p.deleted_at) return false;
       if (usedPlayerIds.has(p.id)) return false;
       if (!query) return true;
-      return p.name.toLowerCase().includes(query) || p.name_kana.toLowerCase().includes(query);
+      return playerMatchesKeyword(p, query);
     });
   }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
 
@@ -483,7 +482,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   const isDeletedPlayer = useCallback((playerId: string) => {
     const p = players.find((pl) => pl.id === playerId);
-    return p?.deleted_at !== null && p?.deleted_at !== undefined;
+    return p?.deleted_at != null;
   }, [players]);
 
   return {
@@ -515,7 +514,6 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     addPairSearch,
     setAddPairSearch,
     addPairSearchResults,
-    availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
     deletePair,

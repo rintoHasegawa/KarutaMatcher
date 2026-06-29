@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import { playersApiPath } from '@/constants/api';
+import { playerMatchesKeyword } from '@/utils/player-search';
+
 import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
 /** 休み情報: date+matchNo → 選手名 */
@@ -35,7 +38,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       setError(null);
 
       try {
-        const playersRes = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
+        const playersRes = await fetch(playersApiPath());
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;
@@ -83,10 +86,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           const keyword = filter.playerName.toLowerCase();
           filtered = filtered.filter(
             (m: MatchWithPlayers) =>
-              (m.player1?.name ?? '').toLowerCase().includes(keyword) ||
-              (m.player1?.name_kana ?? '').toLowerCase().includes(keyword) ||
-              (m.player2?.name ?? '').toLowerCase().includes(keyword) ||
-              (m.player2?.name_kana ?? '').toLowerCase().includes(keyword),
+              (m.player1 != null && playerMatchesKeyword(m.player1, keyword)) ||
+              (m.player2 != null && playerMatchesKeyword(m.player2, keyword)),
           );
         }
 

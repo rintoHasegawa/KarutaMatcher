@@ -17,7 +17,6 @@ const defaultProps = {
   selection: null,
   preferences: new Map(),
   onSelectPlayer: vi.fn(),
-  onClearSelection: vi.fn(),
   onSetPreference: vi.fn(),
 };
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -27,6 +27,15 @@ function formatDate(date: Date): string {
   return date.toISOString().split('T')[0];
 }
 
+/** プリセット期間（過去 days 日）の日付範囲を返す */
+function presetDateRange(days: number): { dateFrom: string; dateTo: string } {
+  const now = Date.now();
+  return {
+    dateFrom: formatDate(new Date(now - days * 24 * 60 * 60 * 1000)),
+    dateTo: formatDate(new Date(now)),
+  };
+}
+
 /** 統計をソートする */
 function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): PlayerStatistics[] {
   return [...statistics].sort((a, b) => {
@@ -46,9 +55,13 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
 
-  useEffect(() => {
-    if (sortOrder?.[0]) setSortField(sortOrder[0]);
-  }, [sortOrder]);
+  // sortOrder プロップの先頭が変わったら sortField を追従させる（レンダー中の調整）
+  const desiredSortField = sortOrder?.[0];
+  const [prevSortField, setPrevSortField] = useState(desiredSortField);
+  if (desiredSortField !== prevSortField) {
+    setPrevSortField(desiredSortField);
+    if (desiredSortField) setSortField(desiredSortField);
+  }
 
   const sortedStatistics = useMemo(
     () => sortStatistics(statistics, sortField),
@@ -56,9 +69,7 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
   );
 
   const handlePreset = (days: number) => {
-    const dateTo = formatDate(new Date());
-    const dateFrom = formatDate(new Date(Date.now() - days * 24 * 60 * 60 * 1000));
-    onFilterChange({ dateFrom, dateTo });
+    onFilterChange(presetDateRange(days));
   };
 
   const handleResetFilter = () => {

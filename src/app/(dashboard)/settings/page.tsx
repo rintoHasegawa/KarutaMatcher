@@ -4,7 +4,6 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
-import type { SortField } from '@/constants/sort';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSession } from '@/contexts/auth-context';
 import { GradeOptionList } from '@/features/grade-management/components/GradeOptionList';

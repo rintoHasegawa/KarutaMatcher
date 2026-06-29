@@ -8,7 +8,6 @@ import {
   DEFAULT_WEIGHTS,
   DEFAULT_SEARCH_TIME_LIMIT_MS,
   REFERENCE_PERIOD_TYPES,
-  RANK_VALUES,
 } from '@/constants/match';
 
 import type {
@@ -19,7 +18,10 @@ import type {
   ReferencePeriod,
   SearchSettings,
 } from '../utils/types';
+import { mapById } from '@/utils/collection';
+
 import { searchBestMatches } from '../utils/search';
+import { calculateRankDiff } from '../utils/scoring';
 import { filterHistoryByPeriod } from '../utils/history-filter';
 import { selectRestPlayer as selectRestPlayerByScore } from '../utils/rest-scoring';
 import type { RestRecord } from '../utils/rest-scoring';
@@ -78,7 +80,18 @@ type SerializedState = {
   preferences?: Record<string, MatchPreference>;
 };
 
-function saveToSession(state: MatchDecisionState): void {
+type PersistedDecisionState = Pick<
+  MatchDecisionState,
+  | 'decidedPairs'
+  | 'lockedIndices'
+  | 'restPlayer'
+  | 'restLocked'
+  | 'referencePeriod'
+  | 'searchTimeLimit'
+  | 'preferences'
+>;
+
+function saveToSession(state: PersistedDecisionState): void {
   const data: SerializedState = {
     pairs: state.decidedPairs.map((p) => ({
       player1Id: p.player1.id,
@@ -138,7 +151,7 @@ export function useMatchDecision(
     const saved = loadFromSession();
     if (!saved) return base;
 
-    const playerMap = new Map(allPlayers.map((p) => [p.id, p]));
+    const playerMap = mapById(allPlayers);
 
     // ペアを復元（両選手が参加者に含まれる場合のみ）
     const restoredPairs: MatchPair[] = [];
@@ -154,7 +167,7 @@ export function useMatchDecision(
         restoredPairs.push({
           player1: p1,
           player2: p2,
-          rankDiff: Math.abs((RANK_VALUES[p1.rank] ?? 0) - (RANK_VALUES[p2.rank] ?? 0)),
+          rankDiff: calculateRankDiff(p1.rank, p2.rank),
           note: sp.note,
         });
         if (savedLockedSet.has(i)) restoredLocked.add(newIndex);
@@ -186,8 +199,24 @@ export function useMatchDecision(
 
   // 状態変更時に sessionStorage に保存
   useEffect(() => {
-    saveToSession(state);
-  }, [state.decidedPairs, state.lockedIndices, state.restPlayer, state.restLocked, state.referencePeriod, state.searchTimeLimit, state.preferences]);
+    saveToSession({
+      decidedPairs: state.decidedPairs,
+      lockedIndices: state.lockedIndices,
+      restPlayer: state.restPlayer,
+      restLocked: state.restLocked,
+      referencePeriod: state.referencePeriod,
+      searchTimeLimit: state.searchTimeLimit,
+      preferences: state.preferences,
+    });
+  }, [
+    state.decidedPairs,
+    state.lockedIndices,
+    state.restPlayer,
+    state.restLocked,
+    state.referencePeriod,
+    state.searchTimeLimit,
+    state.preferences,
+  ]);
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
 

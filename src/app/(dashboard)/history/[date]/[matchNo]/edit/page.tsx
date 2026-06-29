@@ -19,7 +19,6 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const { date, matchNo } = use(params);
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/history');
-  if (isRedirecting) return null;
 
   const {
     matches,
@@ -45,7 +44,6 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     addPairSearch,
     setAddPairSearch,
     addPairSearchResults,
-    availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
     deletePair,
@@ -107,6 +105,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   };
 
   const handleSave = editMode === 'result' ? saveResults : savePairing;
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (
@@ -270,7 +270,6 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
             addPairSelection={addPairSelection}
             addPairSearch={addPairSearch}
             addPairSearchResults={addPairSearchResults}
-            availablePlayers={availablePlayers}
             playerName={playerName}
             isDeletedPlayer={isDeletedPlayer}
             onSelectPlayer={selectPairingPlayer}

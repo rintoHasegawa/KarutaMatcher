@@ -81,6 +81,14 @@ const playerB = createPlayer({ rank: 'F' });
 - 外部サービス（Supabase）への通信はモックする
 - ユーティリティ関数やアルゴリズムはモックしない（実際の値でテストする）
 
+### API Routes の統合テスト
+
+- route ハンドラ（`src/app/api/**/route.ts`）を直接 import し，`Request` を組み立てて呼び出し，レスポンスの status と body を検証する．
+- Supabase クライアントは `src/test-utils/supabase-mock.ts` の共通モックを使う．
+  - `createMockSupabaseClient`（基本）/ `createAuthedMockClient`（認証・権限付き）でクライアントを生成し，`vi.mock('@/lib/supabase/...')` で差し替える．
+  - テーブル別に `data` / `error` を仕込み，`insert` / `update` / `eq` 等に渡る引数も検証できる（呼び出し記録）．
+- **モックに仕込んだ値がそのまま返るだけのテスト（トートロジー）を避ける**．route 内のバリデーション・権限判定・整形・エラーハンドリングなどの分岐を実際に検証する．
+
 ## 実行タイミング (When to Run)
 
 | タイミング | 実行内容 |

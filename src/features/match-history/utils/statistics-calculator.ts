@@ -1,3 +1,6 @@
+import { RANK_VALUES } from '@/constants/match';
+import { mapById } from '@/utils/collection';
+
 import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './types';
 
 /**
@@ -7,11 +10,16 @@ type PlayerWithGradeOrder = Player & {
   grade_options?: { label: string; sort_order: number } | null;
 };
 
+/** 勝率を百分率（小数第 1 位）で計算する．対戦数 0 のときは 0 を返す */
+function toWinRate(wins: number, total: number): number {
+  return total > 0 ? Math.round((wins / total) * 1000) / 10 : 0;
+}
+
 export function calculateStatistics(
   matches: Match[],
   players: PlayerWithGradeOrder[],
 ): PlayerStatistics[] {
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   // 結果が記録済みの対戦のみを統計対象とする
   const recordedMatches = matches.filter((m) => m.winner_id !== null);
@@ -47,12 +55,10 @@ export function calculateStatistics(
     const wins = playerRecordedMatches.filter((m) => m.winner_id === playerId).length;
     const losses = playerRecordedMatches.length - wins;
     const unrecorded = playerMatches.length - playerRecordedMatches.length;
-    const winRate = playerRecordedMatches.length > 0
-      ? Math.round((wins / playerRecordedMatches.length) * 1000) / 10
-      : 0;
+    const winRate = toWinRate(wins, playerRecordedMatches.length);
 
     const headToHead = calculateHeadToHead(playerId, playerRecordedMatches, playerMap);
-    const gradeStats = calculateGradeStats(playerId, playerRecordedMatches, playerMap);
+    const gradeStats = calculateGradeStats(playerId, playerRecordedMatches);
 
     stats.push({
       playerId,
@@ -116,7 +122,6 @@ function calculateHeadToHead(
 function calculateGradeStats(
   playerId: string,
   recordedMatches: Match[],
-  _playerMap: Map<string, Player>,
 ): GradeStat[] {
   const gradeMap = new Map<string, { matches: number; wins: number }>();
 
@@ -138,14 +143,11 @@ function calculateGradeStats(
       rank,
       matches: data.matches,
       wins: data.wins,
-      winRate: data.matches > 0
-        ? Math.round((data.wins / data.matches) * 1000) / 10
-        : 0,
+      winRate: toWinRate(data.wins, data.matches),
     });
   }
 
   // 級の昇順でソート
-  const rankOrder: Record<string, number> = { A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 };
-  result.sort((a, b) => (rankOrder[a.rank] ?? 99) - (rankOrder[b.rank] ?? 99));
+  result.sort((a, b) => (RANK_VALUES[a.rank] ?? 99) - (RANK_VALUES[b.rank] ?? 99));
   return result;
 }

@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+
 import { useRouter } from 'next/navigation';
 
 import { useSession } from '@/contexts/auth-context';
@@ -8,11 +10,13 @@ import { useSession } from '@/contexts/auth-context';
 export function useViewerRedirect(redirectTo: string): boolean {
   const router = useRouter();
   const session = useSession();
+  const isRedirecting = session.role === 'viewer';
 
-  if (session.role === 'viewer') {
-    router.replace(redirectTo);
-    return true;
-  }
+  useEffect(() => {
+    if (isRedirecting) {
+      router.replace(redirectTo);
+    }
+  }, [isRedirecting, redirectTo, router]);
 
-  return false;
+  return isRedirecting;
 }

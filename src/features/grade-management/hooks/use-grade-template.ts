@@ -1,55 +1,52 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
+
+import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
+import { useAsyncResource } from '@/hooks/use-async-resource';
 
 type GradeTemplate = {
   id: string;
   name: string;
 };
 
+async function fetchTemplate(): Promise<GradeTemplate | null> {
+  const res = await fetch('/api/grade-templates');
+  if (!res.ok) throw new Error('failed to fetch grade template');
+  return res.json();
+}
+
 /** 現在のテンプレート情報の取得・プリセット適用・削除を管理するフック */
 export function useGradeTemplate() {
-  const [template, setTemplate] = useState<GradeTemplate | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data: template,
+    setData: setTemplate,
+    loading,
+    error,
+    setError,
+    refetch,
+  } = useAsyncResource<GradeTemplate | null>(fetchTemplate, null, GRADE_TEMPLATE_MESSAGES.fetchFailed);
 
-  const fetchTemplate = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const applyPreset = useCallback(
+    async (presetKey: string) => {
+      setError(null);
+      const res = await fetch('/api/grade-templates/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ presetKey }),
+      });
 
-    const res = await fetch('/api/grade-templates');
-    if (!res.ok) {
-      setError('テンプレート情報の取得に失敗しました');
-      setLoading(false);
-      return;
-    }
+      if (!res.ok) {
+        const body = await res.json();
+        setError(body.error ?? GRADE_TEMPLATE_MESSAGES.applyFailed);
+        return false;
+      }
 
-    const data = await res.json();
-    setTemplate(data);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    fetchTemplate();
-  }, [fetchTemplate]);
-
-  const applyPreset = useCallback(async (presetKey: string) => {
-    setError(null);
-    const res = await fetch('/api/grade-templates/apply', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ presetKey }),
-    });
-
-    if (!res.ok) {
-      const body = await res.json();
-      setError(body.error ?? 'テンプレートの適用に失敗しました');
-      return false;
-    }
-
-    await fetchTemplate();
-    return true;
-  }, [fetchTemplate]);
+      await refetch();
+      return true;
+    },
+    [refetch, setError],
+  );
 
   const removeTemplate = useCallback(async () => {
     setError(null);
@@ -57,13 +54,13 @@ export function useGradeTemplate() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? 'テンプレートの削除に失敗しました');
+      setError(body.error ?? GRADE_TEMPLATE_MESSAGES.deleteFailed);
       return false;
     }
 
     setTemplate(null);
     return true;
-  }, []);
+  }, [setTemplate, setError]);
 
-  return { template, loading, error, applyPreset, removeTemplate, refetch: fetchTemplate };
+  return { template, loading, error, applyPreset, removeTemplate, refetch };
 }

@@ -18,7 +18,6 @@ type UnmatchedSidebarProps = {
   sortOrder?: SortField[];
   preferences: PreferenceMap;
   onSelectPlayer: (playerId: string) => void;
-  onClearSelection: () => void;
   onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
   onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
 };
@@ -30,7 +29,6 @@ export function UnmatchedSidebar({
   sortOrder,
   preferences,
   onSelectPlayer,
-  onClearSelection,
   onSetPreference,
   onReplaceFromPair,
 }: UnmatchedSidebarProps) {

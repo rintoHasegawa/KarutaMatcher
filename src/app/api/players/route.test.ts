@@ -1,0 +1,284 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { NextRequest } from 'next/server';
+
+import {
+  createAuthUser,
+  createAuthedMockClient,
+  createMockSupabaseClient,
+} from '@/test-utils/supabase-mock';
+
+const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
+
+vi.mock('@/lib/supabase/api', () => ({
+  createApiClient: vi.fn(async () => mockApiClient.current),
+}));
+
+import { GET, POST } from './route';
+
+const USER = createAuthUser();
+
+function buildRequest(url: string, init?: RequestInit): NextRequest {
+  return new NextRequest(new Request(url, init));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('GET /api/players', () => {
+  test('未認証なら 401 を返す', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+
+    const res = await GET(buildRequest('http://localhost/api/players'));
+
+    expect(res.status).toBe(401);
+  });
+
+  test('認証済みなら選手一覧を返す', async () => {
+    const players = [{ id: 'p1', name: '山田', grade_options: null }];
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: players }] },
+    });
+
+    const res = await GET(buildRequest('http://localhost/api/players'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toEqual(players);
+  });
+
+  test('Supabase エラー時は 500 を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: null, error: { message: 'db error' } }] },
+    });
+
+    const res = await GET(buildRequest('http://localhost/api/players'));
+    const body = await res.json();
+
+    expect(res.status).toBe(500);
+    expect(body.error).toBe('db error');
+  });
+
+  test('sort_field=grade のとき grade_options.sort_order 昇順に並べ替える', async () => {
+    const players = [
+      { id: 'p1', name: 'C', grade_options: { sort_order: 3 } },
+      { id: 'p2', name: 'A', grade_options: { sort_order: 1 } },
+      { id: 'p3', name: 'B', grade_options: { sort_order: 2 } },
+    ];
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: players }] },
+    });
+
+    const res = await GET(buildRequest('http://localhost/api/players?sort_field=grade'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.map((p: { id: string }) => p.id)).toEqual(['p2', 'p3', 'p1']);
+  });
+
+  test('grade ソートで grade_options が null の選手は末尾に回る', async () => {
+    const players = [
+      { id: 'p1', name: 'none', grade_options: null },
+      { id: 'p2', name: 'first', grade_options: { sort_order: 1 } },
+    ];
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: players }] },
+    });
+
+    const res = await GET(buildRequest('http://localhost/api/players?sort_field=grade'));
+    const body = await res.json();
+
+    expect(body.map((p: { id: string }) => p.id)).toEqual(['p2', 'p1']);
+  });
+
+  test('search 指定時は or(ilike) フィルタ、active=inactive 時は is_active=false が適用される', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [] }] },
+    });
+    mockApiClient.current = client;
+
+    await GET(
+      buildRequest('http://localhost/api/players?search=山田&active=inactive&sort_field=rank&sort_order=desc'),
+    );
+
+    // or 句に検索語が渡る
+    const orArgs = client.calls.players.or?.[0]?.[0] as string;
+    expect(orArgs).toContain('山田');
+    // active=inactive で is_active=false を eq する
+    const eqCalls = client.calls.players.eq.map((args) => args);
+    expect(eqCalls).toContainEqual(['is_active', false]);
+    // org_id でスコープされる
+    expect(eqCalls).toContainEqual(['org_id', 'org-1']);
+  });
+});
+
+describe('POST /api/players', () => {
+  test('viewer は権限不足で 403', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: 'ヤマダ', rank: 'A' }),
+      }),
+    );
+
+    expect(res.status).toBe(403);
+  });
+
+  test('名前が空なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '', nameKana: 'ヤマダ', rank: 'A' }),
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error).toBe('名前は必須です');
+  });
+
+  test('級が不正なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: 'ヤマダ', rank: 'Z' }),
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error).toBe('級が不正です');
+  });
+
+  test('ナマエ（カナ）が空なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: '   ', rank: 'A' }),
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(body.error).toBe('ナマエ（カナ）は必須です');
+  });
+
+  test('名前が最大文字数超過なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'あ'.repeat(9), nameKana: 'ヤマダ', rank: 'A' }),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('名前は');
+  });
+
+  test('カナが最大文字数超過なら 400', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: 'ア'.repeat(21), rank: 'A' }),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain('ナマエ（カナ）は');
+  });
+
+  test('正常時は 201 で作成された選手を返す', async () => {
+    const created = { id: 'p1', name: '山田' };
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: created }] },
+    });
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: 'ヤマダ', rank: 'A' }),
+      }),
+    );
+    const body = await res.json();
+
+    expect(res.status).toBe(201);
+    expect(body).toEqual(created);
+  });
+
+  test('insert ペイロードは name/nameKana を trim し org_id・updated_by を付与する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+
+    await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '  山田  ', nameKana: '  ヤマダ  ', rank: 'B' }),
+      }),
+    );
+
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload).toMatchObject({
+      org_id: 'org-1',
+      name: '山田',
+      name_kana: 'ヤマダ',
+      rank: 'B',
+      is_guest: false,
+      guest_org_name: null,
+      updated_by: 'user-1',
+    });
+  });
+
+  test('ゲスト選手は guest_org_name を保存し、非ゲストは null になる', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+
+    await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: '客人',
+          nameKana: 'キャクジン',
+          rank: 'C',
+          isGuest: true,
+          guestOrgName: '  他会  ',
+        }),
+      }),
+    );
+
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_guest).toBe(true);
+    expect(payload.guest_org_name).toBe('他会');
+  });
+
+  test('insert エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: null, error: { message: 'insert fail' } }] },
+    });
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田', nameKana: 'ヤマダ', rank: 'A' }),
+      }),
+    );
+
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe('insert fail');
+  });
+});

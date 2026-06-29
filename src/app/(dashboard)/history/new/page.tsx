@@ -10,7 +10,6 @@ import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 export default function MatchAddPage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/history');
-  if (isRedirecting) return null;
   const {
     date,
     setDate,
@@ -35,6 +34,8 @@ export default function MatchAddPage() {
       router.push('/history');
     }
   };
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (

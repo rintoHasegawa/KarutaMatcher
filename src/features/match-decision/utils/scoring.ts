@@ -3,10 +3,12 @@ import {
   CONSECUTIVE_MATCH_LOOKBACK,
   CONSECUTIVE_MATCH_NOTE,
   BIAS_LOOKBACK,
-  DAY_DECAY_DAYS,
   COACH_BINDING_PENALTY,
   DEFAULT_WEIGHTS,
 } from '@/constants/match';
+import { mapById } from '@/utils/collection';
+
+import { dayDecayWeight } from './decay';
 
 import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
 
@@ -125,8 +127,7 @@ export function buildMatchCountMap(history: MatchRecord[], today: Date): Map<str
       const indexWeight = (indexWeight1 + indexWeight2) / 2;
 
       // 日数減衰
-      const daysAgo = Math.max(0, (todayMs - new Date(match.date).getTime()) / (1000 * 60 * 60 * 24));
-      const dayWeight = Math.max(0, (DAY_DECAY_DAYS - daysAgo) / DAY_DECAY_DAYS);
+      const dayWeight = dayDecayWeight(match.date, todayMs);
 
       const weight = indexWeight * dayWeight;
       if (weight > 0) {
@@ -204,7 +205,7 @@ export function calculateBiasScore(
   players: MatchPlayer[],
   history: MatchRecord[],
 ): number {
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   // 各選手の直近の符号付き級差履歴を構築（新しい順）
   const recentSignedDiffs = new Map<string, number[]>();
@@ -308,7 +309,7 @@ export function calculatePreferenceScore(
 ): { bindingScore: number; spectrumScore: number } {
   if (preferences.size === 0) return { bindingScore: 0, spectrumScore: 0 };
 
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
   let bindingScore = 0;
   let spectrumScore = 0;
 
@@ -371,7 +372,7 @@ export function buildMatchPairs(
   history: MatchRecord[],
 ): MatchPair[] {
   const recentOpponents = buildRecentOpponentMap(history);
-  const playerMap = new Map(players.map((p) => [p.id, p]));
+  const playerMap = mapById(players);
 
   return pairs.map((pair) => {
     const player1 = playerMap.get(pair.player1Id)!;

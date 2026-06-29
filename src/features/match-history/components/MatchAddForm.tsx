@@ -5,6 +5,7 @@ import { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { KanaInput } from '@/components/ui/KanaInput';
 import { CloseIcon } from '@/components/icons/CloseIcon';
+import { playerMatchesKeyword } from '@/utils/player-search';
 
 import type { EditPlayer } from '../utils/types';
 import type { AddPairEntry } from '../hooks/use-match-add';
@@ -50,9 +51,7 @@ export function MatchAddForm({
   const searchResults = useMemo(() => {
     if (!search) return availablePlayers;
     const q = search.toLowerCase();
-    return availablePlayers.filter(
-      (p) => p.name.toLowerCase().includes(q) || p.name_kana.toLowerCase().includes(q),
-    );
+    return availablePlayers.filter((p) => playerMatchesKeyword(p, q));
   }, [availablePlayers, search]);
 
   const handleSelectPlayer = (playerId: string) => {

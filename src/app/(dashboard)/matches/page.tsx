@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { playersApiPath } from '@/constants/api';
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import type { MatchPlayer } from '@/features/match-decision/utils/types';
@@ -28,7 +29,6 @@ type PlayerWithGrade = {
 export default function MatchesPage() {
   const router = useRouter();
   const isRedirecting = useViewerRedirect('/history');
-  if (isRedirecting) return null;
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
@@ -44,7 +44,7 @@ export default function MatchesPage() {
   const fetchPlayers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/players?sort_field=name&sort_order=asc&active=all');
+      const res = await fetch(playersApiPath());
       if (res.ok) {
         const data: PlayerWithGrade[] = await res.json();
         setPlayers(
@@ -66,8 +66,9 @@ export default function MatchesPage() {
   }, []);
 
   useEffect(() => {
+    if (isRedirecting) return;
     fetchPlayers();
-  }, [fetchPlayers]);
+  }, [isRedirecting, fetchPlayers]);
 
 
   const togglePlayer = useCallback((playerId: string) => {
@@ -97,6 +98,8 @@ export default function MatchesPage() {
     );
     router.push('/matches/decide');
   };
+
+  if (isRedirecting) return null;
 
   if (loading) {
     return (

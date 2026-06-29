@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { playersApiPath } from '@/constants/api';
+
 import type { EditPlayer } from '../utils/types';
 import { useNextMatchNo } from './use-next-match-no';
 
@@ -49,7 +51,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch('/api/players?sort_field=name&sort_order=asc&active=active');
+        const res = await fetch(playersApiPath('active'));
         if (!res.ok) throw new Error('選手データの取得に失敗しました');
         const data = await res.json();
         if (!cancelled) {
@@ -179,7 +181,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     } finally {
       setSaving(false);
     }
-  }, [date, matchNo, pairs]);
+  }, [date, matchNo, pairs, players]);
 
   return {
     date,
