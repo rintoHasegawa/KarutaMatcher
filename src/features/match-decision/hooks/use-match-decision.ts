@@ -8,7 +8,6 @@ import {
   DEFAULT_WEIGHTS,
   DEFAULT_SEARCH_TIME_LIMIT_MS,
   REFERENCE_PERIOD_TYPES,
-  RANK_VALUES,
 } from '@/constants/match';
 
 import type {
@@ -22,6 +21,7 @@ import type {
 import { mapById } from '@/utils/collection';
 
 import { searchBestMatches } from '../utils/search';
+import { calculateRankDiff } from '../utils/scoring';
 import { filterHistoryByPeriod } from '../utils/history-filter';
 import { selectRestPlayer as selectRestPlayerByScore } from '../utils/rest-scoring';
 import type { RestRecord } from '../utils/rest-scoring';
@@ -156,7 +156,7 @@ export function useMatchDecision(
         restoredPairs.push({
           player1: p1,
           player2: p2,
-          rankDiff: Math.abs((RANK_VALUES[p1.rank] ?? 0) - (RANK_VALUES[p2.rank] ?? 0)),
+          rankDiff: calculateRankDiff(p1.rank, p2.rank),
           note: sp.note,
         });
         if (savedLockedSet.has(i)) restoredLocked.add(newIndex);
