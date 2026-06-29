@@ -514,7 +514,6 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     addPairSearch,
     setAddPairSearch,
     addPairSearchResults,
-    availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
     deletePair,

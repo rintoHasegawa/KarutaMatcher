@@ -83,7 +83,6 @@ export function MatchDecisionLayout({
           sortOrder={sortOrder}
           preferences={preferences}
           onSelectPlayer={selectSidebarPlayer}
-          onClearSelection={clearSelection}
           onSetPreference={setPreference}
           onReplaceFromPair={replaceWithUnmatched}
         />
