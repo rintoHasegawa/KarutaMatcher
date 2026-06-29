@@ -25,7 +25,6 @@ export function MatchDecisionLayout({
   const { sortOrder } = useSortSettings();
 
   const {
-    selectedPlayers,
     unmatchedPlayers,
     decidedPairs,
     lockedIndices,

@@ -77,6 +77,8 @@ describe('selectRestPlayer', () => {
     const prefs: PreferenceMap = new Map([['p2', 'rest']]);
     const result = selectRestPlayer(players, restHistory, prefs, today);
     // p2 のスコア = 減衰重み + (-0.5) → 1日前なので約 0.97 - 0.5 = 0.47 > 0 → p1(0) が選ばれる
+    expect(result).not.toBeNull();
+    expect(result!.id).toBe('p1');
 
     // より強いケース: 両者同スコアだが p1 に rest 希望
     const prefs2: PreferenceMap = new Map([['p1', 'rest']]);

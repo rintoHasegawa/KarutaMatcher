@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useSession } from '@/contexts/auth-context';
-import type { UserRole } from '@/lib/auth/session';
 
 type Member = {
   id: string;

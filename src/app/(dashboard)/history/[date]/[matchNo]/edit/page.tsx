@@ -44,7 +44,6 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     addPairSearch,
     setAddPairSearch,
     addPairSearchResults,
-    availablePlayers,
     selectPairingPlayer,
     dragSwapPairingPlayers,
     deletePair,
@@ -271,7 +270,6 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
             addPairSelection={addPairSelection}
             addPairSearch={addPairSearch}
             addPairSearchResults={addPairSearchResults}
-            availablePlayers={availablePlayers}
             playerName={playerName}
             isDeletedPlayer={isDeletedPlayer}
             onSelectPlayer={selectPairingPlayer}

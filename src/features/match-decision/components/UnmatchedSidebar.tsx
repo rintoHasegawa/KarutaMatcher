@@ -30,7 +30,6 @@ export function UnmatchedSidebar({
   sortOrder,
   preferences,
   onSelectPlayer,
-  onClearSelection,
   onSetPreference,
   onReplaceFromPair,
 }: UnmatchedSidebarProps) {

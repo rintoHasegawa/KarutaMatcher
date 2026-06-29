@@ -369,6 +369,26 @@ Vercel（Next.js）
 - 権限変更（editor / viewer の切り替え）
 - メンバー削除
 
+## データ取得・更新の設計方針（クライアント）
+
+### 取得（共通フック useAsyncResource）
+
+一覧・設定などの非同期取得は，共通フック `src/hooks/use-async-resource.ts` の `useAsyncResource` に集約する．取得関数 `fetcher`（成功時はデータを返し，失敗時は throw する）と初期値・取得失敗メッセージを渡すと，`data` / `loading` / `error` と `setData` / `setError` / `refetch` を返す．各フック（区分選択肢 `useGradeOptionsManager`，区分テンプレート `useGradeTemplate`，ソート設定 `useSortSettings`）はこれを土台に，変更系メソッドのみを実装する．
+
+- マウント時の初回取得は，effect 内で同期的に setState しないようマイクロタスクへ逃がす（React の「effect 内同期 setState」警告を避けるため）．
+
+### 変更系（mutation）の契約
+
+変更系メソッド（追加・更新・削除・並べ替え等）は次の契約に従う：
+
+- 開始時に `setError(null)` でエラーをクリアする．
+- **失敗時は取得関数（`refetch` 等のローダ）を呼ばない**．`setError(メッセージ)` を設定して `return false` する．
+  - 理由：失敗直後に再取得すると，再取得側の `setError(null)` によってエラー表示が消え，ユーザーが失敗を認識できなくなる（過去にこの不具合があり，ローカルロールバック方式へ統一して修正した）．
+- **楽観的更新を行う場合は，失敗時にローカルでロールバックする**（直前値を退避して戻す）．サーバへの再取得でロールバックしない．
+- 成功時のみ，必要に応じて `refetch()` で正準データに同期するか，楽観的更新の結果を信頼する．
+
+エラーメッセージは `src/constants/messages.ts` に集約する（ハードコード禁止）．
+
 ## 未決定事項 (Open Issues)
 
 - なし

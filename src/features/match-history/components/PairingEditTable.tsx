@@ -18,7 +18,6 @@ type PairingEditTableProps = {
   addPairSelection: string[];
   addPairSearch: string;
   addPairSearchResults: EditPlayer[];
-  availablePlayers: EditPlayer[];
   playerName: (id: string) => string;
   isDeletedPlayer: (id: string) => boolean;
   onSelectPlayer: (matchId: string, position: 'player1' | 'player2') => void;
@@ -53,7 +52,6 @@ export function PairingEditTable({
   addPairSelection,
   addPairSearch,
   addPairSearchResults,
-  availablePlayers,
   playerName,
   isDeletedPlayer,
   onSelectPlayer,
@@ -173,7 +171,6 @@ export function PairingEditTable({
 
   return (
     <>
-      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events */}
       <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm" onClick={(e) => e.stopPropagation()}>
         <thead>
           <tr className="border-b bg-gray-50 text-gray-600">
