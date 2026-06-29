@@ -38,8 +38,10 @@ export default function MembersPage() {
     setLoading(false);
   }, []);
 
+  // マウント時の初回取得。effect 内で同期的に setState しないよう
+  // マイクロタスクへ逃がす（リフェッチ用の fetchMembers 本体は変更しない）
   useEffect(() => {
-    fetchMembers();
+    void Promise.resolve().then(fetchMembers);
   }, [fetchMembers]);
 
   async function handleInvite(e: React.FormEvent) {

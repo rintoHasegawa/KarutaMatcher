@@ -29,8 +29,10 @@ export function useGradeTemplate() {
     setLoading(false);
   }, []);
 
+  // マウント時の初回取得。effect 内で同期的に setState しないよう
+  // マイクロタスクへ逃がす（リフェッチ用の fetchTemplate 本体は変更しない）
   useEffect(() => {
-    fetchTemplate();
+    void Promise.resolve().then(fetchTemplate);
   }, [fetchTemplate]);
 
   const applyPreset = useCallback(async (presetKey: string) => {

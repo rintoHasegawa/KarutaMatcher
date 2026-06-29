@@ -31,8 +31,10 @@ export function useGradeOptionsManager() {
     setLoading(false);
   }, []);
 
+  // マウント時の初回取得。effect 内で同期的に setState しないよう
+  // マイクロタスクへ逃がす（リフェッチ用の fetchOptions 本体は変更しない）
   useEffect(() => {
-    fetchOptions();
+    void Promise.resolve().then(fetchOptions);
   }, [fetchOptions]);
 
   const addOption = useCallback(async (label: string) => {

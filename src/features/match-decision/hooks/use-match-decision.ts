@@ -80,7 +80,18 @@ type SerializedState = {
   preferences?: Record<string, MatchPreference>;
 };
 
-function saveToSession(state: MatchDecisionState): void {
+type PersistedDecisionState = Pick<
+  MatchDecisionState,
+  | 'decidedPairs'
+  | 'lockedIndices'
+  | 'restPlayer'
+  | 'restLocked'
+  | 'referencePeriod'
+  | 'searchTimeLimit'
+  | 'preferences'
+>;
+
+function saveToSession(state: PersistedDecisionState): void {
   const data: SerializedState = {
     pairs: state.decidedPairs.map((p) => ({
       player1Id: p.player1.id,
@@ -188,8 +199,24 @@ export function useMatchDecision(
 
   // 状態変更時に sessionStorage に保存
   useEffect(() => {
-    saveToSession(state);
-  }, [state.decidedPairs, state.lockedIndices, state.restPlayer, state.restLocked, state.referencePeriod, state.searchTimeLimit, state.preferences]);
+    saveToSession({
+      decidedPairs: state.decidedPairs,
+      lockedIndices: state.lockedIndices,
+      restPlayer: state.restPlayer,
+      restLocked: state.restLocked,
+      referencePeriod: state.referencePeriod,
+      searchTimeLimit: state.searchTimeLimit,
+      preferences: state.preferences,
+    });
+  }, [
+    state.decidedPairs,
+    state.lockedIndices,
+    state.restPlayer,
+    state.restLocked,
+    state.referencePeriod,
+    state.searchTimeLimit,
+    state.preferences,
+  ]);
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
 

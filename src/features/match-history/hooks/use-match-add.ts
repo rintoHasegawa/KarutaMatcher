@@ -181,7 +181,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     } finally {
       setSaving(false);
     }
-  }, [date, matchNo, pairs]);
+  }, [date, matchNo, pairs, players]);
 
   return {
     date,

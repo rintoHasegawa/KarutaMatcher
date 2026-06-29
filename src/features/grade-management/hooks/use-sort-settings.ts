@@ -27,8 +27,10 @@ export function useSortSettings() {
     setLoading(false);
   }, []);
 
+  // マウント時の初回取得。effect 内で同期的に setState しないよう
+  // マイクロタスクへ逃がす（リフェッチ用の fetchSettings 本体は変更しない）
   useEffect(() => {
-    fetchSettings();
+    void Promise.resolve().then(fetchSettings);
   }, [fetchSettings]);
 
   const updateSortOrder = useCallback(async (order: SortField[]) => {
