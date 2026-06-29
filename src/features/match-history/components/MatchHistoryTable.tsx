@@ -83,6 +83,16 @@ function PairTableHead() {
   );
 }
 
+/** 対戦配列から重複しない参加選手数を数える */
+function countDistinctPlayers(matches: MatchWithPlayers[]): number {
+  const playerIds = new Set<string>();
+  for (const m of matches) {
+    playerIds.add(m.player1_id);
+    playerIds.add(m.player2_id);
+  }
+  return playerIds.size;
+}
+
 /** 対戦データを日付+試合番号でグループ化する */
 function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
   const map = new Map<string, MatchGroup>();
@@ -92,12 +102,7 @@ function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
     const existing = map.get(key);
     if (existing) {
       existing.matches.push(m);
-      const playerIds = new Set<string>();
-      for (const em of existing.matches) {
-        playerIds.add(em.player1_id);
-        playerIds.add(em.player2_id);
-      }
-      existing.participantCount = playerIds.size;
+      existing.participantCount = countDistinctPlayers(existing.matches);
     } else {
       map.set(key, {
         key,
@@ -124,24 +129,12 @@ function groupByDate(matchGroups: MatchGroup[]): DateGroup[] {
     if (existing) {
       existing.matchGroups.push(g);
       existing.matchCount = existing.matchGroups.length;
-      const playerIds = new Set<string>();
-      for (const mg of existing.matchGroups) {
-        for (const m of mg.matches) {
-          playerIds.add(m.player1_id);
-          playerIds.add(m.player2_id);
-        }
-      }
-      existing.participantCount = playerIds.size;
+      existing.participantCount = countDistinctPlayers(existing.matchGroups.flatMap((mg) => mg.matches));
     } else {
-      const playerIds = new Set<string>();
-      for (const m of g.matches) {
-        playerIds.add(m.player1_id);
-        playerIds.add(m.player2_id);
-      }
       map.set(g.date, {
         date: g.date,
         matchCount: 1,
-        participantCount: playerIds.size,
+        participantCount: countDistinctPlayers(g.matches),
         matchGroups: [g],
       });
     }
