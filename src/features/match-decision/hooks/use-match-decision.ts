@@ -19,6 +19,8 @@ import type {
   ReferencePeriod,
   SearchSettings,
 } from '../utils/types';
+import { mapById } from '@/utils/collection';
+
 import { searchBestMatches } from '../utils/search';
 import { filterHistoryByPeriod } from '../utils/history-filter';
 import { selectRestPlayer as selectRestPlayerByScore } from '../utils/rest-scoring';
@@ -138,7 +140,7 @@ export function useMatchDecision(
     const saved = loadFromSession();
     if (!saved) return base;
 
-    const playerMap = new Map(allPlayers.map((p) => [p.id, p]));
+    const playerMap = mapById(allPlayers);
 
     // ペアを復元（両選手が参加者に含まれる場合のみ）
     const restoredPairs: MatchPair[] = [];

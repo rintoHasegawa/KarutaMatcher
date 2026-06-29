@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import { playerMatchesKeyword } from '@/utils/player-search';
+import { mapById } from '@/utils/collection';
 import type {
   EditPlayer,
   MatchRaw,
@@ -63,7 +64,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       const matchesRaw: MatchRaw[] = await matchesRes.json();
       const playersData: EditPlayer[] = await playersRes.json();
       setPlayers(playersData);
-      const playerMap = new Map(playersData.map((p) => [p.id, p]));
+      const playerMap = mapById(playersData);
 
       const filtered: MatchEditData[] = matchesRaw
         .filter((m) => m.match_no === Number(matchNo))
