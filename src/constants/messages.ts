@@ -1,0 +1,21 @@
+/** 区分選択肢（grade-options）操作の失敗メッセージ */
+export const GRADE_OPTION_MESSAGES = {
+  fetchFailed: '区分の取得に失敗しました',
+  addFailed: '区分の追加に失敗しました',
+  updateFailed: '区分の更新に失敗しました',
+  deleteFailed: '区分の削除に失敗しました',
+  reorderFailed: '並べ替えに失敗しました',
+} as const;
+
+/** 区分テンプレート（grade-template）操作の失敗メッセージ */
+export const GRADE_TEMPLATE_MESSAGES = {
+  fetchFailed: 'テンプレート情報の取得に失敗しました',
+  applyFailed: 'テンプレートの適用に失敗しました',
+  deleteFailed: 'テンプレートの削除に失敗しました',
+} as const;
+
+/** ソート設定（sort-settings）操作の失敗メッセージ */
+export const SORT_SETTINGS_MESSAGES = {
+  fetchFailed: 'ソート設定の取得に失敗しました',
+  updateFailed: 'ソート設定の更新に失敗しました',
+} as const;

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
+
 type GradeTemplate = {
   id: string;
   name: string;
@@ -19,7 +21,7 @@ export function useGradeTemplate() {
 
     const res = await fetch('/api/grade-templates');
     if (!res.ok) {
-      setError('テンプレート情報の取得に失敗しました');
+      setError(GRADE_TEMPLATE_MESSAGES.fetchFailed);
       setLoading(false);
       return;
     }
@@ -45,7 +47,7 @@ export function useGradeTemplate() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? 'テンプレートの適用に失敗しました');
+      setError(body.error ?? GRADE_TEMPLATE_MESSAGES.applyFailed);
       return false;
     }
 
@@ -59,7 +61,7 @@ export function useGradeTemplate() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? 'テンプレートの削除に失敗しました');
+      setError(body.error ?? GRADE_TEMPLATE_MESSAGES.deleteFailed);
       return false;
     }
 

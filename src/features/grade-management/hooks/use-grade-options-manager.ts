@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { GRADE_OPTION_MESSAGES } from '@/constants/messages';
+
 type GradeOption = {
   id: string;
   template_id: string;
@@ -21,7 +23,7 @@ export function useGradeOptionsManager() {
 
     const res = await fetch('/api/grade-options');
     if (!res.ok) {
-      setError('区分の取得に失敗しました');
+      setError(GRADE_OPTION_MESSAGES.fetchFailed);
       setLoading(false);
       return;
     }
@@ -47,7 +49,7 @@ export function useGradeOptionsManager() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? '区分の追加に失敗しました');
+      setError(body.error ?? GRADE_OPTION_MESSAGES.addFailed);
       return false;
     }
 
@@ -65,7 +67,7 @@ export function useGradeOptionsManager() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? '区分の更新に失敗しました');
+      setError(body.error ?? GRADE_OPTION_MESSAGES.updateFailed);
       return false;
     }
 
@@ -79,7 +81,7 @@ export function useGradeOptionsManager() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? '区分の削除に失敗しました');
+      setError(body.error ?? GRADE_OPTION_MESSAGES.deleteFailed);
       return false;
     }
 
@@ -88,6 +90,7 @@ export function useGradeOptionsManager() {
   }, [fetchOptions]);
 
   const reorderOptions = useCallback(async (orderedIds: string[]) => {
+    const previousOptions = options;
     setError(null);
 
     // 楽観的更新
@@ -109,13 +112,14 @@ export function useGradeOptionsManager() {
 
     if (!res.ok) {
       const body = await res.json();
-      setError(body.error ?? '並べ替えに失敗しました');
-      await fetchOptions();
+      // 再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
+      setOptions(previousOptions);
+      setError(body.error ?? GRADE_OPTION_MESSAGES.reorderFailed);
       return false;
     }
 
     return true;
-  }, [fetchOptions]);
+  }, [options]);
 
   return {
     options,

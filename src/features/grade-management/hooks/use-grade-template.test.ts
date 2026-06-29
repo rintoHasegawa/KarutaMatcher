@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
+
 import { useGradeTemplate } from './use-grade-template';
 
 /**
@@ -55,7 +57,7 @@ describe('useGradeTemplate（特性化テスト）', () => {
     const { result } = renderHook(() => useGradeTemplate());
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('テンプレート情報の取得に失敗しました');
+    expect(result.current.error).toBe(GRADE_TEMPLATE_MESSAGES.fetchFailed);
     expect(result.current.template).toBeNull();
   });
 
@@ -114,6 +116,6 @@ describe('useGradeTemplate（特性化テスト）', () => {
       await result.current.applyPreset('bad');
     });
 
-    await waitFor(() => expect(result.current.error).toBe('テンプレートの適用に失敗しました'));
+    await waitFor(() => expect(result.current.error).toBe(GRADE_TEMPLATE_MESSAGES.applyFailed));
   });
 });

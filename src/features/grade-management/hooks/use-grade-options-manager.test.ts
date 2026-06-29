@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { GRADE_OPTION_MESSAGES } from '@/constants/messages';
+
 import { useGradeOptionsManager } from './use-grade-options-manager';
 
 /**
@@ -61,7 +63,7 @@ describe('useGradeOptionsManager（特性化テスト）', () => {
     const { result } = renderHook(() => useGradeOptionsManager());
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('区分の取得に失敗しました');
+    expect(result.current.error).toBe(GRADE_OPTION_MESSAGES.fetchFailed);
     expect(result.current.options).toEqual([]);
   });
 
@@ -124,6 +126,30 @@ describe('useGradeOptionsManager（特性化テスト）', () => {
       await result.current.addOption('x');
     });
 
-    await waitFor(() => expect(result.current.error).toBe('区分の追加に失敗しました'));
+    await waitFor(() => expect(result.current.error).toBe(GRADE_OPTION_MESSAGES.addFailed));
+  });
+
+  test('reorderOptions 失敗で false、ローカルロールバックされ error が残る', async () => {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock
+      .mockResolvedValueOnce(okRes(sampleOptions)) // 初回 GET
+      .mockResolvedValueOnce(errRes({ error: '並べ替え失敗' })); // PUT 失敗
+
+    const { result } = renderHook(() => useGradeOptionsManager());
+    await waitFor(() => expect(result.current.options).toEqual(sampleOptions));
+
+    let ret: boolean | undefined;
+    await act(async () => {
+      ret = await result.current.reorderOptions(['o2', 'o1']);
+    });
+
+    expect(ret).toBe(false);
+    // 失敗時は再 GET しない（GET は初回の1回のみ）
+    const getCalls = fetchMock.mock.calls.filter((c) => c[0] === '/api/grade-options' && c[1] === undefined);
+    expect(getCalls.length).toBe(1);
+    // 楽観的更新はローカルでロールバックされ、元の並び順に戻る
+    expect(result.current.options).toEqual(sampleOptions);
+    // エラーは保持される（再 GET で消えない）
+    expect(result.current.error).toBe('並べ替え失敗');
   });
 });

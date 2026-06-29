@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
+import { SORT_SETTINGS_MESSAGES } from '@/constants/messages';
 
 import { useSortSettings } from './use-sort-settings';
 
@@ -64,7 +65,7 @@ describe('useSortSettings（特性化テスト）', () => {
     const { result } = renderHook(() => useSortSettings());
 
     await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.error).toBe('ソート設定の取得に失敗しました');
+    expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.fetchFailed);
     expect(result.current.sortOrder).toEqual(DEFAULT_SORT_ORDER);
   });
 
@@ -91,12 +92,11 @@ describe('useSortSettings（特性化テスト）', () => {
     });
   });
 
-  test('updateSortOrder 失敗で false を返し、PATCH 失敗後に再 GET される', async () => {
+  test('updateSortOrder 失敗で false を返し、ローカルロールバックされ error が残る', async () => {
     const fetchMock = fetch as ReturnType<typeof vi.fn>;
     fetchMock
       .mockResolvedValueOnce(okRes({ sortOrder: ['name', 'rank', 'grade'] })) // 初回 GET
-      .mockResolvedValueOnce(errRes()) // PATCH 失敗
-      .mockResolvedValueOnce(okRes({ sortOrder: ['name', 'rank', 'grade'] })); // 再 GET（成功）
+      .mockResolvedValueOnce(errRes()); // PATCH 失敗
 
     const { result } = renderHook(() => useSortSettings());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -107,31 +107,12 @@ describe('useSortSettings（特性化テスト）', () => {
     });
 
     expect(ret).toBe(false);
-    // PATCH 失敗後に再 GET（GET が計2回呼ばれる）
+    // 失敗時は再 GET しない（GET は初回の1回のみ）
     const getCalls = fetchMock.mock.calls.filter((c) => c[0] === '/api/sort-settings' && c[1] === undefined);
-    expect(getCalls.length).toBe(2);
-    // 現状の挙動: PATCH 失敗で error が一旦設定されるが、直後の再 GET 成功で
-    // fetchSettings 冒頭の setError(null) により error は null に戻る。
-    expect(result.current.error).toBeNull();
-    // 楽観的更新で sortOrder は即時に更新され、再 GET 成功後も維持される
+    expect(getCalls.length).toBe(1);
+    // 楽観的更新はローカルでロールバックされ、直前の値に戻る
     expect(result.current.sortOrder).toEqual(['name', 'rank', 'grade']);
-  });
-
-  test('updateSortOrder 失敗かつ再 GET も失敗すると error が残る', async () => {
-    const fetchMock = fetch as ReturnType<typeof vi.fn>;
-    fetchMock
-      .mockResolvedValueOnce(okRes({ sortOrder: ['name', 'rank', 'grade'] })) // 初回 GET
-      .mockResolvedValueOnce(errRes()) // PATCH 失敗
-      .mockResolvedValueOnce(errRes()); // 再 GET も失敗
-
-    const { result } = renderHook(() => useSortSettings());
-    await waitFor(() => expect(result.current.loading).toBe(false));
-
-    await act(async () => {
-      await result.current.updateSortOrder(['grade', 'rank', 'name']);
-    });
-
-    // 再 GET 失敗時は fetchSettings 側のエラーメッセージで上書きされる
-    await waitFor(() => expect(result.current.error).toBe('ソート設定の取得に失敗しました'));
+    // エラーは保持される（再 GET で消えない）
+    expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
   });
 });

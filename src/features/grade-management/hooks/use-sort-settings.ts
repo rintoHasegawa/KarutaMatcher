@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
+import { SORT_SETTINGS_MESSAGES } from '@/constants/messages';
 
 /** ソート順設定の取得・更新を管理するフック */
 export function useSortSettings() {
@@ -17,7 +18,7 @@ export function useSortSettings() {
 
     const res = await fetch('/api/sort-settings');
     if (!res.ok) {
-      setError('ソート設定の取得に失敗しました');
+      setError(SORT_SETTINGS_MESSAGES.fetchFailed);
       setLoading(false);
       return;
     }
@@ -34,8 +35,9 @@ export function useSortSettings() {
   }, [fetchSettings]);
 
   const updateSortOrder = useCallback(async (order: SortField[]) => {
+    const previousOrder = sortOrder;
     setError(null);
-    setSortOrder(order);
+    setSortOrder(order); // 楽観的更新
 
     const res = await fetch('/api/sort-settings', {
       method: 'PATCH',
@@ -44,12 +46,13 @@ export function useSortSettings() {
     });
 
     if (!res.ok) {
-      setError('ソート設定の更新に失敗しました');
-      await fetchSettings();
+      // 再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
+      setSortOrder(previousOrder);
+      setError(SORT_SETTINGS_MESSAGES.updateFailed);
       return false;
     }
     return true;
-  }, [fetchSettings]);
+  }, [sortOrder]);
 
   return { sortOrder, loading, error, updateSortOrder };
 }
