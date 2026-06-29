@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 
 import { playersApiPath } from '@/constants/api';
+import { playerMatchesKeyword } from '@/utils/player-search';
 
 import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
@@ -85,10 +86,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           const keyword = filter.playerName.toLowerCase();
           filtered = filtered.filter(
             (m: MatchWithPlayers) =>
-              (m.player1?.name ?? '').toLowerCase().includes(keyword) ||
-              (m.player1?.name_kana ?? '').toLowerCase().includes(keyword) ||
-              (m.player2?.name ?? '').toLowerCase().includes(keyword) ||
-              (m.player2?.name_kana ?? '').toLowerCase().includes(keyword),
+              (m.player1 != null && playerMatchesKeyword(m.player1, keyword)) ||
+              (m.player2 != null && playerMatchesKeyword(m.player2, keyword)),
           );
         }
 

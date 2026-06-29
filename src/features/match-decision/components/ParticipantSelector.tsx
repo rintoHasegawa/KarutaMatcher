@@ -11,6 +11,7 @@ import type { ActiveFilter } from '@/constants/player';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
+import { playerMatchesKeyword } from '@/utils/player-search';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -77,12 +78,8 @@ export function ParticipantSelector({
 
     if (search) {
       const term = search.toLowerCase();
-      filteredUnselected = filteredUnselected.filter((p) =>
-        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
-      );
-      filteredSelected = filteredSelected.filter((p) =>
-        p.name.toLowerCase().includes(term) || p.name_kana.toLowerCase().includes(term),
-      );
+      filteredUnselected = filteredUnselected.filter((p) => playerMatchesKeyword(p, term));
+      filteredSelected = filteredSelected.filter((p) => playerMatchesKeyword(p, term));
     }
 
     return {

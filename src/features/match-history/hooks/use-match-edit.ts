@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
+import { playerMatchesKeyword } from '@/utils/player-search';
 import type {
   EditPlayer,
   MatchRaw,
@@ -287,11 +288,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const addPairSearchResults = useMemo(() => {
     if (!addPairSearch) return availablePlayers;
     const q = addPairSearch.toLowerCase();
-    return availablePlayers.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.name_kana.toLowerCase().includes(q),
-    );
+    return availablePlayers.filter((p) => playerMatchesKeyword(p, q));
   }, [availablePlayers, addPairSearch]);
 
   const selectAddPairPlayer = (playerId: string) => {
@@ -375,7 +372,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       if (p.deleted_at) return false;
       if (usedPlayerIds.has(p.id)) return false;
       if (!query) return true;
-      return p.name.toLowerCase().includes(query) || p.name_kana.toLowerCase().includes(query);
+      return playerMatchesKeyword(p, query);
     });
   }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
 
