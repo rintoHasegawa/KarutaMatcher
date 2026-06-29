@@ -482,7 +482,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   const isDeletedPlayer = useCallback((playerId: string) => {
     const p = players.find((pl) => pl.id === playerId);
-    return p?.deleted_at !== null && p?.deleted_at !== undefined;
+    return p?.deleted_at != null;
   }, [players]);
 
   return {
