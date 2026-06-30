@@ -26,6 +26,7 @@ Thumbs.db
 
 # Claude Code
 .claude/commit-context.md
+.claude/settings.local.json
 
 # --- from template (sync-template) ---
 .claude/auto-refactor-skip.md

@@ -129,9 +129,14 @@ claude
 2. ブラウザで URL を開き，対象アカウントで承認する
 3. リダイレクト先（`localhost:<port>/callback`）は Dev Container がリモートのため接続エラー表示になるが正常．アドレスバーの URL を Claude Code に貼り戻すと認証が完了する
 
-### Claude 設定の永続化
+### 認証情報の永続化
 
-`.claude`（Claude Code の認証情報・MCP 認証・設定）は named volume にマウントされている（`devcontainer.json`）．このため「Rebuild Container」を実行しても認証は保持される．
+以下のディレクトリは named volume にマウントされている（`devcontainer.json`）ため，「Rebuild Container」を実行しても認証が保持される．
+
+- `/home/node/.claude` — Claude Code の認証情報・MCP 認証・設定
+- `/home/node/.config/gh` — GitHub CLI（`gh`）の認証情報
+
+※ GitHub CLI は初回のみ `gh auth login` が必要．認証後は上記 volume に保存され，再構築後の再認証は不要．
 
 ### ライブラリの追加・削除について
 
