@@ -58,3 +58,7 @@
   - VSCode 拡張版: Dev Container に自動インストール
 - **役割**: コード生成・レビュー・リファクタリング支援
 - **プロジェクト規約**: `CLAUDE.md` をリポジトリルートに配置し，規約を自動で読み込ませる
+- **MCP 連携**: Supabase / Vercel の MCP サーバを `.mcp.json` で登録
+  - Claude Code から DB スキーマ確認・マイグレーション適用，デプロイ状況・ログ確認等を直接実行できる
+  - 接続は HTTP 型．初回のみ OAuth 認証が必要（ENV_02 参照）
+  - Supabase は `read_only=false`（書き込み可）で登録

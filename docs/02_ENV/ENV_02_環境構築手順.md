@@ -121,6 +121,18 @@ claude
 
 ※ VSCode 拡張版も同様に初回認証が必要．
 
+### MCP サーバの認証（Supabase / Vercel）
+
+`.mcp.json` に Supabase / Vercel の MCP サーバが登録されている．Claude Code から各サービスを直接操作するには，初回のみ OAuth 認証が必要．
+
+1. Claude Code 内で各サーバの認証を実行すると認証 URL が表示される
+2. ブラウザで URL を開き，対象アカウントで承認する
+3. リダイレクト先（`localhost:<port>/callback`）は Dev Container がリモートのため接続エラー表示になるが正常．アドレスバーの URL を Claude Code に貼り戻すと認証が完了する
+
+### Claude 設定の永続化
+
+`.claude`（Claude Code の認証情報・MCP 認証・設定）は named volume にマウントされている（`devcontainer.json`）．このため「Rebuild Container」を実行しても認証は保持される．
+
 ### ライブラリの追加・削除について
 
 - パッケージの追加・削除は必ず Dev Container 内のターミナルで実行する:
@@ -276,3 +288,4 @@ docker ps
 
 - `devcontainer.json` が更新された場合:
   - コマンドパレットから「Dev Containers: Rebuild Container」を実行する．
+  - ※ Claude / MCP の認証は named volume に保持されるため再認証は不要．
