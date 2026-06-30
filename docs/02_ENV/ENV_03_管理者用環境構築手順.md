@@ -99,6 +99,13 @@ supabase --version
 - これは Docker のネットワーク制限によるもので，GitHub Actions 経由であれば問題ない
 - 緊急時は Supabase Dashboard の SQL Editor からマイグレーション SQL を直接実行する
 
+#### Supabase MCP による直接書き込みについて
+
+- `.mcp.json` の Supabase MCP は `read_only=false` で登録されており，`apply_migration` / `execute_sql` でリモート DB に直接書き込める（ENV_01 参照）
+- ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` を `main` に push）であり，MCP の直接書き込みは原則使わない
+  - マイグレーションファイルを介さない直接変更は，履歴・レビュー・他環境への再現性が失われるため
+- MCP の直接書き込みは，調査用の参照（`list_tables` 等）や，緊急時の対応に限定する．緊急対応で直接変更した場合は，後追いで対応するマイグレーションファイルを必ず作成する
+
 ### RLS ポリシーの設定
 
 - 各テーブルに Row Level Security を有効化し，ポリシーを設定する:
