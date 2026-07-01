@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -14,6 +14,15 @@ vi.mock('next/navigation', () => ({
   useRouter: () => mockRouter,
 }));
 
+// Supabase ブラウザクライアントをモックする（signOut を検証する）
+const mockAuth = vi.hoisted(() => ({
+  signOut: vi.fn(),
+}));
+
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({ auth: mockAuth }),
+}));
+
 import { OnboardingForm } from './OnboardingForm';
 
 function okRes(data: unknown = { success: true }) {
@@ -27,6 +36,7 @@ function errRes(status: number, data: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('fetch', vi.fn());
+  mockAuth.signOut.mockResolvedValue({ error: null });
 });
 
 afterEach(() => {
@@ -131,5 +141,77 @@ describe('OnboardingForm', () => {
       ),
     ).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('「別のアカウントでログイン」ボタンが表示される', () => {
+    render(<OnboardingForm />);
+
+    expect(
+      screen.getByRole('button', { name: '別のアカウントでログイン' }),
+    ).toBeInTheDocument();
+  });
+
+  test('別アカウントログインを押すと signOut → /login へ遷移し refresh する', async () => {
+    const user = userEvent.setup();
+    render(<OnboardingForm />);
+
+    await user.click(
+      screen.getByRole('button', { name: '別のアカウントでログイン' }),
+    );
+
+    expect(mockAuth.signOut).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(mockRouter.push).toHaveBeenCalledWith('/login');
+    });
+    expect(mockRouter.refresh).toHaveBeenCalled();
+    // 副次動作のため作成 API は呼ばない
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('signOut 完了前は /login へ遷移しない（signOut を待ってから遷移する）', async () => {
+    let resolveSignOut: (value: { error: null }) => void = () => {};
+    mockAuth.signOut.mockReturnValue(
+      new Promise<{ error: null }>((resolve) => {
+        resolveSignOut = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<OnboardingForm />);
+
+    await user.click(
+      screen.getByRole('button', { name: '別のアカウントでログイン' }),
+    );
+
+    expect(mockAuth.signOut).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+
+    resolveSignOut({ error: null });
+    await waitFor(() => {
+      expect(mockRouter.push).toHaveBeenCalledWith('/login');
+    });
+  });
+
+  test('ログアウト処理中は「かるた会を作成する」ボタンが無効になる', async () => {
+    // signOut を保留させ、処理中状態を作る
+    mockAuth.signOut.mockReturnValue(new Promise<{ error: null }>(() => {}));
+    const user = userEvent.setup();
+    render(<OnboardingForm />);
+
+    const createButton = screen.getByRole('button', {
+      name: 'かるた会を作成する',
+    });
+    expect(createButton).not.toBeDisabled();
+
+    await user.click(
+      screen.getByRole('button', { name: '別のアカウントでログイン' }),
+    );
+
+    // signingOut=true の間は作成ボタンも無効化される
+    await waitFor(() => {
+      expect(createButton).toBeDisabled();
+    });
+    expect(
+      screen.getByRole('button', { name: 'ログアウト中...' }),
+    ).toBeDisabled();
   });
 });

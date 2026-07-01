@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
+import { createClient } from '@/lib/supabase/client';
 
 /** 認証済みユーザーがかるた会名を入力してマスター登録を完了するオンボーディングフォーム */
 export function OnboardingForm() {
@@ -13,6 +14,8 @@ export function OnboardingForm() {
   const [orgName, setOrgName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // 作成用 loading とは別管理にし、別アカウント切替（ログアウト）の多重実行を防ぐ
+  const [signingOut, setSigningOut] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,6 +52,15 @@ export function OnboardingForm() {
     }
   }
 
+  // かるた会を作らずに別の Google アカウント等でログインし直すための導線
+  async function handleSignOut() {
+    setSigningOut(true);
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push('/login');
+    router.refresh();
+  }
+
   return (
     <form onSubmit={handleSubmit} className="mt-6 space-y-4">
       {error && (
@@ -71,11 +83,22 @@ export function OnboardingForm() {
       </div>
       <button
         type="submit"
-        disabled={loading}
+        disabled={loading || signingOut}
         className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
       >
         {loading ? '作成中...' : 'かるた会を作成する'}
       </button>
+      <div className="pt-2 text-center">
+        <p className="text-xs text-gray-500">別の Google アカウントなどで始めたい場合</p>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          disabled={loading || signingOut}
+          className="mt-1 text-sm text-gray-600 hover:underline disabled:opacity-50"
+        >
+          {signingOut ? 'ログアウト中...' : '別のアカウントでログイン'}
+        </button>
+      </div>
     </form>
   );
 }
