@@ -33,6 +33,11 @@
   - 設計判断: 新規 org 作成を「認証後オンボーディング」方式にした．Google はアカウント作成が Google 側で起きるため，事前フォームで org を作る旧方式とは両立しない．認証済みだが `users` 行が無いユーザーを `/signup` へ誘導し，そこで org + master を作成する
   - 失敗パターン（ローカル動作確認で判明．いずれも環境／既存スキーマ側の問題で，認証コード自体は正常だった）: ① Supabase の `additional_redirect_urls` に開発用 callback が無く redirect が site_url ルートへフォールバック → ワイルドカードで両ホスト許可 / ② `proxy.ts` が `/signup` も認証済みユーザーを弾き `/matches`⇄`/signup` の無限ループ → 弾く対象を `/login` のみに / ③ Next 16 の dev クロスオリジン保護が `127.0.0.1` を別オリジン扱いして内部リソースを 403 にし hydration 失敗（送信ボタンが素の form 送信に）→ `next.config.ts` の `allowedDevOrigins` で解消 / ④ public スキーマにデフォルト権限が無く service_role が org/users を insert できず signup が 500 → GRANT マイグレーション追加で解消
   - 後段: Google OAuth の本番稼働には Google Cloud のクライアント発行 + Supabase Dashboard 設定，マジックリンクの本番配信にはカスタム SMTP が必須（[ENV_03](02_ENV/ENV_03_管理者用環境構築手順.md) 参照．人間が実施）
+- [x] **認証設定のコード管理（config.toml + config push）**: 認証設定をダッシュボード手動から `config.toml` 一元管理へ寄せ、ローカルと本番の設定ドリフト＆「本番で初めて試す設定」を無くす基盤を整備
+  - 動機: 認証で外部サービス（Google/SMTP）を使い始め、ローカル(`config.toml`)と本番(ダッシュボード)で認証設定が二重管理・ドリフトしていた。まずローカルで本番と同じ認証を試せるようにし（Google はローカル用 OAuth クライアントを `.env.local` に設定＝段階1）、次に設定自体をコード化した（段階2）
+  - 設計判断: 環境差は Supabase ネイティブの `[remotes.production]` ブロックで吸収（`env()` は bool/配列に使えないため）。ベース=ローカル値、本番差分（site_url・redirect・Google skip_nonce_check=false・メールレート制限）だけ上書き。反映は手動トリガー（`workflow_dispatch`）の config push ワークフローに限定
+  - 失敗回避メモ: `config push` は本番 Auth 設定を**丸ごと上書き（dry-run 無し）**。ローカル用値（例 `email_sent=2`）が本番を絞る/SMTP をリセットする恐れがあるため、初回は現設定を記録→push→目視差分確認する運用にした（ENV_03 に明記）
+  - 後段: 本番反映は未実施。人間が GitHub Secrets（本番 Google クライアント）登録 + 本番 SMTP 設定 + 初回 push の目視確認を行う必要がある
 
 **次にやること**:
 

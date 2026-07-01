@@ -146,6 +146,41 @@ CREATE POLICY "Users can view own org"
   - Authentication > Providers > Email で「Confirm email」をオフにする（開発中のみ推奨）
 - 本番運用ではマジックリンクが主要なログイン手段のため，カスタム SMTP（SendGrid / Resend 等）の設定を**必須**とする（Supabase 内蔵メールのレート制限では実運用に耐えない）
 
+### 認証設定のコード管理（config push）
+
+上記の Auth 設定（プロバイダ・Site URL・Redirect URLs 等）は，ダッシュボードで手動設定する代わりに **`supabase/config.toml` を正として本番へ反映**できる．ローカルと本番の設定ドリフトを防ぐための仕組み．
+
+**構成**
+
+- `supabase/config.toml` のベース値はローカル開発用．本番と異なる項目だけを `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`・メールレート制限）．
+- 反映は GitHub Actions の **「Supabase Config Push」ワークフロー**（`.github/workflows/supabase-config.yml`）を**手動実行**（Actions タブ → Run workflow）する．自動実行はしない．
+
+**必要な GitHub Secrets**（Settings > Secrets and variables > Actions）
+
+| Secret | 用途 |
+| --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | CLI 認証（マイグレーションと共用・既存） |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` | **本番用** Google OAuth クライアント ID |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | **本番用** Google OAuth クライアント Secret |
+
+- 本番用 Google クライアントは**ローカル用とは別に作成**する（承認済みリダイレクト URI は `https://<project-ref>.supabase.co/auth/v1/callback`）．
+
+**⚠ 初回・変更時の手順（dry-run が無いため目視確認必須）**
+
+`config push` は本番の Auth 設定を**丸ごと上書き**する．次の順で行う:
+
+1. 実行前に，本番ダッシュボードの現 Auth 設定（Providers / URL Configuration / Rate Limits / SMTP）をスクリーンショット等で**記録**する．
+2. GitHub Actions で「Supabase Config Push」を手動実行する．
+3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効・レート制限）を**差分確認**する．
+4. 本番で **Google ログインとマジックリンク**が実際に通ることを確認する．
+
+**⚠ SMTP に関する注意**
+
+`config push` は SMTP 設定も上書き対象になりうる．`config.toml` で SMTP を管理していない状態で push すると，**ダッシュボードで設定した本番 SMTP がリセットされる恐れ**がある．そのため次のいずれかを取る:
+
+- SMTP も `[remotes.production.auth.email.smtp]`（値は env 参照＝GitHub Secrets）で `config.toml` に含めて一元管理する，または
+- 当面 SMTP はダッシュボード管理とし，**config push のたびに SMTP 設定を再確認**する．
+
 ### メンバーの招待
 
 - Settings > Organization > Members でチームメンバーを招待する．
