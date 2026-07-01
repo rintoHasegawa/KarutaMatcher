@@ -10,20 +10,12 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const redirectTo = searchParams.get('redirectTo') ?? '/matches';
 
-  const [email, setEmail] = useState('');
   const [error, setError] = useState(
     searchParams.get('error') === 'auth'
       ? 'ログインに失敗しました。リンクの有効期限が切れている可能性があります。もう一度お試しください'
       : '',
   );
   const [loading, setLoading] = useState(false);
-  // マジックリンク送信後はフォームを送信済み状態にし、メール確認を促す
-  const [magicLinkSent, setMagicLinkSent] = useState(false);
-
-  // OAuth / マジックリンクとも、コールバックで元の遷移先へ戻すため redirectTo を引き継ぐ
-  function buildCallbackUrl() {
-    return `${window.location.origin}/auth/callback?redirectTo=${encodeURIComponent(redirectTo)}`;
-  }
 
   async function handleGoogleLogin() {
     setError('');
@@ -31,10 +23,12 @@ function LoginForm() {
 
     try {
       const supabase = createClient();
+      // OAuth コールバックで元の遷移先へ戻すため redirectTo を引き継ぐ
+      const callbackUrl = `${window.location.origin}/auth/callback?redirectTo=${encodeURIComponent(redirectTo)}`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: buildCallbackUrl(),
+          redirectTo: callbackUrl,
         },
       });
 
@@ -48,54 +42,6 @@ function LoginForm() {
       setError(AUTH_MESSAGES.networkError);
       setLoading(false);
     }
-  }
-
-  async function handleMagicLink(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-
-    try {
-      const supabase = createClient();
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email,
-        options: {
-          emailRedirectTo: buildCallbackUrl(),
-          // 初回ログイン時はユーザーを自動作成し、オンボーディングへ誘導する
-          shouldCreateUser: true,
-        },
-      });
-
-      if (otpError) {
-        setError('ログインリンクの送信に失敗しました。メールアドレスを確認して再度お試しください');
-        setLoading(false);
-        return;
-      }
-
-      setMagicLinkSent(true);
-      setLoading(false);
-    } catch (err) {
-      console.error('Failed to send magic link:', err);
-      setError(AUTH_MESSAGES.networkError);
-      setLoading(false);
-    }
-  }
-
-  if (magicLinkSent) {
-    return (
-      <div className="mt-6 space-y-4">
-        <p className="rounded bg-green-50 px-3 py-2 text-sm text-green-600">
-          ログインリンクをメールに送信しました。メールを確認してください
-        </p>
-        <button
-          type="button"
-          onClick={() => setMagicLinkSent(false)}
-          className="w-full rounded border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          別のメールアドレスで送信する
-        </button>
-      </div>
-    );
   }
 
   return (
@@ -113,35 +59,6 @@ function LoginForm() {
         <GoogleIcon />
         Google で続ける
       </button>
-
-      <div className="flex items-center gap-3">
-        <span className="h-px flex-1 bg-gray-200" />
-        <span className="text-xs text-gray-400">または</span>
-        <span className="h-px flex-1 bg-gray-200" />
-      </div>
-
-      <form onSubmit={handleMagicLink} className="space-y-4">
-        <div>
-          <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-            メールアドレス
-          </label>
-          <input
-            id="email"
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 block w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-        >
-          {loading ? '送信中...' : 'ログインリンクをメールで送る'}
-        </button>
-      </form>
     </div>
   );
 }
@@ -177,7 +94,7 @@ export default function LoginPage() {
         <LoginForm />
       </Suspense>
       <p className="mt-4 text-center text-sm text-gray-600">
-        はじめての方も上のいずれかでログインすると、そのまま新規登録できます
+        はじめての方も Google でログインすると、そのまま新規登録できます
       </p>
     </>
   );

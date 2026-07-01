@@ -121,30 +121,28 @@ CREATE POLICY "Users can view own org"
 
 ※ 詳細なポリシー定義は SPEC_01 を参照する．
 
-本アプリはパスワード認証を廃止し，**Google OAuth** と **マジックリンク（メール OTP）** のみで認証する（[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md) 参照）．
+本アプリはパスワード認証を廃止し，**Google OAuth のみ**で認証する（[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md) 参照）．
 
-- Authentication > Providers で以下を有効化する:
-  - **Email**: 有効にする（マジックリンク／OTP に使用する．パスワードサインインは使わない）
+- Authentication > Providers:
   - **Google**: 有効にする（**必須**）
     - Google Cloud Console で OAuth 2.0 クライアント ID を作成する
     - OAuth 同意画面を設定する（公開前はテストユーザーに自分のアカウントを追加する）
     - 承認済みリダイレクト URI に `https://<project-ref>.supabase.co/auth/v1/callback` を登録する
     - 取得した Client ID / Client Secret を Supabase の Google プロバイダに設定する
+  - **Email**: ログインには使わない．将来マジックリンクやメンバー招待を導入する場合のみ有効化する
 - Authentication > URL Configuration:
   - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に必ず変更すること）
   - Redirect URLs: 以下を追加する
     - `https://<app-name>.vercel.app/**`（本番用）
     - `http://localhost:3000/**` と `http://127.0.0.1:3000/**`（開発用）
-  - ※ Site URL / Redirect URLs が正しくないと，OAuth・マジックリンクのコールバック（`/auth/callback`）が失敗し，ログイン画面に戻される
+  - ※ Site URL / Redirect URLs が正しくないと，OAuth のコールバック（`/auth/callback`）が失敗し，ログイン画面に戻される
 
-### メール確認に関する注意事項
+### メール送信について
 
-- Supabase Free プランではメール送信にレート制限がある（1 時間に数通）
-- 確認メールが届かない場合の対処法:
-  - 迷惑メールフォルダを確認する
-  - SQL Editor で手動でメール確認済みにする: `UPDATE auth.users SET email_confirmed_at = now() WHERE email = '<email>';`
-  - Authentication > Providers > Email で「Confirm email」をオフにする（開発中のみ推奨）
-- 本番運用ではマジックリンクが主要なログイン手段のため，カスタム SMTP（SendGrid / Resend 等）の設定を**必須**とする（Supabase 内蔵メールのレート制限では実運用に耐えない）
+現在はログインが **Google OAuth のみ**のため，**認証にメール送信は使わない**（本番の SMTP 設定も不要）．
+
+- 将来マジックリンクやメンバー招待（メール招待）を導入する場合は，カスタム SMTP（Brevo 等）の設定が必要になる．
+- ローカルでメールを伴う機能を検証する場合は，送信メールを Mailpit（`http://127.0.0.1:54324`）で確認できる（実送信はされない）．
 
 ### 認証設定のコード管理（config push）
 
@@ -152,7 +150,7 @@ CREATE POLICY "Users can view own org"
 
 **構成**
 
-- `supabase/config.toml` のベース値はローカル開発用．本番と異なる項目だけを `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`・メールレート制限）．
+- `supabase/config.toml` のベース値はローカル開発用．本番と異なる項目だけを `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`）．
 - 反映は GitHub Actions の **「Supabase Config Push」ワークフロー**（`.github/workflows/supabase-config.yml`）を**手動実行**（Actions タブ → Run workflow）する．自動実行はしない．
 
 **必要な GitHub Secrets**（Settings > Secrets and variables > Actions）
@@ -171,15 +169,8 @@ CREATE POLICY "Users can view own org"
 
 1. 実行前に，本番ダッシュボードの現 Auth 設定（Providers / URL Configuration / Rate Limits / SMTP）をスクリーンショット等で**記録**する．
 2. GitHub Actions で「Supabase Config Push」を手動実行する．
-3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効・レート制限）を**差分確認**する．
-4. 本番で **Google ログインとマジックリンク**が実際に通ることを確認する．
-
-**⚠ SMTP に関する注意**
-
-`config push` は SMTP 設定も上書き対象になりうる．`config.toml` で SMTP を管理していない状態で push すると，**ダッシュボードで設定した本番 SMTP がリセットされる恐れ**がある．そのため次のいずれかを取る:
-
-- SMTP も `[remotes.production.auth.email.smtp]`（値は env 参照＝GitHub Secrets）で `config.toml` に含めて一元管理する，または
-- 当面 SMTP はダッシュボード管理とし，**config push のたびに SMTP 設定を再確認**する．
+3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効）を**差分確認**する．
+4. 本番で **Google ログイン**が実際に通ることを確認する．
 
 ### メンバーの招待
 

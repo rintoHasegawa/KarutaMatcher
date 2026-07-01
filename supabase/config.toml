@@ -425,11 +425,6 @@ project_id = "fbgoamakfiijmcjhozzu"
 site_url = "https://karuta-matcher.vercel.app"
 additional_redirect_urls = ["https://karuta-matcher.vercel.app/**"]
 
-[remotes.production.auth.rate_limit]
-# 本番はマジックリンクが主ログイン手段のため、ローカル既定値(2/時)では絞られすぎる。
-# 実運用のログイン頻度に応じて調整すること。
-email_sent = 100
-
 [remotes.production.auth.external.google]
 # 本番は nonce 検証を有効化する（skip はローカル Google サインインの回避策のみ）。
 skip_nonce_check = false

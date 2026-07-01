@@ -37,7 +37,10 @@
   - 動機: 認証で外部サービス（Google/SMTP）を使い始め、ローカル(`config.toml`)と本番(ダッシュボード)で認証設定が二重管理・ドリフトしていた。まずローカルで本番と同じ認証を試せるようにし（Google はローカル用 OAuth クライアントを `.env.local` に設定＝段階1）、次に設定自体をコード化した（段階2）
   - 設計判断: 環境差は Supabase ネイティブの `[remotes.production]` ブロックで吸収（`env()` は bool/配列に使えないため）。ベース=ローカル値、本番差分（site_url・redirect・Google skip_nonce_check=false・メールレート制限）だけ上書き。反映は手動トリガー（`workflow_dispatch`）の config push ワークフローに限定
   - 失敗回避メモ: `config push` は本番 Auth 設定を**丸ごと上書き（dry-run 無し）**。ローカル用値（例 `email_sent=2`）が本番を絞る/SMTP をリセットする恐れがあるため、初回は現設定を記録→push→目視差分確認する運用にした（ENV_03 に明記）
-  - 後段: 本番反映は未実施。人間が GitHub Secrets（本番 Google クライアント）登録 + 本番 SMTP 設定 + 初回 push の目視確認を行う必要がある
+  - 後段: 本番反映は未実施。人間が GitHub Secrets（本番 Google クライアント）登録 + 初回 push の目視確認を行う必要がある
+- [x] **認証を Google OAuth のみに一本化（マジックリンク撤去）**: 管理単純化のためログインを Google だけにし、マジックリンク UI と（未コミットだった）本番 SMTP(Brevo) 対応を撤去。config.toml の本番上書きも site_url/redirect/skip_nonce_check のみに（SMTP・レート制限を除去）
+  - 動機: メンバー招待を当面使わず、ログインも幹事・記録担当中心のため、メール配信(SMTP)の運用（到達性・ドメイン・レート制限）を丸ごと不要化できる。非 Google ユーザーの締め出しは対象層的に軽微
+  - 判断: マジックリンクは実装済みのまま撤去し git 履歴に残す。将来 Google 非対応層や招待が必要になれば再導入する
 
 **次にやること**:
 

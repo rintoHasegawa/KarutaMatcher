@@ -14,7 +14,6 @@ vi.mock('next/navigation', () => ({
 // Supabase ブラウザクライアントをモックする
 const mockAuth = vi.hoisted(() => ({
   signInWithOAuth: vi.fn(),
-  signInWithOtp: vi.fn(),
 }));
 
 vi.mock('@/lib/supabase/client', () => ({
@@ -29,7 +28,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockSearchParams.current = new URLSearchParams();
   mockAuth.signInWithOAuth.mockResolvedValue({ error: null });
-  mockAuth.signInWithOtp.mockResolvedValue({ error: null });
 });
 
 afterEach(() => {
@@ -37,15 +35,19 @@ afterEach(() => {
 });
 
 describe('LoginPage', () => {
-  test('Google ボタンとメール入力の両方が表示される', () => {
+  test('Google ボタンのみが表示され、メール・パスワード入力は存在しない', () => {
     render(<LoginPage />);
 
     expect(
       screen.getByRole('button', { name: /Google で続ける/ }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('メールアドレス')).toBeInTheDocument();
-    // パスワード入力は廃止されている
+    // 認証は Google OAuth のみ（マジックリンク・パスワードは廃止）
+    expect(screen.queryByLabelText('メールアドレス')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('パスワード')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /ログインリンク/ }),
+    ).not.toBeInTheDocument();
   });
 
   test('Google ボタン押下で signInWithOAuth(provider:google) が callback の redirectTo 付きで呼ばれる', async () => {
@@ -90,61 +92,6 @@ describe('LoginPage', () => {
     expect(
       await screen.findByText(/Google ログインを開始できませんでした/),
     ).toBeInTheDocument();
-  });
-
-  test('マジックリンク送信で signInWithOtp が email・emailRedirectTo・shouldCreateUser:true 付きで呼ばれる', async () => {
-    const user = userEvent.setup();
-    render(<LoginPage />);
-
-    await user.type(screen.getByLabelText('メールアドレス'), 'taro@example.com');
-    await user.click(
-      screen.getByRole('button', { name: 'ログインリンクをメールで送る' }),
-    );
-
-    expect(mockAuth.signInWithOtp).toHaveBeenCalledTimes(1);
-    expect(mockAuth.signInWithOtp).toHaveBeenCalledWith({
-      email: 'taro@example.com',
-      options: {
-        emailRedirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent('/matches')}`,
-        shouldCreateUser: true,
-      },
-    });
-  });
-
-  test('マジックリンク送信成功後は確認メッセージに切り替わる', async () => {
-    const user = userEvent.setup();
-    render(<LoginPage />);
-
-    await user.type(screen.getByLabelText('メールアドレス'), 'taro@example.com');
-    await user.click(
-      screen.getByRole('button', { name: 'ログインリンクをメールで送る' }),
-    );
-
-    expect(
-      await screen.findByText(/ログインリンクをメールに送信しました/),
-    ).toBeInTheDocument();
-    // フォームは非表示になり、メール入力欄は消える
-    expect(screen.queryByLabelText('メールアドレス')).not.toBeInTheDocument();
-  });
-
-  test('マジックリンク送信に失敗するとエラーを表示し、確認メッセージは出さない', async () => {
-    mockAuth.signInWithOtp.mockResolvedValue({
-      error: { message: 'otp failed' },
-    });
-    const user = userEvent.setup();
-    render(<LoginPage />);
-
-    await user.type(screen.getByLabelText('メールアドレス'), 'taro@example.com');
-    await user.click(
-      screen.getByRole('button', { name: 'ログインリンクをメールで送る' }),
-    );
-
-    expect(
-      await screen.findByText(/ログインリンクの送信に失敗しました/),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/ログインリンクをメールに送信しました/),
-    ).not.toBeInTheDocument();
   });
 
   test('?error=auth 付きで来た場合は初期エラーメッセージを表示する', async () => {
