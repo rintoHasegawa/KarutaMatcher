@@ -1,0 +1,105 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+// useSearchParams を差し替える（redirectTo / error を制御する）
+const mockSearchParams = vi.hoisted(() => ({
+  current: new URLSearchParams(),
+}));
+
+vi.mock('next/navigation', () => ({
+  useSearchParams: () => mockSearchParams.current,
+}));
+
+// Supabase ブラウザクライアントをモックする
+const mockAuth = vi.hoisted(() => ({
+  signInWithOAuth: vi.fn(),
+}));
+
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({ auth: mockAuth }),
+}));
+
+import LoginPage from './page';
+
+const ORIGIN = window.location.origin;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockSearchParams.current = new URLSearchParams();
+  mockAuth.signInWithOAuth.mockResolvedValue({ error: null });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('LoginPage', () => {
+  test('Google ボタンのみが表示され、メール・パスワード入力は存在しない', () => {
+    render(<LoginPage />);
+
+    expect(
+      screen.getByRole('button', { name: /Google で続ける/ }),
+    ).toBeInTheDocument();
+    // 認証は Google OAuth のみ（マジックリンク・パスワードは廃止）
+    expect(screen.queryByLabelText('メールアドレス')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('パスワード')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /ログインリンク/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('Google ボタン押下で signInWithOAuth(provider:google) が callback の redirectTo 付きで呼ばれる', async () => {
+    const user = userEvent.setup();
+    render(<LoginPage />);
+
+    await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
+
+    expect(mockAuth.signInWithOAuth).toHaveBeenCalledTimes(1);
+    expect(mockAuth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: {
+        redirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent('/matches')}`,
+      },
+    });
+  });
+
+  test('redirectTo クエリがあれば callback URL に引き継がれる', async () => {
+    mockSearchParams.current = new URLSearchParams({ redirectTo: '/players' });
+    const user = userEvent.setup();
+    render(<LoginPage />);
+
+    await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
+
+    expect(mockAuth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'google',
+      options: {
+        redirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent('/players')}`,
+      },
+    });
+  });
+
+  test('Google OAuth 開始に失敗するとエラーメッセージを表示する', async () => {
+    mockAuth.signInWithOAuth.mockResolvedValue({
+      error: { message: 'oauth failed' },
+    });
+    const user = userEvent.setup();
+    render(<LoginPage />);
+
+    await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
+
+    expect(
+      await screen.findByText(/Google ログインを開始できませんでした/),
+    ).toBeInTheDocument();
+  });
+
+  test('?error=auth 付きで来た場合は初期エラーメッセージを表示する', async () => {
+    mockSearchParams.current = new URLSearchParams({ error: 'auth' });
+    render(<LoginPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/ログインに失敗しました/)).toBeInTheDocument();
+    });
+  });
+});

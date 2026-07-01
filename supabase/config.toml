@@ -153,7 +153,11 @@ enabled = true
 # in emails.
 site_url = "http://127.0.0.1:3000"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# ローカル開発の /auth/callback（http・パス/クエリ付き）を許可する。localhost と 127.0.0.1 は
+# Cookie(PKCE code_verifier) が別ホスト扱いになるため両方許可する。
+# 本番では Supabase Dashboard の URL Configuration（Site URL / Redirect URLs）に本番ドメインの
+# /auth/callback を登録すること（config.toml のこの設定はローカル用）。
+additional_redirect_urls = ["http://127.0.0.1:3000/**", "http://localhost:3000/**"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -317,6 +321,21 @@ skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
 email_optional = false
 
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+# DO NOT commit your OAuth provider secret to git. Use environment variable substitution instead:
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+# Overrides the default auth redirectUrl.
+redirect_uri = ""
+# Overrides the default auth provider URL. Used to support self-hosted gitlab, single-tenant Azure,
+# or any other third-party OIDC providers.
+url = ""
+# If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
+skip_nonce_check = true
+# If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
+email_optional = false
+
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.
 # You can configure "web3" rate limit in the [auth.rate_limit] section and set up [auth.captcha] if self-hosting.
 [auth.web3.solana]
@@ -386,6 +405,29 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# ---------------------------------------------------------------------------
+# 本番プロジェクト固有の設定上書き（`supabase config push --project-ref` 時に適用）
+#
+# このファイルのベース値はローカル開発用。本番と異なる項目だけをここで上書きする。
+# `supabase config push --project-ref fbgoamakfiijmcjhozzu` を実行すると
+# 「ベース + [remotes.production]」が本番プロジェクトへ反映される。
+#
+# ⚠ config push は本番の Auth 設定を丸ごと上書きする（dry-run なし）。
+#    運用・初回の目視確認手順・必要な GitHub Secrets は
+#    docs/02_ENV/ENV_03_管理者用環境構築手順.md「認証設定のコード管理」を参照。
+# ---------------------------------------------------------------------------
+[remotes.production]
+project_id = "fbgoamakfiijmcjhozzu"
+
+[remotes.production.auth]
+# 本番ドメイン（Vercel）。ローカルは 127.0.0.1
+site_url = "https://karuta-matcher.vercel.app"
+additional_redirect_urls = ["https://karuta-matcher.vercel.app/**"]
+
+[remotes.production.auth.external.google]
+# 本番は nonce 検証を有効化する（skip はローカル Google サインインの回避策のみ）。
+skip_nonce_check = false
 
 # [experimental.pgdelta]
 # When enabled, pg-delta becomes the active engine for supported schema flows.

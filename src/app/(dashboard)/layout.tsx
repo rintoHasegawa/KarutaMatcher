@@ -23,8 +23,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
     .eq('id', user.id)
     .single();
 
+  // 認証済みだが所属が無い新規ユーザーはオンボーディング（かるた会作成）へ誘導する
   if (!userData) {
-    redirect('/login');
+    redirect('/signup');
   }
 
   const session = {

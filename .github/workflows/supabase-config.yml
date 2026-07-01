@@ -1,0 +1,34 @@
+name: Supabase Config Push
+
+# 認証設定（config.toml の [auth] と [remotes.production] 上書き）を本番へ反映する。
+# ⚠ config push は本番の Auth 設定を丸ごと上書きする（dry-run なし）。
+#    そのため自動実行はせず、手動トリガー（workflow_dispatch）のみとする。
+#    初回・変更時は事前に本番ダッシュボードの現設定を記録し、実行後に差分を目視確認すること。
+#    手順の詳細は docs/02_ENV/ENV_03「認証設定のコード管理」を参照。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  config-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link Supabase project
+        run: supabase link --project-ref fbgoamakfiijmcjhozzu
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      - name: Push config to production
+        # --project-ref に一致する [remotes.production] の上書きが適用される。
+        # Google の本番クライアント資格情報は config.toml の env() 経由でここから注入する。
+        run: supabase config push --project-ref fbgoamakfiijmcjhozzu
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID: ${{ secrets.SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID }}
+          SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET: ${{ secrets.SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET }}

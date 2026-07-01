@@ -121,27 +121,56 @@ CREATE POLICY "Users can view own org"
 
 ※ 詳細なポリシー定義は SPEC_01 を参照する．
 
-### Auth の設定
+本アプリはパスワード認証を廃止し，**Google OAuth のみ**で認証する（[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md) 参照）．
 
-- Authentication > Providers で認証方法を有効化する:
-  - Email: 有効（デフォルト）
-  - Google: 必要に応じて有効化
-    - Google Cloud Console で OAuth クライアント ID を取得し設定する
+- Authentication > Providers:
+  - **Google**: 有効にする（**必須**）
+    - Google Cloud Console で OAuth 2.0 クライアント ID を作成する
+    - OAuth 同意画面を設定する（公開前はテストユーザーに自分のアカウントを追加する）
+    - 承認済みリダイレクト URI に `https://<project-ref>.supabase.co/auth/v1/callback` を登録する
+    - 取得した Client ID / Client Secret を Supabase の Google プロバイダに設定する
+  - **Email**: ログインには使わない．将来マジックリンクやメンバー招待を導入する場合のみ有効化する
 - Authentication > URL Configuration:
   - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に必ず変更すること）
-  - Redirect URLs: 以下の 2 つを追加する
+  - Redirect URLs: 以下を追加する
     - `https://<app-name>.vercel.app/**`（本番用）
-    - `http://localhost:3000/**`（開発用）
-  - ※ Site URL が `http://localhost:3000` のままだと，本番環境でサインアップ・メール確認が失敗する
+    - `http://localhost:3000/**` と `http://127.0.0.1:3000/**`（開発用）
+  - ※ Site URL / Redirect URLs が正しくないと，OAuth のコールバック（`/auth/callback`）が失敗し，ログイン画面に戻される
 
-### メール確認に関する注意事項
+### メール送信について
 
-- Supabase Free プランではメール送信にレート制限がある（1 時間に数通）
-- 確認メールが届かない場合の対処法:
-  - 迷惑メールフォルダを確認する
-  - SQL Editor で手動でメール確認済みにする: `UPDATE auth.users SET email_confirmed_at = now() WHERE email = '<email>';`
-  - Authentication > Providers > Email で「Confirm email」をオフにする（開発中のみ推奨）
-- 本番運用時はカスタム SMTP（SendGrid 等）の設定を推奨する
+現在はログインが **Google OAuth のみ**のため，**認証にメール送信は使わない**（本番の SMTP 設定も不要）．
+
+- 将来マジックリンクやメンバー招待（メール招待）を導入する場合は，カスタム SMTP（Brevo 等）の設定が必要になる．
+- ローカルでメールを伴う機能を検証する場合は，送信メールを Mailpit（`http://127.0.0.1:54324`）で確認できる（実送信はされない）．
+
+### 認証設定のコード管理（config push）
+
+上記の Auth 設定（プロバイダ・Site URL・Redirect URLs 等）は，ダッシュボードで手動設定する代わりに **`supabase/config.toml` を正として本番へ反映**できる．ローカルと本番の設定ドリフトを防ぐための仕組み．
+
+**構成**
+
+- `supabase/config.toml` のベース値はローカル開発用．本番と異なる項目だけを `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`）．
+- 反映は GitHub Actions の **「Supabase Config Push」ワークフロー**（`.github/workflows/supabase-config.yml`）を**手動実行**（Actions タブ → Run workflow）する．自動実行はしない．
+
+**必要な GitHub Secrets**（Settings > Secrets and variables > Actions）
+
+| Secret | 用途 |
+| --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | CLI 認証（マイグレーションと共用・既存） |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` | **本番用** Google OAuth クライアント ID |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | **本番用** Google OAuth クライアント Secret |
+
+- 本番用 Google クライアントは**ローカル用とは別に作成**する（承認済みリダイレクト URI は `https://<project-ref>.supabase.co/auth/v1/callback`）．
+
+**⚠ 初回・変更時の手順（dry-run が無いため目視確認必須）**
+
+`config push` は本番の Auth 設定を**丸ごと上書き**する．次の順で行う:
+
+1. 実行前に，本番ダッシュボードの現 Auth 設定（Providers / URL Configuration / Rate Limits / SMTP）をスクリーンショット等で**記録**する．
+2. GitHub Actions で「Supabase Config Push」を手動実行する．
+3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効）を**差分確認**する．
+4. 本番で **Google ログイン**が実際に通ることを確認する．
 
 ### メンバーの招待
 
@@ -189,9 +218,16 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+
+# Google OAuth（ローカルの `supabase start` で Google ログインを試す場合のみ．
+# 本番は Supabase Dashboard の Google プロバイダに設定するため不要）
+SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=
+SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=
 ```
 
 - 実際の値は `.env.local` に記載し，`.gitignore` で除外する．
+- ローカルの Google ログイン検証には Google Cloud の OAuth クライアントが必要で，承認済みリダイレクト URI に `http://127.0.0.1:54321/auth/v1/callback` を登録する．マジックリンクのみの検証なら Google の設定は不要（メールは Mailpit `http://127.0.0.1:54324` で確認できる）．
 
 ### 環境変数の共有
 
