@@ -18,6 +18,7 @@ INSERT INTO public.grade_options VALUES ('ebeadcdd-cb2e-484d-8c10-db289cfad780',
 
 -- organizations
 INSERT INTO public.organizations VALUES ('c0000000-0000-0000-0000-000000000001', 'テストかるた会', '09a73053-b366-453e-9c08-6f8a64e2cb56', '["rank", "grade", "name"]');
+INSERT INTO public.organizations VALUES ('771ba83d-2782-49be-bbf2-5399345da064', 'テスト', NULL, '["name", "rank", "grade"]');
 
 -- players
 INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', '葵', 'c3e217e4-4568-4a1e-ab24-b28862288028', 'A', false, NULL, NULL, 'アオイ', true, NULL);
