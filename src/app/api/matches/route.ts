@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -113,16 +114,7 @@ export async function POST(request: NextRequest) {
     if (!pair.player2Rank) playerIds.add(pair.player2Id);
   }
 
-  let rankMap: Record<string, string> = {};
-  if (playerIds.size > 0) {
-    const { data: playerData } = await supabase
-      .from('players')
-      .select('id, rank')
-      .in('id', [...playerIds]);
-    if (playerData) {
-      rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
-    }
-  }
+  const rankMap = await fetchPlayerRankMap(supabase, [...playerIds]);
 
   const inserts = pairs.map(
     (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({

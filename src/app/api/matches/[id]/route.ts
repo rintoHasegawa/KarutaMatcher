@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -33,17 +34,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (player1_id) playerIdsToLookup.push(player1_id);
   if (player2_id) playerIdsToLookup.push(player2_id);
 
-  if (playerIdsToLookup.length > 0) {
-    const { data: playerData } = await supabase
-      .from('players')
-      .select('id, rank')
-      .in('id', playerIdsToLookup);
-    if (playerData) {
-      const rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
-      if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
-      if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
-    }
-  }
+  const rankMap = await fetchPlayerRankMap(supabase, playerIdsToLookup);
+  if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
+  if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
 
   const { data, error } = await supabase
     .from('matches')
