@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GRADE_PRESETS } from '@/constants/grade';
 import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -27,7 +28,7 @@ export async function POST(request: NextRequest) {
   );
 
   if (orgError) {
-    return NextResponse.json({ error: orgError.message }, { status: 500 });
+    return serverError(orgError);
   }
 
   // organizations の参照を先に外す（旧テンプレート削除のため）
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
       .eq('id', session.orgId);
 
     if (clearError) {
-      return NextResponse.json({ error: clearError.message }, { status: 500 });
+      return serverError(clearError);
     }
 
     // 旧テンプレートを削除（CASCADE で options 削除、players の grade_option_id は SET NULL）
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
     .insert(options);
 
   if (optionsError) {
-    return NextResponse.json({ error: optionsError.message }, { status: 500 });
+    return serverError(optionsError);
   }
 
   // organizations にテンプレートを紐付け
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
     .eq('id', session.orgId);
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
+    return serverError(updateError);
   }
 
   // 全選手の grade_option_id を NULL にする

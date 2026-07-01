@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -14,7 +15,7 @@ export async function GET() {
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
   if (orgError) {
-    return NextResponse.json({ error: orgError.message }, { status: 500 });
+    return serverError(orgError);
   }
 
   if (!templateId) {
@@ -28,7 +29,7 @@ export async function GET() {
     .single();
 
   if (templateError) {
-    return NextResponse.json({ error: templateError.message }, { status: 500 });
+    return serverError(templateError);
   }
 
   return NextResponse.json(template);
@@ -43,7 +44,7 @@ export async function DELETE() {
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
   if (orgError) {
-    return NextResponse.json({ error: orgError.message }, { status: 500 });
+    return serverError(orgError);
   }
 
   // organizations の参照を先に外す
@@ -53,7 +54,7 @@ export async function DELETE() {
     .eq('id', session.orgId);
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
+    return serverError(updateError);
   }
 
   // テンプレートを削除（CASCADE で grade_options も削除、players の grade_option_id は SET NULL）
@@ -64,7 +65,7 @@ export async function DELETE() {
       .eq('id', templateId);
 
     if (deleteError) {
-      return NextResponse.json({ error: deleteError.message }, { status: 500 });
+      return serverError(deleteError);
     }
   }
 

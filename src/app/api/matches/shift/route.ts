@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -29,7 +30,7 @@ export async function PUT(request: NextRequest) {
     .order('match_no', { ascending: true });
 
   if (fetchError) {
-    return NextResponse.json({ error: fetchError.message }, { status: 500 });
+    return serverError(fetchError);
   }
 
   if (!rows || rows.length === 0) {
@@ -52,7 +53,7 @@ export async function PUT(request: NextRequest) {
       .eq('match_no', oldNo);
 
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      return serverError(updateError);
     }
 
     // match_rests の試合番号も連動して更新

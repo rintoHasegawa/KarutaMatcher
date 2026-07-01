@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 
 /** メンバー一覧を取得する */
@@ -17,7 +18,7 @@ export async function GET() {
     .order('created_at', { ascending: true });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   // auth.users からメールアドレスを一括取得
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
     if (inviteError.message.includes('already been registered')) {
       return NextResponse.json({ error: 'このメールアドレスは既に登録されています' }, { status: 400 });
     }
-    return NextResponse.json({ error: inviteError.message }, { status: 500 });
+    return serverError(inviteError);
   }
 
   // users テーブルに登録

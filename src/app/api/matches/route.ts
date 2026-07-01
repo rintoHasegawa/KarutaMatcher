@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query;
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json(data);
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
   const { data, error } = await supabase.from('matches').insert(inserts).select('*');
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   // 休み選手を記録

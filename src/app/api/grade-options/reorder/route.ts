@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 /** 区分選択肢の並び順を一括更新する */
@@ -24,7 +25,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', orderedIds[i]);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return serverError(error);
     }
   }
 

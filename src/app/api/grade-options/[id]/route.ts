@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 type Params = { params: Promise<{ id: string }> };
@@ -32,7 +33,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json(data);
@@ -51,7 +52,7 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     .eq('id', id);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json({ success: true });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -34,7 +35,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     .eq('org_id', session.orgId);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json({ success: true });
@@ -62,7 +63,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     .eq('org_id', session.orgId);
 
   if (userError) {
-    return NextResponse.json({ error: userError.message }, { status: 500 });
+    return serverError(userError);
   }
 
   // auth.users からも削除

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
 import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 
 
 /** 選手ごとの統計データを取得する */
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
   const { data: matches, error: matchError } = await matchQuery;
 
   if (matchError) {
-    return NextResponse.json({ error: matchError.message }, { status: 500 });
+    return serverError(matchError);
   }
 
   // 選手データを取得（削除済みも含む、区分の sort_order も取得）
@@ -51,7 +52,7 @@ export async function GET(request: NextRequest) {
   const { data: players, error: playerError } = await playerQuery;
 
   if (playerError) {
-    return NextResponse.json({ error: playerError.message }, { status: 500 });
+    return serverError(playerError);
   }
 
   const statistics = calculateStatistics(matches ?? [], players ?? []);
