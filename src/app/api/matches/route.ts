@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { fetchPlayerRankMap } from '@/lib/supabase/player';
+import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -17,19 +18,16 @@ export async function GET(request: NextRequest) {
   const dateFrom = searchParams.get('date_from');
   const dateTo = searchParams.get('date_to');
 
-  let query = supabase
-    .from('matches')
-    .select('*')
-    .eq('org_id', session.orgId)
-    .order('date', { ascending: false })
-    .order('match_no', { ascending: false });
-
-  if (dateFrom) {
-    query = query.gte('date', dateFrom);
-  }
-  if (dateTo) {
-    query = query.lte('date', dateTo);
-  }
+  const query = applyDateRange(
+    supabase
+      .from('matches')
+      .select('*')
+      .eq('org_id', session.orgId)
+      .order('date', { ascending: false })
+      .order('match_no', { ascending: false }),
+    dateFrom,
+    dateTo,
+  );
 
   const { data, error } = await query;
 

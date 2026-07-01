@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { applyDateRange } from '@/lib/supabase/query';
 
 
 /** 選手ごとの統計データを取得する */
@@ -18,18 +19,11 @@ export async function GET(request: NextRequest) {
   const activeFilter = searchParams.get('active') ?? 'all';
 
   // 対戦データを取得
-  let matchQuery = supabase
-    .from('matches')
-    .select('*')
-    .eq('org_id', session.orgId)
-    .order('date', { ascending: false });
-
-  if (dateFrom) {
-    matchQuery = matchQuery.gte('date', dateFrom);
-  }
-  if (dateTo) {
-    matchQuery = matchQuery.lte('date', dateTo);
-  }
+  const matchQuery = applyDateRange(
+    supabase.from('matches').select('*').eq('org_id', session.orgId).order('date', { ascending: false }),
+    dateFrom,
+    dateTo,
+  );
 
   const { data: matches, error: matchError } = await matchQuery;
 

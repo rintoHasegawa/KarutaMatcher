@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { applyDateRange } from '@/lib/supabase/query';
 
 
 /** 休み履歴を取得する */
@@ -14,16 +15,15 @@ export async function GET(request: NextRequest) {
 
   const dateFrom = searchParams.get('date_from');
 
-  let query = supabase
-    .from('match_rests')
-    .select('player_id, date, match_no')
-    .eq('org_id', session.orgId)
-    .order('date', { ascending: false })
-    .order('match_no', { ascending: false });
-
-  if (dateFrom) {
-    query = query.gte('date', dateFrom);
-  }
+  const query = applyDateRange(
+    supabase
+      .from('match_rests')
+      .select('player_id, date, match_no')
+      .eq('org_id', session.orgId)
+      .order('date', { ascending: false })
+      .order('match_no', { ascending: false }),
+    dateFrom,
+  );
 
   const { data, error } = await query;
 
