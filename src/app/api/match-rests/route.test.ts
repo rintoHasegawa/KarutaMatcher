@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { makeRequest } from '@/test-utils/request';
 
 import {
   createAuthUser,
@@ -18,7 +19,7 @@ import { GET } from './route';
 const USER = createAuthUser();
 
 function buildRequest(url: string): NextRequest {
-  return new NextRequest(new Request(url));
+  return makeRequest(url);
 }
 
 beforeEach(() => {

@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
+import { makeRequest } from '@/test-utils/request';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { MockSupabaseClient } from '@/test-utils/supabase-mock';
@@ -20,12 +21,10 @@ import { POST } from './route';
 const USER_ID = 'auth-user-1';
 
 function buildRequest(body: unknown): NextRequest {
-  return new NextRequest(
-    new Request('http://localhost/api/auth/signup', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  );
+  return makeRequest('http://localhost/api/auth/signup', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 /** getUser が認証済みユーザーを返す API クライアントを作る */
