@@ -19,3 +19,8 @@ export const SORT_SETTINGS_MESSAGES = {
   fetchFailed: 'ソート設定の取得に失敗しました',
   updateFailed: 'ソート設定の更新に失敗しました',
 } as const;
+
+/** 認証・オンボーディング操作の失敗メッセージ */
+export const AUTH_MESSAGES = {
+  networkError: '通信に失敗しました。ネットワークを確認して再度お試しください',
+} as const;

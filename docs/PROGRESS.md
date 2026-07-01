@@ -28,6 +28,11 @@
   - 設計判断: Supabase クライアントを「チェーン可能かつ await で `{ data, error }` を返す thenable」としてモックし，テーブル別の結果キューと呼び出し引数の記録を持つ共通土台（`src/test-utils/supabase-mock.ts`）を新設．route ハンドラを直接 import して status/body と Supabase へ渡る引数を検証する方針とした
   - 失敗パターン: 初期のルートテストはモックに仕込んだ data の素通りを確認するだけ（トートロジー）でロジック未検証 → モックに呼び出し引数記録を足し，insert ペイロード・絞り込み条件・連番詰め・ロールバック等を実検証して解消
   - 後段: GET 系の補助分岐や一部 500 ハンドラは未到達（リスク低）．コンポーネント・大型 hook のテストは引き続き課題
+- [x] **認証: Google OAuth + マジックリンクへ移行（パスワード廃止）**: メール + パスワードを廃止し，Google OAuth とマジックリンク（passwordless OTP）の 2 方式に移行．新規ユーザーは認証後にオンボーディング（`/signup`）でかるた会名を入力して org を作成する導線に統一
+  - 動機: パスワード忘れによるログイン不能・リセットの手間を解消するため．ユーザー層（中高生〜社会人）を踏まえ，学校アカウント等で Google が使えない層もマジックリンク（メールのみ）で拾えるよう 2 方式を併設
+  - 設計判断: 新規 org 作成を「認証後オンボーディング」方式にした．Google はアカウント作成が Google 側で起きるため，事前フォームで org を作る旧方式とは両立しない．認証済みだが `users` 行が無いユーザーを `/signup` へ誘導し，そこで org + master を作成する
+  - 失敗パターン（ローカル動作確認で判明．いずれも環境／既存スキーマ側の問題で，認証コード自体は正常だった）: ① Supabase の `additional_redirect_urls` に開発用 callback が無く redirect が site_url ルートへフォールバック → ワイルドカードで両ホスト許可 / ② `proxy.ts` が `/signup` も認証済みユーザーを弾き `/matches`⇄`/signup` の無限ループ → 弾く対象を `/login` のみに / ③ Next 16 の dev クロスオリジン保護が `127.0.0.1` を別オリジン扱いして内部リソースを 403 にし hydration 失敗（送信ボタンが素の form 送信に）→ `next.config.ts` の `allowedDevOrigins` で解消 / ④ public スキーマにデフォルト権限が無く service_role が org/users を insert できず signup が 500 → GRANT マイグレーション追加で解消
+  - 後段: Google OAuth の本番稼働には Google Cloud のクライアント発行 + Supabase Dashboard 設定，マジックリンクの本番配信にはカスタム SMTP が必須（[ENV_03](02_ENV/ENV_03_管理者用環境構築手順.md) 参照．人間が実施）
 
 **次にやること**:
 
