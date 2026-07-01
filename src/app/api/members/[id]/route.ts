@@ -2,11 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
-import type { UserRole } from '@/lib/auth/session';
+import { MANAGE_ROLES } from '@/lib/auth/session';
 
 type RouteParams = { params: Promise<{ id: string }> };
-
-const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
 
 /** メンバーの権限を変更する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {

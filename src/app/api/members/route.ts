@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
-import type { UserRole } from '@/lib/auth/session';
-
-const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
+import { MANAGE_ROLES } from '@/lib/auth/session';
 
 /** メンバー一覧を取得する */
 export async function GET() {

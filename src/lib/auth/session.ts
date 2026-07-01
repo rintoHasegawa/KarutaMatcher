@@ -67,3 +67,6 @@ export function requireRole(
 
 /** WRITE 操作が可能なロール */
 export const WRITE_ROLES: UserRole[] = ['admin', 'master', 'editor'];
+
+/** メンバー管理（権限変更・招待・削除）が可能なロール */
+export const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
