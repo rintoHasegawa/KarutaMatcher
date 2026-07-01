@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { createApiClient } from '@/lib/supabase/api';
+import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -10,24 +11,20 @@ export async function GET() {
   const session = await requireAuth(supabase);
   if (session instanceof NextResponse) return session;
 
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
   if (orgError) {
     return NextResponse.json({ error: orgError.message }, { status: 500 });
   }
 
-  if (!org?.grade_template_id) {
+  if (!templateId) {
     return NextResponse.json(null);
   }
 
   const { data: template, error: templateError } = await supabase
     .from('grade_templates')
     .select('id, name')
-    .eq('id', org.grade_template_id)
+    .eq('id', templateId)
     .single();
 
   if (templateError) {
@@ -45,17 +42,11 @@ export async function DELETE() {
   const roleError = requireRole(session, WRITE_ROLES);
   if (roleError) return roleError;
 
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
   if (orgError) {
     return NextResponse.json({ error: orgError.message }, { status: 500 });
   }
-
-  const templateId = org?.grade_template_id;
 
   // organizations の参照を先に外す
   const { error: updateError } = await supabase

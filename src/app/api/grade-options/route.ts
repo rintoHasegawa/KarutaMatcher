@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
+import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -11,20 +12,16 @@ export async function GET() {
   const session = await requireAuth(supabase);
   if (session instanceof NextResponse) return session;
 
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
-  if (orgError || !org?.grade_template_id) {
+  if (orgError || !templateId) {
     return NextResponse.json([]);
   }
 
   const { data, error } = await supabase
     .from('grade_options')
     .select('*')
-    .eq('template_id', org.grade_template_id)
+    .eq('template_id', templateId)
     .order('sort_order', { ascending: true });
 
   if (error) {
@@ -53,13 +50,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `区分名は${GRADE_LABEL_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
-  if (orgError || !org?.grade_template_id) {
+  if (orgError || !templateId) {
     return NextResponse.json({ error: 'テンプレートが設定されていません' }, { status: 400 });
   }
 
@@ -67,7 +60,7 @@ export async function POST(request: NextRequest) {
   const { data: existing } = await supabase
     .from('grade_options')
     .select('sort_order')
-    .eq('template_id', org.grade_template_id)
+    .eq('template_id', templateId)
     .order('sort_order', { ascending: false })
     .limit(1);
 
@@ -76,7 +69,7 @@ export async function POST(request: NextRequest) {
   const { data, error } = await supabase
     .from('grade_options')
     .insert({
-      template_id: org.grade_template_id,
+      template_id: templateId,
       label: label.trim(),
       sort_order: nextOrder,
     })

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_PRESETS } from '@/constants/grade';
 import { createApiClient } from '@/lib/supabase/api';
+import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
 
 
@@ -22,17 +23,14 @@ export async function POST(request: NextRequest) {
   }
 
   // 現在のテンプレートを確認
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId: oldTemplateId, error: orgError } = await fetchOrgTemplateId(
+    supabase,
+    session.orgId,
+  );
 
   if (orgError) {
     return NextResponse.json({ error: orgError.message }, { status: 500 });
   }
-
-  const oldTemplateId = org?.grade_template_id;
 
   // organizations の参照を先に外す（旧テンプレート削除のため）
   if (oldTemplateId) {
