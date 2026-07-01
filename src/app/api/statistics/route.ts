@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
-import { requireAuth } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
 
 
 /** 選手ごとの統計データを取得する */
 export async function GET(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { searchParams } = request.nextUrl;
 

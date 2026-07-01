@@ -1,15 +1,15 @@
 import { NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { fetchOrgTemplateId } from '@/lib/supabase/organization';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** かるた会の現在のテンプレート情報を取得する */
 export async function GET() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
@@ -36,11 +36,9 @@ export async function GET() {
 
 /** かるた会のテンプレートを削除する（区分なしにする） */
 export async function DELETE() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 

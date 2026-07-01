@@ -1,16 +1,14 @@
 import { NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 /** 直近の変更を取り消す */
 export async function POST() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   // 自分の直近 1 件の audit_log を取得（5 分以内）
   const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();

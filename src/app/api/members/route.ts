@@ -1,19 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requireRole } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
 import type { UserRole } from '@/lib/auth/session';
 
 const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
 
 /** メンバー一覧を取得する */
 export async function GET() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { data, error } = await supabase
     .from('users')
@@ -44,11 +41,9 @@ export async function GET() {
 
 /** メンバーを招待する */
 export async function POST(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
   const { email, role } = body;

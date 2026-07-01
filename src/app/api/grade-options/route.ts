@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
-import { createApiClient } from '@/lib/supabase/api';
 import { fetchOrgTemplateId } from '@/lib/supabase/organization';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** かるた会の区分選択肢を取得する */
 export async function GET() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
@@ -33,11 +33,9 @@ export async function GET() {
 
 /** 区分選択肢を追加する */
 export async function POST(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
   const { label } = body;
