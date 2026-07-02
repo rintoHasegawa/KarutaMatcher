@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import type { Database } from '@/types/database';
 
 type Match = Database['public']['Tables']['matches']['Row'];
@@ -23,7 +24,7 @@ export function useMatchHistory(dateFrom?: string, dateTo?: string) {
     const url = `/api/matches${params.toString() ? `?${params}` : ''}`;
 
     try {
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || '対戦履歴の取得に失敗しました');

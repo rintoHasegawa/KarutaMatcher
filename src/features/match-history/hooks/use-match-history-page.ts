@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { playerMatchesKeyword } from '@/utils/player-search';
 
@@ -38,7 +39,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       setError(null);
 
       try {
-        const playersRes = await fetch(playersApiPath());
+        const playersRes = await apiFetch(playersApiPath());
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;
@@ -48,8 +49,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         if (filter.dateTo) params.set('date_to', filter.dateTo);
 
         const [matchesRes, restRes] = await Promise.all([
-          fetch(`/api/matches?${params.toString()}`),
-          fetch(`/api/match-rests?${filter.dateFrom ? `date_from=${filter.dateFrom}` : ''}`),
+          apiFetch(`/api/matches?${params.toString()}`),
+          apiFetch(`/api/match-rests?${filter.dateFrom ? `date_from=${filter.dateFrom}` : ''}`),
         ]);
         if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
         const matchesData = await matchesRes.json();
@@ -109,7 +110,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
   const toggleLock = useCallback(
     async (date: string, matchNo: number, isLocked: boolean) => {
-      const res = await fetch('/api/matches/lock', {
+      const res = await apiFetch('/api/matches/lock', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date, matchNo, isLocked }),

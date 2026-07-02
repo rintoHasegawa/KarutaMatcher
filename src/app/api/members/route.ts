@@ -12,8 +12,8 @@ export async function GET() {
   const { supabase, session } = auth;
 
   const { data, error } = await supabase
-    .from('users')
-    .select('id, role, created_at')
+    .from('memberships')
+    .select('user_id, role, created_at')
     .eq('org_id', session.orgId)
     .order('created_at', { ascending: true });
 
@@ -28,11 +28,11 @@ export async function GET() {
     (authUsers?.users ?? []).map((u) => [u.id, u.email ?? '']),
   );
 
-  const members = data.map((u) => ({
-    id: u.id,
-    email: emailMap.get(u.id) ?? '',
-    role: u.role,
-    createdAt: u.created_at,
+  const members = data.map((m) => ({
+    id: m.user_id,
+    email: emailMap.get(m.user_id) ?? '',
+    role: m.role,
+    createdAt: m.created_at,
   }));
 
   return NextResponse.json(members);
@@ -70,14 +70,20 @@ export async function POST(request: NextRequest) {
     return serverError(inviteError);
   }
 
-  // users テーブルに登録
-  const { error: userError } = await adminClient.from('users').insert({
-    id: inviteData.user.id,
+  // 招待ユーザーの users 行（プロフィール橋渡し）を冪等に確保する
+  await adminClient.from('users').upsert(
+    { id: inviteData.user.id },
+    { onConflict: 'id' },
+  );
+
+  // memberships にこの org のメンバーとして登録
+  const { error: membershipError } = await adminClient.from('memberships').insert({
+    user_id: inviteData.user.id,
     org_id: session.orgId,
     role,
   });
 
-  if (userError) {
+  if (membershipError) {
     // ロールバック
     await adminClient.auth.admin.deleteUser(inviteData.user.id);
     return NextResponse.json({ error: 'メンバーの登録に失敗しました' }, { status: 500 });

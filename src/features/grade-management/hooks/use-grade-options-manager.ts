@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { GRADE_OPTION_MESSAGES } from '@/constants/messages';
 import { useAsyncResource } from '@/hooks/use-async-resource';
 
@@ -13,7 +14,7 @@ type GradeOption = {
 };
 
 async function fetchGradeOptions(): Promise<GradeOption[]> {
-  const res = await fetch('/api/grade-options');
+  const res = await apiFetch('/api/grade-options');
   if (!res.ok) throw new Error('failed to fetch grade options');
   return res.json();
 }
@@ -32,7 +33,7 @@ export function useGradeOptionsManager() {
   const addOption = useCallback(
     async (label: string) => {
       setError(null);
-      const res = await fetch('/api/grade-options', {
+      const res = await apiFetch('/api/grade-options', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ label }),
@@ -53,7 +54,7 @@ export function useGradeOptionsManager() {
   const updateOption = useCallback(
     async (id: string, label: string) => {
       setError(null);
-      const res = await fetch(`/api/grade-options/${id}`, {
+      const res = await apiFetch(`/api/grade-options/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ label }),
@@ -74,7 +75,7 @@ export function useGradeOptionsManager() {
   const deleteOption = useCallback(
     async (id: string) => {
       setError(null);
-      const res = await fetch(`/api/grade-options/${id}`, { method: 'DELETE' });
+      const res = await apiFetch(`/api/grade-options/${id}`, { method: 'DELETE' });
 
       if (!res.ok) {
         const body = await res.json();
@@ -104,7 +105,7 @@ export function useGradeOptionsManager() {
           .filter((o): o is GradeOption => o !== null);
       });
 
-      const res = await fetch('/api/grade-options/reorder', {
+      const res = await apiFetch('/api/grade-options/reorder', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderedIds }),

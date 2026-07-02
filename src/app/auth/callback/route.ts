@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { createClient } from '@/lib/supabase/server';
 
 /**
@@ -9,7 +10,7 @@ import { createClient } from '@/lib/supabase/server';
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get('code');
-  const redirectTo = searchParams.get('redirectTo') ?? '/matches';
+  const redirectTo = searchParams.get('redirectTo') ?? ORGANIZATIONS_PATH;
 
   // code が無い場合は不正・期限切れリンクとみなしログインへ戻す
   if (!code) {

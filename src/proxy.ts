@@ -1,6 +1,8 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { ORGANIZATIONS_PATH } from '@/constants/org';
+
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -47,13 +49,11 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // 認証済み → /login からダッシュボードへリダイレクト。
-  // /signup は「認証済みだが org 未作成」ユーザーのオンボーディング画面のため弾かない。
-  // 所属あり/未認証の振り分けは /signup ページ側の server component ガードが担当する
-  // （弾くと (dashboard)/layout の /signup redirect と衝突して無限ループになる）。
+  // 認証済み → /login からかるた会一覧ハブへリダイレクトする。
+  // アクティブ org は URL パス（/o/[orgId]）で表現するため、まずハブへ送り選ばせる。
   if (user && pathname === '/login') {
     const url = request.nextUrl.clone();
-    url.pathname = '/matches';
+    url.pathname = ORGANIZATIONS_PATH;
     return NextResponse.redirect(url);
   }
 

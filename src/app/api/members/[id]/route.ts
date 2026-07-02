@@ -29,9 +29,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const adminClient = createAdminClient();
 
   const { error } = await adminClient
-    .from('users')
+    .from('memberships')
     .update({ role })
-    .eq('id', id)
+    .eq('user_id', id)
     .eq('org_id', session.orgId);
 
   if (error) {
@@ -55,19 +55,17 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   const adminClient = createAdminClient();
 
-  // users テーブルから削除
-  const { error: userError } = await adminClient
-    .from('users')
+  // このかるた会の membership のみ削除する。
+  // 他のかるた会に所属している可能性があるため auth ユーザー自体は削除しない。
+  const { error: membershipError } = await adminClient
+    .from('memberships')
     .delete()
-    .eq('id', id)
+    .eq('user_id', id)
     .eq('org_id', session.orgId);
 
-  if (userError) {
-    return serverError(userError);
+  if (membershipError) {
+    return serverError(membershipError);
   }
-
-  // auth.users からも削除
-  await adminClient.auth.admin.deleteUser(id);
 
   return NextResponse.json({ success: true });
 }

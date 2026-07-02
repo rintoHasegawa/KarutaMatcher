@@ -2,6 +2,7 @@ import { render } from '@testing-library/react';
 import type { RenderOptions } from '@testing-library/react';
 
 import { AuthProvider, type AuthSession } from '@/contexts/auth-context';
+import { OrgProvider } from '@/contexts/org-context';
 import { UndoProvider } from '@/contexts/undo-context';
 
 const DEFAULT_SESSION: AuthSession = {
@@ -22,7 +23,9 @@ export function renderWithAuth(
   return render(ui, {
     wrapper: ({ children }) => (
       <AuthProvider session={session}>
-        <UndoProvider>{children}</UndoProvider>
+        <OrgProvider orgId={session.orgId}>
+          <UndoProvider>{children}</UndoProvider>
+        </OrgProvider>
       </AuthProvider>
     ),
     ...renderOptions,

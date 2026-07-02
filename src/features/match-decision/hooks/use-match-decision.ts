@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 
 import type {
@@ -251,7 +252,7 @@ export function useMatchDecision(
 
       const today = new Date().toISOString().split('T')[0];
 
-      const nextRes = await fetch(`/api/matches/next-match-no?date=${today}`);
+      const nextRes = await apiFetch(`/api/matches/next-match-no?date=${today}`);
       if (!nextRes.ok) {
         const errData = await nextRes.json().catch(() => ({}));
         throw new Error(errData.error || '試合番号の取得に失敗しました');
@@ -266,7 +267,7 @@ export function useMatchDecision(
         note: pair.note,
       }));
 
-      const res = await fetch('/api/matches', {
+      const res = await apiFetch('/api/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ date: today, matchNo, pairs: pairsPayload, restPlayerId: state.restPlayer?.id ?? null }),

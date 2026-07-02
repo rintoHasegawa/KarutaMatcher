@@ -32,14 +32,15 @@ describe('GET /auth/callback', () => {
     expect(mockAuth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
-  test('exchange 成功時は既定の /matches へリダイレクトする', async () => {
+  test('exchange 成功時は既定の /organizations へリダイレクトする', async () => {
     const res = await GET(
       buildRequest('http://localhost/auth/callback?code=abc123'),
     );
 
     expect(mockAuth.exchangeCodeForSession).toHaveBeenCalledWith('abc123');
     expect(res.status).toBe(307);
-    expect(res.headers.get('location')).toBe('http://localhost/matches');
+    // 既定の遷移先は複数かるた会対応でハブ（/organizations）に変更
+    expect(res.headers.get('location')).toBe('http://localhost/organizations');
   });
 
   test('exchange 成功時は redirectTo クエリを尊重する', async () => {

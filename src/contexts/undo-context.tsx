@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useState } from 'react';
+import { apiFetch } from '@/lib/api/client';
 
 type UndoState = {
   auditLogId: string;
@@ -30,7 +31,7 @@ export function UndoProvider({ children }: { children: React.ReactNode }) {
   const performUndo = useCallback(async () => {
     if (!undoState) return false;
 
-    const res = await fetch('/api/audit-logs/undo', { method: 'POST' });
+    const res = await apiFetch('/api/audit-logs/undo', { method: 'POST' });
 
     if (res.ok) {
       setUndoState(null);

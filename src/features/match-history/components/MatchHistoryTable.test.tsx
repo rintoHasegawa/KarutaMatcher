@@ -97,7 +97,12 @@ describe('MatchHistoryTable', () => {
 
       const editLink = screen.getByText('編集');
       expect(editLink).toBeInTheDocument();
-      expect(editLink.closest('a')).toHaveAttribute('href', '/history/2026-03-15/1/edit');
+      // 複数かるた会対応で編集リンクは org スコープのパス（/o/<orgId>/...）になる。
+      // renderWithAuth の既定 org は 'test-org-id'。
+      expect(editLink.closest('a')).toHaveAttribute(
+        'href',
+        '/o/test-org-id/history/2026-03-15/1/edit',
+      );
     });
   });
 

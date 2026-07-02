@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import type { Database } from '@/types/database';
 
 type GradeOption = Database['public']['Tables']['grade_options']['Row'];
@@ -13,7 +14,7 @@ export function useGradeOptions() {
 
   useEffect(() => {
     async function fetchGradeOptions() {
-      const res = await fetch('/api/grade-options');
+      const res = await apiFetch('/api/grade-options');
       if (res.ok) {
         const data = await res.json();
         setGradeOptions(data);

@@ -41,6 +41,13 @@
 - [x] **認証を Google OAuth のみに一本化（マジックリンク撤去）**: 管理単純化のためログインを Google だけにし、マジックリンク UI と（未コミットだった）本番 SMTP(Brevo) 対応を撤去。config.toml の本番上書きも site_url/redirect/skip_nonce_check のみに（SMTP・レート制限を除去）
   - 動機: メンバー招待を当面使わず、ログインも幹事・記録担当中心のため、メール配信(SMTP)の運用（到達性・ドメイン・レート制限）を丸ごと不要化できる。非 Google ユーザーの締め出しは対象層的に軽微
   - 判断: マジックリンクは実装済みのまま撤去し git 履歴に残す。将来 Google 非対応層や招待が必要になれば再導入する
+- [x] **複数かるた会対応（1:1 → 多:多）**: 1 ユーザーが複数のかるた会に所属・アクセスできるよう、`users(org_id, role)` 固定をやめ `memberships`（user × org × role）へ移行。ログイン後の着地を「かるた会作成へ直行」から「かるた会一覧（`/organizations`）で選ぶ／作成する」ハブに変更
+  - 動機: かるた会を作る人は少数派で、多くのユーザーは複数の会に参加者・記録担当として関わる。旧構造は `users.org_id` 単一 FK ＋「既に所属なら 409」で 1 ユーザー 1 会に固定され、複数会に入れなかった
+  - 設計判断（アクティブ org の保持方式）: ①Cookie ②DB カラム（`users.active_org_id`）③URL パス を比較し **③URL パス（`/o/[orgId]`）** を採用。DB/セッションに可変状態を持たず、別タブで別会を同時に開ける・ブックマーク可能・RLS を「メンバーか」の判定に単純化できるため。②は切替ごとの DB 書込とタブ間競合、①は隠れ状態が難点
+  - 設計判断（API の org 解決）: 画面は URL の `orgId`、API はクライアントが付与する `x-org-id` ヘッダ（共有 `apiFetch` が付与）から解決し、`getSession` が `memberships` で所属検証。これにより既存 API の `.eq('org_id', session.orgId)` はコード変更不要のまま多会対応にできた
+  - RLS: ヘルパーを `current_user_org_id()/current_user_role()`（単一 org 前提）から `is_org_member(org)/current_user_role_in(org)` へ置換し全テーブルのポリシーを再定義
+  - 挙動変更メモ: メンバー削除は「auth ユーザーごと削除」から「そのかるた会の membership のみ削除」に変更（多会所属のため他会・ログインを壊さない）
+  - 後段（未対応）: `POST /api/members` は `users` upsert 失敗を検査せずロールバックが membership 失敗時のみで、`POST /api/organizations`（users upsert 失敗もロールバック）とハンドリング粒度が非対称。挙動が変わるため今回は見送り、別タスクで整理。マイグレーション本番適用・型再生成は人間が実施
 
 **次にやること**:
 

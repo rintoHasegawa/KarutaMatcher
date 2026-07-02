@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import { playerMatchesKeyword } from '@/utils/player-search';
@@ -55,8 +56,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     setLoading(true);
     try {
       const [matchesRes, playersRes] = await Promise.all([
-        fetch(`/api/matches?date_from=${date}&date_to=${date}`),
-        fetch(playersApiPath()),
+        apiFetch(`/api/matches?date_from=${date}&date_to=${date}`),
+        apiFetch(playersApiPath()),
       ]);
       if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
       if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
@@ -155,7 +156,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
           return;
         }
 
-        const res = await fetch(`/api/matches/${id}`, {
+        const res = await apiFetch(`/api/matches/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ winner_id: edit.winnerId, card_diff: diff, note: edit.note }),
@@ -384,7 +385,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     setError(null);
     try {
       for (const id of deletedIds) {
-        const res = await fetch(`/api/matches/${id}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/matches/${id}`, { method: 'DELETE' });
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || '削除に失敗しました');
@@ -401,7 +402,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
         const updateBody = isSwapOnly
           ? { player1_id: pairing.player1Id, player2_id: pairing.player2Id }
           : { player1_id: pairing.player1Id, player2_id: pairing.player2Id, winner_id: null, card_diff: null, note: '' };
-        const res = await fetch(`/api/matches/${id}`, {
+        const res = await apiFetch(`/api/matches/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updateBody),
@@ -413,7 +414,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       }
 
       if (newPairs.length > 0) {
-        const res = await fetch('/api/matches', {
+        const res = await apiFetch('/api/matches', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -431,7 +432,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       // 全ペア削除で試合が空になった場合は番号を詰める
       const allDeleted = deletedIds.size === matches.length && newPairs.length === 0;
       if (allDeleted) {
-        await fetch('/api/matches/shift', {
+        await apiFetch('/api/matches/shift', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ date }),
@@ -546,14 +547,14 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       setError(null);
       try {
         for (const match of matches) {
-          const res = await fetch(`/api/matches/${match.id}`, { method: 'DELETE' });
+          const res = await apiFetch(`/api/matches/${match.id}`, { method: 'DELETE' });
           if (!res.ok) {
             const data = await res.json();
             throw new Error(data.error || '削除に失敗しました');
           }
         }
         // 削除後に試合番号を詰める
-        await fetch('/api/matches/shift', {
+        await apiFetch('/api/matches/shift', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ date }),

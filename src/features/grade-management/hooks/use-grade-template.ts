@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
 import { useAsyncResource } from '@/hooks/use-async-resource';
 
@@ -11,7 +12,7 @@ type GradeTemplate = {
 };
 
 async function fetchTemplate(): Promise<GradeTemplate | null> {
-  const res = await fetch('/api/grade-templates');
+  const res = await apiFetch('/api/grade-templates');
   if (!res.ok) throw new Error('failed to fetch grade template');
   return res.json();
 }
@@ -30,7 +31,7 @@ export function useGradeTemplate() {
   const applyPreset = useCallback(
     async (presetKey: string) => {
       setError(null);
-      const res = await fetch('/api/grade-templates/apply', {
+      const res = await apiFetch('/api/grade-templates/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ presetKey }),
@@ -50,7 +51,7 @@ export function useGradeTemplate() {
 
   const removeTemplate = useCallback(async () => {
     setError(null);
-    const res = await fetch('/api/grade-templates', { method: 'DELETE' });
+    const res = await apiFetch('/api/grade-templates', { method: 'DELETE' });
 
     if (!res.ok) {
       const body = await res.json();

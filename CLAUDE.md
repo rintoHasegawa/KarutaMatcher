@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 認証を Google OAuth のみに一本化（マジックリンク撤去）＋認証設定のコード管理（config.toml/config push）を整備．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: 1ユーザーが複数のかるた会に所属できるよう多対多（memberships）へ移行．アクティブなかるた会は URL パス（/o/[orgId]）で表現し，ログイン後はかるた会一覧（/organizations）から選ぶ導線に変更．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは GUIDE_05「進捗記録の運用ルール（CLAUDE.md / PROGRESS.md）」を参照．
 
 ## 必須ルール（コード実装時）

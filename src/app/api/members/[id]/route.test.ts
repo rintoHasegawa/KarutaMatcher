@@ -70,23 +70,27 @@ describe('PATCH /api/members/[id]', () => {
     expect(res.status).toBe(400);
   });
 
-  test('正常時は success を返す', async () => {
+  test('正常時は success を返し、その org の membership を更新する', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: { users: [{ data: null, error: null }] },
+    const admin = createMockSupabaseClient({
+      tables: { memberships: [{ data: null, error: null }] },
     });
+    mockAdminClient.current = admin;
     const res = await PATCH(
       buildRequest('user-2', { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
       makeParams('user-2'),
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
+    // 更新は対象ユーザー かつ アクティブ org に絞られている
+    expect(admin.calls.memberships.eq).toContainEqual(['user_id', 'user-2']);
+    expect(admin.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
   });
 
-  test('更新エラー時は 500', async () => {
+  test('membership 更新エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
     mockAdminClient.current = createMockSupabaseClient({
-      tables: { users: [{ data: null, error: { message: 'fail' } }] },
+      tables: { memberships: [{ data: null, error: { message: 'fail' } }] },
     });
     const res = await PATCH(
       buildRequest('user-2', { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
@@ -110,22 +114,27 @@ describe('DELETE /api/members/[id]', () => {
     expect((await res.json()).error).toBe('自分自身は削除できません');
   });
 
-  test('正常時は success を返し auth からも削除する', async () => {
+  test('正常時はその org の membership のみ削除し、auth ユーザーは削除しない', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
     const admin = createMockSupabaseClient({
-      tables: { users: [{ data: null, error: null }] },
+      tables: { memberships: [{ data: null, error: null }] },
     });
     mockAdminClient.current = admin;
     const res = await DELETE(buildRequest('user-2', { method: 'DELETE' }), makeParams('user-2'));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
-    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith('user-2');
+    // 削除は対象ユーザー かつ アクティブ org の membership に限定される
+    expect(admin.calls.memberships.delete).toBeDefined();
+    expect(admin.calls.memberships.eq).toContainEqual(['user_id', 'user-2']);
+    expect(admin.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
+    // 多所属対応のため auth ユーザー自体（＝他 org の membership）は削除しない
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 
-  test('users 削除エラー時は 500', async () => {
+  test('membership 削除エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
     mockAdminClient.current = createMockSupabaseClient({
-      tables: { users: [{ data: null, error: { message: 'fail' } }] },
+      tables: { memberships: [{ data: null, error: { message: 'fail' } }] },
     });
     const res = await DELETE(buildRequest('user-2', { method: 'DELETE' }), makeParams('user-2'));
     expect(res.status).toBe(500);

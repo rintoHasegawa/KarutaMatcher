@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
@@ -33,7 +34,7 @@ export function usePlayers() {
     params.set('sort_order', 'asc');
     params.set('active', activeFilter);
 
-    const res = await fetch(`/api/players?${params.toString()}`);
+    const res = await apiFetch(`/api/players?${params.toString()}`);
 
     if (!res.ok) {
       const body = await res.json();
@@ -63,7 +64,7 @@ export function usePlayers() {
       params.set('sort_order', 'asc');
       params.set('active', activeFilter);
 
-      const res = await fetch(`/api/players?${params.toString()}`);
+      const res = await apiFetch(`/api/players?${params.toString()}`);
       if (cancelled) return;
 
       if (!res.ok) {
