@@ -2,17 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
 /** 選手を 1 件取得する */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase } = auth;
 
   const { data, error } = await supabase
     .from('players')
@@ -31,11 +31,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 /** 選手を更新する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
 
@@ -93,11 +91,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 /** 選手をソフトデリートする */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { error } = await supabase
     .from('players')

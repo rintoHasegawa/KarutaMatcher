@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
 
 
 /** 指定日の次の試合番号を返す */
 export async function GET(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { searchParams } = request.nextUrl;
 
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     .limit(1);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   const nextMatchNo = data.length > 0 ? data[0].match_no + 1 : 1;

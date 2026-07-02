@@ -1,22 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requireRole } from '@/lib/auth/session';
-import type { UserRole } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { MANAGE_ROLES } from '@/lib/auth/session';
 
 type RouteParams = { params: Promise<{ id: string }> };
-
-const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
 
 /** メンバーの権限を変更する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { session } = auth;
 
   // 自分自身の権限は変更不可
   if (id === session.userId) {
@@ -39,7 +35,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     .eq('org_id', session.orgId);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json({ success: true });
@@ -48,11 +44,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 /** メンバーを削除する */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { session } = auth;
 
   // 自分自身は削除不可
   if (id === session.userId) {
@@ -69,7 +63,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     .eq('org_id', session.orgId);
 
   if (userError) {
-    return NextResponse.json({ error: userError.message }, { status: 500 });
+    return serverError(userError);
   }
 
   // auth.users からも削除

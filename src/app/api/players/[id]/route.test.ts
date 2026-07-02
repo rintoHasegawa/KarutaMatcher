@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { makeRequest } from '@/test-utils/request';
 
 import {
   createAuthUser,
@@ -18,7 +19,7 @@ import { GET, PATCH, DELETE } from './route';
 const USER = createAuthUser();
 
 function buildRequest(init?: RequestInit): NextRequest {
-  return new NextRequest(new Request('http://localhost/api/players/p1', init));
+  return makeRequest('http://localhost/api/players/p1', init);
 }
 
 function makeParams(id = 'p1') {

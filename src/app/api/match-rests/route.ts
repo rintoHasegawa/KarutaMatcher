@@ -1,34 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { applyDateRange } from '@/lib/supabase/query';
 
 
 /** 休み履歴を取得する */
 export async function GET(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { searchParams } = request.nextUrl;
 
   const dateFrom = searchParams.get('date_from');
 
-  let query = supabase
-    .from('match_rests')
-    .select('player_id, date, match_no')
-    .eq('org_id', session.orgId)
-    .order('date', { ascending: false })
-    .order('match_no', { ascending: false });
-
-  if (dateFrom) {
-    query = query.gte('date', dateFrom);
-  }
+  const query = applyDateRange(
+    supabase
+      .from('match_rests')
+      .select('player_id, date, match_no')
+      .eq('org_id', session.orgId)
+      .order('date', { ascending: false })
+      .order('match_no', { ascending: false }),
+    dateFrom,
+  );
 
   const { data, error } = await query;
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json(data);

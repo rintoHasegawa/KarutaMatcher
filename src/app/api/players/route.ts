@@ -2,15 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** 選手一覧を取得する */
 export async function GET(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { searchParams } = request.nextUrl;
 
@@ -43,7 +44,7 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query;
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   // 区分順: grade_options.sort_order でソート（設定画面と同じ順番）
@@ -60,11 +61,9 @@ export async function GET(request: NextRequest) {
 
 /** 選手を新規登録する */
 export async function POST(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
 
@@ -106,7 +105,7 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json(data, { status: 201 });

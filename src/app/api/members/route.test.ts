@@ -6,6 +6,7 @@ import {
   createAuthedMockClient,
   createMockSupabaseClient,
 } from '@/test-utils/supabase-mock';
+import { makeRequest } from '@/test-utils/request';
 import type { MockSupabaseClient } from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -23,7 +24,7 @@ import { GET, POST } from './route';
 const USER = createAuthUser({ role: 'master' });
 
 function buildRequest(init?: RequestInit): NextRequest {
-  return new NextRequest(new Request('http://localhost/api/members', init));
+  return makeRequest('http://localhost/api/members', init);
 }
 
 beforeEach(() => {

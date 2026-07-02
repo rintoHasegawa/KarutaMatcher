@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { fetchPlayerRankMap } from '@/lib/supabase/player';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -9,11 +11,9 @@ type RouteParams = { params: Promise<{ id: string }> };
 /** 対戦結果を更新する（勝者・枚数差） */
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
 
@@ -35,17 +35,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (player1_id) playerIdsToLookup.push(player1_id);
   if (player2_id) playerIdsToLookup.push(player2_id);
 
-  if (playerIdsToLookup.length > 0) {
-    const { data: playerData } = await supabase
-      .from('players')
-      .select('id, rank')
-      .in('id', playerIdsToLookup);
-    if (playerData) {
-      const rankMap = Object.fromEntries(playerData.map((p) => [p.id, p.rank]));
-      if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
-      if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
-    }
-  }
+  const rankMap = await fetchPlayerRankMap(supabase, playerIdsToLookup);
+  if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
+  if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
 
   const { data, error } = await supabase
     .from('matches')
@@ -56,7 +48,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   if (!data) {
@@ -69,11 +61,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 /** 対戦データを削除する */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { error } = await supabase
     .from('matches')
@@ -82,7 +72,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     .eq('org_id', session.orgId);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   return NextResponse.json({ success: true });

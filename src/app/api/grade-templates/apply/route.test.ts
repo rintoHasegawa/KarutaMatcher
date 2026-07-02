@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
+import { makeRequest } from '@/test-utils/request';
 import { GRADE_PRESETS } from '@/constants/grade';
 import {
   createAuthUser,
@@ -20,12 +21,10 @@ const USER = createAuthUser();
 const PRESET_KEY = GRADE_PRESETS[0].key;
 
 function buildRequest(body: unknown): NextRequest {
-  return new NextRequest(
-    new Request('http://localhost/api/grade-templates/apply', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  );
+  return makeRequest('http://localhost/api/grade-templates/apply', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 beforeEach(() => {

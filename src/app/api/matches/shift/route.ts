@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 /**
@@ -9,11 +10,9 @@ import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
  * ボディ: { date: string }
  */
 export async function PUT(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
   const { date } = body;
@@ -31,7 +30,7 @@ export async function PUT(request: NextRequest) {
     .order('match_no', { ascending: true });
 
   if (fetchError) {
-    return NextResponse.json({ error: fetchError.message }, { status: 500 });
+    return serverError(fetchError);
   }
 
   if (!rows || rows.length === 0) {
@@ -54,7 +53,7 @@ export async function PUT(request: NextRequest) {
       .eq('match_no', oldNo);
 
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 });
+      return serverError(updateError);
     }
 
     // match_rests の試合番号も連動して更新

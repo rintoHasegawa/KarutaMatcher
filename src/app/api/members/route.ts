@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requireRole } from '@/lib/auth/session';
-import type { UserRole } from '@/lib/auth/session';
-
-const MANAGE_ROLES: UserRole[] = ['admin', 'master'];
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { MANAGE_ROLES } from '@/lib/auth/session';
 
 /** メンバー一覧を取得する */
 export async function GET() {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { data, error } = await supabase
     .from('users')
@@ -22,7 +18,7 @@ export async function GET() {
     .order('created_at', { ascending: true });
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return serverError(error);
   }
 
   // auth.users からメールアドレスを一括取得
@@ -44,11 +40,9 @@ export async function GET() {
 
 /** メンバーを招待する */
 export async function POST(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, MANAGE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(MANAGE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
   const { email, role } = body;
@@ -73,7 +67,7 @@ export async function POST(request: NextRequest) {
     if (inviteError.message.includes('already been registered')) {
       return NextResponse.json({ error: 'このメールアドレスは既に登録されています' }, { status: 400 });
     }
-    return NextResponse.json({ error: inviteError.message }, { status: 500 });
+    return serverError(inviteError);
   }
 
   // users テーブルに登録

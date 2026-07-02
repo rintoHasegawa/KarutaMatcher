@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
 import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
-import { requireAuth } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { applyDateRange } from '@/lib/supabase/query';
 
 
 /** 選手ごとの統計データを取得する */
 export async function GET(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
+  const auth = await authenticate();
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const { searchParams } = request.nextUrl;
 
@@ -18,23 +19,16 @@ export async function GET(request: NextRequest) {
   const activeFilter = searchParams.get('active') ?? 'all';
 
   // 対戦データを取得
-  let matchQuery = supabase
-    .from('matches')
-    .select('*')
-    .eq('org_id', session.orgId)
-    .order('date', { ascending: false });
-
-  if (dateFrom) {
-    matchQuery = matchQuery.gte('date', dateFrom);
-  }
-  if (dateTo) {
-    matchQuery = matchQuery.lte('date', dateTo);
-  }
+  const matchQuery = applyDateRange(
+    supabase.from('matches').select('*').eq('org_id', session.orgId).order('date', { ascending: false }),
+    dateFrom,
+    dateTo,
+  );
 
   const { data: matches, error: matchError } = await matchQuery;
 
   if (matchError) {
-    return NextResponse.json({ error: matchError.message }, { status: 500 });
+    return serverError(matchError);
   }
 
   // 選手データを取得（削除済みも含む、区分の sort_order も取得）
@@ -52,7 +46,7 @@ export async function GET(request: NextRequest) {
   const { data: players, error: playerError } = await playerQuery;
 
   if (playerError) {
-    return NextResponse.json({ error: playerError.message }, { status: 500 });
+    return serverError(playerError);
   }
 
   const statistics = calculateStatistics(matches ?? [], players ?? []);

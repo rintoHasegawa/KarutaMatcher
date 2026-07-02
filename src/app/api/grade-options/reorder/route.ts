@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 /** 区分選択肢の並び順を一括更新する */
 export async function PUT(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase } = auth;
 
   const body = await request.json();
   const { orderedIds } = body;
@@ -26,7 +25,7 @@ export async function PUT(request: NextRequest) {
       .eq('id', orderedIds[i]);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return serverError(error);
     }
   }
 

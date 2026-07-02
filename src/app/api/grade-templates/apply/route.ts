@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_PRESETS } from '@/constants/grade';
-import { createApiClient } from '@/lib/supabase/api';
-import { requireAuth, requireRole, WRITE_ROLES } from '@/lib/auth/session';
+import { fetchOrgTemplateId } from '@/lib/supabase/organization';
+import { authenticate } from '@/lib/auth/authenticate';
+import { serverError } from '@/lib/api/response';
+import { WRITE_ROLES } from '@/lib/auth/session';
 
 
 /** プリセットテンプレートを適用する（コピーして org 所有にする） */
 export async function POST(request: NextRequest) {
-  const supabase = await createApiClient();
-  const session = await requireAuth(supabase);
-  if (session instanceof NextResponse) return session;
-  const roleError = requireRole(session, WRITE_ROLES);
-  if (roleError) return roleError;
+  const auth = await authenticate(WRITE_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { supabase, session } = auth;
 
   const body = await request.json();
   const { presetKey } = body;
@@ -22,17 +22,14 @@ export async function POST(request: NextRequest) {
   }
 
   // 現在のテンプレートを確認
-  const { data: org, error: orgError } = await supabase
-    .from('organizations')
-    .select('grade_template_id')
-    .eq('id', session.orgId)
-    .single();
+  const { templateId: oldTemplateId, error: orgError } = await fetchOrgTemplateId(
+    supabase,
+    session.orgId,
+  );
 
   if (orgError) {
-    return NextResponse.json({ error: orgError.message }, { status: 500 });
+    return serverError(orgError);
   }
-
-  const oldTemplateId = org?.grade_template_id;
 
   // organizations の参照を先に外す（旧テンプレート削除のため）
   if (oldTemplateId) {
@@ -42,7 +39,7 @@ export async function POST(request: NextRequest) {
       .eq('id', session.orgId);
 
     if (clearError) {
-      return NextResponse.json({ error: clearError.message }, { status: 500 });
+      return serverError(clearError);
     }
 
     // 旧テンプレートを削除（CASCADE で options 削除、players の grade_option_id は SET NULL）
@@ -72,7 +69,7 @@ export async function POST(request: NextRequest) {
     .insert(options);
 
   if (optionsError) {
-    return NextResponse.json({ error: optionsError.message }, { status: 500 });
+    return serverError(optionsError);
   }
 
   // organizations にテンプレートを紐付け
@@ -82,7 +79,7 @@ export async function POST(request: NextRequest) {
     .eq('id', session.orgId);
 
   if (updateError) {
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
+    return serverError(updateError);
   }
 
   // 全選手の grade_option_id を NULL にする

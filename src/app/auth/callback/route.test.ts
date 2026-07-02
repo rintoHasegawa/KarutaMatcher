@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { makeRequest } from '@/test-utils/request';
 
 const mockAuth = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
@@ -12,7 +13,7 @@ vi.mock('@/lib/supabase/server', () => ({
 import { GET } from './route';
 
 function buildRequest(url: string): NextRequest {
-  return new NextRequest(new Request(url));
+  return makeRequest(url);
 }
 
 beforeEach(() => {

@@ -16,6 +16,10 @@ tsconfig.tsbuildinfo
 # Test coverage
 coverage/
 
+# Stryker (mutation testing) の出力
+.stryker-tmp/
+reports/
+
 # OS
 .DS_Store
 Thumbs.db
