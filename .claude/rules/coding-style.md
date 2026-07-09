@@ -1,7 +1,11 @@
+---
+paths: ["src/**"]
+---
+
 # コーディング規約 (Coding Standards)
 
 本プロジェクトは TypeScript + Next.js (App Router) + Supabase で構成される．
-基本方針として公式ガイドラインおよび広く採用されている標準規約に則り，本ガイドではプロジェクト固有のルールのみ定義する．
+基本方針として公式ガイドラインおよび広く採用されている標準規約に則り，本ルールではプロジェクト固有のルールのみ定義する．
 
 ## 参照元ガイドライン (References)
 
@@ -113,7 +117,7 @@ export function decideMatches(
 
 - **Tailwind CSS** を使用する（Next.js 公式サポート）
 - インラインスタイル（`style` 属性）は使用しない
-- 共通のデザイントークン（色，間隔等）は `tailwind.config.ts` で定義する
+- 共通のデザイントークン（色，間隔等）は `src/app/globals.css` の `@theme` ブロックで定義する（Tailwind v4 の CSS ファースト設定．`tailwind.config.ts` は作成しない）
 - 複雑なスタイルの組み合わせが繰り返される場合はコンポーネントとして切り出す
 
 ## 定数 (Constants)

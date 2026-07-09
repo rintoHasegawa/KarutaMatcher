@@ -39,12 +39,9 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 - 起動・テスト・lint 等の開発コマンドは `docs/02_ENV/ENV_04_開発コマンド.md` にまとめる．**存在する場合は実行前に必ず参照し，推測でコマンドを試さない**
 - コマンドが新しく確定・変更された時は同ファイルに反映する（無ければその時点で作成する．`/implement` の Phase 4 でも見直される）
 
-### コーディング（GUIDE_06〜09 準拠）
+### コーディング
 
-- 命名規則: 変数・関数は camelCase，型・コンポーネントは PascalCase
-- スタイリング: Tailwind CSS
-- 定数: `src/constants/` にまとめる（マジックナンバー禁止）
-- テスト: Vitest + Testing Library
+- コーディング規約・ディレクトリ構造・テスト方針・エラーハンドリングは `.claude/rules/`（coding-style / project-structure / testing / error-handling）に path-scoped rule として定義されている（該当ファイル編集時に自動ロード）
 - 機能実装後のチェック・ドキュメント更新は GUIDE_02 の Phase 4 に従う
 
 ## ドキュメント
@@ -57,16 +54,14 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 - プロジェクト立ち上げフロー: docs/01_GUIDE/GUIDE_01_プロジェクト立ち上げフロー.md
 - エージェント運用ルール: docs/01_GUIDE/GUIDE_02_エージェント運用ルール.md
 - ※ Git 規約・ドキュメント書式・命名規則・進捗記録は `.claude/rules/`（git-conventions / markdown-style / docs-naming / progress-log）に定義されている（git-conventions は常時，他は該当ファイル編集時に自動ロード）
-- コーディング規約: docs/01_GUIDE/GUIDE_06_コーディング規約.md
-- ディレクトリ構造規則: docs/01_GUIDE/GUIDE_07_ディレクトリ構造規則.md
-- テスト方針: docs/01_GUIDE/GUIDE_08_テスト方針.md
-- エラーハンドリング方針: docs/01_GUIDE/GUIDE_09_エラーハンドリング方針.md
+- ※ コーディング規約・ディレクトリ構造・テスト方針・エラーハンドリングも `.claude/rules/`（coding-style / project-structure / testing / error-handling）に path-scoped rule として定義されている
 
 ### 02_ENV（環境）
 
 - 技術スタック: docs/02_ENV/ENV_01_技術スタック.md
 - 環境構築手順: docs/02_ENV/ENV_02_環境構築手順.md
 - 管理者用環境構築手順: docs/02_ENV/ENV_03_管理者用環境構築手順.md
+- 開発コマンド: docs/02_ENV/ENV_04_開発コマンド.md
 
 ### 03_PLAN（計画）
 

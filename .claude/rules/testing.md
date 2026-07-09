@@ -1,3 +1,7 @@
+---
+paths: ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "vitest.config.ts", "stryker.conf.json"]
+---
+
 # テスト方針 (Testing Strategy)
 
 ## テストフレームワーク (Test Framework)

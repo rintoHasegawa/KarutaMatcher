@@ -1,3 +1,7 @@
+---
+paths: ["src/**"]
+---
+
 # エラーハンドリング方針 (Error Handling Strategy)
 
 ## エラーの分類 (Error Classification)

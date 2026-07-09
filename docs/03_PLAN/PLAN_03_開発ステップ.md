@@ -39,7 +39,7 @@
 - Tailwind CSS を導入する
 - ESLint / Prettier を設定する
 - Supabase CLI のローカル環境を起動できるようにする
-- GUIDE_07 に基づくディレクトリ構造を作成する
+- ディレクトリ構造規則（`.claude/rules/project-structure.md`）に基づくディレクトリ構造を作成する
 - 動作確認: `npm run dev` でトップページが表示される
 
 ## ステップ 2: ローカル DB 構築 (Local Database)

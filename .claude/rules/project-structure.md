@@ -1,3 +1,7 @@
+---
+paths: ["src/**", "supabase/**"]
+---
+
 # ディレクトリ構造規則 (Directory Structure)
 
 ## 基本構成 (Project Structure)
@@ -12,6 +16,7 @@ project-root/
 │   ├── components/         # 共通 UI コンポーネント
 │   ├── features/           # 機能単位のモジュール
 │   ├── constants/          # 定数定義
+│   ├── contexts/           # アプリ全体の状態を管理するコンテキスト
 │   ├── hooks/              # 共通カスタムフック
 │   ├── lib/                # ライブラリの初期化・ユーティリティ
 │   ├── types/              # 共通の型定義
@@ -116,7 +121,7 @@ src/contexts/
 
 ## モノレポ構成（移行予定・決定済み）
 
-個人アプリの開発開始時に，以下のモノレポ構成へ移行する（[PLAN_01_ビジネスモデル構想](../03_PLAN/PLAN_01_ビジネスモデル構想.md) で決定済み）．
+個人アプリの開発開始時に，以下のモノレポ構成へ移行する（[PLAN_01_ビジネスモデル構想](../../docs/03_PLAN/PLAN_01_ビジネスモデル構想.md) で決定済み）．
 
 ```text
 project-root/

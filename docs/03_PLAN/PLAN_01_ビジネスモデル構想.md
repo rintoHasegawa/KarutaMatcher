@@ -112,7 +112,7 @@
 
 以下の技術方針は各ドキュメントにも反映済み．
 
-- **リポジトリ構成**: モノレポ（`apps/club` + `apps/personal` + `packages/shared`） → [GUIDE_07](../01_GUIDE/GUIDE_07_ディレクトリ構造規則.md)，[ENV_01](../02_ENV/ENV_01_技術スタック.md)
+- **リポジトリ構成**: モノレポ（`apps/club` + `apps/personal` + `packages/shared`） → [project-structure](../../.claude/rules/project-structure.md)，[ENV_01](../02_ENV/ENV_01_技術スタック.md)
 - **DB スキーマ**: かるた会の既存テーブルは変更せず，個人用に別テーブルを追加 → [SPEC_01](../04_SPEC/SPEC_01_アーキテクチャ設計.md)
 
 ## 収益の流れ
