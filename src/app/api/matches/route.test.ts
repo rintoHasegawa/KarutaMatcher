@@ -283,6 +283,30 @@ describe('POST /api/matches', () => {
     });
   });
 
+  test('match_rests への記録失敗時は 500', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [{ id: 'm1' }] }], // 本体 insert は成功
+        match_rests: [{ data: null, error: { message: 'rest insert fail' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await POST(
+      buildRequest('http://localhost/api/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [{ player1Id: 'a', player2Id: 'b', player1Rank: 'A', player2Rank: 'B' }],
+          restPlayerId: 'rest-1',
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(500);
+  });
+
   test('restPlayerId 未指定なら match_rests には書き込まない', async () => {
     const client = createAuthedMockClient(USER, {
       tables: { matches: [{ data: [{ id: 'm1' }] }] },
