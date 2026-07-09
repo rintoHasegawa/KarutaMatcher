@@ -15,7 +15,16 @@ export async function PUT(request: NextRequest) {
 
   const { date, matchNo, isLocked } = body;
 
-  if (!date || typeof matchNo !== 'number' || typeof isLocked !== 'boolean') {
+  // matchNo は POST /api/matches と同じく正の整数のみ受理する。
+  // 0・負数・非整数を許すと .eq('match_no', ...) が何も一致せず、
+  // 更新が空振りしたまま success を返す（誤成功）ため弾く。
+  if (
+    !date ||
+    typeof matchNo !== 'number' ||
+    !Number.isInteger(matchNo) ||
+    matchNo < 1 ||
+    typeof isLocked !== 'boolean'
+  ) {
     return NextResponse.json({ error: 'パラメータが不正です' }, { status: 400 });
   }
 
