@@ -67,7 +67,8 @@ Vercel（Next.js）
 | `players` | 選手 |
 | `matches` | 対戦履歴 |
 | `match_rests` | 休み選手の記録 |
-| `users` | ユーザー（認証・権限管理） |
+| `users` | ユーザー（Supabase Auth との橋渡しプロフィール） |
+| `memberships` | ユーザーとかるた会の多対多（かるた会ごとのロール） |
 | `audit_logs` | 変更ログ（Undo 用） |
 | `invitations` | メンバー招待 |
 
@@ -167,12 +168,27 @@ Vercel（Next.js）
 
 ### users
 
+Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロールは持たず，`memberships` で管理する．
+
 | カラム | 型 | 説明 |
 | --- | --- | --- |
 | `id` | UUID (PK) | Supabase Auth のユーザー ID |
-| `org_id` | UUID (FK) | 所属かるた会の ID |
-| `role` | TEXT | 権限（`admin` / `master` / `editor` / `viewer`） |
 | `created_at` | TIMESTAMPTZ | 作成日時 |
+
+### memberships
+
+ユーザーとかるた会の多対多を表す．かるた会ごとのロールをここで保持する．
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | メンバーシップ ID |
+| `user_id` | UUID (FK) | ユーザー ID（`auth.users`） |
+| `org_id` | UUID (FK) | かるた会 ID（`organizations`） |
+| `role` | TEXT | そのかるた会での権限（`admin` / `master` / `editor` / `viewer`） |
+| `created_at` | TIMESTAMPTZ | 作成日時 |
+
+- `UNIQUE (user_id, org_id)`: 同一ユーザーが同一かるた会に二重所属しない
+- かるた会作成時，作成者を `role = 'master'` で 1 行追加する
 
 ### audit_logs
 
