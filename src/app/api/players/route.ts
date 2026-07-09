@@ -33,7 +33,8 @@ export async function GET(request: NextRequest) {
   }
 
   if (search) {
-    query = query.or(`name.ilike.%${search}%,name_kana.ilike.%${search}%`);
+    const pattern = buildIlikePattern(search);
+    query = query.or(`name.ilike.${pattern},name_kana.ilike.${pattern}`);
   }
 
   if (sortField !== 'grade') {
@@ -109,6 +110,29 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(data, { status: 201 });
+}
+
+/**
+ * ユーザー入力を PostgREST の `or()` に渡す ilike パターンへ安全に変換する。
+ *
+ * `or()` の引数はカンマ・括弧・ドットで構造化されたフィルタDSL文字列のため、
+ * 生の入力を埋め込むと `,`/`(`/`)` で追加条件を注入されうる（フィルタ注入）。
+ * また `%`/`_` は LIKE のワイルドカードとして解釈されてしまう。
+ *
+ * 対策として:
+ * 1. LIKE メタ文字（\ % _）をバックスラッシュでエスケープしリテラル化する
+ * 2. 値全体をダブルクォートで囲み、フィルタDSLの区切り文字（, ( ) .）を無効化する
+ *
+ * PostgREST のクォート値内では `\` と `"` をバックスラッシュでエスケープする必要があるため、
+ * 手順1で入れたバックスラッシュも含めて `\` を二重化し、`"` をエスケープする。
+ */
+function buildIlikePattern(search: string): string {
+  const likeEscaped = search
+    .replace(/\\/g, '\\\\')
+    .replace(/%/g, '\\%')
+    .replace(/_/g, '\\_');
+  const quoteEscaped = likeEscaped.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return `"%${quoteEscaped}%"`;
 }
 
 function parseSortColumn(sortField: string): string {

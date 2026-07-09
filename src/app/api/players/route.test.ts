@@ -102,16 +102,15 @@ describe('GET /api/players', () => {
     await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('x),name.eq.foo')}`));
 
     const orArg = client.calls.players.or?.[0]?.[0] as string;
-    // 想定する2条件（name / name_kana の ilike）以外の条件が注入されていないこと。
-    // or() は '<cond1>,<cond2>' 形式なので、トップレベルのカンマ区切りはちょうど2つ。
-    const conditions = orArg.split(/,(?![^(]*\))/);
-    expect(conditions).toHaveLength(2);
-    // 各条件は ilike 以外のオペレータ（eq 等）を新たに導入していないこと
-    for (const cond of conditions) {
-      expect(cond).toMatch(/^name(_kana)?\.ilike\./);
-    }
-    // 攻撃者が意図した eq フィルタが独立した条件として現れないこと
-    expect(conditions).not.toContain('name.eq.foo');
+    // 攻撃者の入力（`,` `(` `)` を含む）はダブルクォートで囲まれ、フィルタDSLの
+    // 区切りとして解釈されない。よって `name.eq.foo` は独立した条件にならず、
+    // あくまで ilike の検索値の一部（クォート内）として扱われる。
+    // 期待する形: name.ilike."%x),name.eq.foo%",name_kana.ilike."%x),name.eq.foo%"
+    expect(orArg).toBe('name.ilike."%x),name.eq.foo%",name_kana.ilike."%x),name.eq.foo%"');
+    // トップレベル（クォート外）に注入されたオペレータが無いことを確認する。
+    // クォートで囲まれた検索値を除去すると、残るのは想定どおりの2条件の骨格のみ。
+    const skeleton = orArg.replace(/"(?:\\.|[^"\\])*"/g, 'VALUE');
+    expect(skeleton).toBe('name.ilike.VALUE,name_kana.ilike.VALUE');
   });
 
   test('search の LIKE ワイルドカード（% _）はリテラルとしてエスケープされる', async () => {
@@ -123,8 +122,11 @@ describe('GET /api/players', () => {
     await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('100%_a')}`));
 
     const orArg = client.calls.players.or?.[0]?.[0] as string;
-    // ユーザー入力中の % と _ はエスケープされ、ワイルドカードとして解釈されない
-    expect(orArg).toContain('100\\%\\_a');
+    // ユーザー入力中の % と _ はエスケープされ、ワイルドカードとして解釈されない。
+    // クォート値内なので LIKE エスケープ用バックスラッシュは二重化される（\\% \\_）。
+    expect(orArg).toContain('100\\\\%\\\\_a');
+    // 素の（エスケープされていない）% _ が値として残っていないこと
+    expect(orArg).not.toContain('100%_a');
   });
 
   test('search 指定時は or(ilike) フィルタ、active=inactive 時は is_active=false が適用される', async () => {
