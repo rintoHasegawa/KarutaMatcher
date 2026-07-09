@@ -1,5 +1,7 @@
 import { vi } from 'vitest';
 
+import { setActiveOrgHeader } from './active-org';
+
 /**
  * Supabase クエリビルダのモックヘルパ。
  *
@@ -185,7 +187,7 @@ export function createAuthUser(overrides?: Partial<AuthUser>): AuthUser {
 /**
  * `auth.getUser()` が指定ユーザーを返すようモックを書き換える。
  *
- * org_id / role を解決する `users` テーブル参照は別途キューに積む必要がある
+ * アクティブ org での role を解決する `memberships` 参照は別途キューに積む必要がある
  * （`createAuthedMockClient` がまとめて面倒を見る）。
  */
 function withAuthenticatedUser(
@@ -200,22 +202,28 @@ function withAuthenticatedUser(
 
 /**
  * 認証フロー（getSession）込みでモッククライアントを生成するヘルパ。
- * `users` テーブルの先頭に org_id / role を返すレコードを差し込む。
+ *
+ * 新しい getSession は x-org-id ヘッダ（アクティブ org）＋ `memberships` で
+ * ロールを解決する。そのため:
+ * - `memberships` テーブルの先頭に role を返すレコードを差し込む
+ * - x-org-id ヘッダ（next/headers モック）に user.orgId をセットする
  */
 export function createAuthedMockClient(
   user: AuthUser,
   options: CreateMockOptions = {},
 ): MockSupabaseClient {
   const tables: TableResults = { ...(options.tables ?? {}) };
-  const usersQueue = tables.users ? [...tables.users] : [];
-  // getSession の users 参照を先頭に差し込む
-  usersQueue.unshift({
-    data: { org_id: user.orgId, role: user.role },
+  const membershipsQueue = tables.memberships ? [...tables.memberships] : [];
+  // getSession の memberships 参照（role 解決）を先頭に差し込む
+  membershipsQueue.unshift({
+    data: { role: user.role },
     error: null,
   });
-  tables.users = usersQueue;
+  tables.memberships = membershipsQueue;
 
   const client = createMockSupabaseClient({ ...options, tables });
   withAuthenticatedUser(client, user);
+  // getSession が x-org-id ヘッダから読むアクティブ org を設定する
+  setActiveOrgHeader(user.orgId);
   return client;
 }

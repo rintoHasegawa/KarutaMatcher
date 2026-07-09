@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
 
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
@@ -36,7 +37,7 @@ export function useStatistics(): UseStatisticsReturn {
       if (filter.dateTo) params.set('date_to', filter.dateTo);
       params.set('active', activeFilter);
 
-      const res = await fetch(`/api/statistics?${params.toString()}`);
+      const res = await apiFetch(`/api/statistics?${params.toString()}`);
       if (!res.ok) throw new Error('統計データの取得に失敗しました');
 
       const data: PlayerStatistics[] = await res.json();

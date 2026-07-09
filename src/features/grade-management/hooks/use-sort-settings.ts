@@ -2,13 +2,14 @@
 
 import { useCallback } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { SORT_SETTINGS_MESSAGES } from '@/constants/messages';
 import { useAsyncResource } from '@/hooks/use-async-resource';
 
 async function fetchSortOrder(): Promise<SortField[]> {
-  const res = await fetch('/api/sort-settings');
+  const res = await apiFetch('/api/sort-settings');
   if (!res.ok) throw new Error('failed to fetch sort settings');
   const data = await res.json();
   return data.sortOrder ?? DEFAULT_SORT_ORDER;
@@ -30,7 +31,7 @@ export function useSortSettings() {
       setError(null);
       setSortOrder(order); // 楽観的更新
 
-      const res = await fetch('/api/sort-settings', {
+      const res = await apiFetch('/api/sort-settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sortOrder: order }),

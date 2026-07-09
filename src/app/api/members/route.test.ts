@@ -45,11 +45,13 @@ describe('GET /api/members', () => {
     expect(res.status).toBe(403);
   });
 
-  test('メンバー一覧を返す（email は admin から付与）', async () => {
-    // users キュー: [0]=auth 用, [1]=一覧取得用
+  test('その org の memberships からメンバー一覧を返す（email は admin から付与）', async () => {
+    // memberships キュー: [0]=getSession のロール解決用, [1]=一覧取得用
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: {
-        users: [{ data: [{ id: 'user-1', role: 'master', created_at: '2026-01-01' }] }],
+        memberships: [
+          { data: [{ user_id: 'user-1', role: 'master', created_at: '2026-01-01' }] },
+        ],
       },
     });
     const admin = createMockSupabaseClient();
@@ -64,11 +66,13 @@ describe('GET /api/members', () => {
     expect(await res.json()).toEqual([
       { id: 'user-1', email: 'a@example.com', role: 'master', createdAt: '2026-01-01' },
     ]);
+    // 一覧はアクティブ org（session.orgId）で絞られている
+    expect(mockApiClient.current.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
   });
 
-  test('users 取得エラー時は 500', async () => {
+  test('memberships 取得エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { users: [{ data: null, error: { message: 'fail' } }] },
+      tables: { memberships: [{ data: null, error: { message: 'fail' } }] },
     });
     const res = await GET();
     expect(res.status).toBe(500);
@@ -137,10 +141,14 @@ describe('POST /api/members', () => {
     expect((await res.json()).error).toBe('このメールアドレスは既に登録されています');
   });
 
-  test('users 登録失敗なら 500 でロールバックする', async () => {
+  test('memberships 登録失敗なら 500 で招待ユーザーをロールバックする', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
+    // users upsert は成功、memberships insert が失敗するケース
     const admin: MockSupabaseClient = createMockSupabaseClient({
-      tables: { users: [{ data: null, error: { message: 'insert fail' } }] },
+      tables: {
+        users: [{ data: null, error: null }],
+        memberships: [{ data: null, error: { message: 'insert fail' } }],
+      },
     });
     admin.auth.admin.inviteUserByEmail.mockResolvedValue({
       data: { user: { id: 'new-user' } },

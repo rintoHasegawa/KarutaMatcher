@@ -19,6 +19,8 @@ INSERT INTO public.grade_options VALUES ('ebeadcdd-cb2e-484d-8c10-db289cfad780',
 -- organizations
 INSERT INTO public.organizations VALUES ('c0000000-0000-0000-0000-000000000001', 'テストかるた会', '09a73053-b366-453e-9c08-6f8a64e2cb56', '["rank", "grade", "name"]');
 INSERT INTO public.organizations VALUES ('771ba83d-2782-49be-bbf2-5399345da064', 'テスト', NULL, '["name", "rank", "grade"]');
+INSERT INTO public.organizations VALUES ('29d44aee-1d0f-4c3c-b86a-b470d8c79514', 'テスト', NULL, '["name", "rank", "grade"]');
+INSERT INTO public.organizations VALUES ('a5353877-8ffe-4409-ab7d-dab8c1c9bb0a', 'テスト2', NULL, '["name", "rank", "grade"]');
 
 -- players
 INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', '葵', 'c3e217e4-4568-4a1e-ab24-b28862288028', 'A', false, NULL, NULL, 'アオイ', true, NULL);
@@ -34,6 +36,7 @@ INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000010', 'c000
 INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000011', 'c0000000-0000-0000-0000-000000000001', '吉田修', '7ca7a53a-17ee-4a9a-aed5-f895d77daecc', 'E', false, NULL, NULL, 'ヨシダオサム', true, NULL);
 INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000012', 'c0000000-0000-0000-0000-000000000001', '松本遥', '35343506-2b82-4894-b9e0-900e2b92d421', 'C', false, NULL, '2026-03-20 00:00:00+00', 'マツモトハルカ', true, NULL);
 INSERT INTO public.players VALUES ('9f5ad416-8a74-403e-9b9b-7adc64cfee5b', 'c0000000-0000-0000-0000-000000000001', '長谷川凛人', NULL, 'C', false, NULL, NULL, 'ハセガワリント', true, NULL);
+INSERT INTO public.players VALUES ('f7b83c3f-d068-4114-ab6d-6dcf06da2dba', '29d44aee-1d0f-4c3c-b86a-b470d8c79514', 'テスト', NULL, 'C', false, NULL, NULL, 'テスト', true, 'eed24d87-9ae8-43bd-a593-7c9ad6303ad1');
 
 -- matches
 INSERT INTO public.matches VALUES ('d092001d-7017-4710-aebd-8f0b3a045750', 'c0000000-0000-0000-0000-000000000001', '2026-04-02', 2, 'd0000000-0000-0000-0000-000000000011', 'd0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000007', 3, '', false, 'E', 'A', NULL);

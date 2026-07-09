@@ -296,6 +296,38 @@ export type Database = {
           },
         ]
       }
+      memberships: {
+        Row: {
+          created_at: string
+          id: string
+          org_id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          org_id: string
+          role?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          org_id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "memberships_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organizations: {
         Row: {
           grade_template_id: string | null
@@ -386,38 +418,24 @@ export type Database = {
         Row: {
           created_at: string
           id: string
-          org_id: string
-          role: string
         }
         Insert: {
           created_at?: string
           id: string
-          org_id: string
-          role?: string
         }
         Update: {
           created_at?: string
           id?: string
-          org_id?: string
-          role?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "users_org_id_fkey"
-            columns: ["org_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      current_user_org_id: { Args: never; Returns: string }
-      current_user_role: { Args: never; Returns: string }
+      current_user_role_in: { Args: { target: string }; Returns: string }
+      is_org_member: { Args: { target: string }; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

@@ -57,10 +57,11 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
 
     expect(mockAuth.signInWithOAuth).toHaveBeenCalledTimes(1);
+    // 既定の遷移先は複数かるた会対応でハブ（/organizations）に変更
     expect(mockAuth.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'google',
       options: {
-        redirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent('/matches')}`,
+        redirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent('/organizations')}`,
       },
     });
   });

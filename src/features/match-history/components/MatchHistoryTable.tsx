@@ -2,8 +2,10 @@
 
 import { useState, useMemo } from 'react';
 
+import { orgPath } from '@/constants/org';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
 import { RoleGuard } from '@/components/ui/RoleGuard';
+import { useOrgId } from '@/contexts/org-context';
 
 import type { MatchWithPlayers } from '../utils/types';
 import type { RestPlayerMap } from '../hooks/use-match-history-page';
@@ -159,6 +161,7 @@ function MatchGroupRow({
   indent?: boolean;
   restInfo?: { name: string; deleted: boolean };
 }) {
+  const orgId = useOrgId();
   const hasUnrecorded = group.matches.some((m) => m.winner_id === null || m.card_diff === null);
   const isLocked = group.matches.some((m) => m.is_locked);
 
@@ -198,7 +201,7 @@ function MatchGroupRow({
                 {isLocked ? <LockIcon /> : <UnlockIcon />}
               </button>
               <a
-                href={`/history/${group.date}/${group.matchNo}/edit`}
+                href={orgPath(orgId, `/history/${group.date}/${group.matchNo}/edit`)}
                 onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
                 className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
               >

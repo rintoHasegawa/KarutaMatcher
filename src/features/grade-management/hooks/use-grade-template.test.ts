@@ -5,6 +5,15 @@ import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
 
 import { useGradeTemplate } from './use-grade-template';
 
+// apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
+// 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
+// （x-org-id 付与自体は src/lib/api/client.test.ts で検証する）。
+vi.mock('@/lib/api/client', () => ({
+  apiFetch: (...args: Parameters<typeof fetch>) =>
+    (globalThis.fetch as typeof fetch)(...args),
+  setActiveOrgId: () => {},
+}));
+
 /**
  * 特性化テスト（characterization test）
  * useEffect 内の同期 setState を解消するリファクタの安全網として、

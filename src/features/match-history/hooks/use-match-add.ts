@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
+import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 
 import type { EditPlayer } from '../utils/types';
@@ -51,7 +52,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch(playersApiPath('active'));
+        const res = await apiFetch(playersApiPath('active'));
         if (!res.ok) throw new Error('選手データの取得に失敗しました');
         const data = await res.json();
         if (!cancelled) {
@@ -141,7 +142,7 @@ export function useMatchAdd(): UseMatchAddReturn {
         }),
       };
 
-      const res = await fetch('/api/matches', {
+      const res = await apiFetch('/api/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(postBody),
@@ -167,7 +168,7 @@ export function useMatchAdd(): UseMatchAddReturn {
         if (pair.winnerId) updateBody.winner_id = pair.winnerId;
         if (pair.cardDiff) updateBody.card_diff = Number(pair.cardDiff);
 
-        await fetch(`/api/matches/${record.id}`, {
+        await apiFetch(`/api/matches/${record.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updateBody),

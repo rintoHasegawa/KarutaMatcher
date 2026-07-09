@@ -4,11 +4,12 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
 import { AUTH_MESSAGES } from '@/constants/messages';
+import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { createClient } from '@/lib/supabase/client';
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') ?? '/matches';
+  const redirectTo = searchParams.get('redirectTo') ?? ORGANIZATIONS_PATH;
 
   const [error, setError] = useState(
     searchParams.get('error') === 'auth'
