@@ -36,3 +36,6 @@ Thumbs.db
 .claude/auto-refactor-skip.md
 .claude/auto-refactor-doc-review.md
 .claude/auto-refactor-test-review.md
+.claude/auto-audit-report.md
+.claude/auto-audit-fixed.md
+.claude/auto-audit-skip.md
