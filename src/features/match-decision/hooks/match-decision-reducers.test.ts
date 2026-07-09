@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { describe, test, it, expect } from 'vitest';
 
 import { REFERENCE_PERIOD_TYPES } from '@/constants/match';
 
@@ -59,24 +59,30 @@ function makePair(player1: MatchPlayer, player2: MatchPlayer): MatchPair {
 // ── ヘルパーのテスト ──
 
 describe('rebuildLockedIndices', () => {
-  test('0 件なら空', () => {
-    expect(rebuildLockedIndices(0)).toEqual(new Set());
-  });
-
-  test('3 件なら {0,1,2}', () => {
-    expect(rebuildLockedIndices(3)).toEqual(new Set([0, 1, 2]));
+  it.each([
+    { name: '0 件なら空', count: 0, expected: new Set() },
+    { name: '3 件なら {0,1,2}', count: 3, expected: new Set([0, 1, 2]) },
+  ])('$name', ({ count, expected }) => {
+    expect(rebuildLockedIndices(count)).toEqual(expected);
   });
 });
 
 describe('shiftLockedIndices', () => {
-  test('削除位置より前はそのまま、後ろは -1', () => {
-    const result = shiftLockedIndices(new Set([0, 2, 4]), 1);
-    expect(result).toEqual(new Set([0, 1, 3]));
-  });
-
-  test('削除位置自体は除外される', () => {
-    const result = shiftLockedIndices(new Set([0, 1, 2]), 1);
-    expect(result).toEqual(new Set([0, 1]));
+  it.each([
+    {
+      name: '削除位置より前はそのまま、後ろは -1',
+      indices: new Set([0, 2, 4]),
+      removed: 1,
+      expected: new Set([0, 1, 3]),
+    },
+    {
+      name: '削除位置自体は除外される',
+      indices: new Set([0, 1, 2]),
+      removed: 1,
+      expected: new Set([0, 1]),
+    },
+  ])('$name', ({ indices, removed, expected }) => {
+    expect(shiftLockedIndices(indices, removed)).toEqual(expected);
   });
 });
 
@@ -219,16 +225,13 @@ describe('handleClearAllPairs', () => {
 });
 
 describe('handleToggleLock', () => {
-  test('未固定 → 固定', () => {
-    const state = makeState({ lockedIndices: new Set() });
+  it.each([
+    { name: '未固定 → 固定', initial: new Set<number>(), expected: true },
+    { name: '固定 → 解除', initial: new Set([0]), expected: false },
+  ])('$name', ({ initial, expected }) => {
+    const state = makeState({ lockedIndices: initial });
     const result = handleToggleLock(state, 0);
-    expect(result.lockedIndices!.has(0)).toBe(true);
-  });
-
-  test('固定 → 解除', () => {
-    const state = makeState({ lockedIndices: new Set([0]) });
-    const result = handleToggleLock(state, 0);
-    expect(result.lockedIndices!.has(0)).toBe(false);
+    expect(result.lockedIndices!.has(0)).toBe(expected);
   });
 });
 
@@ -321,14 +324,12 @@ describe('handleReplaceWithUnmatched', () => {
 // ── 休みロック ──
 
 describe('handleToggleRestLock', () => {
-  test('false → true にトグルされる', () => {
-    const state = makeState({ restLocked: false });
-    expect(handleToggleRestLock(state)).toEqual({ restLocked: true });
-  });
-
-  test('true → false にトグルされる', () => {
-    const state = makeState({ restLocked: true });
-    expect(handleToggleRestLock(state)).toEqual({ restLocked: false });
+  it.each([
+    { name: 'false → true にトグルされる', initial: false, expected: true },
+    { name: 'true → false にトグルされる', initial: true, expected: false },
+  ])('$name', ({ initial, expected }) => {
+    const state = makeState({ restLocked: initial });
+    expect(handleToggleRestLock(state)).toEqual({ restLocked: expected });
   });
 });
 
