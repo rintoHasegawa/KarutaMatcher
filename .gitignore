@@ -7,6 +7,8 @@ out/
 
 # TypeScript
 tsconfig.tsbuildinfo
+# Next.js が自動生成する（next dev / next build で作り直される）ため追跡しない
+next-env.d.ts
 
 # Environment variables
 .env
