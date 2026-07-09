@@ -12,6 +12,56 @@ import { dayDecayWeight } from './decay';
 
 import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
 
+// 直近ほど重みを大きくするための正規化係数（index=0 が最大重み、index=BIAS_LOOKBACK で最小）
+const BIAS_WEIGHT_SPAN = BIAS_LOOKBACK + 1;
+
+/**
+ * 何試合前か（index）を時間減衰の重みに変換する
+ * index=0（最新）で 1.0 に近く、index が古くなるほど小さくなる
+ */
+function indexWeight(index: number): number {
+  return (BIAS_WEIGHT_SPAN - index) / BIAS_WEIGHT_SPAN;
+}
+
+/**
+ * 履歴を選手ごとに走査し、各選手について lookback 件までコレクションへ蓄積する
+ * @param history - 対戦履歴（新しい順）
+ * @param lookback - 選手あたりの蓄積上限
+ * @param accumulate - 蓄積対象の Map・対象選手 ID・相手選手 ID・対戦レコードを受け取り、1 件蓄積する
+ */
+function accumulatePerPlayer<T>(
+  history: MatchRecord[],
+  lookback: number,
+  accumulate: (store: Map<string, T>, selfId: string, opponentId: string, match: MatchRecord) => void,
+): Map<string, T> {
+  const store = new Map<string, T>();
+  const counts = new Map<string, number>();
+
+  for (const match of history) {
+    const p1 = match.player1_id;
+    const p2 = match.player2_id;
+
+    const count1 = counts.get(p1) ?? 0;
+    if (count1 < lookback) {
+      accumulate(store, p1, p2, match);
+      counts.set(p1, count1 + 1);
+    }
+
+    const count2 = counts.get(p2) ?? 0;
+    if (count2 < lookback) {
+      accumulate(store, p2, p1, match);
+      counts.set(p2, count2 + 1);
+    }
+  }
+
+  return store;
+}
+
+/** coached / coach のいずれか（指導ペアの当事者）か判定する */
+function isCoachRole(pref: MatchPreference | undefined): boolean {
+  return pref === 'coached' || pref === 'coach';
+}
+
 /**
  * 2 選手間の級差を計算する
  * @param rankA - 選手 A の級（A〜F）
@@ -41,32 +91,10 @@ export function buildRecentOpponentMap(
   history: MatchRecord[],
   lookback: number = CONSECUTIVE_MATCH_LOOKBACK,
 ): Map<string, Set<string>> {
-  const recentOpponents = new Map<string, Set<string>>();
-
-  // 各選手の試合数カウンター
-  const matchCounts = new Map<string, number>();
-
-  for (const match of history) {
-    const p1 = match.player1_id;
-    const p2 = match.player2_id;
-
-    const count1 = matchCounts.get(p1) ?? 0;
-    const count2 = matchCounts.get(p2) ?? 0;
-
-    if (count1 < lookback) {
-      if (!recentOpponents.has(p1)) recentOpponents.set(p1, new Set());
-      recentOpponents.get(p1)!.add(p2);
-      matchCounts.set(p1, count1 + 1);
-    }
-
-    if (count2 < lookback) {
-      if (!recentOpponents.has(p2)) recentOpponents.set(p2, new Set());
-      recentOpponents.get(p2)!.add(p1);
-      matchCounts.set(p2, count2 + 1);
-    }
-  }
-
-  return recentOpponents;
+  return accumulatePerPlayer<Set<string>>(history, lookback, (store, selfId, opponentId) => {
+    if (!store.has(selfId)) store.set(selfId, new Set());
+    store.get(selfId)!.add(opponentId);
+  });
 }
 
 /**
@@ -110,7 +138,6 @@ export function countConsecutiveViolations(
 export function buildMatchCountMap(history: MatchRecord[], today: Date): Map<string, number> {
   const scores = new Map<string, number>();
   const playerMatchIndex = new Map<string, number>();
-  const N = BIAS_LOOKBACK + 1;
   const todayMs = today.getTime();
 
   for (const match of history) {
@@ -122,14 +149,12 @@ export function buildMatchCountMap(history: MatchRecord[], today: Date): Map<str
     // 両選手ともlookback範囲内の場合のみスコアに加算
     if (idx1 < BIAS_LOOKBACK && idx2 < BIAS_LOOKBACK) {
       // インデックス減衰（両選手の平均）
-      const indexWeight1 = (N - idx1) / N;
-      const indexWeight2 = (N - idx2) / N;
-      const indexWeight = (indexWeight1 + indexWeight2) / 2;
+      const avgIndexWeight = (indexWeight(idx1) + indexWeight(idx2)) / 2;
 
       // 日数減衰
       const dayWeight = dayDecayWeight(match.date, todayMs);
 
-      const weight = indexWeight * dayWeight;
+      const weight = avgIndexWeight * dayWeight;
       if (weight > 0) {
         const key = pairKey(p1, p2);
         scores.set(key, (scores.get(key) ?? 0) + weight);
@@ -179,14 +204,13 @@ export function calculateWeightedDeviation(
   candidateDiff: number,
   historicalDiffs: number[],
 ): number {
-  const N = BIAS_LOOKBACK + 1;
   const allDiffs = [candidateDiff, ...historicalDiffs];
 
   let weightedSum = 0;
   let totalWeight = 0;
 
   for (let i = 0; i < allDiffs.length; i++) {
-    const weight = (N - i) / N;
+    const weight = indexWeight(i);
     weightedSum += weight * allDiffs[i];
     totalWeight += weight;
   }
@@ -207,33 +231,23 @@ export function calculateBiasScore(
 ): number {
   const playerMap = mapById(players);
 
+  // 両選手が対象に含まれる対戦のみ偏り計算の対象とする（片方でも欠ける対戦はカウントもしない）
+  const knownHistory = history.filter(
+    (match) => playerMap.has(match.player1_id) && playerMap.has(match.player2_id),
+  );
+
   // 各選手の直近の符号付き級差履歴を構築（新しい順）
-  const recentSignedDiffs = new Map<string, number[]>();
-  const matchCounts = new Map<string, number>();
-
-  for (const match of history) {
-    const p1Id = match.player1_id;
-    const p2Id = match.player2_id;
-    if (!playerMap.has(p1Id) || !playerMap.has(p2Id)) continue;
-
-    // 対戦時点の級を使用（級変更後も正確な偏りを計算するため）
-    const p1Rank = match.player1_rank;
-    const p2Rank = match.player2_rank;
-
-    const count1 = matchCounts.get(p1Id) ?? 0;
-    if (count1 < BIAS_LOOKBACK) {
-      if (!recentSignedDiffs.has(p1Id)) recentSignedDiffs.set(p1Id, []);
-      recentSignedDiffs.get(p1Id)!.push(calculateSignedRankDiff(p1Rank, p2Rank));
-      matchCounts.set(p1Id, count1 + 1);
-    }
-
-    const count2 = matchCounts.get(p2Id) ?? 0;
-    if (count2 < BIAS_LOOKBACK) {
-      if (!recentSignedDiffs.has(p2Id)) recentSignedDiffs.set(p2Id, []);
-      recentSignedDiffs.get(p2Id)!.push(calculateSignedRankDiff(p2Rank, p1Rank));
-      matchCounts.set(p2Id, count2 + 1);
-    }
-  }
+  // 対戦時点の級（player1_rank / player2_rank）を使い、級変更後も正確な偏りを計算する
+  const recentSignedDiffs = accumulatePerPlayer<number[]>(
+    knownHistory,
+    BIAS_LOOKBACK,
+    (store, selfId, opponentId, match) => {
+      const selfRank = selfId === match.player1_id ? match.player1_rank : match.player2_rank;
+      const opponentRank = selfId === match.player1_id ? match.player2_rank : match.player1_rank;
+      if (!store.has(selfId)) store.set(selfId, []);
+      store.get(selfId)!.push(calculateSignedRankDiff(selfRank, opponentRank));
+    },
+  );
 
   // 各ペアの両選手について加重偏差を計算
   let totalDeviation = 0;
@@ -268,8 +282,8 @@ function evaluateBinding(
   if (isCoachPair) return -COACH_BINDING_PENALTY;
 
   let penalty = 0;
-  if (pref1 === 'coached' || pref1 === 'coach') penalty += COACH_BINDING_PENALTY;
-  if (pref2 === 'coached' || pref2 === 'coach') penalty += COACH_BINDING_PENALTY;
+  if (isCoachRole(pref1)) penalty += COACH_BINDING_PENALTY;
+  if (isCoachRole(pref2)) penalty += COACH_BINDING_PENALTY;
   return penalty;
 }
 
@@ -282,7 +296,7 @@ function evaluateSpectrum(
   myRank: number,
   oppRank: number,
 ): number {
-  if (!pref || pref === 'coached' || pref === 'coach' || pref === 'rest') return 0;
+  if (!pref || isCoachRole(pref) || pref === 'rest') return 0;
 
   const signedDiff = oppRank - myRank; // 正=格下、負=格上
 
