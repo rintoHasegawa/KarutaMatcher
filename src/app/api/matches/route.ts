@@ -1,11 +1,62 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { authenticate } from '@/lib/auth/authenticate';
+import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
+
+/**
+ * 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応）
+ * 指定 matchNo の試合が存在する場合のみ実行し、matches と match_rests を連動させる
+ */
+async function shiftMatchNumbers(
+  supabase: AuthResult['supabase'],
+  orgId: string,
+  date: string,
+  matchNo: number,
+): Promise<void> {
+  const { data: existing } = await supabase
+    .from('matches')
+    .select('match_no')
+    .eq('org_id', orgId)
+    .eq('date', date)
+    .eq('match_no', matchNo)
+    .limit(1);
+
+  if (!existing || existing.length === 0) return;
+
+  const { data: toShift } = await supabase
+    .from('matches')
+    .select('id, match_no')
+    .eq('org_id', orgId)
+    .eq('date', date)
+    .gte('match_no', matchNo)
+    .order('match_no', { ascending: false });
+
+  if (!toShift) return;
+
+  // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
+  const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
+
+  for (const row of toShift) {
+    await supabase
+      .from('matches')
+      .update({ match_no: row.match_no + 1 })
+      .eq('id', row.id);
+  }
+
+  // match_rests も連動して +1 ずらす
+  for (const oldNo of affectedNos) {
+    await supabase
+      .from('match_rests')
+      .update({ match_no: oldNo + 1 })
+      .eq('org_id', orgId)
+      .eq('date', date)
+      .eq('match_no', oldNo);
+  }
+}
 
 /** 対戦履歴を取得する（日付・試合番号の降順） */
 export async function GET(request: NextRequest) {
@@ -63,47 +114,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
   }
 
-  // 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応、明示的に要求された場合のみ）
+  // 明示的に要求された場合のみ、途中挿入のため既存レコードの試合番号をずらす
   if (shiftExisting) {
-    const { data: existing } = await supabase
-      .from('matches')
-      .select('match_no')
-      .eq('org_id', session.orgId)
-      .eq('date', date)
-      .eq('match_no', matchNo)
-      .limit(1);
-
-    if (existing && existing.length > 0) {
-      const { data: toShift } = await supabase
-        .from('matches')
-        .select('id, match_no')
-        .eq('org_id', session.orgId)
-        .eq('date', date)
-        .gte('match_no', matchNo)
-        .order('match_no', { ascending: false });
-
-      if (toShift) {
-        // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
-        const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
-
-        for (const row of toShift) {
-          await supabase
-            .from('matches')
-            .update({ match_no: row.match_no + 1 })
-            .eq('id', row.id);
-        }
-
-        // match_rests も連動して +1 ずらす
-        for (const oldNo of affectedNos) {
-          await supabase
-            .from('match_rests')
-            .update({ match_no: oldNo + 1 })
-            .eq('org_id', session.orgId)
-            .eq('date', date)
-            .eq('match_no', oldNo);
-        }
-      }
-    }
+    await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
   }
 
   // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得する
