@@ -5,13 +5,12 @@ import { NextResponse } from 'next/server';
 import { ORG_ID_HEADER } from '@/constants/org';
 import type { Database } from '@/types/database';
 
-export type UserRole = 'admin' | 'master' | 'editor' | 'viewer';
+import type { UserRole, UserSession } from './roles';
 
-export type UserSession = {
-  userId: string;
-  orgId: string;
-  role: UserRole;
-};
+// ロールの型・定数は roles.ts（クライアント安全）に集約している。
+// 既存のサーバー側 import 経路を維持するためここから再エクスポートする。
+export type { UserRole, UserSession };
+export { WRITE_ROLES, MANAGE_ROLES } from './roles';
 
 /**
  * ユーザーの指定 org における membership ロールを解決する。
@@ -94,9 +93,3 @@ export function requireRole(
   }
   return null;
 }
-
-/** WRITE 操作が可能なロール */
-export const WRITE_ROLES: UserRole[] = ['admin', 'master', 'editor'];
-
-/** メンバー管理（権限変更・招待・削除）が可能なロール */
-export const MANAGE_ROLES: UserRole[] = ['admin', 'master'];

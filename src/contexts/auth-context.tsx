@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from 'react';
 
-import type { UserRole } from '@/lib/auth/session';
+import type { UserRole } from '@/lib/auth/roles';
 
 export type AuthSession = {
   userId: string;
