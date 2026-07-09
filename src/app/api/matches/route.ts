@@ -150,13 +150,17 @@ export async function POST(request: NextRequest) {
 
   // 休み選手を記録
   if (restPlayerId && typeof restPlayerId === 'string') {
-    await supabase.from('match_rests').insert({
+    const { error: restError } = await supabase.from('match_rests').insert({
       org_id: session.orgId,
       date,
       match_no: matchNo,
       player_id: restPlayerId,
       updated_by: session.userId,
     });
+
+    if (restError) {
+      return serverError(restError);
+    }
   }
 
   return NextResponse.json(data, { status: 201 });

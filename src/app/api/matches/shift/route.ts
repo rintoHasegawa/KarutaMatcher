@@ -57,12 +57,16 @@ export async function PUT(request: NextRequest) {
     }
 
     // match_rests の試合番号も連動して更新
-    await supabase
+    const { error: restUpdateError } = await supabase
       .from('match_rests')
       .update({ match_no: newNo })
       .eq('org_id', session.orgId)
       .eq('date', date)
       .eq('match_no', oldNo);
+
+    if (restUpdateError) {
+      return serverError(restUpdateError);
+    }
   }
 
   // matches に存在しない試合番号の休みレコードを削除（試合全体削除時の連動）
