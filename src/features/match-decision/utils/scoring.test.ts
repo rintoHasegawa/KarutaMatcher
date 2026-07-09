@@ -18,6 +18,14 @@ import {
 } from './scoring';
 import type { MatchPlayer, MatchRecord, PreferenceMap } from './types';
 
+/** テスト用の MatchPlayer を生成する（name 未指定時は id を流用） */
+const mkPlayer = (id: string, rank: string, name = id): MatchPlayer => ({
+  id, name, rank, grade_option_id: null, name_kana: '', is_active: true,
+});
+
+/** テスト用の候補ペア（{ player1Id, player2Id }）を生成する */
+const pair = (player1Id: string, player2Id: string) => ({ player1Id, player2Id });
+
 describe('calculateRankDiff', () => {
   test('同じ級の場合は 0', () => {
     expect(calculateRankDiff('A', 'A')).toBe(0);
@@ -164,7 +172,7 @@ describe('buildRecentOpponentMap', () => {
 describe('countConsecutiveViolations', () => {
   test('連続対戦がない場合は 0', () => {
     const recentOpponents = new Map([['p1', new Set(['p2'])]]);
-    const pairs = [{ player1Id: 'p1', player2Id: 'p3' }];
+    const pairs = [pair('p1', 'p3')];
     expect(countConsecutiveViolations(pairs, recentOpponents)).toBe(0);
   });
 
@@ -173,16 +181,13 @@ describe('countConsecutiveViolations', () => {
       ['p1', new Set(['p2'])],
       ['p3', new Set(['p4'])],
     ]);
-    const pairs = [
-      { player1Id: 'p1', player2Id: 'p2' },
-      { player1Id: 'p3', player2Id: 'p4' },
-    ];
+    const pairs = [pair('p1', 'p2'), pair('p3', 'p4')];
     expect(countConsecutiveViolations(pairs, recentOpponents)).toBe(2);
   });
 
   test('片方だけ連続の場合もカウントする', () => {
     const recentOpponents = new Map([['p1', new Set(['p2'])]]);
-    const pairs = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const pairs = [pair('p1', 'p2')];
     expect(countConsecutiveViolations(pairs, recentOpponents)).toBe(1);
   });
 });
@@ -266,16 +271,13 @@ describe('buildMatchCountMap', () => {
 
 describe('calculateExperienceScore', () => {
   test('未対戦ペアのスコアは 0', () => {
-    const pairs = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const pairs = [pair('p1', 'p2')];
     const matchCountMap = new Map<string, number>();
     expect(calculateExperienceScore(pairs, matchCountMap)).toBe(0);
   });
 
   test('減衰付きスコアの合計を返す', () => {
-    const pairs = [
-      { player1Id: 'p1', player2Id: 'p2' },
-      { player1Id: 'p3', player2Id: 'p4' },
-    ];
+    const pairs = [pair('p1', 'p2'), pair('p3', 'p4')];
     const matchCountMap = new Map([
       [pairKey('p1', 'p2'), 2.5],
       [pairKey('p3', 'p4'), 1.0],
@@ -285,19 +287,15 @@ describe('calculateExperienceScore', () => {
 });
 
 describe('calculateBiasScore', () => {
-  const mkPlayer = (id: string, name: string, rank: string): MatchPlayer => ({
-    id, name, rank, grade_option_id: null, name_kana: '', is_active: true,
-  });
-
   test('履歴なし・同級ペアのスコアは 0', () => {
-    const players = [mkPlayer('p1', 'A', 'B'), mkPlayer('p2', 'B', 'B')];
-    const pairs = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const players = [mkPlayer('p1', 'B', 'A'), mkPlayer('p2', 'B', 'B')];
+    const pairs = [pair('p1', 'p2')];
     expect(calculateBiasScore(pairs, players, [])).toBe(0);
   });
 
   test('履歴なし・級差ありの場合は級差がスコアに反映される', () => {
-    const players = [mkPlayer('p1', 'A', 'A'), mkPlayer('p2', 'B', 'C')];
-    const pairs = [{ player1Id: 'p1', player2Id: 'p2' }];
+    const players = [mkPlayer('p1', 'A', 'A'), mkPlayer('p2', 'C', 'B')];
+    const pairs = [pair('p1', 'p2')];
     const score = calculateBiasScore(pairs, players, []);
     // p1: signedDiff=+2, p2: signedDiff=-2 → |+2| + |-2| = 4
     expect(score).toBe(4);
@@ -306,9 +304,9 @@ describe('calculateBiasScore', () => {
   test('格下偏り履歴 → 格上候補のほうがスコアが低い（核心テスト）', () => {
     // B級の p1 が直近3試合で D級(p3) と対戦
     const players = [
-      mkPlayer('p1', 'P1', 'B'),
-      mkPlayer('p2', 'P2', 'A'),
-      mkPlayer('p3', 'P3', 'D'),
+      mkPlayer('p1', 'B', 'P1'),
+      mkPlayer('p2', 'A', 'P2'),
+      mkPlayer('p3', 'D', 'P3'),
     ];
     const history: MatchRecord[] = [
       createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'B', player2_rank: 'D', date: '2026-03-20', match_no: 3 }),
@@ -318,12 +316,12 @@ describe('calculateBiasScore', () => {
 
     // p1 vs p2(A級) → 格上と組む → 偏りが改善
     const scoreWithA = calculateBiasScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }], players, history,
+      [pair('p1', 'p2')], players, history,
     );
 
     // p1 vs p3(D級) → また格下と組む → 偏りが悪化
     const scoreWithD = calculateBiasScore(
-      [{ player1Id: 'p1', player2Id: 'p3' }], players, history,
+      [pair('p1', 'p3')], players, history,
     );
 
     expect(scoreWithA).toBeLessThan(scoreWithD);
@@ -331,10 +329,10 @@ describe('calculateBiasScore', () => {
 
   test('バランスの取れた履歴では偏りスコアが低い', () => {
     const players = [
-      mkPlayer('p1', 'P1', 'C'),
-      mkPlayer('p2', 'P2', 'A'),
-      mkPlayer('p3', 'P3', 'E'),
-      mkPlayer('p4', 'P4', 'C'),
+      mkPlayer('p1', 'C', 'P1'),
+      mkPlayer('p2', 'A', 'P2'),
+      mkPlayer('p3', 'E', 'P3'),
+      mkPlayer('p4', 'C', 'P4'),
     ];
     // p1(C級) が A級、E級と交互に対戦 → バランス良い
     const balancedHistory: MatchRecord[] = [
@@ -344,7 +342,7 @@ describe('calculateBiasScore', () => {
 
     // p1 vs p4(C級) → 同級、バランス維持
     const scoreBalanced = calculateBiasScore(
-      [{ player1Id: 'p1', player2Id: 'p4' }], players, balancedHistory,
+      [pair('p1', 'p4')], players, balancedHistory,
     );
 
     // p1(C級) が E級ばかりと対戦 → 偏りあり
@@ -355,7 +353,7 @@ describe('calculateBiasScore', () => {
 
     // さらに p1 vs p3(E級) → 偏り悪化
     const scoreBiased = calculateBiasScore(
-      [{ player1Id: 'p1', player2Id: 'p3' }], players, biasedHistory,
+      [pair('p1', 'p3')], players, biasedHistory,
     );
 
     expect(scoreBalanced).toBeLessThan(scoreBiased);
@@ -363,10 +361,6 @@ describe('calculateBiasScore', () => {
 });
 
 describe('calculatePreferenceScore', () => {
-  const mkPlayer = (id: string, rank: string): MatchPlayer => ({
-    id, name: id, rank, grade_option_id: null, name_kana: '', is_active: true,
-  });
-
   const players = [
     mkPlayer('p1', 'A'),
     mkPlayer('p2', 'B'),
@@ -377,7 +371,7 @@ describe('calculatePreferenceScore', () => {
   test('希望なしの場合はスコア 0', () => {
     const prefs: PreferenceMap = new Map();
     const { bindingScore, spectrumScore } = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }], players, prefs,
+      [pair('p1', 'p2')], players, prefs,
     );
     expect(bindingScore).toBe(0);
     expect(spectrumScore).toBe(0);
@@ -386,7 +380,7 @@ describe('calculatePreferenceScore', () => {
   test('coached + coach ペアはボーナス', () => {
     const prefs: PreferenceMap = new Map([['p1', 'coached'], ['p3', 'coach']]);
     const { bindingScore } = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p3' }], players, prefs,
+      [pair('p1', 'p3')], players, prefs,
     );
     expect(bindingScore).toBeLessThan(0);
   });
@@ -394,7 +388,7 @@ describe('calculatePreferenceScore', () => {
   test('coached が coach 以外と組むとペナルティ', () => {
     const prefs: PreferenceMap = new Map([['p1', 'coached']]);
     const { bindingScore } = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }], players, prefs,
+      [pair('p1', 'p2')], players, prefs,
     );
     expect(bindingScore).toBeGreaterThan(0);
   });
@@ -402,7 +396,7 @@ describe('calculatePreferenceScore', () => {
   test('coach が coached 以外と組むとペナルティ', () => {
     const prefs: PreferenceMap = new Map([['p1', 'coach']]);
     const { bindingScore } = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }], players, prefs,
+      [pair('p1', 'p2')], players, prefs,
     );
     expect(bindingScore).toBeGreaterThan(0);
   });
@@ -411,11 +405,11 @@ describe('calculatePreferenceScore', () => {
     // p3(D) が stronger 希望 → p1(A) と組むのが良い
     const prefs: PreferenceMap = new Map([['p3', 'stronger']]);
     const scoreGood = calculatePreferenceScore(
-      [{ player1Id: 'p3', player2Id: 'p1' }], players, prefs,
+      [pair('p3', 'p1')], players, prefs,
     );
     // p3(D) が p4(F) と組む → 格下なのでペナルティ
     const scoreBad = calculatePreferenceScore(
-      [{ player1Id: 'p3', player2Id: 'p4' }], players, prefs,
+      [pair('p3', 'p4')], players, prefs,
     );
     expect(scoreGood.spectrumScore).toBeLessThan(scoreBad.spectrumScore);
   });
@@ -424,11 +418,11 @@ describe('calculatePreferenceScore', () => {
     // p3(D=3) が weaker 希望 → p4(F=5) と組む → 格下なので良い
     const prefs: PreferenceMap = new Map([['p3', 'weaker']]);
     const scoreGood = calculatePreferenceScore(
-      [{ player1Id: 'p3', player2Id: 'p4' }], players, prefs,
+      [pair('p3', 'p4')], players, prefs,
     );
     // p3(D=3) が p1(A=0) と組む → 格上なのでペナルティ
     const scoreBad = calculatePreferenceScore(
-      [{ player1Id: 'p3', player2Id: 'p1' }], players, prefs,
+      [pair('p3', 'p1')], players, prefs,
     );
     expect(scoreGood.spectrumScore).toBeLessThan(scoreBad.spectrumScore);
   });
@@ -437,11 +431,11 @@ describe('calculatePreferenceScore', () => {
     const prefs: PreferenceMap = new Map([['p1', 'even']]);
     // p1(A) vs p2(B) → 級差1
     const scoreClose = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }], players, prefs,
+      [pair('p1', 'p2')], players, prefs,
     );
     // p1(A) vs p4(F) → 級差5
     const scoreFar = calculatePreferenceScore(
-      [{ player1Id: 'p1', player2Id: 'p4' }], players, prefs,
+      [pair('p1', 'p4')], players, prefs,
     );
     expect(scoreClose.spectrumScore).toBeLessThan(scoreFar.spectrumScore);
   });
@@ -449,10 +443,10 @@ describe('calculatePreferenceScore', () => {
 
 describe('calculateTotalScore', () => {
   const players: MatchPlayer[] = [
-    { id: 'p1', name: 'A選手', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
-    { id: 'p2', name: 'B選手', rank: 'B', grade_option_id: null, name_kana: '', is_active: true },
-    { id: 'p3', name: 'C選手', rank: 'C', grade_option_id: null, name_kana: '', is_active: true },
-    { id: 'p4', name: 'D選手', rank: 'D', grade_option_id: null, name_kana: '', is_active: true },
+    mkPlayer('p1', 'A', 'A選手'),
+    mkPlayer('p2', 'B', 'B選手'),
+    mkPlayer('p3', 'C', 'C選手'),
+    mkPlayer('p4', 'D', 'D選手'),
   ];
 
   const settings = {
@@ -467,12 +461,12 @@ describe('calculateTotalScore', () => {
     ];
 
     const scoreWithViolation = calculateTotalScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }],
+      [pair('p1', 'p2'), pair('p3', 'p4')],
       players, history, { settings, today },
     );
 
     const scoreWithout = calculateTotalScore(
-      [{ player1Id: 'p1', player2Id: 'p3' }, { player1Id: 'p2', player2Id: 'p4' }],
+      [pair('p1', 'p3'), pair('p2', 'p4')],
       players, history, { settings, today },
     );
 
@@ -481,11 +475,11 @@ describe('calculateTotalScore', () => {
 
   test('級差が小さいペアの方がスコアが低い（W3経由）', () => {
     const score1 = calculateTotalScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }],
+      [pair('p1', 'p2'), pair('p3', 'p4')],
       players, [], { settings, today },
     );
     const score2 = calculateTotalScore(
-      [{ player1Id: 'p1', player2Id: 'p4' }, { player1Id: 'p2', player2Id: 'p3' }],
+      [pair('p1', 'p4'), pair('p2', 'p3')],
       players, [], { settings, today },
     );
 
@@ -496,7 +490,7 @@ describe('calculateTotalScore', () => {
 
   test('履歴なし・違反なしでもスコアは 0 以上', () => {
     const score = calculateTotalScore(
-      [{ player1Id: 'p1', player2Id: 'p2' }],
+      [pair('p1', 'p2')],
       players, [], { settings, today },
     );
     expect(score).toBeGreaterThanOrEqual(0);
@@ -505,13 +499,13 @@ describe('calculateTotalScore', () => {
 
 describe('buildMatchPairs', () => {
   const players: MatchPlayer[] = [
-    { id: 'p1', name: 'A選手', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
-    { id: 'p2', name: 'B選手', rank: 'C', grade_option_id: null, name_kana: '', is_active: true },
+    mkPlayer('p1', 'A', 'A選手'),
+    mkPlayer('p2', 'C', 'B選手'),
   ];
 
   test('MatchPair を正しく構築する', () => {
     const pairs = buildMatchPairs(
-      [{ player1Id: 'p1', player2Id: 'p2' }],
+      [pair('p1', 'p2')],
       players,
       [],
     );
@@ -528,7 +522,7 @@ describe('buildMatchPairs', () => {
     ];
 
     const pairs = buildMatchPairs(
-      [{ player1Id: 'p1', player2Id: 'p2' }],
+      [pair('p1', 'p2')],
       players,
       history,
     );
