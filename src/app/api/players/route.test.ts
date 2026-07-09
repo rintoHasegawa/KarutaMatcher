@@ -92,6 +92,41 @@ describe('GET /api/players', () => {
     expect(body.map((p: { id: string }) => p.id)).toEqual(['p2', 'p1']);
   });
 
+  test('search に PostgREST フィルタDSLの特殊文字が含まれても or 句の構造を壊さない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [] }] },
+    });
+    mockApiClient.current = client;
+
+    // カンマ・括弧・ドットで or() のフィルタDSLをブレイクアウトしようとする入力
+    await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('x),name.eq.foo')}`));
+
+    const orArg = client.calls.players.or?.[0]?.[0] as string;
+    // 想定する2条件（name / name_kana の ilike）以外の条件が注入されていないこと。
+    // or() は '<cond1>,<cond2>' 形式なので、トップレベルのカンマ区切りはちょうど2つ。
+    const conditions = orArg.split(/,(?![^(]*\))/);
+    expect(conditions).toHaveLength(2);
+    // 各条件は ilike 以外のオペレータ（eq 等）を新たに導入していないこと
+    for (const cond of conditions) {
+      expect(cond).toMatch(/^name(_kana)?\.ilike\./);
+    }
+    // 攻撃者が意図した eq フィルタが独立した条件として現れないこと
+    expect(conditions).not.toContain('name.eq.foo');
+  });
+
+  test('search の LIKE ワイルドカード（% _）はリテラルとしてエスケープされる', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [] }] },
+    });
+    mockApiClient.current = client;
+
+    await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('100%_a')}`));
+
+    const orArg = client.calls.players.or?.[0]?.[0] as string;
+    // ユーザー入力中の % と _ はエスケープされ、ワイルドカードとして解釈されない
+    expect(orArg).toContain('100\\%\\_a');
+  });
+
   test('search 指定時は or(ilike) フィルタ、active=inactive 時は is_active=false が適用される', async () => {
     const client = createAuthedMockClient(USER, {
       tables: { players: [{ data: [] }] },
