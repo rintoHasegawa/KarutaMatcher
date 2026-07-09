@@ -6,8 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ORGANIZATIONS_PATH, orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { useOrgId } from '@/contexts/org-context';
-import { MANAGE_ROLES, WRITE_ROLES } from '@/lib/auth/session';
-import type { UserRole } from '@/lib/auth/session';
+import { MANAGE_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
+import type { UserRole } from '@/lib/auth/roles';
 import { createClient } from '@/lib/supabase/client';
 
 // roles を指定した項目は、そのロールを持つメンバーにのみ表示する（未指定なら全員）

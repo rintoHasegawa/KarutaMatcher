@@ -1,7 +1,7 @@
 'use client';
 
 import { useSession } from '@/contexts/auth-context';
-import type { UserRole } from '@/lib/auth/session';
+import type { UserRole } from '@/lib/auth/roles';
 
 /** 指定したロール以上のユーザーにのみ children を表示する */
 export function RoleGuard({
