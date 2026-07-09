@@ -47,13 +47,14 @@ describe('GET /api/members', () => {
 
   test('その org の memberships からメンバー一覧を返す（email は admin から付与）', async () => {
     // memberships キュー: [0]=getSession のロール解決用, [1]=一覧取得用
-    mockApiClient.current = createAuthedMockClient(USER, {
+    const client = createAuthedMockClient(USER, {
       tables: {
         memberships: [
           { data: [{ user_id: 'user-1', role: 'master', created_at: '2026-01-01' }] },
         ],
       },
     });
+    mockApiClient.current = client;
     const admin = createMockSupabaseClient();
     admin.auth.admin.listUsers.mockResolvedValue({
       data: { users: [{ id: 'user-1', email: 'a@example.com' }] },
@@ -67,7 +68,7 @@ describe('GET /api/members', () => {
       { id: 'user-1', email: 'a@example.com', role: 'master', createdAt: '2026-01-01' },
     ]);
     // 一覧はアクティブ org（session.orgId）で絞られている
-    expect(mockApiClient.current.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
+    expect(client.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
   });
 
   test('memberships 取得エラー時は 500', async () => {
