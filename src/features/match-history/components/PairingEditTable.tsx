@@ -40,6 +40,16 @@ type PairingEditTableProps = {
   onSelectCandidate: (playerId: string) => void;
   onConfirmReplace: () => void;
   onSelectReplacePosition: (matchId: string, position: 'player1' | 'player2') => void;
+  // 休み編集
+  restPlayerId: string | null;
+  editingRest: boolean;
+  restSearch: string;
+  restSearchResults: EditPlayer[];
+  onStartEditingRest: () => void;
+  onCancelEditingRest: () => void;
+  onRestSearchChange: (query: string) => void;
+  onSelectRestPlayer: (playerId: string) => void;
+  onClearRest: () => void;
 };
 
 export function PairingEditTable({
@@ -73,6 +83,15 @@ export function PairingEditTable({
   onSelectCandidate,
   onConfirmReplace,
   onSelectReplacePosition,
+  restPlayerId,
+  editingRest,
+  restSearch,
+  restSearchResults,
+  onStartEditingRest,
+  onCancelEditingRest,
+  onRestSearchChange,
+  onSelectRestPlayer,
+  onClearRest,
 }: PairingEditTableProps) {
   const handleDragStart = (e: React.DragEvent, matchId: string, position: 'player1' | 'player2') => {
     const data: PairingDragData = { matchId, position };
@@ -414,6 +433,68 @@ export function PairingEditTable({
           <Button variant="secondary" onClick={onStartAddingPair}>
             ペアを追加
           </Button>
+        </div>
+      )}
+
+      {/* 休み選手の編集 */}
+      {editingRest ? (
+        <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+          <div className="mb-2 flex items-center gap-2">
+            <KanaInput
+              value={restSearch}
+              onChange={onRestSearchChange}
+              className="w-48"
+              placeholder="カタカナで検索"
+              autoFocus
+            />
+            <span className="text-sm font-medium text-gray-700">休みにする選手を選択</span>
+            <button type="button" onClick={onCancelEditingRest} className="text-xs text-gray-500 hover:underline">
+              キャンセル
+            </button>
+          </div>
+          {restSearchResults.length === 0 ? (
+            <p className="text-xs text-gray-400">
+              {restSearch ? '該当する選手がいません' : '休みにできる選手がいません'}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {restSearchResults.slice(0, 20).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectRestPlayer(p.id)}
+                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                    restPlayerId === p.id
+                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
+                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mt-3 flex items-center gap-2 text-sm text-gray-600">
+          {restPlayerId ? (
+            <>
+              <span>
+                休み: <span className="font-medium text-gray-800">{playerName(restPlayerId)}</span>
+                {isDeletedPlayer(restPlayerId) && <DeletedBadge />}
+              </span>
+              <button type="button" onClick={onStartEditingRest} className="text-xs text-blue-600 hover:underline">
+                変更
+              </button>
+              <button type="button" onClick={onClearRest} className="text-xs text-red-600 hover:underline">
+                解除
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={onStartEditingRest} className="text-xs text-blue-600 hover:underline">
+              休みを設定
+            </button>
+          )}
         </div>
       )}
     </>
