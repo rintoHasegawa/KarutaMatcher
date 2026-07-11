@@ -165,6 +165,7 @@ Vercel（Next.js）
 ※ 奇数人数時に休みになった選手を記録する．
 ※ `date` + `match_no` で対応する `matches` レコード群と紐づく．
 ※ 休み選手の自動選出時に，直近の休み回数（日数減衰付き）を参照して偏りを防ぐ．
+※ 休みは 1 試合（`org_id` + `date` + `match_no`）あたり高々 1 名（`UNIQUE(org_id, date, match_no)`）．休みの設定・変更は単一 upsert（`onConflict: org_id,date,match_no`）で原子的に置換する（delete→insert の非原子的な 2 操作を廃止）．
 
 ### users
 

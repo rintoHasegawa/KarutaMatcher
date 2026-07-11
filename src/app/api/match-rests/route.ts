@@ -4,6 +4,7 @@ import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
 
 type RestTarget = { date: string; matchNo: number };
 
@@ -61,8 +62,10 @@ export async function GET(request: NextRequest) {
  * 指定した (date, matchNo) の休み選手を設定する。
  * ボディ: { date: string, matchNo: number, playerId: string }
  *
- * 休みは match_no 単位で高々 1 名という前提のため、既存の休みを一旦すべて削除してから
- * 新しい休みを 1 件挿入する（UNIQUE(org_id, date, match_no, player_id) の衝突も回避する）。
+ * 休みは match_no 単位で高々 1 名という前提を UNIQUE(org_id, date, match_no) で
+ * DB 制約に昇格させているため、単一 upsert（同じ試合に既存の休みがあれば置換、
+ * 無ければ挿入）で処理する。delete → insert の 2 操作を避けることで、途中失敗で
+ * 休みが消えたまま新規も入らない中途半端な状態（原子性違反）を防ぐ。
  */
 export async function PUT(request: NextRequest) {
   const auth = await authenticate(WRITE_ROLES);
@@ -79,28 +82,20 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: '休み選手は必須です' }, { status: 400 });
   }
 
-  // 既存の休みを削除してから登録することで「変更」を冪等に扱う
-  const { error: deleteError } = await supabase
-    .from('match_rests')
-    .delete()
-    .eq('org_id', session.orgId)
-    .eq('date', date)
-    .eq('match_no', matchNo);
+  // (org_id, date, match_no) の衝突時は既存行を置換する（1 試合 1 休み）
+  const { error: upsertError } = await supabase.from('match_rests').upsert(
+    {
+      org_id: session.orgId,
+      date,
+      match_no: matchNo,
+      player_id: playerId,
+      updated_by: session.userId,
+    },
+    { onConflict: MATCH_REST_CONFLICT_TARGET },
+  );
 
-  if (deleteError) {
-    return serverError(deleteError);
-  }
-
-  const { error: insertError } = await supabase.from('match_rests').insert({
-    org_id: session.orgId,
-    date,
-    match_no: matchNo,
-    player_id: playerId,
-    updated_by: session.userId,
-  });
-
-  if (insertError) {
-    return serverError(insertError);
+  if (upsertError) {
+    return serverError(upsertError);
   }
 
   return NextResponse.json({ success: true });

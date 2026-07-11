@@ -131,10 +131,9 @@ describe('PUT /api/match-rests', () => {
     expect(res.status).toBe(400);
   });
 
-  test('正常時は既存を削除してから新規 insert し success を返す', async () => {
+  test('正常時は単一 upsert で登録し success を返す', async () => {
     const client = createAuthedMockClient(USER, {
-      // 1 回目の from(match_rests)=delete、2 回目=insert
-      tables: { match_rests: [{ data: null, error: null }, { data: null, error: null }] },
+      tables: { match_rests: [{ data: null, error: null }] },
     });
     mockApiClient.current = client;
     const res = await PUT(buildBodyRequest('PUT', validBody));
@@ -142,12 +141,13 @@ describe('PUT /api/match-rests', () => {
     expect(await res.json()).toEqual({ success: true });
 
     const calls = client.calls.match_rests;
-    // 既存削除（delete）と新規登録（insert）の両方が呼ばれる
-    expect(calls.delete).toHaveLength(1);
-    expect(calls.insert).toHaveLength(1);
-    // insert のペイロードに org_id / date / match_no / player_id が含まれる
-    const insertPayload = calls.insert[0][0] as Record<string, unknown>;
-    expect(insertPayload).toMatchObject({
+    // 原子性確保のため delete → insert ではなく単一 upsert で行う
+    expect(calls.delete).toBeUndefined();
+    expect(calls.insert).toBeUndefined();
+    expect(calls.upsert).toHaveLength(1);
+    // upsert のペイロードに org_id / date / match_no / player_id が含まれる
+    const upsertPayload = calls.upsert[0][0] as Record<string, unknown>;
+    expect(upsertPayload).toMatchObject({
       org_id: USER.orgId,
       date: '2026-04-01',
       match_no: 1,
@@ -155,37 +155,73 @@ describe('PUT /api/match-rests', () => {
     });
   });
 
-  test('org スコープ（org_id）で絞り込んで削除する', async () => {
+  test('1 試合 1 休みの UNIQUE 制約に合わせて onConflict を指定する', async () => {
     const client = createAuthedMockClient(USER, {
-      tables: { match_rests: [{ data: null, error: null }, { data: null, error: null }] },
+      tables: { match_rests: [{ data: null, error: null }] },
     });
     mockApiClient.current = client;
     await PUT(buildBodyRequest('PUT', validBody));
 
-    // delete 時の eq に org_id が含まれる（他 org のレコードを消さない）
-    const eqArgs = client.calls.match_rests.eq.map((a) => a[0]);
-    expect(eqArgs).toContain('org_id');
-    expect(eqArgs).toContain('date');
-    expect(eqArgs).toContain('match_no');
+    // (org_id, date, match_no) の衝突時に既存行を置換する
+    expect(client.calls.match_rests.upsert[0][1]).toEqual({
+      onConflict: 'org_id,date,match_no',
+    });
   });
 
-  test('削除で DB エラーなら 500（insert に進まない）', async () => {
+  test('upsert ペイロードに updated_by（セッションの user）が含まれる', async () => {
     const client = createAuthedMockClient(USER, {
-      tables: { match_rests: [{ data: null, error: { message: 'fail' } }] },
+      tables: { match_rests: [{ data: null, error: null }] },
     });
     mockApiClient.current = client;
-    const res = await PUT(buildBodyRequest('PUT', validBody));
-    expect(res.status).toBe(500);
-    expect(client.calls.match_rests.insert).toBeUndefined();
+    await PUT(buildBodyRequest('PUT', validBody));
+
+    // 最終編集者としてセッションの userId が記録される（body 由来ではない）
+    const payload = client.calls.match_rests.upsert[0][0] as Record<string, unknown>;
+    expect(payload.updated_by).toBe(USER.id);
   });
 
-  test('insert で DB エラーなら 500', async () => {
+  test('org_id はセッション由来で、body の org_id は無視される（org スコープ）', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { match_rests: [{ data: null, error: null }] },
+    });
+    mockApiClient.current = client;
+    // body に偽の org_id / updated_by を混入させても採用されないこと
+    await PUT(
+      buildBodyRequest('PUT', {
+        ...validBody,
+        org_id: 'evil-org',
+        updated_by: 'evil-user',
+      }),
+    );
+
+    const payload = client.calls.match_rests.upsert[0][0] as Record<string, unknown>;
+    expect(payload.org_id).toBe(USER.orgId);
+    expect(payload.org_id).not.toBe('evil-org');
+    expect(payload.updated_by).toBe(USER.id);
+    expect(payload.updated_by).not.toBe('evil-user');
+  });
+
+  test('別選手への変更でも delete を挟まず単一 upsert で置換する（原子性）', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { match_rests: [{ data: null, error: null }] },
+    });
+    mockApiClient.current = client;
+    // 既存の休み（p1）がある試合に別選手（p2）を設定するケースを想定
+    const res = await PUT(buildBodyRequest('PUT', { ...validBody, playerId: 'p2' }));
+
+    expect(res.status).toBe(200);
+    // 置換は upsert 1 回のみで表現され、delete/insert の 2 操作は行わない
+    expect(client.calls.match_rests.delete).toBeUndefined();
+    expect(client.calls.match_rests.insert).toBeUndefined();
+    expect(client.calls.match_rests.upsert).toHaveLength(1);
+    const payload = client.calls.match_rests.upsert[0][0] as Record<string, unknown>;
+    expect(payload.player_id).toBe('p2');
+  });
+
+  test('upsert で DB エラーなら 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: {
-        match_rests: [
-          { data: null, error: null },
-          { data: null, error: { message: 'fail' } },
-        ],
+        match_rests: [{ data: null, error: { message: 'fail' } }],
       },
     });
     const res = await PUT(buildBodyRequest('PUT', validBody));
