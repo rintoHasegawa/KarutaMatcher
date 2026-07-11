@@ -272,15 +272,71 @@ describe('POST /api/matches', () => {
       }),
     );
 
-    expect(client.calls.match_rests?.insert).toBeDefined();
-    const restInsert = client.calls.match_rests.insert[0][0] as Record<string, unknown>;
-    expect(restInsert).toMatchObject({
+    expect(client.calls.match_rests?.upsert).toBeDefined();
+    const restUpsert = client.calls.match_rests.upsert[0][0] as Record<string, unknown>;
+    expect(restUpsert).toMatchObject({
       org_id: 'org-1',
       date: '2026-04-01',
       match_no: 1,
       player_id: 'rest-1',
       updated_by: 'user-1',
     });
+    // 1 試合 1 休みの UNIQUE 制約に合わせて衝突キーを指定する
+    expect(client.calls.match_rests.upsert[0][1]).toEqual({
+      onConflict: 'org_id,date,match_no',
+    });
+  });
+
+  test('休み記録は upsert 1 回のみで、insert/delete による二重登録をしない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [{ id: 'm1' }] }],
+        match_rests: [{ data: null, error: null }],
+      },
+    });
+    mockApiClient.current = client;
+
+    await POST(
+      buildRequest('http://localhost/api/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [{ player1Id: 'a', player2Id: 'b', player1Rank: 'A', player2Rank: 'B' }],
+          restPlayerId: 'rest-1',
+        }),
+      }),
+    );
+
+    // 途中挿入で既存の休みが残っていても UNIQUE 違反にならないよう upsert で置換する。
+    // insert / delete は使わない（二重登録・非原子的な削除挿入を避ける）。
+    expect(client.calls.match_rests.upsert).toHaveLength(1);
+    expect(client.calls.match_rests.insert).toBeUndefined();
+    expect(client.calls.match_rests.delete).toBeUndefined();
+  });
+
+  test('match_rests への記録失敗時は 500', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [{ id: 'm1' }] }], // 本体 insert は成功
+        match_rests: [{ data: null, error: { message: 'rest insert fail' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await POST(
+      buildRequest('http://localhost/api/matches', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [{ player1Id: 'a', player2Id: 'b', player1Rank: 'A', player2Rank: 'B' }],
+          restPlayerId: 'rest-1',
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(500);
   });
 
   test('restPlayerId 未指定なら match_rests には書き込まない', async () => {

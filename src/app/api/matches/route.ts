@@ -5,6 +5,7 @@ import { serverError } from '@/lib/api/response';
 import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
 
 
 /**
@@ -148,15 +149,23 @@ export async function POST(request: NextRequest) {
     return serverError(error);
   }
 
-  // 休み選手を記録
+  // 休み選手を記録する。UNIQUE(org_id, date, match_no) 制約下では、途中挿入で
+  // 同一試合番号に既存の休みが残っていると insert が衝突するため upsert で置換する。
   if (restPlayerId && typeof restPlayerId === 'string') {
-    await supabase.from('match_rests').insert({
-      org_id: session.orgId,
-      date,
-      match_no: matchNo,
-      player_id: restPlayerId,
-      updated_by: session.userId,
-    });
+    const { error: restError } = await supabase.from('match_rests').upsert(
+      {
+        org_id: session.orgId,
+        date,
+        match_no: matchNo,
+        player_id: restPlayerId,
+        updated_by: session.userId,
+      },
+      { onConflict: MATCH_REST_CONFLICT_TARGET },
+    );
+
+    if (restError) {
+      return serverError(restError);
+    }
   }
 
   return NextResponse.json(data, { status: 201 });

@@ -43,7 +43,14 @@ export async function POST(request: NextRequest) {
     }
 
     // 旧テンプレートを削除（CASCADE で options 削除、players の grade_option_id は SET NULL）
-    await supabase.from('grade_templates').delete().eq('id', oldTemplateId);
+    const { error: deleteError } = await supabase
+      .from('grade_templates')
+      .delete()
+      .eq('id', oldTemplateId);
+
+    if (deleteError) {
+      return serverError(deleteError);
+    }
   }
 
   // 新しいテンプレートを作成（org 所有）
@@ -83,10 +90,14 @@ export async function POST(request: NextRequest) {
   }
 
   // 全選手の grade_option_id を NULL にする
-  await supabase
+  const { error: playersError } = await supabase
     .from('players')
     .update({ grade_option_id: null })
     .eq('org_id', session.orgId);
+
+  if (playersError) {
+    return serverError(playersError);
+  }
 
   return NextResponse.json({ templateId: newTemplate.id, name: preset.name });
 }

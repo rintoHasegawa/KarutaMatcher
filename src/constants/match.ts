@@ -73,3 +73,9 @@ export type ReferencePeriodType =
 export const DEFAULT_RECENT_DAYS = 30;
 export const DEFAULT_RECENT_MATCHES = 10;
 
+/**
+ * match_rests の休み upsert で使う onConflict 対象カラム。
+ * UNIQUE(org_id, date, match_no)（1 試合 1 休み）に対応し、衝突時は既存行を置換する。
+ */
+export const MATCH_REST_CONFLICT_TARGET = 'org_id,date,match_no';
+

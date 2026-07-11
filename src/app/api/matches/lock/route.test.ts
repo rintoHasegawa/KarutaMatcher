@@ -49,6 +49,20 @@ describe('PUT /api/matches/lock', () => {
     expect((await res.json()).error).toBe('パラメータが不正です');
   });
 
+  // matchNo は POST /api/matches と同じく正の整数のみ受理する。
+  // 0・負数・非整数・NaN は .eq('match_no', ...) が何も一致せず
+  // 更新が空振りしたまま success を返す（誤成功）ため 400 で弾く。
+  test.each([0, -1, 1.5, NaN, Infinity])(
+    'matchNo=%s は不正として 400',
+    async (matchNo) => {
+      mockApiClient.current = createAuthedMockClient(USER, {
+        tables: { matches: [{ data: null, error: null }] },
+      });
+      const res = await PUT(buildRequest({ date: '2026-04-01', matchNo, isLocked: true }));
+      expect(res.status).toBe(400);
+    },
+  );
+
   test('正常時は success を返し、指定試合を org/date/match_no で絞って is_locked 更新する', async () => {
     const client = createAuthedMockClient(USER, {
       tables: { matches: [{ data: null, error: null }] },

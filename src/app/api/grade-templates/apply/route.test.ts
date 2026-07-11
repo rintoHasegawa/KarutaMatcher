@@ -88,4 +88,39 @@ describe('POST /api/grade-templates/apply', () => {
     const res = await POST(buildRequest({ presetKey: PRESET_KEY }));
     expect(res.status).toBe(500);
   });
+
+  test('旧テンプレート削除失敗時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [
+          { data: { grade_template_id: 'old-t' } }, // 現在のテンプレート確認（旧あり）
+          { data: null, error: null }, // 参照クリア（成功）
+        ],
+        grade_templates: [
+          { data: null, error: { message: 'delete fail' } }, // 旧テンプレート削除（失敗）
+          { data: { id: 'new-t' } }, // 新テンプレート作成（成功）
+        ],
+        grade_options: [{ data: null, error: null }], // options 挿入（成功）
+        players: [{ data: null, error: null }], // NULL 化（成功）
+      },
+    });
+    const res = await POST(buildRequest({ presetKey: PRESET_KEY }));
+    expect(res.status).toBe(500);
+  });
+
+  test('選手の grade_option_id 初期化失敗時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [
+          { data: { grade_template_id: null } }, // 現在のテンプレート確認
+          { data: null, error: null }, // 紐付け更新（成功）
+        ],
+        grade_templates: [{ data: { id: 'new-t' } }], // 新テンプレート作成（成功）
+        grade_options: [{ data: null, error: null }], // options 挿入（成功）
+        players: [{ data: null, error: { message: 'players update fail' } }], // NULL 化（失敗）
+      },
+    });
+    const res = await POST(buildRequest({ presetKey: PRESET_KEY }));
+    expect(res.status).toBe(500);
+  });
 });

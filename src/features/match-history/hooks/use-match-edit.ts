@@ -50,14 +50,22 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   const [replaceSearch, setReplaceSearch] = useState('');
   const [replaceCandidate, setReplaceCandidate] = useState<string | null>(null);
 
+  // ── 休み編集 state ──
+  // 休みは match_no 単位で高々 1 名という前提のため単一の player_id で保持する（未設定は null）
+  const [restPlayerId, setRestPlayerId] = useState<string | null>(null);
+  const [initialRestPlayerId, setInitialRestPlayerId] = useState<string | null>(null);
+  const [editingRest, setEditingRest] = useState(false);
+  const [restSearch, setRestSearch] = useState('');
+
   // ── データ取得 ──
 
   const fetchMatches = useCallback(async () => {
     setLoading(true);
     try {
-      const [matchesRes, playersRes] = await Promise.all([
+      const [matchesRes, playersRes, restsRes] = await Promise.all([
         apiFetch(`/api/matches?date_from=${date}&date_to=${date}`),
         apiFetch(playersApiPath()),
+        apiFetch(`/api/match-rests?date_from=${date}`),
       ]);
       if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
       if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
@@ -95,6 +103,18 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       setInitialPairingEdits(new Map(initialPairing));
       setDeletedIds(new Set());
       setNewPairs([]);
+
+      // この試合番号の休み選手を反映する（休みが居ない場合は null）
+      let currentRestPlayerId: string | null = null;
+      if (restsRes.ok) {
+        const restsData: { player_id: string; date: string; match_no: number }[] = await restsRes.json();
+        const rest = restsData.find((r) => r.date === date && r.match_no === Number(matchNo));
+        currentRestPlayerId = rest?.player_id ?? null;
+      }
+      setRestPlayerId(currentRestPlayerId);
+      setInitialRestPlayerId(currentRestPlayerId);
+      setEditingRest(false);
+      setRestSearch('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'エラーが発生しました');
     } finally {
@@ -119,13 +139,14 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   const hasPairingChanges = useCallback(() => {
     if (deletedIds.size > 0 || newPairs.length > 0) return true;
+    if (restPlayerId !== initialRestPlayerId) return true;
     for (const [id, pairing] of pairingEdits) {
       const initial = initialPairingEdits.get(id);
       if (!initial) return true;
       if (pairing.player1Id !== initial.player1Id || pairing.player2Id !== initial.player2Id) return true;
     }
     return false;
-  }, [pairingEdits, initialPairingEdits, deletedIds, newPairs]);
+  }, [pairingEdits, initialPairingEdits, deletedIds, newPairs, restPlayerId, initialRestPlayerId]);
 
   const hasChanges = useCallback(() => {
     return editMode === 'result' ? hasResultChanges() : hasPairingChanges();
@@ -279,8 +300,10 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       ids.add(pair.player1Id);
       ids.add(pair.player2Id);
     }
+    // 休み選手をペア追加・入れ替えの候補から除外する（休みと対戦の二重登場を防ぐ）
+    if (restPlayerId) ids.add(restPlayerId);
     return ids;
-  }, [pairingEdits, deletedIds, newPairs]);
+  }, [pairingEdits, deletedIds, newPairs, restPlayerId]);
 
   const availablePlayers = useMemo(
     () => players.filter((p) => !p.deleted_at && !usedPlayerIds.has(p.id)),
@@ -378,6 +401,77 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     });
   }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
 
+  // ── 対戦編集: 休み ──
+
+  const startEditingRest = () => {
+    setEditingRest(true);
+    setRestSearch('');
+  };
+
+  const cancelEditingRest = () => {
+    setEditingRest(false);
+    setRestSearch('');
+  };
+
+  /** 休み選手を設定する（既にペアに使われている選手は候補に出さないため衝突しない） */
+  const selectRestPlayer = (playerId: string) => {
+    setRestPlayerId(playerId);
+    setEditingRest(false);
+    setRestSearch('');
+    setSaved(false);
+  };
+
+  /** 休みを解除する（対戦に戻せるよう usedPlayerIds からも外れる） */
+  const clearRest = () => {
+    setRestPlayerId(null);
+    setEditingRest(false);
+    setRestSearch('');
+    setSaved(false);
+  };
+
+  // 休み候補は「削除されておらず、現在ペア・他の休みに使われていない選手」から選ぶ
+  const restSearchResults = useMemo(() => {
+    const query = restSearch.trim().toLowerCase();
+    return players.filter((p) => {
+      if (p.deleted_at) return false;
+      if (usedPlayerIds.has(p.id)) return false;
+      if (!query) return true;
+      return playerMatchesKeyword(p, query);
+    });
+  }, [restSearch, players, usedPlayerIds]);
+
+  /** match-rests API を呼び、失敗時は fallbackMessage を伴う Error を投げる共通処理 */
+  const requestRest = async (
+    method: 'PUT' | 'DELETE',
+    body: Record<string, unknown>,
+    fallbackMessage: string,
+  ) => {
+    const res = await apiFetch('/api/match-rests', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ date, matchNo: Number(matchNo), ...body }),
+    });
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || fallbackMessage);
+    }
+  };
+
+  /** 休みの変更を永続化する（設定は PUT、解除は DELETE） */
+  const persistRestChange = async () => {
+    if (restPlayerId === initialRestPlayerId) return;
+    if (restPlayerId) {
+      await requestRest('PUT', { playerId: restPlayerId }, '休みの保存に失敗しました');
+    } else {
+      await requestRest('DELETE', {}, '休みの解除に失敗しました');
+    }
+  };
+
+  /** 試合が丸ごと消える経路で休みレコードのオーファン化を防ぐ */
+  const deleteRestForMatch = async () => {
+    await requestRest('DELETE', {}, '休みの削除に失敗しました');
+  };
+
   // ── 対戦編集: 保存 ──
 
   const savePairing = async () => {
@@ -429,14 +523,19 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
         }
       }
 
-      // 全ペア削除で試合が空になった場合は番号を詰める
-      const allDeleted = deletedIds.size === matches.length && newPairs.length === 0;
+      // 全ペア削除で試合が空になった場合は休みごと消してから番号を詰める
+      const allDeleted = matches.length > 0 && deletedIds.size === matches.length && newPairs.length === 0;
       if (allDeleted) {
+        // 試合が消える以上、休みレコードも残さない（オーファン化・誤紐付けを防ぐ）
+        await deleteRestForMatch();
         await apiFetch('/api/matches/shift', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ date }),
         });
+      } else {
+        // 試合が残る場合のみ休みの変更を反映する
+        await persistRestChange();
       }
 
       setSaved(true);
@@ -454,6 +553,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     setPairingSelection(null);
     setAddingPair(false);
     setAddPairSelection([]);
+    setEditingRest(false);
+    setRestSearch('');
   };
 
   const switchMode = (target: 'result' | 'pairing') => {
@@ -470,6 +571,9 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       setPairingEdits(new Map(initialPairingEdits));
       setDeletedIds(new Set());
       setNewPairs([]);
+      setRestPlayerId(initialRestPlayerId);
+      setEditingRest(false);
+      setRestSearch('');
     }
     switchMode(target);
   };
@@ -537,6 +641,17 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     selectReplaceCandidate,
     confirmReplacePlayer,
 
+    // 休み編集
+    restPlayerId,
+    editingRest,
+    restSearch,
+    setRestSearch,
+    restSearchResults,
+    startEditingRest,
+    cancelEditingRest,
+    selectRestPlayer,
+    clearRest,
+
     // モード切替
     switchMode,
     discardAndSwitchMode,
@@ -553,6 +668,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
             throw new Error(data.error || '削除に失敗しました');
           }
         }
+        // 試合を丸ごと消すため、休みレコードも合わせて削除する（オーファン化・誤紐付けを防ぐ）
+        await deleteRestForMatch();
         // 削除後に試合番号を詰める
         await apiFetch('/api/matches/shift', {
           method: 'PUT',

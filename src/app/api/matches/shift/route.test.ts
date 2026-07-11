@@ -128,6 +128,22 @@ describe('PUT /api/matches/shift', () => {
     expect(inArgs[1]).toEqual(['r5']);
   });
 
+  test('match_rests 連動更新エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        matches: [
+          { data: [{ id: 'm1', match_no: 2 }] }, // 2 を 1 に詰める
+          { data: null, error: null }, // matches update（成功）
+        ],
+        match_rests: [
+          { data: null, error: { message: 'rest update fail' } }, // 連動 update（失敗）
+        ],
+      },
+    });
+    const res = await PUT(buildRequest({ date: '2026-04-01' }));
+    expect(res.status).toBe(500);
+  });
+
   test('match update エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: {

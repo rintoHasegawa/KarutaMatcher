@@ -35,4 +35,7 @@
 | --- | --- |
 | `supabase start` | ローカル Supabase スタックを起動する |
 | `supabase stop` | ローカル Supabase スタックを停止する |
-| `supabase db reset` | マイグレーションを適用し直し，`supabase/seed.sql` のシードデータを投入する |
+| `supabase db reset` | マイグレーションを適用し直し，シードデータ（`config.toml` の `[db.seed].sql_paths`）を投入する |
+
+※ `db reset` はローカル DB を丸ごと初期化するため，`auth.users`（＝ログイン済みユーザー）も消える．そのままだと再ログイン時に作られる新規ユーザーはどのかるた会にも所属せず，RLS により何も表示されない．これを避けるため，ローカル専用シード `supabase/seeds/dev_autojoin.sql` が「新規ログインを自動でシードの『テストかるた会』に master として所属させる」トリガーを仕込む．したがって **`db reset` 後は Google ログインするだけでテストかるた会（選手・対戦入り）にアクセスできる**．
+※ このトリガーはローカル限定（seed は本番 `db reset` で走らず，本番マイグレーションにも含まれない）．オンボーディング（`/signup`）画面をローカルで確認したいときは，`config.toml` の `sql_paths` から `./seeds/dev_autojoin.sql` を外すか同ファイルの `CREATE TRIGGER` を消して `db reset` する．

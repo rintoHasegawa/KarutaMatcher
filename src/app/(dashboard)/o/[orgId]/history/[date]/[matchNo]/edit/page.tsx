@@ -69,6 +69,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     setReplaceSearch,
     selectReplaceCandidate,
     confirmReplacePlayer,
+    restPlayerId,
+    editingRest,
+    restSearch,
+    setRestSearch,
+    restSearchResults,
+    startEditingRest,
+    cancelEditingRest,
+    selectRestPlayer,
+    clearRest,
   } = useMatchEdit({ date, matchNo });
 
   const [showConfirm, setShowConfirm] = useState(false);
@@ -294,6 +303,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
             onSelectCandidate={selectReplaceCandidate}
             onConfirmReplace={confirmReplacePlayer}
             onSelectReplacePosition={selectReplacePosition}
+            restPlayerId={restPlayerId}
+            editingRest={editingRest}
+            restSearch={restSearch}
+            restSearchResults={restSearchResults}
+            onStartEditingRest={startEditingRest}
+            onCancelEditingRest={cancelEditingRest}
+            onRestSearchChange={setRestSearch}
+            onSelectRestPlayer={selectRestPlayer}
+            onClearRest={clearRest}
           />
           <div className="mt-6 flex gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || !hasPairingChanges()}>
