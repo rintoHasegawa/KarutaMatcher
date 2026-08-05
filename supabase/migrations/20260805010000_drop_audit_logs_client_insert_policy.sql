@@ -1,0 +1,40 @@
+-- ============================================================
+-- audit_logs へのクライアント直接 INSERT を禁止し，Undo の入力を信頼できるものに限定する．
+-- ============================================================
+-- 背景:
+--   POST /api/audit-logs/undo は service role（RLS バイパス）で audit_logs 行の
+--   table_name / record_id / old_data をそのまま UPDATE / DELETE / INSERT に流す．
+--   一方 20260702000000_multi_org_memberships.sql の audit_logs_insert ポリシーは
+--     WITH CHECK (public.is_org_member(org_id) AND user_id = auth.uid())
+--   のみで，table_name / record_id / old_data の中身に一切制約が無かった．
+--   20260701090000_grant_role_privileges.sql により authenticated ロールには
+--   public 全テーブルへの GRANT ALL があるため，ログイン済みユーザーはブラウザから
+--     POST /rest/v1/audit_logs
+--       {"org_id":"<自分の org>","user_id":"<自分>","action":"UPDATE",
+--        "table_name":"players","record_id":"<他 org の選手 UUID>",
+--        "old_data":{"name":"...","org_id":"<自分の org>"}}
+--   を送り，続けて /api/audit-logs/undo を叩くだけで，他のかるた会の行を
+--   service role の権限で書き換え・削除・自分の org へ移送できてしまった．
+--   他 org の選手・対戦の UUID は viewer 権限でも SELECT できるため，
+--   読み取り専用メンバーから他 org への書き込みへ権限昇格する経路になっていた．
+--
+-- 対処:
+--   audit_logs への正規の書き込み経路はサーバー側（service role）だけである．
+--   src/lib/audit.ts の createAuditLog は現時点でどこからも呼ばれておらず，
+--   クライアント向けの INSERT ポリシーは不要なため削除する．
+--   ポリシーが 1 つも無い INSERT は RLS により常に拒否されるため，
+--   これが Undo に対する最終防衛線となる．
+--
+-- DELETE ポリシーを追加しない理由:
+--   使用済み audit_log の削除は route 側を service role に切り替えて対応する．
+--   クライアントに DELETE を許すと，同じ org の他メンバーの変更ログを消して
+--   変更履歴を改竄できるため，監査ログとしての価値が失われる．
+--
+-- 注意:
+--   将来 createAuditLog を使う場合も，必ず service role クライアント
+--   （src/lib/supabase/admin.ts の createAdminClient）から呼ぶこと．
+--   RLS 適用クライアントから呼ぶ設計に変える場合は，このポリシーを復活させるのではなく，
+--   record_id の所属 org を検証する SECURITY DEFINER 関数を経由させること．
+-- ============================================================
+
+DROP POLICY IF EXISTS "audit_logs_insert" ON public.audit_logs;

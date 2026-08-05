@@ -18,6 +18,9 @@ beforeEach(() => {
   setActiveOrgHeader(null);
 });
 
-// jsdom は HTMLDialogElement の showModal/close をサポートしていないためモック
-HTMLDialogElement.prototype.showModal = HTMLDialogElement.prototype.showModal || function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
-HTMLDialogElement.prototype.close = HTMLDialogElement.prototype.close || function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+// jsdom は HTMLDialogElement の showModal/close をサポートしていないためモック。
+// DB 統合テスト等の `environment: 'node'` なファイルでは DOM が存在しないため存在チェックする。
+if (typeof HTMLDialogElement !== 'undefined') {
+  HTMLDialogElement.prototype.showModal = HTMLDialogElement.prototype.showModal || function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = HTMLDialogElement.prototype.close || function (this: HTMLDialogElement) { this.removeAttribute('open'); };
+}

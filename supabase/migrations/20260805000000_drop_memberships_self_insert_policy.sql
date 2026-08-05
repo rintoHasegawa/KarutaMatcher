@@ -1,0 +1,31 @@
+-- ============================================================
+-- memberships の自己 INSERT ポリシーを削除し，テナント分離を回復する．
+-- ============================================================
+-- 背景:
+--   20260702000000_multi_org_memberships.sql の memberships_insert ポリシーは
+--   WITH CHECK (user_id = auth.uid()) のみで，org_id にも role にも制約が無かった．
+--   20260701090000_grant_role_privileges.sql により authenticated ロールには
+--   public 全テーブルへの GRANT ALL があるため，ログイン済みユーザーはブラウザから
+--   PostgREST を直叩きして
+--     POST /rest/v1/memberships {"user_id":"<自分>","org_id":"<任意>","role":"master"}
+--   を送るだけで，未所属の任意のかるた会に master として参加できてしまった．
+--   org の UUID は URL パス /o/[orgId]/... に露出しているため攻撃は容易であり，
+--   参加後は当該かるた会の全データの読み書きとメンバー管理が可能になる
+--   （除名した元メンバーの再侵入も同様に成立する）．
+--
+-- 対処:
+--   memberships への正規の INSERT 経路はいずれも service role（RLS バイパス）である．
+--     - かるた会の新規作成: src/app/api/organizations/route.ts（createAdminClient）
+--     - メンバー招待:       src/app/api/members/route.ts（createAdminClient）
+--     - ローカル開発用シード: supabase/seeds/dev_autojoin.sql（SECURITY DEFINER トリガー）
+--   したがって authenticated 向けの INSERT ポリシーは不要であり，削除しても
+--   アプリケーションの機能には影響しない．ポリシーが 1 つも無い INSERT は
+--   RLS により常に拒否されるため，これがそのまま最終防衛線となる．
+--
+-- 注意:
+--   将来「ユーザーが自分でかるた会に参加する」機能（招待コード等）を追加する場合は，
+--   このポリシーを復活させるのではなく，招待の正当性を検証したうえで
+--   service role の API ルート，または SECURITY DEFINER 関数を経由させること．
+-- ============================================================
+
+DROP POLICY IF EXISTS "memberships_insert" ON public.memberships;
