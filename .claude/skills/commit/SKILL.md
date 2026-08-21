@@ -18,7 +18,7 @@ push・PR・マージの詳細手順とトラブル対応は本スキルの `ref
 - `git status` で変更ファイルの一覧を確認
 - `git diff` および `git diff --cached` で変更内容を確認
 
-**main ブランチにいる場合は自動でブランチを作成する:**
+**main または staging ブランチにいる場合は自動でブランチを作成する:**
 
 1. 変更内容から `.claude/rules/git-conventions.md` のブランチ命名規則に従い，適切なプレフィックスと英単語 2〜4 語のブランチ名を決定する
 2. `git checkout -b {ブランチ名}` で作業ブランチを作成する

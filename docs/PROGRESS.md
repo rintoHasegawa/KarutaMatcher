@@ -57,6 +57,11 @@
   - 設計判断: RPC/トランザクション化（案 B）ではなく、アプリ前提「1 試合 1 休み」を DB 制約へ昇格し単一 upsert で原子化する案 A を採用。トランザクション機構を足さずに delete→insert の小細工自体を消せるため。副次的に matches POST の休み記録も upsert 化（新制約下の途中挿入で二重登録エラーを避ける）
   - 後段: マイグレーション（`20260710000000_...`）の本番/リモート適用は未実施。人間が適用する。ローカルは `supabase db reset` で適用済み（reset で自作 org/membership は消えるため、ローカル検証時は再オンボーディングまたはテスト org への membership 再投入が必要）
 
+- [x] **staging / production の 2 環境分離**: 正式リリースに備え，検証用の staging 環境を新設して「staging で動作確認 → main へリリース」の運用に変更．長期ブランチ `staging` を導入し，開発フローを feature → staging（自動デプロイ・自動マイグレーションで動作確認）→ main（本番リリース）とした
+  - 構成: Supabase は無料プロジェクトを 1 つ追加して staging 専用に（現行プロジェクト `fbgoamakfiijmcjhozzu` が production）．Vercel は同一プロジェクトのまま環境変数をスコープ分離（Production=本番 Supabase / Preview=staging Supabase）．マイグレーションはブランチで適用先を振り分け，config push は environment 入力で反映先を選択（[remotes.staging] を追加）
+  - 設計判断: ① Supabase Branching（Pro $25/月〜）ではなく無料プロジェクト 2 本方式を採用（追加費用ゼロで Auth・URL も完全分離できるため）．② 本番昇格は「staging → main の PR」に統一し，手動プロモート方式は不採用（全自動でフローが今までの PR 運用の延長になるため）．③ Google OAuth クライアントはリモート 2 環境で共用（リダイレクト URI を 2 つ登録．クライアント数を増やさないため）
+  - 後段: staging プロジェクト作成・config.toml 等のプレースホルダ置換・Vercel 環境変数のスコープ分離・Google リダイレクト URI 追加・GitHub Secrets（`SUPABASE_DB_PASSWORD_STAGING`）登録・staging ブランチ作成は人間がダッシュボードで実施（ENV_03「環境分離」参照）
+
 **次にやること**:
 
 - かるた会に導入・フィードバック収集

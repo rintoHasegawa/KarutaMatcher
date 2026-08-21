@@ -429,6 +429,29 @@ additional_redirect_urls = ["https://karuta-matcher.vercel.app/**"]
 # 本番は nonce 検証を有効化する（skip はローカル Google サインインの回避策のみ）。
 skip_nonce_check = false
 
+# ---------------------------------------------------------------------------
+# staging プロジェクト固有の設定上書き
+#
+# `supabase config push --project-ref iyqxjjopmjjnbgpsuiby` を実行すると
+# 「ベース + [remotes.staging]」が staging プロジェクトへ反映される。
+# 反映は「Supabase Config Push」ワークフローの environment=staging で行う。
+# ---------------------------------------------------------------------------
+[remotes.staging]
+project_id = "iyqxjjopmjjnbgpsuiby"
+
+[remotes.staging.auth]
+# staging ドメイン（Vercel の staging ブランチ固定 URL）
+site_url = "https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app"
+additional_redirect_urls = [
+  "https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app/**",
+  # feature ブランチの Vercel Preview デプロイからもログインできるようにする
+  "https://karuta-matcher-*-rintohasegawas-projects.vercel.app/**",
+]
+
+[remotes.staging.auth.external.google]
+# staging も本番同様 nonce 検証を有効化する（skip はローカルの回避策のみ）。
+skip_nonce_check = false
+
 # [experimental.pgdelta]
 # When enabled, pg-delta becomes the active engine for supported schema flows.
 # enabled = false
