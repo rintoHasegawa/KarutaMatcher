@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: match_rests を「1 試合 1 休み」の UNIQUE 制約に変更し，休み設定 PUT を単一 upsert 化して原子性を確保した（delete→insert の非原子的 2 操作を廃止）．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: 正式リリースに向け staging / production の 2 環境分離を導入（staging 長期ブランチ + staging 用 Supabase プロジェクト + ワークフローの適用先振り分け）．外部サービス側の設定は ENV_03 の手順で人間が実施待ち．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

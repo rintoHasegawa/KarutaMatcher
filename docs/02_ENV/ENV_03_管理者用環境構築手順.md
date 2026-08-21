@@ -15,6 +15,21 @@
   - Supabase アカウント
   - Vercel アカウント
 
+## 環境分離 (Environments)
+
+staging（検証）と production（本番）の 2 環境を運用する．リリース後も staging で動作確認してから本番へ反映する．
+
+| 項目 | staging | production |
+| --- | --- | --- |
+| git ブランチ | `staging` | `main` |
+| Vercel | Preview デプロイ（`https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app`） | Production デプロイ（`https://karuta-matcher.vercel.app`） |
+| Supabase プロジェクト | `iyqxjjopmjjnbgpsuiby` | `fbgoamakfiijmcjhozzu` |
+| マイグレーション | `staging` への push で自動適用 | `main` への push で自動適用 |
+| Auth 設定 | `config.toml` の `[remotes.staging]` | `config.toml` の `[remotes.production]` |
+
+- 開発フロー: 作業ブランチ → PR → `staging`（staging 環境で動作確認）→ PR → `main`（本番リリース）．詳細は `.claude/rules/git-conventions.md` を参照．
+- feature ブランチの Vercel Preview も staging の Supabase を向く（Preview スコープの環境変数を共有するため）．
+
 ## GitHub リポジトリの作成 (GitHub Repository)
 
 ### リポジトリ作成
@@ -27,7 +42,7 @@
 
 ### ブランチ保護ルール
 
-- Settings > Branches で `main` ブランチに以下を設定する:
+- Settings > Branches で `main` と `staging` ブランチに以下を設定する:
   - Require a pull request before merging: 有効
   - Require approvals: 1 以上（チーム規模に応じて調整）
   - Require status checks to pass before merging: 有効（CI 設定後）
@@ -70,8 +85,8 @@ supabase --version
 
 ### プロジェクト作成
 
-- Supabase Dashboard（https://supabase.com/dashboard）でプロジェクトを作成する:
-  - Name: プロジェクト名
+- Supabase Dashboard（https://supabase.com/dashboard）でプロジェクトを作成する（production 用と staging 用の 2 つ．無料プランは 2 プロジェクトまで）:
+  - Name: プロジェクト名（staging 用は `-staging` 等を付けて区別する）
   - Database Password: 安全なパスワードを設定（保管すること）
   - Region: Northeast Asia (Tokyo)
   - Pricing Plan: Free
@@ -87,11 +102,12 @@ supabase --version
 ### テーブルの作成
 
 - マイグレーションは GitHub Actions で自動適用される（`.github/workflows/supabase-migrate.yml`）
-- `main` ブランチに `supabase/migrations/` の変更が push されると自動実行
-- 手動実行: GitHub Actions タブ → Supabase Migration → Run workflow
+- `supabase/migrations/` の変更が push されると，ブランチに応じた環境へ自動適用される（`staging` → staging，`main` → production）
+- 手動実行: GitHub Actions タブ → Supabase Migration → Run workflow（`environment` 入力で適用先を選択．production への適用は main ブランチからのみ実行できる）
 - GitHub Actions に必要な Secrets（Settings > Secrets and variables > Actions）:
-  - `SUPABASE_ACCESS_TOKEN`: Supabase Dashboard > Account > Access Tokens で生成
-  - `SUPABASE_DB_PASSWORD`: プロジェクト作成時の DB パスワード
+  - `SUPABASE_ACCESS_TOKEN`: Supabase Dashboard > Account > Access Tokens で生成（全プロジェクト共通）
+  - `SUPABASE_DB_PASSWORD`: production プロジェクトの DB パスワード
+  - `SUPABASE_DB_PASSWORD_STAGING`: staging プロジェクトの DB パスワード
 
 #### Dev Container からの直接接続について
 
@@ -102,7 +118,7 @@ supabase --version
 #### Supabase MCP による直接書き込みについて
 
 - `.mcp.json` の Supabase MCP は `read_only=false` で登録されており，`apply_migration` / `execute_sql` でリモート DB に直接書き込める（ENV_01 参照）
-- ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` を `main` に push）であり，MCP の直接書き込みは原則使わない
+- ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` を `staging`・`main` に push）であり，MCP の直接書き込みは原則使わない
   - マイグレーションファイルを介さない直接変更は，履歴・レビュー・他環境への再現性が失われるため
 - MCP の直接書き込みは，調査用の参照（`list_tables` 等）や，緊急時の対応に限定する．緊急対応で直接変更した場合は，後追いで対応するマイグレーションファイルを必ず作成する
 
@@ -127,15 +143,17 @@ CREATE POLICY "Users can view own org"
   - **Google**: 有効にする（**必須**）
     - Google Cloud Console で OAuth 2.0 クライアント ID を作成する
     - OAuth 同意画面を設定する（公開前はテストユーザーに自分のアカウントを追加する）
-    - 承認済みリダイレクト URI に `https://<project-ref>.supabase.co/auth/v1/callback` を登録する
+    - 承認済みリダイレクト URI に production・staging 両プロジェクトの `https://<project-ref>.supabase.co/auth/v1/callback` を登録する（1 つのクライアントを両環境で共用する）
     - 取得した Client ID / Client Secret を Supabase の Google プロバイダに設定する
   - **Email**: ログインには使わない．将来マジックリンクやメンバー招待を導入する場合のみ有効化する
 - Authentication > URL Configuration:
   - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に必ず変更すること）
+    - staging プロジェクトは staging ブランチの固定 URL（`https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app`）を設定する
   - Redirect URLs: 以下を追加する
     - `https://<app-name>.vercel.app/**`（本番用）
     - `http://localhost:3000/**` と `http://127.0.0.1:3000/**`（開発用）
   - ※ Site URL / Redirect URLs が正しくないと，OAuth のコールバック（`/auth/callback`）が失敗し，ログイン画面に戻される
+  - ※ これらの URL 設定は config push（後述「認証設定のコード管理」）で `[remotes.staging]` / `[remotes.production]` から反映するのが正．ダッシュボード手動設定は初期セットアップ・緊急時のみとする
 
 ### メール送信について
 
@@ -146,31 +164,31 @@ CREATE POLICY "Users can view own org"
 
 ### 認証設定のコード管理（config push）
 
-上記の Auth 設定（プロバイダ・Site URL・Redirect URLs 等）は，ダッシュボードで手動設定する代わりに **`supabase/config.toml` を正として本番へ反映**できる．ローカルと本番の設定ドリフトを防ぐための仕組み．
+上記の Auth 設定（プロバイダ・Site URL・Redirect URLs 等）は，ダッシュボードで手動設定する代わりに **`supabase/config.toml` を正として staging / production へ反映**できる．ローカルと各環境の設定ドリフトを防ぐための仕組み．
 
 **構成**
 
-- `supabase/config.toml` のベース値はローカル開発用．本番と異なる項目だけを `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`）．
-- 反映は GitHub Actions の **「Supabase Config Push」ワークフロー**（`.github/workflows/supabase-config.yml`）を**手動実行**（Actions タブ → Run workflow）する．自動実行はしない．
+- `supabase/config.toml` のベース値はローカル開発用．環境ごとに異なる項目だけを `[remotes.staging]` / `[remotes.production]` ブロックで上書きする（`site_url`・`additional_redirect_urls`・Google `skip_nonce_check`）．
+- 反映は GitHub Actions の **「Supabase Config Push」ワークフロー**（`.github/workflows/supabase-config.yml`）を**手動実行**（Actions タブ → Run workflow）する．自動実行はしない．`environment` 入力（staging / production）で反映先を選ぶ．先に staging へ反映して動作確認してから production へ反映する．
 
 **必要な GitHub Secrets**（Settings > Secrets and variables > Actions）
 
 | Secret | 用途 |
 | --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | CLI 認証（マイグレーションと共用・既存） |
-| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` | **本番用** Google OAuth クライアント ID |
-| `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | **本番用** Google OAuth クライアント Secret |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` | リモート用（staging / production 共用）Google OAuth クライアント ID |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | リモート用（staging / production 共用）Google OAuth クライアント Secret |
 
-- 本番用 Google クライアントは**ローカル用とは別に作成**する（承認済みリダイレクト URI は `https://<project-ref>.supabase.co/auth/v1/callback`）．
+- リモート用 Google クライアントは**ローカル用とは別に作成**し，staging / production で**共用**する（承認済みリダイレクト URI に両プロジェクトの `https://<project-ref>.supabase.co/auth/v1/callback` を登録する）．
 
 **⚠ 初回・変更時の手順（dry-run が無いため目視確認必須）**
 
-`config push` は本番の Auth 設定を**丸ごと上書き**する．次の順で行う:
+`config push` は対象環境の Auth 設定を**丸ごと上書き**する．次の順で行う:
 
-1. 実行前に，本番ダッシュボードの現 Auth 設定（Providers / URL Configuration / Rate Limits / SMTP）をスクリーンショット等で**記録**する．
-2. GitHub Actions で「Supabase Config Push」を手動実行する．
+1. 実行前に，対象環境のダッシュボードの現 Auth 設定（Providers / URL Configuration / Rate Limits / SMTP）をスクリーンショット等で**記録**する．
+2. GitHub Actions で「Supabase Config Push」を手動実行する（`environment` で反映先を選択）．
 3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効）を**差分確認**する．
-4. 本番で **Google ログイン**が実際に通ることを確認する．
+4. 対象環境で **Google ログイン**が実際に通ることを確認する．
 
 ### メンバーの招待
 
@@ -187,7 +205,7 @@ CREATE POLICY "Users can view own org"
 
 ### 環境変数の設定
 
-- Settings > Environment Variables に以下の 3 つを設定する:
+- Settings > Environment Variables に以下の 3 つを**環境スコープを分けて**設定する:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
@@ -195,12 +213,18 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 ```
 
+- スコープの割り当て:
+  - **Production**: production プロジェクト（`fbgoamakfiijmcjhozzu`）の値
+  - **Preview**: staging プロジェクトの値（staging ブランチと feature ブランチの Preview が staging DB を向く）
+  - **Development**: 設定しない（ローカルは `.env.local` を使用）
+- 既存の変数が全スコープ共通になっている場合は，Production のみに付け直してから Preview 用を追加する．
+
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
 ### デプロイの確認
 
-- `main` ブランチへの push で自動デプロイされることを確認する．
-- デプロイ後の URL（`https://<app-name>.vercel.app`）にアクセスして動作確認する．
+- `main` ブランチへの push で本番（Production），`staging` ブランチへの push で staging（Preview）に自動デプロイされることを確認する．
+- 本番 URL（`https://<app-name>.vercel.app`）と staging URL（`https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app`）にアクセスして動作確認する．
 
 ### ドメイン設定（任意）
 
@@ -253,9 +277,11 @@ supabase db seed
   - [ ] GitHub リポジトリが作成され，メンバーが招待されている
   - [ ] ブランチ保護ルールが設定されている
   - [ ] `.devcontainer` が作成され，コンテナのビルドが確認されている
-  - [ ] Supabase プロジェクトが作成されている
+  - [ ] Supabase プロジェクト（production / staging）が作成されている
   - [ ] テーブルと RLS ポリシーが設定されている
   - [ ] Auth の認証方法が設定されている
   - [ ] Vercel プロジェクトが作成され，自動デプロイが動作する
+  - [ ] Vercel の環境変数が Production（本番 Supabase）/ Preview（staging Supabase）に分かれている
+  - [ ] `staging` ブランチが作成され，staging 環境（デプロイ・マイグレーション）が動作する
   - [ ] 環境変数がチームメンバーに共有されている
   - [ ] `.env.example` がリポジトリにコミットされている

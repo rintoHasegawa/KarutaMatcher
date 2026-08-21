@@ -5,7 +5,8 @@
 
 ## 開発フロー (Development Workflow)
 
-作業ブランチをリモートへ送り，`main` にマージされるまでの手順．
+作業ブランチをリモートへ送り，`staging` にマージされるまでの手順．
+本番への反映（リリース）は `staging` → `main` の PR で行う（後述「リリース」）．
 
 ### リモートへのプッシュ
 
@@ -20,9 +21,10 @@ git push origin feature/new-function
 GitHub CLI (`gh`) を使用して PR を作成する．
 
 ```bash
-gh pr create --title "[add] 新機能を実装" --body "概要"
+gh pr create --base staging --title "[add] 新機能を実装" --body "概要"
 ```
 
+- 作業ブランチの PR は **`--base staging`** を必ず指定する（デフォルトの `main` に向けない）．
 - `--title` はコミットメッセージと同じ書式（`[タグ] 内容`）とする．
 - 必要に応じて `--reviewer` でレビュワーを指定する．
 
@@ -33,7 +35,7 @@ gh pr create --title "[add] 新機能を実装" --body "概要"
 
 ### マージの実行
 
-- マージ方式は「Create a merge commit」を使用する（作業ブランチの全コミット履歴が `main` に残る）．
+- マージ方式は「Create a merge commit」を使用する（作業ブランチの全コミット履歴が `staging` に残る）．
   - 「Squash and merge」「Rebase and merge」は使用しない．
 
 ```bash
@@ -45,10 +47,22 @@ gh pr merge --merge --delete-branch
 マージ完了後はローカル環境も最新状態に戻し，古いブランチを削除する．
 
 ```bash
-git checkout main
-git pull origin main
+git checkout staging
+git pull origin staging
 git branch -d feature/new-function
 ```
+
+### リリース（staging → main）
+
+staging 環境で動作確認が済んだ内容を本番へ反映する．ユーザーの明示的な指示があった時のみ行う．
+
+```bash
+gh pr create --base main --head staging --title "[update] リリース: <内容の要約>" --body "<staging で確認済みの変更一覧>"
+gh pr merge --merge
+```
+
+- **`--delete-branch` は付けない**（`staging` は長期ブランチのため削除禁止）．
+- マージすると本番デプロイと本番マイグレーション（`supabase/migrations/` に変更がある場合）が自動実行される．
 
 ## トラブルシューティング (Troubleshooting)
 
@@ -56,15 +70,15 @@ git branch -d feature/new-function
 
 他メンバーの変更と競合した場合の対処手順．
 
-**main の取り込み**
+**staging の取り込み**
 
-作業ブランチに `main` の最新内容をリベースして競合箇所を洗い出す．`merge` ではなく `rebase` を使うことで，履歴が線形に保たれレビューしやすくなる．
+作業ブランチに `staging` の最新内容をリベースして競合箇所を洗い出す．`merge` ではなく `rebase` を使うことで，履歴が線形に保たれレビューしやすくなる．
 
 ```bash
-git checkout main
-git pull origin main
+git checkout staging
+git pull origin staging
 git checkout feature/new-function
-git rebase main
+git rebase staging
 ```
 
 **競合の解消**
@@ -98,7 +112,7 @@ Claude Code にコンフリクトを解消させる場合は，衝突の種類�
 git push --force-with-lease origin feature/new-function
 ```
 
-### 間違えて main にコミットしてしまった場合
+### 間違えて main / staging にコミットしてしまった場合
 
 **まだプッシュしていない場合**
 
@@ -112,4 +126,4 @@ git commit -m "[add] ..."
 
 **すでにプッシュしてしまった場合**
 
-`main` への force push はチーム全員の履歴を壊す危険があるため，自分では対処しない．直ちにチームメンバーに報告し，全員で対応方針を決める．
+`main` / `staging` への force push はチーム全員の履歴を壊す危険があるため，自分では対処しない．直ちにチームメンバーに報告し，全員で対応方針を決める．

@@ -1,12 +1,29 @@
 name: Supabase Migration
 
+# supabase/migrations/ の変更をブランチに応じた環境へ適用する。
+#   main    → production（本番）
+#   staging → staging（検証）
+# 手動実行（workflow_dispatch）時は environment 入力で適用先を選ぶ。
+# ⚠ 適用されるマイグレーションは「実行対象ブランチの内容」である。
+#    production への手動適用は main ブランチからのみ許可される（ジョブ内でガード）。
+
 on:
   push:
     branches:
       - main
+      - staging
     paths:
       - 'supabase/migrations/**'
   workflow_dispatch:
+    inputs:
+      environment:
+        description: '適用先環境'
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
 
 jobs:
   migrate:
@@ -18,13 +35,36 @@ jobs:
         with:
           version: latest
 
-      - name: Link Supabase project
-        run: supabase link --project-ref fbgoamakfiijmcjhozzu
+      - name: Resolve target environment
+        id: target
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ inputs.environment }}"
+          elif [ "${{ github.ref_name }}" = "main" ]; then
+            TARGET="production"
+          else
+            TARGET="staging"
+          fi
+          if [ "$TARGET" = "production" ] && [ "${{ github.ref_name }}" != "main" ]; then
+            echo "::error::production への適用は main ブランチからのみ実行できます（未マージのマイグレーション混入防止）"
+            exit 1
+          fi
+          if [ "$TARGET" = "production" ]; then
+            echo "project_ref=fbgoamakfiijmcjhozzu" >> "$GITHUB_OUTPUT"
+            echo "password_secret=SUPABASE_DB_PASSWORD" >> "$GITHUB_OUTPUT"
+          else
+            echo "project_ref=iyqxjjopmjjnbgpsuiby" >> "$GITHUB_OUTPUT"
+            echo "password_secret=SUPABASE_DB_PASSWORD_STAGING" >> "$GITHUB_OUTPUT"
+          fi
+          echo "environment=$TARGET" >> "$GITHUB_OUTPUT"
+
+      - name: Link Supabase project (${{ steps.target.outputs.environment }})
+        run: supabase link --project-ref ${{ steps.target.outputs.project_ref }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
-      - name: Push migrations
+      - name: Push migrations (${{ steps.target.outputs.environment }})
         run: supabase db push
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_DB_PASSWORD: ${{ secrets[steps.target.outputs.password_secret] }}

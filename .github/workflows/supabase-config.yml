@@ -1,13 +1,25 @@
 name: Supabase Config Push
 
-# 認証設定（config.toml の [auth] と [remotes.production] 上書き）を本番へ反映する。
-# ⚠ config push は本番の Auth 設定を丸ごと上書きする（dry-run なし）。
+# 認証設定（config.toml の [auth] と [remotes.*] 上書き）を選択した環境へ反映する。
+#   staging    → [remotes.staging] が適用される
+#   production → [remotes.production] が適用される
+# ⚠ config push は対象環境の Auth 設定を丸ごと上書きする（dry-run なし）。
 #    そのため自動実行はせず、手動トリガー（workflow_dispatch）のみとする。
-#    初回・変更時は事前に本番ダッシュボードの現設定を記録し、実行後に差分を目視確認すること。
+#    初回・変更時は事前に対象環境のダッシュボードの現設定を記録し、実行後に差分を目視確認すること。
+#    先に staging へ反映して動作確認してから production へ反映する。
 #    手順の詳細は docs/02_ENV/ENV_03「認証設定のコード管理」を参照。
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: '反映先環境'
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
 
 jobs:
   config-push:
@@ -19,16 +31,26 @@ jobs:
         with:
           version: latest
 
+      - name: Resolve target project
+        id: target
+        run: |
+          if [ "${{ inputs.environment }}" = "production" ]; then
+            echo "project_ref=fbgoamakfiijmcjhozzu" >> "$GITHUB_OUTPUT"
+          else
+            echo "project_ref=iyqxjjopmjjnbgpsuiby" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Link Supabase project
-        run: supabase link --project-ref fbgoamakfiijmcjhozzu
+        run: supabase link --project-ref ${{ steps.target.outputs.project_ref }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
 
-      - name: Push config to production
-        # --project-ref に一致する [remotes.production] の上書きが適用される。
-        # Google の本番クライアント資格情報は config.toml の env() 経由でここから注入する。
+      - name: Push config (${{ inputs.environment }})
+        # --project-ref に一致する [remotes.<env>] の上書きが適用される。
+        # Google クライアント資格情報は config.toml の env() 経由でここから注入する
+        # （staging / production で同一の Google クライアントを共用。ENV_03 参照）。
         # --yes: CI では確認プロンプトに応答できずハングするため自動承認する。
-        run: supabase config push --project-ref fbgoamakfiijmcjhozzu --yes
+        run: supabase config push --project-ref ${{ steps.target.outputs.project_ref }} --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID: ${{ secrets.SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID }}
