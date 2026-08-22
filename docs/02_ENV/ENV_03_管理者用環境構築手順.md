@@ -47,6 +47,24 @@ staging（検証）と production（本番）の 2 環境を運用する．リ�
   - Require approvals: 1 以上（チーム規模に応じて調整）
   - Require status checks to pass before merging: 有効（CI 設定後）
 
+### セキュリティ設定（Dependabot）
+
+- Dependabot alerts（既知脆弱性の検出）と Dependabot security updates（脆弱性を直す PR の自動作成）はリポジトリごとに既定で OFF のため，リポジトリ作成後に `gh` CLI で有効化する（admin 権限が必要．冪等なので再実行してよい）:
+
+  ```bash
+  gh api -X PUT repos/{owner}/{repo}/vulnerability-alerts        # Dependabot alerts
+  gh api -X PUT repos/{owner}/{repo}/automated-security-fixes    # Dependabot security updates
+  ```
+
+- 有効化を検証する:
+
+  ```bash
+  gh api repos/{owner}/{repo}/vulnerability-alerts               # 204 なら有効（404 なら無効）
+  gh api repos/{owner}/{repo}/automated-security-fixes           # {"enabled":true,...} なら有効
+  ```
+
+- 詳細・トラブル対応は `.claude/skills/setup/reference.md`「GitHub リポジトリのセキュリティ設定」を参照する．
+
 ### メンバーの招待
 
 - Settings > Collaborators でチームメンバーを招待する．
@@ -276,6 +294,7 @@ supabase db seed
 - 以下がすべて完了していることを確認する:
   - [ ] GitHub リポジトリが作成され，メンバーが招待されている
   - [ ] ブランチ保護ルールが設定されている
+  - [ ] Dependabot alerts / security updates が有効化されている
   - [ ] `.devcontainer` が作成され，コンテナのビルドが確認されている
   - [ ] Supabase プロジェクト（production / staging）が作成されている
   - [ ] テーブルと RLS ポリシーが設定されている
