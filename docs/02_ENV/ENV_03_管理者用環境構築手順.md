@@ -64,6 +64,7 @@ staging（検証）と production（本番）の 2 環境を運用する．リ�
   ```
 
 - 詳細・トラブル対応は `.claude/skills/setup/reference.md`「GitHub リポジトリのセキュリティ設定」を参照する．
+- 上記とは別に，依存パッケージの定期更新 PR は `.github/dependabot.yml`（npm / github-actions / devcontainers を週 1 で監視，PR は `staging` 向け）で設定済み．更新 PR は通常の PR と同じく内容を確認して `staging` にマージし，本番へは `staging` → `main` のリリース PR で反映する．
 
 ### メンバーの招待
 
