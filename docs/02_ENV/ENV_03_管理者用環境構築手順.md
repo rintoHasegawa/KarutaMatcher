@@ -29,7 +29,7 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
 
 - 開発フロー: 作業ブランチ → PR → `main`（staging 環境で動作確認）→ タグ `vX.Y.Z`（本番リリース）．規約は `.claude/rules/git-conventions.md`，リリース手順は本書「リリース」と `.claude/skills/commit/reference.md`「リリース」を参照．
 - feature ブランチの Vercel Preview も staging の Supabase を向く（Preview スコープの環境変数を共有するため）．
-- Vercel の Git 連携による本番デプロイは使わない（Production Branch を存在しないブランチ名にしておく．後述「リリース」）．本番デプロイは `release.yml` だけが行うため，`main` への push は本番に出ない．
+- Vercel の Git 連携による本番デプロイは使わない（Production Branch を凍結ブランチ `production` に向けておく．後述「リリース」）．本番デプロイは `release.yml` だけが行うため，`main` への push は本番に出ない．
 
 ## GitHub リポジトリの作成 (GitHub Repository)
 
@@ -222,7 +222,7 @@ CREATE POLICY "Users can view own org"
 - GitHub リポジトリを連携してインポートする:
   - Framework Preset: Next.js（自動検出）
   - Root Directory: `./`（デフォルト）
-- インポート後，Settings > Git > **Production Branch を `production`（存在しないブランチ名）に変更する**（後述「リリース」．既定の `main` のままだと `main` への push が本番に出てしまう）．
+- インポート後，Settings > Environments > Production > Branch Tracking で **Production Branch を凍結ブランチ `production` に変更する**（後述「リリース」．既定の `main` のままだと `main` への push が本番に出てしまう）．
 
 ### 環境変数の設定
 
@@ -280,7 +280,9 @@ gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
 
 ### Vercel 側の設定
 
-- Settings > Git > Production Branch を `production`（存在しないブランチ名）にする．これにより `main` への push は Preview デプロイ（staging 環境）になり，本番は `release.yml` の CLI デプロイだけになる．**`production` という名前のブランチを作らないこと**（作るとその push が本番に出る）．
+- **凍結ブランチ `production`** を用意し，Settings > Environments > Production > Branch Tracking の Production Branch をそれにする（Vercel は存在しないブランチ名を受け付けない）．これにより `main` への push は Preview デプロイ（staging 環境）になり，本番は `release.yml` の CLI デプロイだけになる．
+  - `production` ブランチは `main` の任意のコミットを指すだけのダミーで，**誰も push しない**．GitHub のルールセット `lock-production-branch`（update / deletion / non_fast_forward を禁止，bypass なし）でロックしてある．作り直す場合: `git push origin origin/main:refs/heads/production` → ルールセットを再作成．
+  - ⚠ このブランチに push すると Vercel が本番デプロイを作る．ルールセットを外して push しないこと．
 - 本番ドメイン（`karuta-matcher.vercel.app`）は `--prod` デプロイに自動で割り当てられる．
 - CLI デプロイは Production スコープの環境変数でビルドされる（「環境変数の設定」のスコープ分けが前提）．
 
@@ -333,7 +335,7 @@ supabase db seed
   - [ ] Supabase プロジェクト（production / staging）が作成されている
   - [ ] テーブルと RLS ポリシーが設定されている
   - [ ] Auth の認証方法が設定されている
-  - [ ] Vercel プロジェクトが作成され，Production Branch が `production`（存在しないブランチ名）に変更され，`main` push で staging（Preview）に自動デプロイされる
+  - [ ] Vercel プロジェクトが作成され，Production Branch が凍結ブランチ `production`（ルールセットでロック済み）に変更され，`main` push で staging（Preview）に自動デプロイされる
   - [ ] Vercel の環境変数が Production（本番 Supabase）/ Preview（staging Supabase）に分かれている
   - [ ] `VERCEL_TOKEN` が GitHub Secrets に登録され，リリースタグで本番（マイグレーション・デプロイ）が動作する
   - [ ] 環境変数がチームメンバーに共有されている

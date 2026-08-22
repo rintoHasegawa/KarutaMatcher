@@ -6,7 +6,7 @@ name: Release
 #   ② Vercel 本番デプロイ（vercel deploy --prod）
 #   の順で本番へ反映する（DB を先に進め、旧コードでも動く追加的な変更を前提にする）。
 # ⚠ main への push は staging 環境にしか出ない。本番に出るのはこのワークフローだけ。
-#    Vercel 側は Production Branch を使わない設定（存在しないブランチ名にする）にしておくこと。
+#    Vercel 側は Production Branch を凍結ブランチ production（誰も push しない・ルールセットでロック）に向けておくこと。
 #    手順・必要な Secrets は docs/02_ENV/ENV_03「リリース」を参照。
 
 on:

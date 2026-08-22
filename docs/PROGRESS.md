@@ -63,9 +63,9 @@
   - 後段: staging プロジェクト作成・config.toml 等のプレースホルダ置換・Vercel 環境変数のスコープ分離・Google リダイレクト URI 追加・GitHub Secrets（`SUPABASE_DB_PASSWORD_STAGING`）登録・staging ブランチ作成は人間がダッシュボードで実施（ENV_03「環境分離」参照）
 - [x] **trunk-based 運用へ移行（`main` 1 本 + リリースタグ）**: 長期ブランチを `main` だけにし，`main` push → staging 環境（Vercel Preview・staging Supabase），タグ `vX.Y.Z` → 本番（`release.yml` が production マイグレーション → `vercel deploy --prod`）に変更．`staging` ブランチは廃止
   - 動機: Dependabot の alerts / security update PR はデフォルトブランチ（`main`）固定のため，2 ブランチ運用では security PR の base 付け替えや「staging で直しても alert が消えない」等の二重管理が常に残った．また git-conventions / commit / deps-update のテンプレート改変 5 件が全て staging 対応で，テンプレート追従コストも大きかった
-  - 設計判断: ① develop/main 型（デフォルトブランチを staging に変更）やホットフィックス型（security PR を main に入れて逆マージ）も検討したが，長期ブランチを 1 本にすれば根本解消かつテンプレートとほぼ一致するため trunk-based を採用．② 本番の起動は「タグ起動の Actions から Vercel CLI `--prod` を叩く」方式を採用し，「機械管理の昇格ブランチを Vercel Production Branch にする」案は不採用（人が触らないブランチが残るため）．③ Vercel の Git 連携による本番デプロイは Production Branch を存在しないブランチ名にして無効化する
+  - 設計判断: ① develop/main 型（デフォルトブランチを staging に変更）やホットフィックス型（security PR を main に入れて逆マージ）も検討したが，長期ブランチを 1 本にすれば根本解消かつテンプレートとほぼ一致するため trunk-based を採用．② 本番の起動は「タグ起動の Actions から Vercel CLI `--prod` を叩く」方式を採用し，「機械管理の昇格ブランチを Vercel Production Branch にする」案は不採用（人が触らないブランチが残るため）．③ Vercel の Git 連携による本番デプロイは Production Branch を凍結ブランチ `production`（ルールセットで push 禁止）に向けて無効化する（存在しないブランチ名は Vercel が受け付けず保存できなかった）
   - 代償: `main` は常にリリース可能でなければならず，ホットフィックスだけを先に出すことはできない（タグを切ると `main` の未リリース分が全て出る）．小さくこまめにリリースする前提
-  - 後段（人間が実施）: Vercel Production Branch の変更・`VERCEL_TOKEN` 発行と Secrets 登録・`staging` → `main` の最終リリース PR マージ後に `staging` ブランチ削除とブランチ保護の整理・config push（staging）で site_url を `git-main` URL へ反映（ENV_03「リリース」「環境分離」参照）．切替後に `main` push が本番に出ないことを必ず確認する
+  - 後段（人間が実施）: Vercel Production Branch の変更（凍結ブランチ `production` とルールセットは作成済み）・`VERCEL_TOKEN` 発行と Secrets 登録・`staging` → `main` の最終リリース PR マージ後に `staging` ブランチ削除とブランチ保護の整理・config push（staging）で site_url を `git-main` URL へ反映（ENV_03「リリース」「環境分離」参照）．切替後に `main` push が本番に出ないことを必ず確認する
 
 **次にやること**:
 
