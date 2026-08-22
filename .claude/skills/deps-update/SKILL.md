@@ -1,7 +1,7 @@
 ---
 name: deps-update
 model: inherit
-description: "Dependabot が作成した依存更新 PR（security updates / version updates）と，PR が付かない Dependabot alerts をまとめて処理する．メジャー更新でない・競合なし・CI 緑（またはローカル検証緑）のゲートを満たす PR だけを gh pr merge で staging（本プロジェクトの Dependabot PR の向き先．main への反映は staging → main のリリース PR で行う）に取り込み，メジャー更新・CI 赤・修正版なしの alert 等は影響分析と推奨対応を添えて台帳と PR コメントに報告する．ユーザーが明示的に起動した時のみ実行する（/loop でのラップ可）．"
+description: "Dependabot が作成した依存更新 PR（security updates / version updates）と，PR が付かない Dependabot alerts をまとめて処理する．メジャー更新でない・競合なし・CI 緑（またはローカル検証緑）のゲートを満たす PR だけを gh pr merge で main に取り込み，メジャー更新・CI 赤・修正版なしの alert 等は影響分析と推奨対応を添えて台帳と PR コメントに報告する．ユーザーが明示的に起動した時のみ実行する（/loop でのラップ可）．"
 argument-hint: "[merge|report（省略時 merge）] [PR 番号…（省略時は全 Dependabot PR）]"
 ---
 
@@ -12,7 +12,7 @@ Git 規約（`.claude/rules/git-conventions.md`）と，team モードなら GUI
 ## 不変条件 (Invariants)
 
 1. **触るのは Dependabot が作った PR だけ**: author が `app/dependabot` の open PR のみを対象にする．人間や他のボットの PR には一切操作しない
-2. **`staging` への取り込みは `gh pr merge --merge` のみ**（本プロジェクトは 2 環境分離のため Dependabot PR は `staging` を base にしている．`main` への反映は人間が `staging` → `main` のリリース PR で行い，本スキルは `main` に触れない）: ローカルで `staging` / `main` に直接コミット・push しない．依存ファイル（マニフェスト・ロックファイル）を自分で書き換えて別 PR を作ることもしない（競合やビルド失敗の解消は `@dependabot rebase` / `@dependabot recreate` コメントで Dependabot にやり直させる）
+2. **`main` への取り込みは `gh pr merge --merge` のみ**: ローカルで `main` に直接コミット・push しない．依存ファイル（マニフェスト・ロックファイル）を自分で書き換えて別 PR を作ることもしない（競合やビルド失敗の解消は `@dependabot rebase` / `@dependabot recreate` コメントで Dependabot にやり直させる）
 3. **ゲートを満たした PR だけをマージする**（後述「判定表」）．**メジャー更新は自動マージしない**．検証（CI 緑またはローカル検証）無しにマージしない
 4. **Dependabot PR を close しない**: 不要な PR の整理（supersede・`@dependabot ignore`）は Dependabot と人間に任せる．`@dependabot ignore ...` のコメントも自分では投稿しない（無視は人間の決定）
 5. **作業ツリーを汚さない**: 開始時に作業ツリーがクリーンであることを確認し，ローカル検証で作ったブランチ・マージ状態は必ず破棄し，終了時に開始時のブランチへ戻す
@@ -57,7 +57,7 @@ alert に紐づく PR は「security update」，それ以外の Dependabot PR �
    - 種別: security / version
 3. **状態確認**: `mergeable` が `CONFLICTING` なら `@dependabot rebase` をコメントして今回は見送る（台帳には書かず，完了報告で「次回再試行」として伝える）．`mergeStateStatus` が `BEHIND` で CI がある場合も同様に rebase を促す（Dependabot は base 更新時に自動 rebase するため，通常は次回には解消している）
 4. **検証 Tier の決定**:
-   - **Tier A（完全検証）**: CI があり全チェック緑，または CI が無く**ローカル検証**（`reference.md`「ローカル検証」: PR ブランチに最新 `staging` を取り込んだ状態で依存インストール → 検証スイート）が全緑
+   - **Tier A（完全検証）**: CI があり全チェック緑，または CI が無く**ローカル検証**（`reference.md`「ローカル検証」: PR ブランチに最新 `main` を取り込んだ状態で依存インストール → 検証スイート）が全緑
    - **Tier B（部分検証）**: テストが無い／特定できないが，依存インストールとビルド／型チェックは通る
    - **Tier C（検証不能）**: CI が無く，ローカルでもインストール・ビルドの確認ができない
    - CI が `PENDING` の場合は `reference.md`「CI の完了待ち」に従い一定時間待つ．完了しなければローカル検証に切り替えるか，今回は見送る（完了報告で「CI 待ち」）
@@ -72,7 +72,7 @@ alert に紐づく PR は「security update」，それ以外の Dependabot PR �
    - CI が赤（または ローカル検証が赤）の PR は規模に関わらず**報告**（失敗箇所の要約を添える）．失敗が依存更新と無関係な一時的エラーに見える場合は `@dependabot recreate` をコメントしてよいが，マージはしない
    - security update は同じ表で判定する（優先順位が先になるだけで，ゲートは緩めない）．報告になった security update は完了報告で **⚠ 優先** と明示する
 6. **実行**:
-   - **マージ**: `gh pr merge <番号> --merge --delete-branch`（Git 規約どおりマージコミット）．成功したら `deps-update-merged.md` に追記し，ローカル `staging` を `git pull` する．以降の PR は Dependabot が自動 rebase するため，次の PR へ進む前にステップ 2-3〜2-4 を取り直す
+   - **マージ**: `gh pr merge <番号> --merge --delete-branch`（Git 規約どおりマージコミット）．成功したら `deps-update-merged.md` に追記し，ローカル `main` を `git pull` する．以降の PR は Dependabot が自動 rebase するため，次の PR へ進む前にステップ 2-3〜2-4 を取り直す
    - **報告**: `reference.md`「メジャー更新の影響分析」に従い，リリースノート／変更履歴から破壊的変更を抽出し，コードベース内の利用箇所（import・API 呼び出し）を特定して影響範囲と推奨対応（そのままマージ可 / `/implement` で追従が必要 / 見送り）をまとめる．`deps-update-report.md` に追記し，通常モードでは同じ内容を PR にコメントする（`reference.md`「PR コメントの書式」．既に本スキルのコメントがある PR には再投稿しない）
    - **report モード**: マージ・コメントをせず，判定結果（「マージ可」「報告」）と分析を完了報告と台帳にだけ書く
 

@@ -18,11 +18,8 @@
 
 | ファイル | 方針 | 理由 | 記録日 |
 | --- | --- | --- | --- |
-| `.claude/rules/git-conventions.md` | merge | staging / production の 2 環境分離に伴い，`main`（本番）に加えて長期ブランチ `staging`（検証）を定義し，作業ブランチの派生元・マージ先を `staging` に変更している | 2026-08-21 |
-| `.claude/skills/commit/SKILL.md` | merge | `staging` ブランチ上でも `main` と同様に自動で作業ブランチを切るようにしている（2 環境分離対応） | 2026-08-21 |
-| `.claude/skills/commit/reference.md` | merge | PR の向き先を `--base staging` に固定し，`staging` → `main` のリリース手順節を追加．コンフリクト解消・誤コミット復旧の手順も `staging` 基準に変更している（2 環境分離対応） | 2026-08-21 |
-| `.claude/skills/deps-update/SKILL.md` | merge | Dependabot PR の向き先が `staging`（`dependabot.yml` の `target-branch`）のため，取り込み先・ローカル検証の base・マージ後の pull 先を `main` から `staging` に変更（`main` は `staging` → `main` のリリース PR でのみ更新．2 環境分離対応） | 2026-08-22 |
-| `.claude/skills/deps-update/reference.md` | merge | 同上（ローカル検証の `git merge origin/staging`，マージ後の `git checkout staging && git pull origin staging`） | 2026-08-22 |
+| `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨と「リリースタグ」節を追記している | 2026-08-22 |
+| `.claude/skills/commit/reference.md` | merge | 本番リリースの手順（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Vercel 本番デプロイ）を「リリース（タグ → 本番）」節として追加している | 2026-08-22 |
 
 ## 記入例 (Example)
 

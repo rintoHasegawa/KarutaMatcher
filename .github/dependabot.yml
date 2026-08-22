@@ -1,11 +1,10 @@
 # 依存パッケージの定期更新 PR（Dependabot version updates）
 # 脆弱性検出（Dependabot alerts / security updates）はリポジトリ設定で有効化済み（本ファイルとは独立に動く）
-# 本プロジェクトは作業ブランチを staging に向ける運用のため，更新 PR も staging に向ける（main への反映は staging → main のリリース PR で行う）
+# 更新 PR は main（唯一の長期ブランチ）に向ける．main へのマージで staging 環境に出て，本番へはリリースタグで反映する
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "staging"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -18,7 +17,6 @@ updates:
           - "patch"
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "staging"
     schedule:
       interval: "weekly"
     commit-message:
@@ -29,7 +27,6 @@ updates:
           - "*"
   - package-ecosystem: "devcontainers"
     directory: "/"
-    target-branch: "staging"
     schedule:
       interval: "weekly"
     commit-message:

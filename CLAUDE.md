@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 正式リリースに向け staging / production の 2 環境分離を導入（staging 長期ブランチ + staging 用 Supabase プロジェクト + ワークフローの適用先振り分け）．外部サービス側の設定は ENV_03 の手順で人間が実施待ち．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: 運用を trunk-based（`main` 1 本 + リリースタグ）へ移行．`main` push → staging 環境，タグ `vX.Y.Z` → 本番（`release.yml`）．外部サービス側の切替（Vercel Production Branch・`VERCEL_TOKEN`・`staging` ブランチ削除）は ENV_03「リリース」の手順で人間が実施待ち．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -34,7 +34,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
   - **例外**: 以下の無人運転ループはユーザー承認済みの例外として専用ブランチに自律コミットする．いずれも push・PR・マージ・`main` への操作はしない（取り込みは人間が `/commit push` 等で行う）
     - `/auto-refactor`（リファクタ／ドキュメント整理ループ）→ `refactor/` 専用ブランチ
     - `/auto-audit`（バグ／脆弱性の巡回監査ループ）→ `fix/` 専用ブランチ
-  - **例外（`staging` へのマージ）**: `/deps-update` は，Dependabot が作成した依存更新 PR に限り，ゲート（メジャー更新でない・競合なし・CI 緑またはローカル検証緑）を満たすものを `gh pr merge` で `staging` に取り込む（本プロジェクトは Dependabot PR を `staging` に向けている．`main` への反映は人間が `staging` → `main` のリリース PR で行う．ユーザーが明示的に起動した時のみ．メジャー更新・CI 赤・PR が付かない alert は報告して人間が判断する）
+  - **例外（`main` へのマージ）**: `/deps-update` は，Dependabot が作成した依存更新 PR に限り，ゲート（メジャー更新でない・競合なし・CI 緑またはローカル検証緑）を満たすものを `gh pr merge` で `main` に取り込む（`main` への push は staging 環境にのみ反映される．本番への反映はリリースタグで人間が行う．ユーザーが明示的に起動した時のみ．メジャー更新・CI 赤・PR が付かない alert は報告して人間が判断する）
 
 ### テンプレート同期
 

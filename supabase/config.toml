@@ -440,10 +440,10 @@ skip_nonce_check = false
 project_id = "iyqxjjopmjjnbgpsuiby"
 
 [remotes.staging.auth]
-# staging ドメイン（Vercel の staging ブランチ固定 URL）
-site_url = "https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app"
+# staging ドメイン（Vercel の main ブランチ固定 URL．main は staging 環境へ自動デプロイされる）
+site_url = "https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app"
 additional_redirect_urls = [
-  "https://karuta-matcher-git-staging-rintohasegawas-projects.vercel.app/**",
+  "https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app/**",
   # feature ブランチの Vercel Preview デプロイからもログインできるようにする
   "https://karuta-matcher-*-rintohasegawas-projects.vercel.app/**",
 ]

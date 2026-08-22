@@ -100,14 +100,14 @@ gh pr checks <番号> --watch --interval 30        # 全チェック完了まで
 
 ## ローカル検証 (Local Verification)
 
-CI が無い／CI 待ちに使う．**最新 `staging`（Dependabot PR の base）を取り込んだ状態**で検証し，終わったら必ず元に戻す．push は一切しない．
+CI が無い／CI 待ちに使う．**最新 `main` を取り込んだ状態**で検証し，終わったら必ず元に戻す．push は一切しない．
 
 ```bash
 START_BRANCH=$(git branch --show-current)
 git fetch origin
 gh pr checkout <番号>                               # PR のブランチをローカルに取得して切り替え
 PR_BRANCH=$(git branch --show-current)
-git merge --no-edit origin/staging                  # 失敗（コンフリクト）なら: git merge --abort → この PR は見送り（@dependabot rebase）
+git merge --no-edit origin/main                     # 失敗（コンフリクト）なら: git merge --abort → この PR は見送り（@dependabot rebase）
 # 依存インストール → 検証スイート（ENV_04_開発コマンド.md のコマンド）
 # 例: npm ci && npm test && npm run build / flutter pub get && flutter test && flutter analyze / cargo test / go test ./...
 git checkout "$START_BRANCH"
@@ -126,7 +126,7 @@ git status --short                                  # 空であることを確�
 
 ```bash
 gh pr merge <番号> --merge --delete-branch          # Git 規約どおりマージコミット
-git checkout staging && git pull origin staging      # ローカル staging を追従（開始時のブランチが staging でない場合は戻す）．main は staging → main のリリース PR でのみ更新する
+git checkout main && git pull origin main            # ローカル main を追従（開始時のブランチが main でない場合は戻す）
 ```
 
 - ブランチ保護（必須レビュー）で拒否された場合は，その PR を「マージ可と判定したが権限不足」として報告する

@@ -1,17 +1,17 @@
 name: Supabase Migration
 
-# supabase/migrations/ の変更をブランチに応じた環境へ適用する。
-#   main    → production（本番）
-#   staging → staging（検証）
+# supabase/migrations/ の変更を staging 環境へ自動適用する（trunk-based）。
+#   main への push → staging（検証）
+#   production（本番）への適用はリリースタグ起動の release.yml が行う。
 # 手動実行（workflow_dispatch）時は environment 入力で適用先を選ぶ。
-# ⚠ 適用されるマイグレーションは「実行対象ブランチの内容」である。
-#    production への手動適用は main ブランチからのみ許可される（ジョブ内でガード）。
+# ⚠ 適用されるマイグレーションは「実行対象 ref の内容」である。
+#    production への手動適用はリリースタグ（vX.Y.Z）を ref に選んだ時のみ許可される（ジョブ内でガード）。
+#    通常は release.yml に任せ、手動の production 適用は再実行・復旧時に限る。
 
 on:
   push:
     branches:
       - main
-      - staging
     paths:
       - 'supabase/migrations/**'
   workflow_dispatch:
@@ -40,13 +40,11 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             TARGET="${{ inputs.environment }}"
-          elif [ "${{ github.ref_name }}" = "main" ]; then
-            TARGET="production"
           else
             TARGET="staging"
           fi
-          if [ "$TARGET" = "production" ] && [ "${{ github.ref_name }}" != "main" ]; then
-            echo "::error::production への適用は main ブランチからのみ実行できます（未マージのマイグレーション混入防止）"
+          if [ "$TARGET" = "production" ] && { [ "${{ github.ref_type }}" != "tag" ] || [[ "${{ github.ref_name }}" != v* ]]; }; then
+            echo "::error::production への手動適用はリリースタグ（vX.Y.Z）を ref に選んだ時のみ実行できます（未リリースのマイグレーション混入防止）"
             exit 1
           fi
           if [ "$TARGET" = "production" ]; then
