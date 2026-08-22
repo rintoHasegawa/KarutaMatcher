@@ -42,3 +42,6 @@ Thumbs.db
 .claude/auto-audit-fixed.md
 .claude/auto-audit-skip.md
 .vercel
+.claude/deps-update-merged.md
+.claude/deps-update-report.md
+.claude/deps-update-skip.md
