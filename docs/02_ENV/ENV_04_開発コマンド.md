@@ -27,6 +27,13 @@
 | `npm run lint` | ESLint によるチェック |
 | `npm run format` | Prettier で `src/**/*.{ts,tsx}` を整形する |
 
+## リリース (Release)
+
+| コマンド | 内容 |
+| --- | --- |
+| `gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes` | リリースタグを打ち，本番マイグレーション → Vercel 本番デプロイ（`.github/workflows/release.yml`）を起動する．手順は `.claude/skills/commit/reference.md`「リリース」 |
+| `gh run watch` | 直近のワークフロー実行（リリース等）の完了を待つ |
+
 ## ローカル Supabase (Local Supabase)
 
 詳細な手順・トラブルシューティングは [ENV_02_環境構築手順](ENV_02_環境構築手順.md) を参照．

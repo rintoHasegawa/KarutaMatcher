@@ -1,0 +1,77 @@
+name: Release
+
+# 本番リリース（trunk-based）。
+#   main 上のコミットに vX.Y.Z タグを打つ（gh release create）と起動し、
+#   ① production Supabase へマイグレーション適用（supabase db push）
+#   ② Vercel 本番デプロイ（vercel deploy --prod）
+#   の順で本番へ反映する（DB を先に進め、旧コードでも動く追加的な変更を前提にする）。
+# ⚠ main への push は staging 環境にしか出ない。本番に出るのはこのワークフローだけ。
+#    Vercel 側は Production Branch を凍結ブランチ production（誰も push しない・ルールセットでロック）に向けておくこと。
+#    手順・必要な Secrets は docs/02_ENV/ENV_03「リリース」を参照。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# 同時に 2 つのリリースを走らせない（後から来たものは待つ）
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SUPABASE_PRODUCTION_PROJECT_REF: fbgoamakfiijmcjhozzu
+  VERCEL_ORG_ID: team_Wgayotgd0BaIXtJPOa69BkJJ
+  VERCEL_PROJECT_ID: prj_wBIxhNhqWrjMr4w4looTp36pP5CH
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # タグのコミットが main 上に存在することを確認する（main 以外からのリリース防止）
+      - name: Verify tag is on main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::タグ ${GITHUB_REF_NAME} のコミットが main 上にありません。main のコミットにのみタグを打ってください"
+            exit 1
+          fi
+
+      # ① production マイグレーション
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link Supabase project (production)
+        run: supabase link --project-ref "$SUPABASE_PRODUCTION_PROJECT_REF"
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      - name: Push migrations (production)
+        run: supabase db push
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+
+      # ② Vercel 本番デプロイ（ソースをアップロードし Vercel 側でビルド。Production スコープの環境変数が使われる）
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy to Vercel (production)
+        run: npx vercel@latest deploy --prod --yes --token="${{ secrets.VERCEL_TOKEN }}" | tee deploy-url.txt
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release ${GITHUB_REF_NAME}"
+            echo "- commit: ${GITHUB_SHA}"
+            echo "- production deployment: $(tail -n 1 deploy-url.txt)"
+          } >> "$GITHUB_STEP_SUMMARY"

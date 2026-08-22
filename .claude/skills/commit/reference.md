@@ -5,8 +5,8 @@
 
 ## 開発フロー (Development Workflow)
 
-作業ブランチをリモートへ送り，`staging` にマージされるまでの手順．
-本番への反映（リリース）は `staging` → `main` の PR で行う（後述「リリース」）．
+作業ブランチをリモートへ送り，`main` にマージされるまでの手順．
+`main` へのマージで staging 環境へ自動デプロイされる．本番への反映（リリース）はタグで行う（後述「リリース」）．
 
 ### リモートへのプッシュ
 
@@ -21,10 +21,9 @@ git push origin feature/new-function
 GitHub CLI (`gh`) を使用して PR を作成する．
 
 ```bash
-gh pr create --base staging --title "[add] 新機能を実装" --body "概要"
+gh pr create --title "[add] 新機能を実装" --body "概要"
 ```
 
-- 作業ブランチの PR は **`--base staging`** を必ず指定する（デフォルトの `main` に向けない）．
 - `--title` はコミットメッセージと同じ書式（`[タグ] 内容`）とする．
 - 必要に応じて `--reviewer` でレビュワーを指定する．
 
@@ -35,7 +34,7 @@ gh pr create --base staging --title "[add] 新機能を実装" --body "概要"
 
 ### マージの実行
 
-- マージ方式は「Create a merge commit」を使用する（作業ブランチの全コミット履歴が `staging` に残る）．
+- マージ方式は「Create a merge commit」を使用する（作業ブランチの全コミット履歴が `main` に残る）．
   - 「Squash and merge」「Rebase and merge」は使用しない．
 
 ```bash
@@ -47,22 +46,24 @@ gh pr merge --merge --delete-branch
 マージ完了後はローカル環境も最新状態に戻し，古いブランチを削除する．
 
 ```bash
-git checkout staging
-git pull origin staging
+git checkout main
+git pull origin main
 git branch -d feature/new-function
 ```
 
-### リリース（staging → main）
+### リリース（タグ → 本番）
 
-staging 環境で動作確認が済んだ内容を本番へ反映する．ユーザーの明示的な指示があった時のみ行う．
+`main` にマージ済みで，staging 環境（`main` の自動デプロイ先）で動作確認が済んだ内容を本番へ反映する．**ユーザーの明示的な指示があった時のみ**行う．
 
 ```bash
-gh pr create --base main --head staging --title "[update] リリース: <内容の要約>" --body "<staging で確認済みの変更一覧>"
-gh pr merge --merge
+git checkout main && git pull origin main
+gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
 ```
 
-- **`--delete-branch` は付けない**（`staging` は長期ブランチのため削除禁止）．
-- マージすると本番デプロイと本番マイグレーション（`supabase/migrations/` に変更がある場合）が自動実行される．
+- タグは `vX.Y.Z`（semver．`.claude/rules/git-conventions.md`「リリースタグ」）．直前のタグは `gh release list --limit 1` で確認する．
+- タグ push で `.github/workflows/release.yml` が起動し，**production Supabase へのマイグレーション → Vercel 本番デプロイ**の順に実行される．`gh run watch` または Actions タブで完了を確認し，本番 URL で動作確認する．
+- `main` の未リリース分が全て本番に出る．リリースに含めたくない変更が `main` にある場合はタグを切らない．
+- 失敗時（マイグレーション失敗等）は Actions のログを確認し，修正を `main` に入れてから新しい patch タグで再リリースする．タグの付け直し・削除・force push はしない．
 
 ## トラブルシューティング (Troubleshooting)
 
@@ -70,15 +71,15 @@ gh pr merge --merge
 
 他メンバーの変更と競合した場合の対処手順．
 
-**staging の取り込み**
+**main の取り込み**
 
-作業ブランチに `staging` の最新内容をリベースして競合箇所を洗い出す．`merge` ではなく `rebase` を使うことで，履歴が線形に保たれレビューしやすくなる．
+作業ブランチに `main` の最新内容をリベースして競合箇所を洗い出す．`merge` ではなく `rebase` を使うことで，履歴が線形に保たれレビューしやすくなる．
 
 ```bash
-git checkout staging
-git pull origin staging
+git checkout main
+git pull origin main
 git checkout feature/new-function
-git rebase staging
+git rebase main
 ```
 
 **競合の解消**
@@ -112,7 +113,7 @@ Claude Code にコンフリクトを解消させる場合は，衝突の種類�
 git push --force-with-lease origin feature/new-function
 ```
 
-### 間違えて main / staging にコミットしてしまった場合
+### 間違えて main にコミットしてしまった場合
 
 **まだプッシュしていない場合**
 
@@ -126,4 +127,4 @@ git commit -m "[add] ..."
 
 **すでにプッシュしてしまった場合**
 
-`main` / `staging` への force push はチーム全員の履歴を壊す危険があるため，自分では対処しない．直ちにチームメンバーに報告し，全員で対応方針を決める．
+`main` への force push はチーム全員の履歴を壊す危険があるため，自分では対処しない．直ちにチームメンバーに報告し，全員で対応方針を決める．
