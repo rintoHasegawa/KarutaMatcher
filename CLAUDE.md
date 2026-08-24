@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 運用を trunk-based（`main` 1 本 + リリースタグ）へ移行．`main` push → staging 環境，タグ `vX.Y.Z` → 本番（`release.yml`）．外部サービス側の切替（Vercel Production Branch・`VERCEL_TOKEN`・`staging` ブランチ削除）は ENV_03「リリース」の手順で人間が実施待ち．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: trunk-based 運用への切替が完了（外部サービス側も切替済み．運用手順は ENV_05）．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -75,6 +75,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 - 環境構築手順: docs/02_ENV/ENV_02_環境構築手順.md
 - 管理者用環境構築手順: docs/02_ENV/ENV_03_管理者用環境構築手順.md
 - 開発コマンド: docs/02_ENV/ENV_04_開発コマンド.md
+- 環境とリリース運用: docs/02_ENV/ENV_05_環境とリリース運用.md
 
 ### 03_PLAN（計画）
 

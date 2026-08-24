@@ -65,6 +65,7 @@
   - 動機: Dependabot の alerts / security update PR はデフォルトブランチ（`main`）固定のため，2 ブランチ運用では security PR の base 付け替えや「staging で直しても alert が消えない」等の二重管理が常に残った．また git-conventions / commit / deps-update のテンプレート改変 5 件が全て staging 対応で，テンプレート追従コストも大きかった
   - 設計判断: ① develop/main 型（デフォルトブランチを staging に変更）やホットフィックス型（security PR を main に入れて逆マージ）も検討したが，長期ブランチを 1 本にすれば根本解消かつテンプレートとほぼ一致するため trunk-based を採用．② 本番の起動は「タグ起動の Actions から Vercel CLI `--prod` を叩く」方式を採用し，「機械管理の昇格ブランチを Vercel Production Branch にする」案は不採用（人が触らないブランチが残るため）．③ Vercel の Git 連携による本番デプロイは Production Branch を凍結ブランチ `production`（ルールセットで push 禁止）に向けて無効化する（存在しないブランチ名は Vercel が受け付けず保存できなかった）
   - 代償: `main` は常にリリース可能でなければならず，ホットフィックスだけを先に出すことはできない（タグを切ると `main` の未リリース分が全て出る）．小さくこまめにリリースする前提
+  - 追記（2026-08-24）: 外部サービス側の切替（Vercel Production Branch = 凍結 `production`・`VERCEL_TOKEN` 登録・config push・`staging` ブランチ削除）まで完了し，運用手順を [ENV_05](02_ENV/ENV_05_環境とリリース運用.md) に集約した．初回リリースタグ `v1.0.0` は人間の判断待ち
   - 後段（人間が実施）: Vercel Production Branch の変更（凍結ブランチ `production` とルールセットは作成済み）・`VERCEL_TOKEN` 発行と Secrets 登録・`staging` → `main` の最終リリース PR マージ後に `staging` ブランチ削除とブランチ保護の整理・config push（staging）で site_url を `git-main` URL へ反映（ENV_03「リリース」「環境分離」参照）．切替後に `main` push が本番に出ないことを必ず確認する
 
 **次にやること**:

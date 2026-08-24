@@ -1,0 +1,99 @@
+# 環境とリリース運用 (Environments & Release Operations)
+
+staging / production 2 環境の日常運用・リリース・障害対応の手順をまとめる．
+初期セットアップ（プロジェクト作成・Secrets 登録・Vercel 設定）は [ENV_03_管理者用環境構築手順](ENV_03_管理者用環境構築手順.md) を参照．
+
+## 環境の全体像 (Overview)
+
+git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 環境へ自動反映され，本番へはリリースタグでのみ反映される．
+
+```text
+作業ブランチ ──PR──▶ main ──自動──▶ staging 環境（動作確認）
+                     │
+                     └─タグ vX.Y.Z（gh release create）──▶ 本番環境
+```
+
+| 項目 | staging（検証） | production（本番） |
+| --- | --- | --- |
+| 反映トリガー | `main` への push | リリースタグ `vX.Y.Z` |
+| アプリ URL | <https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app> | <https://karuta-matcher.vercel.app> |
+| Vercel デプロイ | Preview（Git 連携で自動） | Production（`release.yml` が `vercel deploy --prod`） |
+| Supabase プロジェクト | `iyqxjjopmjjnbgpsuiby` | `fbgoamakfiijmcjhozzu` |
+| マイグレーション | `main` push で自動（`supabase-migrate.yml`） | タグで自動（`release.yml`） |
+| Auth 設定 | config push（`[remotes.staging]`） | config push（`[remotes.production]`） |
+
+- feature ブランチの Vercel Preview（`karuta-matcher-git-<ブランチ名>-...`）も staging の Supabase を向く．
+- Vercel の Production Branch は凍結ブランチ `production` に向けてあり，Git 連携から本番には出ない（ルールセット `lock-production-branch` で push 禁止．ENV_03「リリース」参照）．
+- ⚠ `main` にマージしたものは staging に即時反映される．`main` は常にリリース可能な状態を保つ（作りかけは PR 内で完成させる）．
+
+## 日常フロー (Daily Flow)
+
+1. 作業ブランチで実装 → PR → レビュー → `main` へマージ（`/commit merge`）
+2. staging 環境で動作確認する:
+   - アプリ: staging URL（上表）を開き，Google ログイン〜対象機能を確認する
+   - マイグレーションを含む場合: Actions の「Supabase Migration」が success か，staging の Supabase ダッシュボードでスキーマを確認する
+3. 確認が済んだらリリース（次節）．リリースしない変更は `main` に溜めてよい（次のタグでまとめて本番に出る）
+
+## リリース手順 (Release Procedure)
+
+`main` にマージ済みで staging で動作確認が済んだ内容を本番へ反映する．
+
+1. リリース内容の確認: `git log $(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)..origin/main --oneline`（前回タグ以降 = 今回本番に出るもの．**全部出る**ことに注意）
+2. タグを打つ:
+
+   ```bash
+   git checkout main && git pull origin main
+   gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
+   ```
+
+   - 版番号は semver（機能追加 = minor，修正のみ = patch，互換性を壊す変更 = major．`.claude/rules/git-conventions.md`「リリースタグ」）
+3. Actions の「Release」ワークフローを見届ける: `gh run watch`（① production マイグレーション → ② Vercel 本番デプロイの順．タグのコミットが `main` 上に無い場合はガードで失敗する）
+4. 本番 URL で動作確認する（ログイン〜主要画面）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する
+
+## 失敗時の対応 (Failure Recovery)
+
+大原則: **タグは打ち直さない**．修正を `main` に入れて新しい patch タグで再リリースする（前方修正）．
+
+| 失敗箇所 | 状態 | 対応 |
+| --- | --- | --- |
+| ① production マイグレーション失敗 | 本番は何も変わっていない（デプロイ前に停止） | マイグレーションを修正して `main` にマージ → staging で確認 → 新しい patch タグ |
+| ② Vercel デプロイ失敗（マイグレーションは成功） | DB だけ先に進んだ状態．マイグレーションが追加的なら旧アプリはそのまま動く | Actions で失敗ジョブを Re-run（`supabase db push` は適用済みをスキップするので再実行して安全）．直らなければ修正して新しい patch タグ |
+| ③ `VERCEL_TOKEN` 失効・権限不足 | ②と同じ | Vercel でトークン再発行 → `gh secret set VERCEL_TOKEN` → 失敗ジョブを Re-run |
+| ④ リリース後に本番で不具合発覚 | アプリ・DB とも新版 | 下記「ロールバックの判断」 |
+
+### ロールバックの判断 (Rollback Policy)
+
+- **アプリだけの問題**: Vercel ダッシュボード → Deployments → 直前の Production デプロイを「Instant Rollback」で即時に戻せる．戻した上で，修正を `main` に入れて新しい patch タグで復帰する
+- **DB（マイグレーション）が絡む問題**: `supabase db push` に自動ロールバックは無い．**逆方向のマイグレーションを書いて前方修正する**のが基本（データを壊す DROP 等は安易に書かない）．アプリのロールバックだけで凌げるか（新スキーマ + 旧アプリで動くか）をまず検討する
+- このリスクを小さくするため，マイグレーションは**追加的（additive）**に書く: カラム削除・リネームは「新カラム追加 → アプリ移行 → 後日削除」の 2 段階に分ける
+
+### マイグレーションだけ再適用したい場合
+
+Actions の「Supabase Migration」を手動実行する（Run workflow で ref に**リリースタグ**を選び `environment=production`．タグ以外の ref からの production 適用はガードで失敗する）．
+
+## 設定の反映 (Configuration Changes)
+
+| 変更対象 | 反映方法 |
+| --- | --- |
+| Auth 設定（Site URL・Redirect URLs・プロバイダ） | `supabase/config.toml` を編集して `main` へマージ → Actions「Supabase Config Push」を**手動実行**（staging で確認してから production）．丸ごと上書きなので ENV_03「認証設定のコード管理」の目視確認手順に従う |
+| アプリの環境変数 | Vercel の Environment Variables（Production = 本番 Supabase / Preview = staging Supabase のスコープ分けを崩さない．ENV_03 参照）．変更後は再デプロイで反映（staging は `main` に空コミットせず Vercel の Redeploy を使う） |
+| GitHub Secrets | `gh secret set <NAME>`（一覧と用途は ENV_03「リリース」「テーブルの作成」）．値はプロンプトで貼り付け，コマンドラインに直接書かない |
+
+## 依存更新 (Dependency Updates)
+
+1. Dependabot が週次 + 脆弱性検出時に `main` 向け PR を作る（alert・security update はデフォルトブランチ固定のため，trunk-based にした本構成では追加設定なしで全て `main` に集まる）
+2. ユーザーが `/deps-update` を起動 → ゲート（メジャーでない・競合なし・検証緑）を満たす PR は自動で `main` にマージされ **staging に出る**．メジャー更新等は分析付きで報告される
+3. staging で確認後，次のリリースタグで本番へ反映する．alert はデフォルトブランチ（`main`）基準なので，`main` に修正が入った時点でクローズされる（本番反映前でも消える点に注意）
+
+## よく見る場所 (Quick Links)
+
+| 対象 | URL |
+| --- | --- |
+| 本番アプリ | <https://karuta-matcher.vercel.app> |
+| staging アプリ | <https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app> |
+| GitHub Actions（Release / Migration / Config Push） | <https://github.com/rintoHasegawa/KarutaMatcher/actions> |
+| リリース一覧 | <https://github.com/rintoHasegawa/KarutaMatcher/releases> |
+| Dependabot alerts | <https://github.com/rintoHasegawa/KarutaMatcher/security/dependabot> |
+| Vercel プロジェクト | <https://vercel.com/rintohasegawas-projects/karuta-matcher> |
+| Supabase（production） | <https://supabase.com/dashboard/project/fbgoamakfiijmcjhozzu> |
+| Supabase（staging） | <https://supabase.com/dashboard/project/iyqxjjopmjjnbgpsuiby> |
