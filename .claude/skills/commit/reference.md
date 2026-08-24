@@ -16,32 +16,27 @@
 
 **main ブランチにいる場合は自動でブランチを作成する:**
 
-1. 変更内容から git-conventions のブランチ命名規則に従い，適切なプレフィックスと英単語 2〜4 語のブランチ名を決定する
+1. 司令塔からブランチ名が渡されていればそれを使う．渡されていなければ，変更内容から git-conventions のブランチ命名規則に従い適切なプレフィックスと英単語 2〜4 語のブランチ名を決め，決めた名前を報告に含める
 2. `git checkout -b {ブランチ名}` で作業ブランチを作成する
 
-### ステップ 2: docs/ 更新漏れチェック
+### ステップ 2: ドキュメント関連の事実収集
 
-`.claude/commit-context.md` が存在し `docs_updated` が記録されている場合，このステップをスキップする．
-ファイルが存在しない場合（`/implement` を経由していない場合），変更内容が以下に該当するにもかかわらず docs/ が更新されていないときは，最終報告の「警告」に「⚠ docs/ の更新が必要かもしれません」を含める（更新自体は行わない）:
+docs 更新の要否の**判断はしない**（司令塔が行う）．以下の事実を最終報告の「事実報告」に含める:
 
-- API やデータ構造の変更／環境設定の変更／開発計画の進捗に関わる変更／規約やルールに関わる変更
+- `.claude/commit-context.md` の有無と，あれば記録されたフラグ（`docs_updated` / `claude_md_updated` / `progress_md_updated`）
+- 変更ファイルの分類: `docs/` 配下・`CLAUDE.md`・`docs/PROGRESS.md` のそれぞれを含むか，およびそれ以外の変更ファイル一覧
 
 ### ステップ 3: コミットメッセージの生成
 
 上位から渡された意図サマリ・引数と変更内容をもとに，git-conventions の「コミットメッセージ」書式で生成する．上位がメッセージ全文を確定して渡した場合はそのまま使う．意図サマリと実際の diff に食い違いがある場合は，diff を正としつつ食い違いを「警告」に含める．
 
-### ステップ 4: CLAUDE.md / PROGRESS.md 更新漏れチェック
-
-`.claude/commit-context.md` が存在し `claude_md_updated` と `progress_md_updated` が記録されている場合，このステップをスキップする．
-記録がなく，変更内容に対して CLAUDE.md の「開発進捗」（最新 1 行）や `docs/PROGRESS.md`（追記型フルログ）の更新が必要と思われる場合は「警告」に含める（更新自体は行わない）．
-
-### ステップ 5: コミット
+### ステップ 4: コミット
 
 1. `git add` で関連ファイルをステージングする（CLAUDE.md / `docs/PROGRESS.md` の変更がある場合はそれも含める．`.env` やクレデンシャルファイルはステージングしない）
 2. `git commit -m "{コミットメッセージ}"` でコミットする
 3. `.claude/commit-context.md` が存在する場合は削除する
 
-### ステップ 6: プッシュ・PR・マージ
+### ステップ 5: プッシュ・PR・マージ
 
 上位から渡された引数に以下のキーワードが含まれる場合のみ実行する（いずれも無ければスキップ）．
 
@@ -85,19 +80,20 @@ gh pr create --title "[add] 新機能を実装" --body "概要"
 
 - マージ方式は「Create a merge commit」を使用する（作業ブランチの全コミット履歴が `main` に残る）．
   - 「Squash and merge」「Rebase and merge」は使用しない．
+- **先に `main` へ移ってから**マージする．PR ブランチ上で `--delete-branch` を実行すると gh が暗黙に `main` への切替と pull を行い，ブランチ削除より前に pull が走る（post-merge hook 等の後処理が削除前の状態を見てしまう）．手順を明示的にして順序を固定する．
 
 ```bash
-gh pr merge --merge --delete-branch
+git checkout main
+gh pr merge feature/new-function --merge --delete-branch   # リモート・ローカルのブランチも削除される
 ```
 
 ### ローカル環境のクリーンアップ
 
-マージ完了後はローカル環境も最新状態に戻し，古いブランチを削除する．
+マージ完了後はローカルの `main` を最新化する（ブランチ削除の後に pull する順序を守る）．
 
 ```bash
-git checkout main
 git pull origin main
-git branch -d feature/new-function
+git branch -d feature/new-function   # gh が削除済みなら不要（残っていた場合のみ）
 ```
 
 ### リリース（タグ → 本番）
