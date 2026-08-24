@@ -18,6 +18,7 @@
 ## 環境分離 (Environments)
 
 staging（検証）と production（本番）の 2 環境を運用する．git のブランチは `main` 1 本（trunk-based）で，`main` は常に staging 環境へ自動反映され，本番へは**リリースタグ**で反映する．
+セットアップ後の日常運用・リリース・障害対応は [ENV_05_環境とリリース運用](ENV_05_環境とリリース運用.md) を参照．
 
 | 項目 | staging | production |
 | --- | --- | --- |
@@ -256,17 +257,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 ## リリース (Release)
 
 本番への反映はリリースタグで行う．`main` にマージ済みで staging 環境で動作確認が済んだ内容を対象にする．
-
-### 手順
-
-```bash
-git checkout main && git pull origin main
-gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
-```
-
-- タグ push で「Release」ワークフロー（`.github/workflows/release.yml`）が起動し，① production Supabase へ `supabase db push` → ② `vercel deploy --prod` の順に実行する（タグのコミットが `main` 上に無い場合は失敗する）．
-- Actions タブ（または `gh run watch`）で完了を確認し，本番 URL で動作確認する．
-- 失敗時は修正を `main` に入れて新しい patch タグで再リリースする（タグの付け直しはしない）．マイグレーションだけ再適用したい場合は「Supabase Migration」ワークフローを ref にリリースタグを選んで手動実行する（production はタグ ref からのみ許可）．
+本節はセットアップ（Secrets・Vercel 設定）が主眼．リリース手順・失敗時の復旧・ロールバック判断は [ENV_05_環境とリリース運用](ENV_05_環境とリリース運用.md) を参照．
 
 ### 必要な GitHub Secrets
 
