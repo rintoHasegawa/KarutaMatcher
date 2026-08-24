@@ -4,6 +4,7 @@ import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { fetchPlayerRankMap } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import type { TablesUpdate } from '@/types/database';
 
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -19,7 +20,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
   const { winner_id, card_diff, note, player1_id, player2_id } = body;
 
-  const updateData: Record<string, unknown> = { updated_by: session.userId };
+  const updateData: TablesUpdate<'matches'> = { updated_by: session.userId };
   if (winner_id !== undefined) updateData.winner_id = winner_id;
   if (card_diff !== undefined) updateData.card_diff = card_diff;
   if (note !== undefined) updateData.note = note;
