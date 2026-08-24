@@ -4,6 +4,7 @@ import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants
 import { RANKS } from '@/constants/rank';
 import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import type { TablesUpdate } from '@/types/database';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -59,7 +60,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
-  const updateData: Record<string, unknown> = { updated_by: session.userId };
+  const updateData: TablesUpdate<'players'> = { updated_by: session.userId };
   if (name !== undefined) updateData.name = name.trim();
   if (nameKana !== undefined) updateData.name_kana = nameKana.trim();
   if (rank !== undefined) updateData.rank = rank;
