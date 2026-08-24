@@ -67,6 +67,10 @@
   - 代償: `main` は常にリリース可能でなければならず，ホットフィックスだけを先に出すことはできない（タグを切ると `main` の未リリース分が全て出る）．小さくこまめにリリースする前提
   - 追記（2026-08-24）: 外部サービス側の切替（Vercel Production Branch = 凍結 `production`・`VERCEL_TOKEN` 登録・config push・`staging` ブランチ削除）まで完了し，運用手順を [ENV_05](02_ENV/ENV_05_環境とリリース運用.md) に集約した．初回リリースタグ `v1.0.0` は人間の判断待ち
   - 後段（人間が実施）: Vercel Production Branch の変更（凍結ブランチ `production` とルールセットは作成済み）・`VERCEL_TOKEN` 発行と Secrets 登録・`staging` → `main` の最終リリース PR マージ後に `staging` ブランチ削除とブランチ保護の整理・config push（staging）で site_url を `git-main` URL へ反映（ENV_03「リリース」「環境分離」参照）．切替後に `main` push が本番に出ないことを必ず確認する
+- [x] **テンプレート同期（補助エージェント導入・skill の司令塔化）**: programming-template を `dc07e3d` → `550fdd2` に同期．軽量モデルの補助エージェント 3 体（`ops-runner`＝haiku・`deps-analyst`＝opus・`advisor`＝fable）が追加され，`/commit`・`/deps-update`・`/task-*` が「メインループは司令塔に徹し，機械的な git・gh 操作は委譲する」方式に再構成された．価値判断を最上位モデルに相談する `/consult` も新設
+  - 設計判断（テンプレート側の意図）: サブエージェントは新規の小さいコンテキストで起動されるため，メインループのプロンプトキャッシュを壊さずにモデルを上下できる．メイン自体のモデル切替はキャッシュ全損になるため行わない．この方針に合わせ `/implement`・`/setup`・`/auto-refactor`・`/auto-audit` の `model` も `opus` 固定から `inherit` に変更された
+  - 改変の保持: 台帳（`.claude/template-overrides.md`）に `merge` で登録済みの `.claude/skills/commit/reference.md` は 3-way マージで処理し，本プロジェクト固有の「リリース（タグ → 本番）」節を保持したままテンプレート側の新規節（コミット実行手順）を取り込んだ．台帳未登録の改変は検出されず，削除候補・台帳の不整合もなし
+  - 後段: `/consult` は CLAUDE.md 未記載（テンプレート側の CLAUDE.md も未変更のため同期では触っていない）．必要になった時点で追記する
 
 **次にやること**:
 
