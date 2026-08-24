@@ -70,6 +70,7 @@
 - [x] **テンプレート同期（補助エージェント導入・skill の司令塔化）**: programming-template を `dc07e3d` → `550fdd2` に同期．軽量モデルの補助エージェント 3 体（`ops-runner`＝haiku・`deps-analyst`＝opus・`advisor`＝fable）が追加され，`/commit`・`/deps-update`・`/task-*` が「メインループは司令塔に徹し，機械的な git・gh 操作は委譲する」方式に再構成された．価値判断を最上位モデルに相談する `/consult` も新設
   - 設計判断（テンプレート側の意図）: サブエージェントは新規の小さいコンテキストで起動されるため，メインループのプロンプトキャッシュを壊さずにモデルを上下できる．メイン自体のモデル切替はキャッシュ全損になるため行わない．この方針に合わせ `/implement`・`/setup`・`/auto-refactor`・`/auto-audit` の `model` も `opus` 固定から `inherit` に変更された
   - 改変の保持: 台帳（`.claude/template-overrides.md`）に `merge` で登録済みの `.claude/skills/commit/reference.md` は 3-way マージで処理し，本プロジェクト固有の「リリース（タグ → 本番）」節を保持したままテンプレート側の新規節（コミット実行手順）を取り込んだ．台帳未登録の改変は検出されず，削除候補・台帳の不整合もなし
+  - 追記（2026-08-24）: `c4d0e17` に追従し委譲方式を微修正．価値判断（docs 更新の要否・ブランチ名・依存更新のマージ条件）を司令塔側に寄せ，ops-runner は事実収集と実行に限定した．併せてマージ手順を `main` 切替 → `gh pr merge` → `pull` の順に固定（PR ブランチ上で `--delete-branch` すると gh が暗黙に行う pull がブランチ削除より先に走り，post-merge hook 等が削除前の状態を見てしまうため）
   - 後段: `/consult` は CLAUDE.md 未記載（テンプレート側の CLAUDE.md も未変更のため同期では触っていない）．必要になった時点で追記する
 
 **次にやること**:
