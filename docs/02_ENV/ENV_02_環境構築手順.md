@@ -99,7 +99,8 @@ git clone git@github.com:<org>/<repo>.git
 
 ### 自動的にセットアップされるもの
 
-- Node.js 22（LTS）
+- Node.js 22（LTS．22.22.2 以上が必要．テスト環境の jsdom 30 の要件）
+  - ※ Node のメジャーは devcontainer のイメージ（`typescript-node:22`）・`package.json` の `engines.node`・`.github/workflows/release.yml` の `node-version`・`@types/node` の 4 か所で揃え，ランタイムを上げるときは同時に上げる（`.github/dependabot.yml` で `@types/node` のメジャー更新は除外している）．Vercel のビルド・実行も `engines.node` により 22.x に固定される
 - npm
 - Supabase CLI
 - GitHub CLI（`gh`）
