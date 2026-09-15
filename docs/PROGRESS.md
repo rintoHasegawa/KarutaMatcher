@@ -72,6 +72,10 @@
   - 改変の保持: 台帳（`.claude/template-overrides.md`）に `merge` で登録済みの `.claude/skills/commit/reference.md` は 3-way マージで処理し，本プロジェクト固有の「リリース（タグ → 本番）」節を保持したままテンプレート側の新規節（コミット実行手順）を取り込んだ．台帳未登録の改変は検出されず，削除候補・台帳の不整合もなし
   - 追記（2026-08-24）: `c4d0e17` に追従し委譲方式を微修正．価値判断（docs 更新の要否・ブランチ名・依存更新のマージ条件）を司令塔側に寄せ，ops-runner は事実収集と実行に限定した．併せてマージ手順を `main` 切替 → `gh pr merge` → `pull` の順に固定（PR ブランチ上で `--delete-branch` すると gh が暗黙に行う pull がブランチ削除より先に走り，post-merge hook 等が削除前の状態を見てしまうため）
   - 後段: `/consult` は CLAUDE.md 未記載（テンプレート側の CLAUDE.md も未変更のため同期では触っていない）．必要になった時点で追記する
+- [x] **依存更新の一括処理と Node 22 への整合（2026-09-15）**: `/deps-update` で security patch 5 件（next の critical RCE 修正を含む）・minor/patch グループ・メジャー 2 件（jest-dom 7・jsdom 30）・devcontainer の docker-in-docker 4.1.0 を取り込み，`@types/node` を実行環境に合わせて `^22` に揃え `engines.node: "22.x"` を追加した
+  - 設計判断（`/consult` で advisor に委任）: eslint 10 は eslint-config-next 同梱プラグインが非対応で lint がクラッシュするため `@dependabot ignore this major version` で見送り（再開条件は Issue #84）．`@types/node` 26 は型が実行環境より先行するため見送り，dependabot.yml で `@types/node` のメジャー更新を除外して Node のメジャーを 4 か所で揃える運用にした（ENV_02）．qs の alert 3 件は Stryker 経由の推移的依存で `qs.parse` を使わず実害がないため not_used で dismiss（Stryker が typed-rest-client 3.1.1+ を採用すれば解消）
+  - 失敗パターン: PR チェックは Vercel ビルドのみでテスト・lint が走らないため「CI 緑」をテスト緑とみなせない．① RLS 結合テストの失敗（ローカル Supabase 未起動）を環境起因として扱ってマージする逸脱が起きた（事後に全件緑を確認）/ ② ローカル検証はローカル Supabase を起動して全件を流すことをマージ条件にして解決
+  - 後段: docker-in-docker 4.1.0 は検証不能のまま取り込んだため，次回 devcontainer 再ビルドで Docker・`supabase start` が動かなければマージコミット `db2eb2d` を revert する．eslint-plugin-react-hooks 7.1.x で `set-state-in-effect` が 7 件出る件は Issue #85 で対応する（次の eslint-config-next 更新で lint が赤になるため早めに）
 
 **次にやること**:
 
