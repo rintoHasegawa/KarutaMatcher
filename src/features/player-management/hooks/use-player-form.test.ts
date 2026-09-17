@@ -66,4 +66,109 @@ describe('usePlayerForm', () => {
     });
     expect(result.current.errors.name).toBeUndefined();
   });
+
+  // 仕様: 1 回の登録操作で選手は 1 件だけ作成される（2 回目の送信は無視される）
+  // ※ 二重送信の挙動は docs/04_SPEC/ に未記載のため，タスク指示の期待挙動を仕様として扱う
+  describe('二重送信ガード', () => {
+    test('初期状態では送信中ではない', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      expect(result.current.submitting).toBe(false);
+    });
+
+    test('beginSubmit は 1 回目は true を返し，送信中状態になる', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      let started: boolean;
+      act(() => {
+        started = result.current.beginSubmit();
+      });
+
+      expect(started!).toBe(true);
+      expect(result.current.submitting).toBe(true);
+    });
+
+    test('送信中の 2 回目の beginSubmit は false を返す（同一ティックでも弾く）', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      // 再レンダリングを挟まず同一ティックで 2 回呼ぶ（連打の再現）
+      let first: boolean;
+      let second: boolean;
+      act(() => {
+        first = result.current.beginSubmit();
+        second = result.current.beginSubmit();
+      });
+
+      expect(first!).toBe(true);
+      expect(second!).toBe(false);
+    });
+
+    test('同一ティックで何度連打しても true を返すのは 1 回だけ', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      const results: boolean[] = [];
+      act(() => {
+        for (let i = 0; i < 5; i += 1) {
+          results.push(result.current.beginSubmit());
+        }
+      });
+
+      expect(results.filter(Boolean)).toHaveLength(1);
+      expect(results[0]).toBe(true);
+    });
+
+    test('endSubmit 後は再び送信できる（失敗時にフォームがロックされない）', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      act(() => {
+        result.current.beginSubmit();
+      });
+      act(() => {
+        result.current.endSubmit();
+      });
+
+      expect(result.current.submitting).toBe(false);
+
+      let retried: boolean;
+      act(() => {
+        retried = result.current.beginSubmit();
+      });
+
+      expect(retried!).toBe(true);
+      expect(result.current.submitting).toBe(true);
+    });
+
+    test('送信中でない状態で endSubmit を呼んでも送信可能なまま', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      act(() => {
+        result.current.endSubmit();
+      });
+
+      expect(result.current.submitting).toBe(false);
+
+      let started: boolean;
+      act(() => {
+        started = result.current.beginSubmit();
+      });
+
+      expect(started!).toBe(true);
+    });
+
+    test('送信中でもフォームの入力値・バリデーションは通常どおり扱える', () => {
+      const { result } = renderHook(() => usePlayerForm({ name: 'テスト', nameKana: 'テスト' }));
+
+      act(() => {
+        result.current.beginSubmit();
+      });
+
+      let isValid: boolean;
+      act(() => {
+        isValid = result.current.validate();
+      });
+
+      expect(isValid!).toBe(true);
+      expect(result.current.submitting).toBe(true);
+    });
+  });
 });

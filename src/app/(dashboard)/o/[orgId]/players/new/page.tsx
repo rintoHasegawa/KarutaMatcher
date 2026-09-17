@@ -15,30 +15,43 @@ export default function NewPlayerPage() {
   const orgId = useOrgId();
   const isRedirecting = useViewerRedirect('/players');
   const { gradeOptions } = useGradeOptions();
-  const { formData, errors, submitting, setSubmitting, updateField, validate } = usePlayerForm();
+  const { formData, errors, submitting, beginSubmit, endSubmit, updateField, validate } =
+    usePlayerForm();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!validate()) return;
+    // 連打で POST が複数回飛ぶと同じ選手が重複登録されるため、送信中は以降の送信を無視する
+    if (!beginSubmit()) return;
 
-    setSubmitting(true);
-    const res = await apiFetch('/api/players', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: formData.name,
-        nameKana: formData.nameKana,
-        rank: formData.rank,
-        gradeOptionId: formData.gradeOptionId || null,
-        isGuest: formData.isGuest,
-        guestOrgName: formData.guestOrgName,
-      }),
-    });
+    if (!validate()) {
+      endSubmit();
+      return;
+    }
 
-    setSubmitting(false);
+    try {
+      const res = await apiFetch('/api/players', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: formData.name,
+          nameKana: formData.nameKana,
+          rank: formData.rank,
+          gradeOptionId: formData.gradeOptionId || null,
+          isGuest: formData.isGuest,
+          guestOrgName: formData.guestOrgName,
+        }),
+      });
 
-    if (res.ok) {
+      if (!res.ok) {
+        endSubmit();
+        return;
+      }
+
+      // 成功時は endSubmit しない（遷移が完了するまでボタンを無効のままにする）
       router.push(orgPath(orgId, '/players'));
+    } catch (error) {
+      console.error('Failed to create player:', error);
+      endSubmit();
     }
   }
 
