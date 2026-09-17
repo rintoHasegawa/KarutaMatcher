@@ -10,6 +10,25 @@ export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'name_kana' | 'rank' |
   gradeSortOrder?: number;
 };
 
+/** /api/players のレスポンス（区分を join した選手行） */
+export type PlayerWithGrade = PlayerRow & {
+  grade_options: { label: string; sort_order: number } | null;
+};
+
+/** /api/players のレスポンスを対戦決定用の選手情報に変換する */
+export function toMatchPlayer(player: PlayerWithGrade): MatchPlayer {
+  return {
+    id: player.id,
+    name: player.name,
+    name_kana: player.name_kana,
+    rank: player.rank,
+    grade_option_id: player.grade_option_id,
+    is_active: player.is_active,
+    gradeLabel: player.grade_options?.label,
+    gradeSortOrder: player.grade_options?.sort_order,
+  };
+}
+
 /** 対戦履歴レコード */
 export type MatchRecord = Pick<
   MatchRow,

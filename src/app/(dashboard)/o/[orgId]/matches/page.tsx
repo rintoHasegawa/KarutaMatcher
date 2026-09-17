@@ -9,25 +9,15 @@ import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
-import type { MatchPlayer } from '@/features/match-decision/utils/types';
+import {
+  toMatchPlayer,
+  type MatchPlayer,
+  type PlayerWithGrade,
+} from '@/features/match-decision/utils/types';
 import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
-
-type PlayerWithGrade = {
-  id: string;
-  org_id: string;
-  name: string;
-  name_kana: string;
-  grade_option_id: string | null;
-  rank: string;
-  is_guest: boolean;
-  is_active: boolean;
-  guest_org_name: string | null;
-  deleted_at: string | null;
-  grade_options: { label: string; sort_order: number } | null;
-};
 
 export default function MatchesPage() {
   const router = useRouter();
@@ -45,35 +35,24 @@ export default function MatchesPage() {
   const nextMatchNo = useNextMatchNo(today);
   const { sortOrder } = useSortSettings();
 
-  const fetchPlayers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch(playersApiPath());
-      if (res.ok) {
-        const data: PlayerWithGrade[] = await res.json();
-        setPlayers(
-          data.map((p) => ({
-            id: p.id,
-            name: p.name,
-            name_kana: p.name_kana,
-            rank: p.rank,
-            grade_option_id: p.grade_option_id,
-            is_active: p.is_active,
-            gradeLabel: p.grade_options?.label,
-            gradeSortOrder: p.grade_options?.sort_order,
-          })),
-        );
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     if (isRedirecting) return;
-    fetchPlayers();
-  }, [isRedirecting, fetchPlayers]);
 
+    async function fetchPlayers() {
+      setLoading(true);
+      try {
+        const res = await apiFetch(playersApiPath());
+        if (res.ok) {
+          const data: PlayerWithGrade[] = await res.json();
+          setPlayers(data.map(toMatchPlayer));
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchPlayers();
+  }, [isRedirecting]);
 
   const togglePlayer = useCallback((playerId: string) => {
     setSelectedIds((prev) => {

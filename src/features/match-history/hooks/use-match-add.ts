@@ -39,7 +39,6 @@ export function useMatchAdd(): UseMatchAddReturn {
   const today = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(today);
   const [matchNo, setMatchNo] = useState(1);
-  const [maxMatchNo, setMaxMatchNo] = useState(1);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
   const [players, setPlayers] = useState<EditPlayer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,14 +75,16 @@ export function useMatchAdd(): UseMatchAddReturn {
     return () => { cancelled = true; };
   }, []);
 
-  // 日付変更時に次の試合番号を反映
+  // 日付変更時に次の試合番号を反映（取得値が変わった時だけ追従させ、それ以外は利用者の入力を保つ）
+  // effect ではなくレンダー中に調整することで、余分な再レンダーを挟まずに同じ結果を得る
   const fetchedNextNo = useNextMatchNo(date);
-  useEffect(() => {
-    if (fetchedNextNo != null) {
-      setMatchNo(fetchedNextNo);
-      setMaxMatchNo(fetchedNextNo);
-    }
-  }, [fetchedNextNo]);
+  const [appliedNextNo, setAppliedNextNo] = useState<number | null>(null);
+  if (fetchedNextNo !== appliedNextNo) {
+    setAppliedNextNo(fetchedNextNo);
+    if (fetchedNextNo != null) setMatchNo(fetchedNextNo);
+  }
+  // 入力可能な上限は取得値そのものなので state に持たない（未取得時は 1）
+  const maxMatchNo = fetchedNextNo ?? 1;
 
   const usedPlayerIds = useMemo(() => {
     const ids = new Set<string>();

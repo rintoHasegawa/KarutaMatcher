@@ -122,8 +122,10 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     }
   }, [date, matchNo]);
 
+  // 保存後の再取得（savePairing）と共有する取得処理のため、effect 内で同期的に setState しないよう
+  // マイクロタスクへ逃がす（SPEC_01「取得（共通フック useAsyncResource）」と同じ方針）
   useEffect(() => {
-    fetchMatches();
+    void Promise.resolve().then(fetchMatches);
   }, [fetchMatches]);
 
   // ── 変更検知 ──

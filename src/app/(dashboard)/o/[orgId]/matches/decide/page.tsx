@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
@@ -8,95 +8,74 @@ import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
-import type { MatchPlayer, MatchRecord } from '@/features/match-decision/utils/types';
+import {
+  toMatchPlayer,
+  type MatchPlayer,
+  type MatchRecord,
+  type PlayerWithGrade,
+} from '@/features/match-decision/utils/types';
 import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
-
-type PlayerWithGrade = {
-  id: string;
-  org_id: string;
-  name: string;
-  name_kana: string;
-  grade_option_id: string | null;
-  rank: string;
-  is_guest: boolean;
-  is_active: boolean;
-  guest_org_name: string | null;
-  deleted_at: string | null;
-  grade_options: { label: string; sort_order: number } | null;
-};
 
 export default function MatchDecidePage() {
   const router = useRouter();
   const orgId = useOrgId();
   const isRedirecting = useViewerRedirect('/matches');
-  const [participantIds, setParticipantIds] = useState<string[]>([]);
+  // 参加者は前画面が sessionStorage に書いた値で固定されるため、初回レンダー時に一度だけ読む
+  const [participantIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    const stored = sessionStorage.getItem('selectedParticipantIds');
+    if (!stored) return [];
+    return JSON.parse(stored) as string[];
+  });
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [history, setHistory] = useState<MatchRecord[]>([]);
   const [restHistory, setRestHistory] = useState<RestRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
 
+  // 参加者未選択のまま直接開かれた場合は参加者選択に戻す
   useEffect(() => {
-    const stored = sessionStorage.getItem('selectedParticipantIds');
-    if (!stored) {
+    if (participantIds.length < 2) {
       router.replace(orgPath(orgId, '/matches'));
-      return;
     }
-    const ids: string[] = JSON.parse(stored);
-    if (ids.length < 2) {
-      router.replace(orgPath(orgId, '/matches'));
-      return;
-    }
-    setParticipantIds(ids);
-  }, [router, orgId]);
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [playersRes, historyRes, restRes] = await Promise.all([
-        apiFetch(playersApiPath()),
-        apiFetch('/api/matches'),
-        apiFetch('/api/match-rests'),
-      ]);
-
-      if (playersRes.ok) {
-        const data: PlayerWithGrade[] = await playersRes.json();
-        setPlayers(
-          data.map((p) => ({
-            id: p.id,
-            name: p.name,
-            name_kana: p.name_kana,
-            rank: p.rank,
-            grade_option_id: p.grade_option_id,
-            is_active: p.is_active,
-            gradeLabel: p.grade_options?.label,
-            gradeSortOrder: p.grade_options?.sort_order,
-          })),
-        );
-      }
-
-      if (historyRes.ok) {
-        const data = await historyRes.json();
-        setHistory(data);
-      }
-
-      if (restRes.ok) {
-        const data = await restRes.json();
-        setRestHistory(data);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  }, [participantIds, router, orgId]);
 
   useEffect(() => {
     if (isRedirecting) return;
-    if (participantIds.length >= 2) {
-      fetchData();
+    if (participantIds.length < 2) return;
+
+    async function fetchData() {
+      setLoading(true);
+      try {
+        const [playersRes, historyRes, restRes] = await Promise.all([
+          apiFetch(playersApiPath()),
+          apiFetch('/api/matches'),
+          apiFetch('/api/match-rests'),
+        ]);
+
+        if (playersRes.ok) {
+          const data: PlayerWithGrade[] = await playersRes.json();
+          setPlayers(data.map(toMatchPlayer));
+        }
+
+        if (historyRes.ok) {
+          const data = await historyRes.json();
+          setHistory(data);
+        }
+
+        if (restRes.ok) {
+          const data = await restRes.json();
+          setRestHistory(data);
+        }
+      } finally {
+        setLoading(false);
+      }
     }
-  }, [isRedirecting, participantIds, fetchData]);
+
+    fetchData();
+  }, [isRedirecting, participantIds]);
 
   const selectedPlayers = players.filter((p) =>
     participantIds.includes(p.id),

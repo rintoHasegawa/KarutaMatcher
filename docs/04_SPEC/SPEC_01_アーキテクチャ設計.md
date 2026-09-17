@@ -399,7 +399,19 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 一覧・設定などの非同期取得は，共通フック `src/hooks/use-async-resource.ts` の `useAsyncResource` に集約する．取得関数 `fetcher`（成功時はデータを返し，失敗時は throw する）と初期値・取得失敗メッセージを渡すと，`data` / `loading` / `error` と `setData` / `setError` / `refetch` を返す．各フック（区分選択肢 `useGradeOptionsManager`，区分テンプレート `useGradeTemplate`，ソート設定 `useSortSettings`）はこれを土台に，変更系メソッドのみを実装する．
 
-- マウント時の初回取得は，effect 内で同期的に setState しないようマイクロタスクへ逃がす（React の「effect 内同期 setState」警告を避けるため）．
+- マウント時の初回取得は，effect 内で同期的に setState しないようマイクロタスクへ逃がす（後述の `react-hooks/set-state-in-effect` を避けるため）．
+
+### effect 内の同期 setState を避ける（react-hooks/set-state-in-effect）
+
+`eslint-plugin-react-hooks` 7.1 以降，effect の本体から同期的に setState すること，および **コンポーネントスコープの関数（`useCallback` 等）を effect から呼ぶこと**が lint エラーになる．後者は呼ばれる関数が `await` 後にしか setState しなくても関数境界を越えた解析をしないため一律にエラーとなる（`void f()` も同じ）．
+
+解消は次の 3 パターンのいずれかで行う．上から順に検討する．
+
+1. **state を持たない**: 他の state・取得値から導ける値は，effect で同期するのではなくレンダー中に計算する（派生値）．前回値と比較して state を調整する必要がある場合は，React 公式の「レンダー中に調整する」パターンを使う（effect に戻さない）．
+2. **effect 内のローカル関数へ移す**: 取得関数がその effect 専用なら `useCallback` をやめ，effect 内で宣言した `async function` にする．effect 内で宣言した関数経由の setState は検出対象外．
+3. **マイクロタスクへ逃がす**: 取得関数を `refetch` や保存後の再取得と共有していて effect 内へ移せない場合のみ，`void Promise.resolve().then(fetcher)` で 1 マイクロタスク遅らせる（`useAsyncResource` と同じ手法）．
+
+このルールは lint で機械的に検出されるため，上記の形を「冗長」と判断して戻すと必ず再発する．該当箇所には理由をコメントで残す．
 
 ### 変更系（mutation）の契約
 

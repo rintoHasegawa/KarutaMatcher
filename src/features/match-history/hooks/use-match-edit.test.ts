@@ -290,4 +290,51 @@ describe('useMatchEdit', () => {
     expect(deletes).toHaveLength(1);
     expect(JSON.parse(deletes[0]!.body as string)).toEqual({ date: DATE, matchNo: 1 });
   });
+
+  // 仕様（SPEC_01「データ取得・更新の設計方針」）:
+  // マウント時の初回取得は effect 内で同期的に setState せずマイクロタスクへ逃がす。
+  // 遅延しても初回取得・保存後の再取得が確実に走ることを検証する。
+  describe('取得タイミング', () => {
+    /** 該当日の対戦一覧 GET（再取得の検出に使う） */
+    function matchesGetCalls(fetchMock: ReturnType<typeof vi.fn>) {
+      return fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url).startsWith('/api/matches?') &&
+          (init as RequestInit | undefined)?.method === undefined,
+      );
+    }
+
+    test('マウント時に対戦・選手・休みを 1 回ずつ取得する', async () => {
+      const { fetchMock } = await renderLoaded({
+        matches: [matchRow({ id: 'm1' })],
+        players: [player('p1', 'アカ'), player('p2', 'イト')],
+        rests: [],
+      });
+
+      expect(matchesGetCalls(fetchMock)).toHaveLength(1);
+      expect(
+        fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/players')),
+      ).toHaveLength(1);
+      expect(
+        fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/match-rests?')),
+      ).toHaveLength(1);
+    });
+
+    test('savePairing の後に対戦一覧を再取得する', async () => {
+      const { result, fetchMock } = await renderLoaded({
+        matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+        players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')],
+        rests: [],
+      });
+      expect(matchesGetCalls(fetchMock)).toHaveLength(1);
+
+      act(() => result.current.selectRestPlayer('p3'));
+      await act(async () => {
+        await result.current.savePairing();
+      });
+
+      await waitFor(() => expect(matchesGetCalls(fetchMock)).toHaveLength(2));
+      expect(result.current.loading).toBe(false);
+    });
+  });
 });
