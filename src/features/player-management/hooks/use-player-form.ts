@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { Rank } from '@/constants/rank';
 import { RANKS } from '@/constants/rank';
@@ -35,6 +35,29 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
   });
   const [errors, setErrors] = useState<PlayerFormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // submitting（state）は再レンダリングまでボタンの disabled に反映されないため、
+  // 同一ティック〜次レンダリングまでの連打を弾く同期フラグを別に持つ
+  const submittingRef = useRef(false);
+
+  /**
+   * 送信を開始する（二重送信ガード）
+   * @returns 送信を開始できたら true。既に送信中なら false（呼び出し側は送信せず中断する）
+   */
+  function beginSubmit(): boolean {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    setSubmitting(true);
+    return true;
+  }
+
+  /**
+   * 送信状態を解除して再送信できる状態に戻す
+   * 成功して画面遷移する場合は呼ばない（遷移完了までボタンを無効のままにして連打を防ぐ）
+   */
+  function endSubmit(): void {
+    submittingRef.current = false;
+    setSubmitting(false);
+  }
 
   function updateField<K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) {
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -64,7 +87,8 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     formData,
     errors,
     submitting,
-    setSubmitting,
+    beginSubmit,
+    endSubmit,
     updateField,
     validate,
     setFormData,
