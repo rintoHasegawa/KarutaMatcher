@@ -60,5 +60,7 @@
 - **プロジェクト規約**: `CLAUDE.md` をリポジトリルートに配置し，規約を自動で読み込ませる
 - **MCP 連携**: Supabase / Vercel の MCP サーバを `.mcp.json` で登録
   - Claude Code から DB スキーマ確認・マイグレーション適用，デプロイ状況・ログ確認等を直接実行できる
+- **ブラウザ検証**: Playwright（ヘッドレス Chromium．`postCreateCommand` で自動導入）
+  - verifier エージェントがローカルのアプリを操作し，エッジケース等を確認する（`/verify`・`/implement` の Phase 1b）．対象はローカル環境のみ．コマンドは [ENV_04_開発コマンド](ENV_04_開発コマンド.md)「ブラウザ検証」
   - 接続は HTTP 型．初回のみ OAuth 認証が必要（ENV_02 参照）
   - Supabase は `read_only=false`（書き込み可）で登録

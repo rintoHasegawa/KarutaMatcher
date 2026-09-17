@@ -45,3 +45,6 @@ Thumbs.db
 .claude/deps-update-merged.md
 .claude/deps-update-report.md
 .claude/deps-update-skip.md
+
+# ブラウザ検証（/verify）のシナリオ・スクリーンショット
+.browser-verify/

@@ -20,6 +20,8 @@
 | --- | --- | --- | --- |
 | `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨と「リリースタグ」節を追記している | 2026-08-22 |
 | `.claude/skills/commit/reference.md` | merge | 本番リリースの手順（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Vercel 本番デプロイ）を「リリース（タグ → 本番）」節として追加している | 2026-08-22 |
+| `.claude/skills/implement/SKILL.md` | merge | Phase 1 の後に Phase 1b（verifier エージェントによるローカルブラウザ検証と coder への自動差し戻し）を追加し，人間への提示文を「確認済み項目＋残り項目」形式に変えている．プロジェクト独自の `scripts/browser-verify/`・`.claude/agents/verifier.md` に依存する | 2026-09-17 |
+| `docs/01_GUIDE/GUIDE_02_エージェント運用ルール.md` | merge | エージェント一覧とパイプライン表に verifier（Phase 1b・`/verify`）を追記している | 2026-09-17 |
 
 ## 記入例 (Example)
 
