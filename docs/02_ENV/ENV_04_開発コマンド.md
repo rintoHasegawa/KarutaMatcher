@@ -20,6 +20,18 @@
 | `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
 
+## ブラウザ検証 (Browser Verification)
+
+Claude（verifier エージェント）がヘッドレス Chromium でローカルのアプリを操作し，エッジケース等を確認するための仕組み．通常は `/verify` 経由で使う．対象はローカル環境のみ（ヘルパーが localhost 以外を拒否する）．
+
+| コマンド | 内容 |
+| --- | --- |
+| `/verify <観点>` | 現在の差分を対象に verifier エージェントがブラウザで動作確認し，人間が確認すべき残り項目を報告する |
+| `node scripts/browser-verify/run.mjs <シナリオ.mjs>` | 検証シナリオを実行する．dev サーバーが無ければ起動し，終了時に停止する（ローカル Supabase は事前に `supabase start` が必要） |
+| `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
+
+※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` がローカル Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
+
 ## リント・フォーマット (Lint & Format)
 
 | コマンド | 内容 |

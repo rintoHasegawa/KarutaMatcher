@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: react-hooks 7.1 の `set-state-in-effect` 違反 7 件を解消（Issue #85）（2026-09-17）．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: Claude がローカルのブラウザで動作確認する仕組み（verifier エージェント・`/verify`・`/implement` Phase 1b）を導入（2026-09-17）．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -13,7 +13,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 ### エージェントチーム（GUIDE_02 準拠）
 
 - 実装は `/implement <タスク>` で開始する（コーディング → テスト → リファクタリング → ドキュメント更新）
-- Phase 1 後に人間が動作確認，Phase 2 でテスト失敗時のみ方針判断
+- Phase 1 後に人間が動作確認（画面の挙動に関わる変更は，先に verifier エージェントがローカルのブラウザでエッジケース等を確認し，人間の確認範囲を絞る．単体では `/verify`），Phase 2 でテスト失敗時のみ方針判断
 - Phase 2 成功後は Phase 3 → Phase 4 まで自動で進む（Phase 4 で更新がある場合のみ確認）
 - テスト・リファクタリングをスキップしない
 
@@ -100,3 +100,13 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 ### 06_TEST（テスト）
 
 <!-- 実装フェーズで必要になった時に追加する（立ち上げ時の対象外） -->
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
