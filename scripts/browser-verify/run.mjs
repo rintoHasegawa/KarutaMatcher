@@ -2,6 +2,7 @@
 //   node scripts/browser-verify/run.mjs <シナリオ.mjs>
 // ローカル Supabase の稼働を確認し，dev サーバーが無ければ起動してからシナリオを実行する．
 // 自分で起動した dev サーバーだけを終了時に停止する（人間が起動済みのものには触らない）．
+// シナリオ終了後，名前が verify- で始まる検証データをローカル DB から物理削除する．
 // 実行ごとにシナリオと同じ場所へ run-<日時>/ を作り，そのパスを argv[2] としてシナリオに渡す
 // （再実行しても前回のスクリーンショット・result.json を上書きしない）．
 import { spawn } from 'node:child_process';
@@ -9,7 +10,7 @@ import { createWriteStream, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-import { BASE_URL, assertLocal } from './session.mjs';
+import { BASE_URL, assertLocal, cleanupVerifyData } from './session.mjs';
 
 const scenario = process.argv[2];
 if (!scenario) {
@@ -69,7 +70,15 @@ function stopDevServer() {
 }
 
 const child = spawn(process.execPath, [path.resolve(scenario), outDir], { stdio: 'inherit' });
-child.on('exit', (code) => {
+child.on('exit', async (code) => {
   stopDevServer();
+  // 検証データを残すと pre-push フックが seed.sql に書き出してしまうため，成否に関わらず消す
+  try {
+    const removed = await cleanupVerifyData();
+    console.error(`後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件）`);
+  } catch (err) {
+    console.error(`⚠ ${err.message}（verify- で始まるデータがローカル DB に残っています．push 前に手動で削除してください）`);
+    code = code || 1;
+  }
   process.exit(code ?? 1);
 });

@@ -37,12 +37,6 @@ INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000011', 'c000
 INSERT INTO public.players VALUES ('d0000000-0000-0000-0000-000000000012', 'c0000000-0000-0000-0000-000000000001', '松本遥', '35343506-2b82-4894-b9e0-900e2b92d421', 'C', false, NULL, '2026-03-20 00:00:00+00', 'マツモトハルカ', true, NULL);
 INSERT INTO public.players VALUES ('9f5ad416-8a74-403e-9b9b-7adc64cfee5b', 'c0000000-0000-0000-0000-000000000001', '長谷川凛人', NULL, 'C', false, NULL, NULL, 'ハセガワリント', true, NULL);
 INSERT INTO public.players VALUES ('f7b83c3f-d068-4114-ab6d-6dcf06da2dba', '29d44aee-1d0f-4c3c-b86a-b470d8c79514', 'テスト', NULL, 'C', false, NULL, NULL, 'テスト', true, 'eed24d87-9ae8-43bd-a593-7c9ad6303ad1');
-INSERT INTO public.players VALUES ('b98a897f-5088-46fb-a7d0-05a9a8af111e', 'c0000000-0000-0000-0000-000000000001', 'verify-1', NULL, 'B', false, NULL, '2026-09-17 14:09:01.482+00', 'ベリファイイチ', true, '65dba1a1-42df-42db-8781-ef190ef25235');
-INSERT INTO public.players VALUES ('f3b08d0b-00a9-406d-be2e-926a2d5955bf', 'c0000000-0000-0000-0000-000000000001', 'verify-1', NULL, 'C', false, NULL, '2026-09-17 14:09:03.8+00', 'ベリファイイチ', true, '65dba1a1-42df-42db-8781-ef190ef25235');
-INSERT INTO public.players VALUES ('27067a73-6a39-45fb-b1bc-aa425d6b9f18', 'c0000000-0000-0000-0000-000000000001', 'verify-2', NULL, 'C', false, NULL, '2026-09-17 14:09:05.883+00', 'ベリファイニ', true, '65dba1a1-42df-42db-8781-ef190ef25235');
-INSERT INTO public.players VALUES ('2686bceb-c853-4808-abba-db287dd7a7b4', 'c0000000-0000-0000-0000-000000000001', 'verify-2', NULL, 'C', false, NULL, '2026-09-17 14:09:07.765+00', 'ベリファイニ', true, '65dba1a1-42df-42db-8781-ef190ef25235');
-INSERT INTO public.players VALUES ('1bc13ac0-488a-4252-9e05-c434e6d3f19a', 'c0000000-0000-0000-0000-000000000001', 'verify-3', NULL, 'C', false, NULL, '2026-09-17 14:10:29.01+00', 'ベリファイサン', true, '65dba1a1-42df-42db-8781-ef190ef25235');
-INSERT INTO public.players VALUES ('c56bbfb3-9644-447f-a840-fbae901e2ec8', 'c0000000-0000-0000-0000-000000000001', 'verify-3', NULL, 'C', false, NULL, '2026-09-17 14:10:31.05+00', 'ベリファイサン', true, '65dba1a1-42df-42db-8781-ef190ef25235');
 
 -- matches
 INSERT INTO public.matches VALUES ('d092001d-7017-4710-aebd-8f0b3a045750', 'c0000000-0000-0000-0000-000000000001', '2026-04-02', 2, 'd0000000-0000-0000-0000-000000000011', 'd0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000007', 3, '', false, 'E', 'A', NULL);

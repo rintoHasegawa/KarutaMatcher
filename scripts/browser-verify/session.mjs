@@ -91,6 +91,60 @@ export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.des
   return { browser, context, page, problems };
 }
 
+/**
+ * 検証で作られたデータ（名前が verify- で始まる選手・かるた会と，その従属行）をローカル DB から物理削除する．
+ * 画面からの削除はソフトデリートで行が残り，pre-push フックの scripts/dump-seed.sh が
+ * それを supabase/seed.sql に書き出してしまうため，ランナーがシナリオ実行後に必ず呼ぶ．
+ * 削除した件数を返す．
+ */
+export async function cleanupVerifyData() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  assertLocal(supabaseUrl);
+  const admin = createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+    auth: { persistSession: false },
+  });
+  const run = async (query) => {
+    const { data, error } = await query;
+    if (error) throw new Error(`検証データの削除に失敗: ${error.message}`);
+    return data ?? [];
+  };
+  const ids = (rows) => rows.map((r) => r.id);
+
+  const orgIds = ids(await run(admin.from('organizations').select('id').like('name', 'verify-%')));
+  const playerFilter = orgIds.length
+    ? `name.like.verify-%,org_id.in.(${orgIds.join(',')})`
+    : 'name.like.verify-%';
+  const playerIds = ids(await run(admin.from('players').select('id').or(playerFilter)));
+
+  if (playerIds.length) {
+    const list = `(${playerIds.join(',')})`;
+    await run(admin.from('match_rests').delete().in('player_id', playerIds));
+    await run(
+      admin
+        .from('matches')
+        .delete()
+        .or(`player1_id.in.${list},player2_id.in.${list},winner_id.in.${list}`),
+    );
+    await run(admin.from('players').delete().in('id', playerIds));
+  }
+  if (orgIds.length) {
+    for (const table of ['match_rests', 'matches', 'audit_logs', 'invitations']) {
+      await run(admin.from(table).delete().in('org_id', orgIds));
+    }
+    // organizations ↔ grade_templates は循環参照のため，参照を外してから消す
+    await run(admin.from('organizations').update({ grade_template_id: null }).in('id', orgIds));
+    const templateIds = ids(
+      await run(admin.from('grade_templates').select('id').in('org_id', orgIds)),
+    );
+    if (templateIds.length) {
+      await run(admin.from('grade_options').delete().in('template_id', templateIds));
+      await run(admin.from('grade_templates').delete().in('id', templateIds));
+    }
+    await run(admin.from('organizations').delete().in('id', orgIds));
+  }
+  return { players: playerIds.length, organizations: orgIds.length };
+}
+
 /** 条件が偽なら例外を投げる（依存は playwright 本体のみで expect は無いため，これで検証する） */
 export function assert(condition, message) {
   if (!condition) throw new Error(message);
