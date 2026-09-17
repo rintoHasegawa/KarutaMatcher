@@ -1,0 +1,143 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { useStatistics } from './use-statistics';
+import type { PlayerStatistics } from '../utils/types';
+
+// apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
+// 目的のため、グローバル fetch へ透過するモックにする。
+vi.mock('@/lib/api/client', () => ({
+  apiFetch: (...args: Parameters<typeof fetch>) =>
+    (globalThis.fetch as typeof fetch)(...args),
+  setActiveOrgId: () => {},
+}));
+
+function stat(overrides: Partial<PlayerStatistics> & { playerId: string }): PlayerStatistics {
+  return {
+    playerName: 'あ選手',
+    playerNameKana: 'アセンシュ',
+    rank: 'C',
+    matchesPlayed: 3,
+    wins: 2,
+    losses: 1,
+    unrecorded: 0,
+    winRate: 66.7,
+    headToHead: [],
+    gradeStats: [],
+    ...overrides,
+  };
+}
+
+function okRes(data: unknown) {
+  return { ok: true, json: async () => data } as Response;
+}
+
+function ngRes() {
+  return { ok: false, json: async () => ({}) } as Response;
+}
+
+/** /api/statistics へ渡されたクエリパラメータの一覧 */
+function statisticsQueries() {
+  return (fetch as ReturnType<typeof vi.fn>).mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith('/api/statistics'))
+    .map((url) => Object.fromEntries(new URL(url, 'http://localhost').searchParams));
+}
+
+describe('useStatistics', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // 仕様（SPEC_01 統計画面）: 期間フィルターと選手ごとの統計テーブル
+  test('マウント時に統計を取得し，既定ではアクティブな選手に絞る', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([stat({ playerId: 'p1' })]));
+
+    const { result } = renderHook(() => useStatistics());
+
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.statistics).toHaveLength(1);
+    expect(result.current.statistics[0].playerId).toBe('p1');
+    expect(result.current.error).toBeNull();
+    expect(statisticsQueries()).toEqual([{ active: 'active' }]);
+  });
+
+  test('期間フィルターを設定すると date_from / date_to 付きで再取得する', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '2026-04-30' }));
+
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+    expect(statisticsQueries()[1]).toEqual({
+      date_from: '2026-04-01',
+      date_to: '2026-04-30',
+      active: 'active',
+    });
+    expect(result.current.filter).toEqual({ dateFrom: '2026-04-01', dateTo: '2026-04-30' });
+  });
+
+  test('開始日だけを指定した場合は date_to を送らない', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
+
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+    expect(statisticsQueries()[1]).toEqual({ date_from: '2026-04-01', active: 'active' });
+  });
+
+  test('アクティブ絞り込みを変更すると再取得する', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setActiveFilter('all'));
+
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+    expect(statisticsQueries()[1]).toEqual({ active: 'all' });
+    expect(result.current.activeFilter).toBe('all');
+  });
+
+  test('フィルターを変えなければ再取得しない', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([stat({ playerId: 'p1' })]));
+    const { result, rerender } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    rerender();
+    rerender();
+
+    expect(statisticsQueries()).toHaveLength(1);
+  });
+
+  test('取得に失敗するとエラーメッセージを保持する', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(ngRes());
+
+    const { result } = renderHook(() => useStatistics());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe('統計データの取得に失敗しました');
+    expect(result.current.statistics).toEqual([]);
+  });
+
+  test('エラー後にフィルターを変えて取得が成功するとエラーが消える', async () => {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockResolvedValue(ngRes());
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.error).toBe('統計データの取得に失敗しました'));
+
+    fetchMock.mockResolvedValue(okRes([stat({ playerId: 'p2' })]));
+    act(() => result.current.setActiveFilter('all'));
+
+    await waitFor(() => expect(result.current.statistics).toHaveLength(1));
+    expect(result.current.error).toBeNull();
+  });
+});

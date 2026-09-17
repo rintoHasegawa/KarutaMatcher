@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: テンプレート同期（フック基盤の Python 起動ラッパー・スマホ通知の導入）（2026-09-17）．初回リリースタグ `v1.0.0` は保留中．次は Issue #85（react-hooks の lint 対応）→ フェーズ 2（団体戦対応・出欠管理）．
+最新: react-hooks 7.1 の `set-state-in-effect` 違反 7 件を解消（Issue #85）（2026-09-17）．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

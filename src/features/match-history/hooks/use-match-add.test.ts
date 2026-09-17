@@ -1,0 +1,294 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { useMatchAdd } from './use-match-add';
+
+// apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
+// 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
+// （x-org-id 付与自体は src/lib/api/client.test.ts で検証する）。
+vi.mock('@/lib/api/client', () => ({
+  apiFetch: (...args: Parameters<typeof fetch>) =>
+    (globalThis.fetch as typeof fetch)(...args),
+  setActiveOrgId: () => {},
+}));
+
+type Player = { id: string; name: string; name_kana: string; rank: string; deleted_at: string | null };
+
+function player(id: string, name: string): Player {
+  return { id, name, name_kana: name, rank: 'C', deleted_at: null };
+}
+
+const PLAYERS = [player('p1', 'あ選手'), player('p2', 'い選手'), player('p3', 'う選手')];
+
+const TODAY = new Date().toISOString().slice(0, 10);
+const OTHER_DATE = '2026-04-01';
+
+function okRes(data: unknown) {
+  return { ok: true, json: async () => data } as Response;
+}
+
+function ngRes(data: unknown = { error: '失敗しました' }) {
+  return { ok: false, json: async () => data } as Response;
+}
+
+/**
+ * 選手一覧 GET と 次の試合番号 GET を仕込む。
+ * nextNoByDate に無い日付は取得失敗（ok: false）として扱う。
+ * 書き込み系（POST /api/matches, PUT /api/matches/:id）は既定で成功にする。
+ */
+function setupFetch(opts: {
+  nextNoByDate: Record<string, number>;
+  created?: { id: string }[];
+}) {
+  const fetchMock = fetch as ReturnType<typeof vi.fn>;
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    const path = String(url);
+    if (path.startsWith('/api/matches/next-match-no')) {
+      const date = new URL(path, 'http://localhost').searchParams.get('date') ?? '';
+      const no = opts.nextNoByDate[date];
+      return Promise.resolve(no == null ? ngRes() : okRes({ matchNo: no }));
+    }
+    if (path.startsWith('/api/players')) return Promise.resolve(okRes(PLAYERS));
+    if (path === '/api/matches' && init?.method === 'POST') {
+      return Promise.resolve(okRes(opts.created ?? [{ id: 'm1' }]));
+    }
+    return Promise.resolve(okRes({ success: true }));
+  });
+  return fetchMock;
+}
+
+/** POST /api/matches に渡されたリクエストボディ */
+function postBodies(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls
+    .filter(([url, init]) => String(url) === '/api/matches' && (init as RequestInit | undefined)?.method === 'POST')
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+}
+
+/** PUT /api/matches/:id に渡された [id, body] の一覧 */
+function putCalls(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls
+    .filter(([url, init]) => String(url).startsWith('/api/matches/') && (init as RequestInit | undefined)?.method === 'PUT')
+    .map(([url, init]) => [String(url), JSON.parse(String((init as RequestInit).body))] as const);
+}
+
+describe('useMatchAdd', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded(nextNoByDate: Record<string, number>, created?: { id: string }[]) {
+    const fetchMock = setupFetch({ nextNoByDate, created });
+    const view = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return { ...view, fetchMock };
+  }
+
+  // 仕様: 「試合番号は日付選択時に自動採番（末尾追加）され，手動変更も可能」
+  // （SPEC_01 対戦履歴閲覧 / 対戦履歴の手入力追加）
+  describe('試合番号の自動採番', () => {
+    test('初期表示では当日の次の試合番号が反映される', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3 });
+
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+      expect(result.current.date).toBe(TODAY);
+    });
+
+    test('入力上限（maxMatchNo）は次の試合番号＝末尾追加の番号になる', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3 });
+
+      await waitFor(() => expect(result.current.maxMatchNo).toBe(3));
+    });
+
+    test('番号を取得できていない間は試合番号・上限ともに 1 として扱う', async () => {
+      // 次の試合番号 API が失敗する（= 取得値なし）ケース
+      const { result } = await renderLoaded({});
+
+      expect(result.current.matchNo).toBe(1);
+      expect(result.current.maxMatchNo).toBe(1);
+    });
+
+    test('日付を変更すると，その日付の次の試合番号へ追従する', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 7 });
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.setDate(OTHER_DATE));
+
+      await waitFor(() => expect(result.current.matchNo).toBe(7));
+      expect(result.current.maxMatchNo).toBe(7);
+      expect(result.current.date).toBe(OTHER_DATE);
+    });
+
+    test('日付を変更した後の手動入力が，取得値の反映で上書きされない', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 7 });
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.setDate(OTHER_DATE));
+      await waitFor(() => expect(result.current.matchNo).toBe(7));
+
+      // 途中挿入したいので手動で 2 に変更する（仕様: 手動変更も可能）
+      act(() => result.current.setMatchNo(2));
+
+      expect(result.current.matchNo).toBe(2);
+      // 追加の再レンダーが起きても手入力は保持される
+      act(() => result.current.addPair('p1', 'p2'));
+      expect(result.current.matchNo).toBe(2);
+      expect(result.current.maxMatchNo).toBe(7);
+    });
+
+    // 仕様（SPEC_01）は「日付選択時に自動採番」とだけ定めており，手動変更後に
+    // 別日付へ切り替えた場合の扱いは明記されていない。現行実装は「取得値が前回と
+    // 変わった時だけ追従する」ため，切替先の次の試合番号が偶然同じだと手入力が残る。
+    test('日付を変更しても次の試合番号が同値なら手入力の番号が残る（現行挙動）', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 3 });
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.setMatchNo(1));
+      act(() => result.current.setDate(OTHER_DATE));
+
+      // 別日付の取得完了を待つ（API 呼び出しが 2 回目まで到達したことで確認する）
+      await waitFor(() =>
+        expect(
+          (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+            String(url).startsWith('/api/matches/next-match-no'),
+          ),
+        ).toHaveLength(2),
+      );
+
+      expect(result.current.matchNo).toBe(1);
+      expect(result.current.maxMatchNo).toBe(3);
+    });
+
+    test('日付変更後の番号取得に失敗した場合は直前に取得した番号を保つ', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 4 });
+      await waitFor(() => expect(result.current.matchNo).toBe(4));
+
+      // OTHER_DATE は nextNoByDate に無いため取得失敗になる
+      act(() => result.current.setDate(OTHER_DATE));
+      await waitFor(() =>
+        expect(
+          (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+            String(url).startsWith('/api/matches/next-match-no'),
+          ),
+        ).toHaveLength(2),
+      );
+
+      expect(result.current.matchNo).toBe(4);
+      expect(result.current.maxMatchNo).toBe(4);
+    });
+
+    test('手動入力後に他の操作で再レンダーされても番号は保持される', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 5 });
+      await waitFor(() => expect(result.current.matchNo).toBe(5));
+
+      act(() => result.current.setMatchNo(1));
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.addPair('p3', 'p2'));
+      act(() => result.current.removePair(1));
+
+      expect(result.current.matchNo).toBe(1);
+    });
+  });
+
+  describe('保存', () => {
+    // 仕様: 「既存の試合番号と重複する場合は，既存の番号を自動で繰り下げて途中挿入する」
+    test('手動で指定した試合番号と日付で，繰り下げ指定つきで保存される', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 3 }, [{ id: 'm1' }]);
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.setMatchNo(2));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(true);
+      const bodies = postBodies(fetchMock);
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0]).toMatchObject({
+        date: TODAY,
+        matchNo: 2,
+        shiftExisting: true,
+      });
+      expect(bodies[0].pairs).toEqual([
+        expect.objectContaining({ player1Id: 'p1', player2Id: 'p2', player1Rank: 'C', player2Rank: 'C' }),
+      ]);
+    });
+
+    test('勝敗・枚差が入力されたペアだけ結果が更新される', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 }, [{ id: 'm1' }, { id: 'm2' }]);
+
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.addPair('p3', 'p1'));
+      act(() => result.current.updatePair(0, 'winnerId', 'p1'));
+      act(() => result.current.updatePair(0, 'cardDiff', '5'));
+
+      await act(async () => {
+        await result.current.save();
+      });
+
+      const puts = putCalls(fetchMock);
+      expect(puts).toHaveLength(1);
+      expect(puts[0][0]).toBe('/api/matches/m1');
+      expect(puts[0][1]).toEqual({ winner_id: 'p1', card_diff: 5 });
+    });
+
+    test('ペアが 1 つも無い場合は保存せずエラーを返す', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe('ペアを1つ以上追加してください');
+      expect(postBodies(fetchMock)).toHaveLength(0);
+    });
+
+    test('保存 API が失敗するとエラーメッセージを保持して false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      act(() => result.current.addPair('p1', 'p2'));
+
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url) === '/api/matches' && init?.method === 'POST') {
+          return Promise.resolve(ngRes({ error: '試合番号が不正です' }));
+        }
+        return Promise.resolve(okRes([]));
+      });
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe('試合番号が不正です');
+      expect(result.current.saving).toBe(false);
+    });
+  });
+
+  describe('選手一覧', () => {
+    test('アクティブな選手のみを取得する', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+
+      expect(result.current.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3']);
+      const playerCalls = fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/players'));
+      expect(playerCalls).toHaveLength(1);
+      expect(String(playerCalls[0][0])).toContain('active=active');
+    });
+
+    test('ペアに使用済みの選手は usedPlayerIds に入る', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 1 });
+
+      act(() => result.current.addPair('p1', 'p2'));
+
+      expect([...result.current.usedPlayerIds].sort()).toEqual(['p1', 'p2']);
+    });
+  });
+});

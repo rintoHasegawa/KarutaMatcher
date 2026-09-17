@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
@@ -27,31 +27,31 @@ export function useStatistics(): UseStatisticsReturn {
   });
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
 
-  const fetchStatistics = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      const params = new URLSearchParams();
-      if (filter.dateFrom) params.set('date_from', filter.dateFrom);
-      if (filter.dateTo) params.set('date_to', filter.dateTo);
-      params.set('active', activeFilter);
-
-      const res = await apiFetch(`/api/statistics?${params.toString()}`);
-      if (!res.ok) throw new Error('統計データの取得に失敗しました');
-
-      const data: PlayerStatistics[] = await res.json();
-      setStatistics(data);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'エラーが発生しました');
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, activeFilter]);
-
   useEffect(() => {
+    async function fetchStatistics() {
+      setLoading(true);
+      setError(null);
+
+      try {
+        const params = new URLSearchParams();
+        if (filter.dateFrom) params.set('date_from', filter.dateFrom);
+        if (filter.dateTo) params.set('date_to', filter.dateTo);
+        params.set('active', activeFilter);
+
+        const res = await apiFetch(`/api/statistics?${params.toString()}`);
+        if (!res.ok) throw new Error('統計データの取得に失敗しました');
+
+        const data: PlayerStatistics[] = await res.json();
+        setStatistics(data);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'エラーが発生しました');
+      } finally {
+        setLoading(false);
+      }
+    }
+
     fetchStatistics();
-  }, [fetchStatistics]);
+  }, [filter, activeFilter]);
 
   return { statistics, loading, error, filter, setFilter, activeFilter, setActiveFilter };
 }
