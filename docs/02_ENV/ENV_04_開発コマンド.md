@@ -30,6 +30,7 @@ Claude（verifier エージェント）がヘッドレス Chromium でローカ�
 | `node scripts/browser-verify/run.mjs <シナリオ.mjs>` | 検証シナリオを実行する．dev サーバーが無ければ起動し，終了時に停止する（ローカル Supabase は事前に `supabase start` が必要） |
 | `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
 
+※ verifier が読むプロジェクト固有の情報（ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
 ※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` がローカル Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
 
 ## リント・フォーマット (Lint & Format)

@@ -1,7 +1,7 @@
 // ローカル検証専用: Google OAuth を通らずにテストユーザーのログイン済みブラウザコンテキストを作る．
 // ローカル Supabase の Admin API でユーザーを作成し，magiclink の OTP を検証して得たセッションを
 // @supabase/ssr と同じ形式の cookie として Playwright に注入する．
-// 使い方は .claude/agents/verifier.md を参照．
+// 使い方（ロール・規約・シナリオ例）は検証プロファイル .claude/verify-profile.md を参照．
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
