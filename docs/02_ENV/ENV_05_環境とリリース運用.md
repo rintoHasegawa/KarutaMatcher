@@ -29,9 +29,9 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 ## 日常フロー (Daily Flow)
 
 1. 作業ブランチで実装 → PR → レビュー → `main` へマージ（`/commit merge`）
-2. staging 環境で動作確認する:
-   - アプリ: staging URL（上表）を開き，Google ログイン〜対象機能を確認する
-   - マイグレーションを含む場合: Actions の「Supabase Migration」が success か，staging の Supabase ダッシュボードでスキーマを確認する
+2. staging 環境で動作確認する（Claude の自動検証 → 人間の確認の順）:
+   - `/verify staging` を実行する（`/commit merge` の完了時にも案内される）．差分から「staging でしか確認できないこと」（本番ビルドの挙動・マイグレーションと RLS・Vercel ランタイム）に絞って verifier が確認し，「人間が確認すべき残り項目」を報告する．事前準備は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」
+   - 人間は verifier の「残り項目」だけを見る．目安は次の 4 つ．① Google ログインの実経路（`supabase/config.toml` の Auth 設定や Google Cloud の設定を変えたときだけ）② 実機での操作感・タップ・IME（画面に触る変更のときだけ）③ デザイン・文言・仕様判断（verifier が「気になった点」に挙げたもの）④ マイグレーションを含む場合の staging Supabase ダッシュボードでのスキーマ確認
 3. 確認が済んだらリリース（次節）．リリースしない変更は `main` に溜めてよい（次のタグでまとめて本番に出る）
 
 ## リリース手順 (Release Procedure)
@@ -39,6 +39,7 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 `main` にマージ済みで staging で動作確認が済んだ内容を本番へ反映する．
 
 1. リリース内容の確認: `git log $(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)..origin/main --oneline`（前回タグ以降 = 今回本番に出るもの．**全部出る**ことに注意）
+   - 前回タグ以降の変更が多い場合や，しばらく全件検証していない場合は `/verify staging full`（スモークスイート全体）を流してから進む
 2. タグを打つ:
 
    ```bash
@@ -48,7 +49,7 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 
    - 版番号は semver（機能追加 = minor，修正のみ = patch，互換性を壊す変更 = major．`.claude/rules/git-conventions.md`「リリースタグ」）
 3. Actions の「Release」ワークフローを見届ける: `gh run watch`（① production マイグレーション → ② Vercel 本番デプロイの順．タグのコミットが `main` 上に無い場合はガードで失敗する）
-4. 本番 URL で動作確認する（ログイン〜主要画面）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する
+4. 本番 URL で動作確認する（ログイン〜主要画面）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する．**本番の確認は人間が行う**（verifier は本番にアクセスしない）
 
 ## 失敗時の対応 (Failure Recovery)
 

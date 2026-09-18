@@ -22,16 +22,24 @@
 
 ## ブラウザ検証 (Browser Verification)
 
-Claude（verifier エージェント）がヘッドレス Chromium でローカルのアプリを操作し，エッジケース等を確認するための仕組み．通常は `/verify` 経由で使う．対象はローカル環境のみ（ヘルパーが localhost 以外を拒否する）．
+Claude（verifier エージェント）がヘッドレス Chromium でアプリを操作し，エッジケース等を確認するための仕組み．通常は `/verify` 経由で使う．対象はローカル環境と staging 環境のみ（本番はガードが拒否する）．
 
 | コマンド | 内容 |
 | --- | --- |
-| `/verify <観点>` | 現在の差分を対象に verifier エージェントがブラウザで動作確認し，人間が確認すべき残り項目を報告する |
-| `node scripts/browser-verify/run.mjs <シナリオ.mjs>` | 検証シナリオを実行する．dev サーバーが無ければ起動し，終了時に停止する（ローカル Supabase は事前に `supabase start` が必要） |
+| `/verify <観点>` | 現在の差分を対象に verifier エージェントがローカルで動作確認し，人間が確認すべき残り項目を報告する（L1） |
+| `/verify staging` | `main` にマージ済みの変更を対象に，staging でしか確認できない項目だけを確認する（L3．`main` マージ後・リリースタグ前） |
+| `/verify staging full` | staging でスモークスイート全体を流す（リリースタグ前・定期実行用） |
+| `node scripts/browser-verify/run.mjs <シナリオ.mjs>` | 検証シナリオを 1 件実行する．dev サーバーが無ければ起動し，終了時に停止する（ローカル Supabase は事前に `supabase start` が必要） |
+| `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | スモークスイート（`scripts/browser-verify/smoke/*.mjs`）を順に実行し，ファイルごとの PASS / FAIL と合計を出す |
+| `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | staging 環境に対して実行する（`.env.verify.staging` が必要．`main` の反映を最大 15 分待ってから流す） |
+| `node scripts/browser-verify/run.mjs --dry-run <パス>` | 接続せず，読み取った接続先・シナリオ一覧・出力先だけを表示する（設定の確認用） |
 | `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
 
-※ verifier が読むプロジェクト固有の情報（ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
-※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` がローカル Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
+※ `--all` はディレクトリ指定と同義（ディレクトリを渡せば付けなくても配下の `*.mjs` を一括実行する）．ディレクトリ指定では配下の本数に関わらず出力先が `<出力ベース>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれ，シナリオごとに `PASS` / `FAIL` / `ERROR`（結果不明: `result.json` が無い・異常終了）を表示する（1 件だけの実行でも状態行を 1 行出す）．
+※ verifier が読むプロジェクト固有の情報（環境・ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
+※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` が対象環境の Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
+※ staging 実行には `.env.verify.staging`（Vercel の Protection Bypass シークレットと staging Supabase のキー）が必要．作り方は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」．接続先は `main` の Preview と staging Supabase のみ許可され，本番は `VERIFY_ENV` に何を指定しても拒否される（`scripts/browser-verify/guard.mjs`）．
+※ staging のデプロイ反映は `GET /api/health`（`{ commit, env }` を返す認証不要のエンドポイント）で判定する．マイグレーションを含む場合は Actions「Supabase Migration」の成功も待つため `gh` の認証が必要．
 
 ## リント・フォーマット (Lint & Format)
 

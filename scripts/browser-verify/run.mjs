@@ -1,64 +1,252 @@
 // ブラウザ検証シナリオのランナー．
 //   node scripts/browser-verify/run.mjs <シナリオ.mjs>
-// ローカル Supabase の稼働を確認し，dev サーバーが無ければ起動してからシナリオを実行する．
-// 自分で起動した dev サーバーだけを終了時に停止する（人間が起動済みのものには触らない）．
-// シナリオ終了後，名前が verify- で始まる検証データをローカル DB から物理削除する．
-// 実行ごとにシナリオと同じ場所へ run-<日時>/ を作り，そのパスを argv[2] としてシナリオに渡す
+//   node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke   （ディレクトリ配下を順に実行）
+//   VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke
+//
+// --all はディレクトリ指定と同義（ディレクトリを渡せば付けなくても一括実行する．互換のため受け付けるだけ）．
+//
+// 環境は VERIFY_ENV（local（既定）/ staging）で切り替える（許可・拒否リストは guard.mjs）．
+//   local:   .env.local を読み，ローカル Supabase の稼働を確認し，dev サーバーが無ければ起動する
+//            （自分で起動したものだけ終了時に停止する．人間が起動済みのものには触らない）
+//   staging: .env.verify.staging を読み，対象 URL へ main の最新コミットが反映されるまで待ってから実行する
+// シナリオ終了後，名前が verify- で始まる検証データを物理削除する（フィクスチャは除外）．
+// 出力先は実行ごとに run-<日時>/ を作り，そのパスを argv[2] としてシナリオに渡す
 // （再実行しても前回のスクリーンショット・result.json を上書きしない）．
-import { spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync } from 'node:fs';
+// ディレクトリ指定（一括実行）では，配下の本数に関わらず
+// <出力ベース>/<シナリオ名>/run-<日時>/ とシナリオごとに分ける（出力の上書きを防ぐ）．
+import { execFileSync, spawn } from 'node:child_process';
+import { createWriteStream, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-import { BASE_URL, assertLocal, cleanupVerifyData } from './session.mjs';
+import { ENV_FILE, REPO_ROOT, VERIFY_ENV, assertAllowed } from './guard.mjs';
 
-const scenario = process.argv[2];
-if (!scenario) {
-  console.error('usage: node scripts/browser-verify/run.mjs <scenario.mjs>');
+const SMOKE_DIR = path.join(REPO_ROOT, 'scripts/browser-verify/smoke');
+/** staging のデプロイ待ちの上限（Vercel のビルド + マイグレーション） */
+const DEPLOY_WAIT_MS = 15 * 60_000;
+
+const args = process.argv.slice(2);
+const flags = new Set(args.filter((a) => a.startsWith('--')));
+const target = args.find((a) => !a.startsWith('--'));
+const dryRun = flags.has('--dry-run');
+// staging は既定でデプロイ反映を待つ（--no-wait-deploy で無効化．local は --wait-deploy を無視する）
+const waitDeploy = VERIFY_ENV === 'staging' && !flags.has('--no-wait-deploy');
+
+if (!target) {
+  console.error(
+    'usage: node scripts/browser-verify/run.mjs <scenario.mjs|dir> [--all] [--dry-run] [--no-wait-deploy]',
+  );
   process.exit(2);
 }
-const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-const outDir = path.join(path.dirname(path.resolve(scenario)), `run-${stamp}`);
-mkdirSync(outDir, { recursive: true });
-console.error(`出力先: ${outDir}`);
+
+function fail(message) {
+  console.error(message);
+  process.exit(2);
+}
 
 try {
-  process.loadEnvFile('.env.local');
+  process.loadEnvFile(path.join(REPO_ROOT, ENV_FILE));
 } catch {
-  console.error('.env.local が読めません（docs/02_ENV/ENV_02_環境構築手順.md を参照）');
-  process.exit(2);
+  const hint =
+    VERIFY_ENV === 'staging'
+      ? '（雛形をコピーして値を埋めてください: cp .env.verify.staging.example .env.verify.staging．' +
+        '値の入手先は docs/02_ENV/ENV_02_環境構築手順.md「staging 検証用の環境変数」）'
+      : '（docs/02_ENV/ENV_02_環境構築手順.md を参照）';
+  fail(`${ENV_FILE} が読めません${hint}`);
 }
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-assertLocal(supabaseUrl);
-assertLocal(BASE_URL);
+
+const BASE_URL = process.env.VERIFY_BASE_URL ?? 'http://localhost:3000';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+try {
+  assertAllowed(BASE_URL, 'app');
+  assertAllowed(SUPABASE_URL, 'supabase');
+} catch (err) {
+  fail(err.message);
+}
+
+// Vercel の Deployment Protection（SSO）を通すためのヘッダ（ローカルでは空）
+const bypassHeaders = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+  ? {
+      'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+      'x-vercel-set-bypass-cookie': 'true',
+    }
+  : {};
+
+/**
+ * 実行対象のシナリオ（ファイル指定なら 1 件，ディレクトリ指定なら配下の *.mjs を名前順）．
+ * @returns files（シナリオのパス）・isDirectory（ディレクトリ指定か = 一括実行か）
+ */
+function collectScenarios(targetPath) {
+  const abs = path.resolve(targetPath);
+  if (statSync(abs).isDirectory()) {
+    const files = readdirSync(abs)
+      .filter((f) => f.endsWith('.mjs'))
+      .sort()
+      .map((f) => path.join(abs, f));
+    if (!files.length) fail(`シナリオが見つかりません: ${abs}`);
+    return { files, isDirectory: true };
+  }
+  return { files: [abs], isDirectory: false };
+}
+
+/**
+ * 出力先ディレクトリ．コミット済みのスモークスイートはリポジトリ内に書かず
+ * .browser-verify/smoke/<シナリオ名>/run-<日時>/ に出す．
+ * 一括実行（ディレクトリ指定）では，出力先が 1 つに重なって上書きされないよう
+ * <出力ベース>/<シナリオ名>/run-<日時>/ とシナリオごとに分ける．
+ */
+function outDirFor(scenarioPath, stamp, isBatch) {
+  const isSmoke = scenarioPath.startsWith(`${SMOKE_DIR}${path.sep}`);
+  const base = isSmoke
+    ? path.join(REPO_ROOT, '.browser-verify/smoke')
+    : path.dirname(scenarioPath);
+  if (isSmoke || isBatch) {
+    return path.join(base, path.basename(scenarioPath, '.mjs'), `run-${stamp}`);
+  }
+  return path.join(base, `run-${stamp}`);
+}
+
+// 一括実行（ディレクトリ指定 = --all）かどうかは本数では判断しない
+// （*.mjs が 1 本だけのディレクトリでも出力先をシナリオ名で分ける）
+let scenarios;
+let isBatch = false;
+try {
+  ({ files: scenarios, isDirectory: isBatch } = collectScenarios(target));
+} catch (err) {
+  fail(`シナリオを読めません: ${err.message}`);
+}
+
+if (dryRun) {
+  console.error('--- dry run（接続せず設定と判定結果だけを出す） ---');
+  console.error(
+    JSON.stringify(
+      {
+        VERIFY_ENV,
+        envFile: ENV_FILE,
+        baseUrl: BASE_URL,
+        supabaseUrl: SUPABASE_URL,
+        protectionBypass: Object.keys(bypassHeaders).length > 0,
+        waitDeploy,
+        scenarios: scenarios.map((s) => path.relative(REPO_ROOT, s)),
+        outDirs: scenarios.map((s) => path.relative(REPO_ROOT, outDirFor(s, '<stamp>', isBatch))),
+      },
+      null,
+      2,
+    ),
+  );
+  process.exit(0);
+}
 
 const isUp = (url) =>
-  fetch(url, { signal: AbortSignal.timeout(3000) }).then(
+  fetch(url, { headers: bypassHeaders, signal: AbortSignal.timeout(5000) }).then(
     () => true,
     () => false,
   );
 
-if (!(await isUp(`${supabaseUrl}/auth/v1/health`))) {
-  console.error('ローカル Supabase が起動していません．`supabase start` を実行してください');
-  process.exit(2);
+const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: REPO_ROOT }).toString().trim();
+
+/** 対象 URL が返すコミット SHA（/api/health）．取得できなければ null */
+async function deployedCommit() {
+  try {
+    const res = await fetch(`${BASE_URL}/api/health`, {
+      headers: bypassHeaders,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return body.commit ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 今回 staging に出る差分にマイグレーションが含まれるか（比較元は現在デプロイ済みのコミット） */
+function includesMigrations(fromCommit, toCommit) {
+  const ranges = [];
+  if (fromCommit) ranges.push(`${fromCommit}..${toCommit}`);
+  try {
+    ranges.push(`${git('describe', '--tags', '--abbrev=0', toCommit)}..${toCommit}`);
+  } catch {
+    // タグが無い場合は直前のコミットとの差分で見る
+  }
+  ranges.push(`${toCommit}~1..${toCommit}`);
+
+  for (const range of ranges) {
+    try {
+      const changed = git('diff', '--name-only', range);
+      return changed.split('\n').some((f) => f.startsWith('supabase/migrations/'));
+    } catch {
+      // その比較ができない場合（浅いクローン・未知のコミット等）は次の候補を試す
+    }
+  }
+  console.error('⚠ 差分を判定できなかったため，マイグレーション適用の確認をスキップします');
+  return false;
+}
+
+/** マイグレーション適用ワークフローが対象コミットで成功しているか */
+function migrationSucceeded(sha) {
+  try {
+    const out = execFileSync(
+      'gh',
+      [
+        'run',
+        'list',
+        '--workflow=supabase-migrate.yml',
+        '--branch',
+        'main',
+        '--commit',
+        sha,
+        '--json',
+        'status,conclusion',
+      ],
+      { cwd: REPO_ROOT },
+    ).toString();
+    const runs = JSON.parse(out);
+    // 失敗後に再実行した場合は同じコミットに失敗と成功が並ぶため，1 つでも成功していれば適用済みとみなす
+    return runs.some((r) => r.status === 'completed' && r.conclusion === 'success');
+  } catch (err) {
+    console.error(`⚠ gh run list に失敗しました（gh auth status を確認してください）: ${err.message}`);
+    return false;
+  }
+}
+
+/** staging に main の最新コミットが反映される（必要ならマイグレーションも完了する）まで待つ */
+async function waitForDeploy() {
+  git('fetch', 'origin', 'main');
+  const sha = git('rev-parse', 'origin/main');
+  const before = await deployedCommit();
+  const needsMigration = includesMigrations(before, sha);
+  console.error(
+    `staging への反映を待ちます: origin/main=${sha.slice(0, 7)}` +
+      `（現在の staging=${before ? before.slice(0, 7) : '不明'}` +
+      `${needsMigration ? '，マイグレーション適用の完了も待つ' : ''}）`,
+  );
+
+  const deadline = Date.now() + DEPLOY_WAIT_MS;
+  let migrationDone = !needsMigration;
+  for (;;) {
+    const current = await deployedCommit();
+    if (current === sha) {
+      // gh を叩くのは未確認の間だけ（一度成功を確認したら再確認しない）
+      if (!migrationDone) migrationDone = migrationSucceeded(sha);
+      if (migrationDone) {
+        console.error('staging への反映を確認しました');
+        return;
+      }
+    }
+    if (Date.now() > deadline) {
+      fail(
+        `staging への反映を ${DEPLOY_WAIT_MS / 60_000} 分待ちましたが完了しませんでした` +
+          `（デプロイ済み=${current ?? '不明'} / 期待=${sha}` +
+          `${migrationDone ? '' : '，マイグレーション未完了'}）．` +
+          'Vercel のデプロイと Actions「Supabase Migration」を確認してください',
+      );
+    }
+    await new Promise((r) => setTimeout(r, 15_000));
+  }
 }
 
 let devServer = null;
-if (!(await isUp(`${BASE_URL}/login`))) {
-  devServer = spawn('npm', ['run', 'dev'], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-  const log = createWriteStream(path.join(outDir, 'dev-server.log'));
-  devServer.stdout.pipe(log);
-  devServer.stderr.pipe(log);
-  const deadline = Date.now() + 90_000;
-  while (!(await isUp(`${BASE_URL}/login`))) {
-    if (Date.now() > deadline || devServer.exitCode !== null) {
-      console.error(`dev サーバーを起動できませんでした（${outDir}/dev-server.log を参照）`);
-      stopDevServer();
-      process.exit(2);
-    }
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-}
 
 function stopDevServer() {
   if (!devServer) return;
@@ -69,16 +257,147 @@ function stopDevServer() {
   }
 }
 
-const child = spawn(process.execPath, [path.resolve(scenario), outDir], { stdio: 'inherit' });
-child.on('exit', async (code) => {
-  stopDevServer();
-  // 検証データを残すと pre-push フックが seed.sql に書き出してしまうため，成否に関わらず消す
-  try {
-    const removed = await cleanupVerifyData();
-    console.error(`後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件）`);
-  } catch (err) {
-    console.error(`⚠ ${err.message}（verify- で始まるデータがローカル DB に残っています．push 前に手動で削除してください）`);
-    code = code || 1;
+/** local: ローカル Supabase の稼働確認と dev サーバーの起動 */
+async function prepareLocal(logDir) {
+  if (!(await isUp(`${SUPABASE_URL}/auth/v1/health`))) {
+    fail('ローカル Supabase が起動していません．`supabase start` を実行してください');
   }
-  process.exit(code ?? 1);
-});
+  if (await isUp(`${BASE_URL}/login`)) return;
+
+  mkdirSync(logDir, { recursive: true });
+  const logPath = path.join(logDir, 'dev-server.log');
+  devServer = spawn('npm', ['run', 'dev'], {
+    cwd: REPO_ROOT,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const log = createWriteStream(logPath);
+  devServer.stdout.pipe(log);
+  devServer.stderr.pipe(log);
+  const deadline = Date.now() + 90_000;
+  while (!(await isUp(`${BASE_URL}/login`))) {
+    if (Date.now() > deadline || devServer.exitCode !== null) {
+      stopDevServer();
+      fail(`dev サーバーを起動できませんでした（${logPath} を参照）`);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/**
+ * シナリオを 1 件実行し，終了コードと結果の集計を返す．
+ * status は PASS / FAIL（判定の失敗あり）/ ERROR（結果不明: result.json が無い，
+ * または判定に失敗が無いのに異常終了した．初期化・後始末で落ちた場合）．
+ */
+function runScenario(scenarioPath, outDir) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [scenarioPath, outDir], {
+      cwd: REPO_ROOT,
+      stdio: 'inherit',
+    });
+    child.on('exit', (code) => {
+      const exitCode = code ?? 1;
+      let pass = 0;
+      let failCount = 0;
+      let hasResult = false;
+      try {
+        // 結果は必ず自分の出力先から読む（一括実行でも出力先はシナリオごとに分かれている）
+        const summary = JSON.parse(readFileSync(path.join(outDir, 'result.json'), 'utf8'));
+        pass = summary.results.filter((r) => r.status === 'PASS').length;
+        failCount = summary.results.filter((r) => r.status === 'FAIL').length;
+        hasResult = true;
+      } catch {
+        // result.json が無い・壊れている（シナリオが結果を書く前に落ちた）→ 結果不明
+      }
+      let status = 'PASS';
+      if (!hasResult || (exitCode !== 0 && failCount === 0)) status = 'ERROR';
+      else if (failCount > 0) status = 'FAIL';
+      resolve({ code: exitCode, pass, fail: failCount, hasResult, status });
+    });
+  });
+}
+
+const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+const plan = scenarios.map((scenarioPath) => ({
+  scenarioPath,
+  outDir: outDirFor(scenarioPath, stamp, isBatch),
+}));
+plan.forEach(({ outDir }) => mkdirSync(outDir, { recursive: true }));
+console.error(`環境: ${VERIFY_ENV}（${BASE_URL}）`);
+console.error(`出力先: ${plan.map(({ outDir }) => path.relative(REPO_ROOT, outDir)).join(', ')}`);
+
+if (VERIFY_ENV === 'staging') {
+  if (waitDeploy) await waitForDeploy();
+  if (!(await isUp(`${BASE_URL}/login`))) {
+    fail(
+      `対象 URL に接続できません: ${BASE_URL}` +
+        '（Deployment Protection の Bypass シークレット VERCEL_AUTOMATION_BYPASS_SECRET を確認してください）',
+    );
+  }
+} else {
+  await prepareLocal(plan[0].outDir);
+}
+
+// 環境変数を読み込んだ後に import する（session.mjs は読み込み時に接続先の判定とフィクスチャの用意を行う）
+let cleanupVerifyData;
+try {
+  ({ cleanupVerifyData } = await import('./session.mjs'));
+} catch (err) {
+  stopDevServer();
+  fail(`検証ヘルパーを初期化できませんでした: ${err.message}`);
+}
+
+const summaries = [];
+for (const { scenarioPath, outDir } of plan) {
+  if (isBatch) console.error(`\n--- ${path.relative(REPO_ROOT, scenarioPath)} ---`);
+  const result = await runScenario(scenarioPath, outDir);
+  if (result.status === 'ERROR') {
+    console.error(
+      `⚠ ERROR（結果不明）: ${path.relative(REPO_ROOT, scenarioPath)}` +
+        `（終了コード ${result.code}・result.json ${result.hasResult ? 'あり' : 'なし'}）．` +
+        `初期化（ログイン・フィクスチャ）で落ちていないか上のログと ` +
+        `${path.relative(REPO_ROOT, outDir)} を確認してください`,
+    );
+  }
+  summaries.push({ scenario: path.relative(REPO_ROOT, scenarioPath), ...result });
+}
+
+stopDevServer();
+
+// FAIL（判定の失敗）と ERROR（結果不明）はどちらも失敗扱い
+let exitCode = summaries.some((s) => s.status !== 'PASS') ? 1 : 0;
+
+// 検証データを残すと pre-push フックが seed.sql に書き出してしまうため，成否に関わらず消す
+try {
+  const removed = await cleanupVerifyData();
+  console.error(
+    `後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件）`,
+  );
+} catch (err) {
+  console.error(
+    `⚠ ${err.message}（verify- で始まるデータが残っています．ローカルは push 前に手動で削除してください）`,
+  );
+  exitCode = 1;
+}
+
+// 状態行は単発実行でも必ず出す（result.json を書く前に落ちた実行にも手掛かりを残す）
+const showTotals = summaries.length > 1;
+if (showTotals) console.error('\n--- 集計 ---');
+for (const s of summaries) {
+  const counts = s.hasResult ? `PASS ${s.pass} / FAIL ${s.fail}` : 'PASS - / FAIL -';
+  const note =
+    s.status === 'ERROR'
+      ? `（結果不明: 終了コード ${s.code}${s.hasResult ? '' : '・result.json なし'}）`
+      : '';
+  console.error(`${s.status} ${s.scenario}: ${counts}${note}`);
+}
+if (showTotals) {
+  const pass = summaries.reduce((n, s) => n + s.pass, 0);
+  const failed = summaries.reduce((n, s) => n + s.fail, 0);
+  const errored = summaries.filter((s) => s.status === 'ERROR').length;
+  console.error(
+    `合計: PASS ${pass} / FAIL ${failed} / ERROR ${errored} 件（シナリオ ${summaries.length} 件）`,
+  );
+}
+
+process.exit(exitCode);

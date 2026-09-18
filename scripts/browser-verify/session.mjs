@@ -1,56 +1,219 @@
-// ローカル検証専用: Google OAuth を通らずにテストユーザーのログイン済みブラウザコンテキストを作る．
-// ローカル Supabase の Admin API でユーザーを作成し，magiclink の OTP を検証して得たセッションを
-// @supabase/ssr と同じ形式の cookie として Playwright に注入する．
+// ブラウザ検証ヘルパー: Google OAuth を通らずにテストユーザーのログイン済みブラウザコンテキストを作る．
+// Supabase の Admin API でユーザーを作成し，magiclink の OTP を検証して得たセッションを
+// @supabase/ssr と同じ形式の cookie として Playwright に注入する（本番コードは無変更）．
+// 接続先は VERIFY_ENV（local / staging）で切り替わる．許可・拒否リストの判定は guard.mjs．
 // 使い方（ロール・規約・シナリオ例）は検証プロファイル .claude/verify-profile.md を参照．
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 
+import { VERIFY_ENV, assertAllowed, loadVerifyEnv } from './guard.mjs';
+
+// 単体実行（ランナーを介さない `node scripts/browser-verify/smoke/xx.mjs <出力先>`）でも
+// 同じ環境変数で動くよう，ここでも環境変数ファイルを読む．
+loadVerifyEnv();
+
+export { VERIFY_ENV, assertAllowed };
+
 export const BASE_URL = process.env.VERIFY_BASE_URL ?? 'http://localhost:3000';
-/** seed.sql のテストかるた会 */
-export const TEST_ORG_ID = 'c0000000-0000-0000-0000-000000000001';
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+
+assertAllowed(BASE_URL, 'app');
+assertAllowed(SUPABASE_URL, 'supabase');
+
 export const VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   mobile: { width: 390, height: 844 },
 };
 const ROLES = ['master', 'editor', 'viewer'];
 
-export function assertLocal(url) {
-  const { hostname } = new URL(url);
-  if (hostname !== '127.0.0.1' && hostname !== 'localhost') {
-    throw new Error(`ローカル以外の環境では実行できません: ${url}`);
+/** seed.sql のテストかるた会（ローカル限定．staging には存在しない） */
+const LOCAL_SEED_ORG_ID = 'c0000000-0000-0000-0000-000000000001';
+
+/** staging 用フィクスチャのかるた会名（cleanupVerifyData の削除対象から除外される） */
+export const FIXTURE_ORG_NAME = 'verify-fixture';
+/** staging 用フィクスチャの選手名プレフィクス（cleanupVerifyData の削除対象から除外される） */
+export const FIXTURE_PLAYER_PREFIX = 'verify-fixture-';
+
+// フィクスチャの区分テンプレート（src/constants/grade.ts の「かるた会用」プリセットと同じ内容）．
+// 本番コードは TypeScript のため直接 import できず，同じ値をここに写している．
+const FIXTURE_GRADE_TEMPLATE = {
+  name: FIXTURE_ORG_NAME,
+  options: [
+    { label: '社会人', sort_order: 1 },
+    { label: '大学生', sort_order: 2 },
+    { label: '高校生', sort_order: 3 },
+    { label: '中学生', sort_order: 4 },
+    { label: '小学生', sort_order: 5 },
+  ],
+};
+
+// 級・区分をばらした 6 名（gradeIndex は FIXTURE_GRADE_TEMPLATE.options の添字）
+const FIXTURE_PLAYERS = [
+  { suffix: '1', nameKana: 'フィクスチャ1', rank: 'A', gradeIndex: 0 },
+  { suffix: '2', nameKana: 'フィクスチャ2', rank: 'B', gradeIndex: 1 },
+  { suffix: '3', nameKana: 'フィクスチャ3', rank: 'C', gradeIndex: 2 },
+  { suffix: '4', nameKana: 'フィクスチャ4', rank: 'D', gradeIndex: 3 },
+  { suffix: '5', nameKana: 'フィクスチャ5', rank: 'E', gradeIndex: 4 },
+  { suffix: '6', nameKana: 'フィクスチャ6', rank: 'F', gradeIndex: null },
+];
+
+/**
+ * Vercel の Deployment Protection（SSO）をヘッドレスから通すためのヘッダ．
+ * シークレットが無い環境（ローカル）では空オブジェクトになる．
+ * 初回リクエストで cookie を発行させるため x-vercel-set-bypass-cookie も付ける．
+ */
+export const BYPASS_HEADERS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+  ? {
+      'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
+      'x-vercel-set-bypass-cookie': 'true',
+    }
+  : {};
+
+function adminClient() {
+  assertAllowed(SUPABASE_URL, 'supabase');
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceRoleKey) {
+    throw new Error('SUPABASE_SERVICE_ROLE_KEY が設定されていません');
   }
+  return createClient(SUPABASE_URL, serviceRoleKey, { auth: { persistSession: false } });
+}
+
+async function unwrap(query, label) {
+  const { data, error } = await query;
+  if (error) throw new Error(`${label}に失敗: ${error.message}`);
+  return data;
+}
+
+/**
+ * staging のフィクスチャ（かるた会 verify-fixture と選手 verify-fixture-N）を用意し，その org id を返す．
+ * staging にはシードも dev_autojoin トリガーも無いため，検証側で冪等に作る．
+ * かるた会の作成は src/app/api/organizations/route.ts の POST と同じく name のみを指定する
+ * （sort_order 等は DB 既定値，grade_template_id は後から紐付ける）．
+ */
+async function ensureFixtureOrg() {
+  const admin = adminClient();
+
+  const existing = await unwrap(
+    admin.from('organizations').select('id, grade_template_id').eq('name', FIXTURE_ORG_NAME).limit(1),
+    'フィクスチャのかるた会の検索',
+  );
+  const org =
+    existing[0] ??
+    (await unwrap(
+      admin
+        .from('organizations')
+        .insert({ name: FIXTURE_ORG_NAME })
+        .select('id, grade_template_id')
+        .single(),
+      'フィクスチャのかるた会の作成',
+    ));
+
+  const gradeOptionIds = await ensureFixtureGradeOptions(admin, org);
+  await ensureFixturePlayers(admin, org.id, gradeOptionIds);
+  return org.id;
+}
+
+/** フィクスチャの区分テンプレートを用意し，sort_order 順の grade_options.id 配列を返す */
+async function ensureFixtureGradeOptions(admin, org) {
+  let templateId = org.grade_template_id;
+
+  if (!templateId) {
+    // src/app/api/grade-templates/apply/route.ts と同じ手順（テンプレート作成 → 選択肢 → org へ紐付け）
+    const template = await unwrap(
+      admin
+        .from('grade_templates')
+        .insert({ name: FIXTURE_GRADE_TEMPLATE.name, org_id: org.id })
+        .select('id')
+        .single(),
+      'フィクスチャの区分テンプレートの作成',
+    );
+    templateId = template.id;
+    await unwrap(
+      admin
+        .from('grade_options')
+        .insert(FIXTURE_GRADE_TEMPLATE.options.map((o) => ({ ...o, template_id: templateId }))),
+      'フィクスチャの区分選択肢の作成',
+    );
+    await unwrap(
+      admin.from('organizations').update({ grade_template_id: templateId }).eq('id', org.id),
+      'フィクスチャへの区分テンプレートの紐付け',
+    );
+  }
+
+  const options = await unwrap(
+    admin.from('grade_options').select('id').eq('template_id', templateId).order('sort_order'),
+    'フィクスチャの区分選択肢の取得',
+  );
+  return options.map((o) => o.id);
+}
+
+/** フィクスチャの選手を不足分だけ補充する */
+async function ensureFixturePlayers(admin, orgId, gradeOptionIds) {
+  const existing = await unwrap(
+    admin.from('players').select('name').eq('org_id', orgId).like('name', `${FIXTURE_PLAYER_PREFIX}%`),
+    'フィクスチャの選手の取得',
+  );
+  const existingNames = new Set(existing.map((p) => p.name));
+
+  const missing = FIXTURE_PLAYERS.filter(
+    (p) => !existingNames.has(`${FIXTURE_PLAYER_PREFIX}${p.suffix}`),
+  ).map((p) => ({
+    org_id: orgId,
+    name: `${FIXTURE_PLAYER_PREFIX}${p.suffix}`,
+    name_kana: p.nameKana,
+    rank: p.rank,
+    grade_option_id: p.gradeIndex === null ? null : (gradeOptionIds[p.gradeIndex] ?? null),
+    is_guest: false,
+    is_active: true,
+  }));
+
+  if (missing.length) {
+    await unwrap(admin.from('players').insert(missing), 'フィクスチャの選手の作成');
+  }
+}
+
+/**
+ * 検証で使う「固定のかるた会」の id．
+ * local はシードのテストかるた会，staging はフィクスチャ（無ければ作る）．
+ * 環境で値が変わるため，モジュール読み込み時に解決する．
+ */
+export const TEST_ORG_ID = VERIFY_ENV === 'local' ? LOCAL_SEED_ORG_ID : await ensureFixtureOrg();
+
+/** 検証用ユーザーを用意し（既にあればそのまま）そのメールアドレスを返す */
+async function ensureVerifyUser(admin, role) {
+  const email = `browser-verify-${role}@example.test`;
+  // 既存なら createUser は失敗するが，後続の generateLink が通れば問題ない
+  await admin.auth.admin.createUser({ email, email_confirm: true });
+  return email;
+}
+
+/** 検証用ユーザーを TEST_ORG_ID に指定ロールで所属させる（dev_autojoin は常に master のため上書きする） */
+async function ensureMembership(admin, userId, role) {
+  await unwrap(admin.from('users').upsert({ id: userId }), '検証用ユーザー行の作成');
+  await unwrap(
+    admin
+      .from('memberships')
+      .upsert({ user_id: userId, org_id: TEST_ORG_ID, role }, { onConflict: 'user_id,org_id' }),
+    '検証用ユーザーのロール設定',
+  );
 }
 
 async function createSessionCookies(role) {
   if (!ROLES.includes(role)) throw new Error(`role は ${ROLES.join(' / ')} のいずれか: ${role}`);
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  assertLocal(supabaseUrl);
-  assertLocal(BASE_URL);
 
-  const email = `browser-verify-${role}@example.test`;
-  const admin = createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false },
-  });
-  // 既存なら createUser は失敗するが，後続の generateLink が通れば問題ない
-  await admin.auth.admin.createUser({ email, email_confirm: true });
+  const admin = adminClient();
+  const email = await ensureVerifyUser(admin, role);
   const { data: link, error: linkError } = await admin.auth.admin.generateLink({
     type: 'magiclink',
     email,
   });
   if (linkError) throw linkError;
 
-  // dev_autojoin トリガーは常に master で所属させるため，指定ロールに揃える
-  const userId = link.user.id;
-  const { error: userError } = await admin.from('users').upsert({ id: userId });
-  if (userError) throw userError;
-  const { error: roleError } = await admin
-    .from('memberships')
-    .upsert({ user_id: userId, org_id: TEST_ORG_ID, role }, { onConflict: 'user_id,org_id' });
-  if (roleError) throw roleError;
+  await ensureMembership(admin, link.user.id, role);
 
   const jar = new Map();
-  const ssr = createServerClient(supabaseUrl, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+  const ssr = createServerClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
     cookies: {
       getAll: () => [...jar].map(([name, value]) => ({ name, value })),
       setAll: (cookies) => cookies.forEach(({ name, value }) => jar.set(name, value)),
@@ -68,14 +231,21 @@ async function createSessionCookies(role) {
 }
 
 /**
- * テストかるた会に指定ロールで所属するログイン済みの { browser, context, page, problems } を返す．
+ * テストかるた会（TEST_ORG_ID）に指定ロールで所属するログイン済みの
+ * { browser, context, page, problems } を返す．
  * problems にはコンソールエラー・ページ例外・HTTP 4xx/5xx が随時積まれる．
  * role: null で未ログインのブラウザを返す．
  */
 export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.desktop } = {}) {
   const cookies = role ? await createSessionCookies(role) : [];
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport, locale: 'ja-JP' });
+  // Vercel の Deployment Protection を通すため，ページ・page.request の両方にヘッダを効かせる
+  const context = await browser.newContext({
+    viewport,
+    locale: 'ja-JP',
+    extraHTTPHeaders: BYPASS_HEADERS,
+  });
+  await context.setExtraHTTPHeaders(BYPASS_HEADERS);
   await context.addCookies(cookies);
   const page = await context.newPage();
 
@@ -92,29 +262,32 @@ export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.des
 }
 
 /**
- * 検証で作られたデータ（名前が verify- で始まる選手・かるた会と，その従属行）をローカル DB から物理削除する．
- * 画面からの削除はソフトデリートで行が残り，pre-push フックの scripts/dump-seed.sh が
+ * 検証で作られたデータ（名前が verify- で始まる選手・かるた会と，その従属行）を物理削除する．
+ * ローカルでは，画面からの削除がソフトデリートで行が残り，pre-push フックの scripts/dump-seed.sh が
  * それを supabase/seed.sql に書き出してしまうため，ランナーがシナリオ実行後に必ず呼ぶ．
+ * staging でも同様に呼ぶ（検証データを共有環境に残さない）．
+ * フィクスチャ（verify-fixture のかるた会・verify-fixture- で始まる選手）は削除しない．
  * 削除した件数を返す．
  */
 export async function cleanupVerifyData() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  assertLocal(supabaseUrl);
-  const admin = createClient(supabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false },
-  });
-  const run = async (query) => {
-    const { data, error } = await query;
-    if (error) throw new Error(`検証データの削除に失敗: ${error.message}`);
-    return data ?? [];
-  };
+  const admin = adminClient();
+  // delete/update は data が null で返るため，unwrap の結果を配列に揃える
+  const run = async (query) => (await unwrap(query, '検証データの削除')) ?? [];
   const ids = (rows) => rows.map((r) => r.id);
 
-  const orgIds = ids(await run(admin.from('organizations').select('id').like('name', 'verify-%')));
+  const orgIds = ids(
+    (await run(admin.from('organizations').select('id, name').like('name', 'verify-%'))).filter(
+      (o) => o.name !== FIXTURE_ORG_NAME,
+    ),
+  );
   const playerFilter = orgIds.length
     ? `name.like.verify-%,org_id.in.(${orgIds.join(',')})`
     : 'name.like.verify-%';
-  const playerIds = ids(await run(admin.from('players').select('id').or(playerFilter)));
+  const playerIds = ids(
+    (await run(admin.from('players').select('id, name').or(playerFilter))).filter(
+      (p) => !p.name.startsWith(FIXTURE_PLAYER_PREFIX),
+    ),
+  );
 
   if (playerIds.length) {
     const list = `(${playerIds.join(',')})`;
@@ -180,7 +353,7 @@ export function createReporter(outDir) {
 
   async function finish(problems = []) {
     const { writeFile } = await import('node:fs/promises');
-    const summary = { results, problems };
+    const summary = { env: VERIFY_ENV, baseUrl: BASE_URL, results, problems };
     await writeFile(`${outDir}/result.json`, JSON.stringify(summary, null, 2));
     console.log(JSON.stringify(summary, null, 2));
     if (results.some((r) => r.status === 'FAIL')) process.exitCode = 1;

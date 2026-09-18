@@ -108,6 +108,12 @@
   - 失敗パターン: 旧版の手順で `.claude/tests/` をコピーしてしまった（新版では同期対象外）．同期手順自体が更新される場合は，コピー前に新版の SKIP_FILES を確認する
   - 実行基盤（`scripts/browser-verify/`）は変更なし．ランナー・ヘルパーはプロジェクト側に残る
 
+- [x] **staging 環境でのブラウザ検証（L3）とスモークスイートを追加（2026-09-18）**: ローカル限定だった verifier の検証を `VERIFY_ENV=staging` で staging（`main` の Vercel Preview ＋ staging Supabase）にも広げ，主要導線を固定したスモークスイート（`scripts/browser-verify/smoke/`，42 チェック）をコミットした．staging へのデプロイ反映を待つ目印として認証不要の `GET /api/health` を新設（SPEC_02「認証不要な公開エンドポイント」）
+  - 設計判断: ① 検証を L1（ローカル・変更固有のエッジケース）と L3（staging・**変更箇所 × staging でしか確認できないこと**）に分け，PR プレビュー層（L2）は作らない．L3 の絞り込みルールは `/verify` skill に表として置き，L1 の verifier 報告末尾の「staging で再確認すべき項目」を L3 の入力にする．全件検証は `/verify staging full` で別入口（リリースタグ前・定期）② staging には `dev_autojoin` もシードも無いため，ランナーが常設フィクスチャ `verify-fixture`（かるた会＋区分＋選手 6 名）を冪等に作り，後始末から除外する．staging は非公開のため検証データの残存は許容しつつ `verify-` の物理削除は行う ③ 本番ホストは環境設定に関わらず拒否リストで先に弾く（`guard.mjs`．テストで固定）④ Vercel の Deployment Protection は Protection Bypass for Automation のヘッダで通す（値は `.env.verify.staging`．gitignore）
+  - Google ログインの自動化は不可（Google 側の bot 検知・追加の本人確認．資格情報の扱いは副次的理由）．`/auth/callback` を magiclink で通す案は，サーバー生成リンクが implicit フロー（`#access_token`）で戻り PKCE の `code` が無いため断念．人間の確認は「Auth 設定を変えたときだけ」に限定した（ENV_05）
+  - 失敗パターン（Phase 1b で verifier が検出，2 回差し戻し）: ① 一括実行の集計が `result.json` 前にクラッシュしたシナリオを PASS と表示 → `ERROR`（結果不明）を区別 / ② 一括実行の出力先が 1 つに重なり上書き・二重計上 → シナリオごとに分離 / ③ クライアント遷移後の「読み込み中」待ちが旧ページで即解決し，追加したエラーバナー判定が読み込み前に走る → URL 待ち＋画面ごとの描画完了の目印（`READY_MARKERS`）を待つ．いずれも検証コード側の問題で，アプリ側の不具合は無し
+  - 後段: **staging での実走は未実施**（資格情報が無いため）．人間が `.env.verify.staging` を用意して `/verify staging full` を初回起動し，bypass ヘッダ・`/api/health` のキャッシュ・デプロイ待ち・フィクスチャ生成・RLS 越しの 403/401・Issue #96 の 401 が本番ビルドで消えるかを確認する．verifier が新たに見つけた既存の導線不整合（viewer の設定画面に「編集」「削除」リンクが見える）は未起票
+
 **次にやること**:
 
 - かるた会に導入・フィードバック収集
