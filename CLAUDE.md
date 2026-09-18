@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 選手の登録・編集の二重送信（連打で重複登録）を修正．verifier 付き `/implement` の初の実地運用（2026-09-17）．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: テンプレートを d15e7cc に同期し，ブラウザ検証をテンプレート版（verifier ＋検証プロファイル `.claude/verify-profile.md`）へ移行（2026-09-18）．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
@@ -13,9 +13,10 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 ### エージェントチーム（GUIDE_02 準拠）
 
 - 実装は `/implement <タスク>` で開始する（コーディング → テスト → リファクタリング → ドキュメント更新）
-- Phase 1 後に人間が動作確認（画面の挙動に関わる変更は，先に verifier エージェントがローカルのブラウザでエッジケース等を確認し，人間の確認範囲を絞る．単体では `/verify`），Phase 2 でテスト失敗時のみ方針判断
+- Phase 1 後に人間が動作確認，Phase 2 でテスト失敗時のみ方針判断
 - Phase 2 成功後は Phase 3 → Phase 4 まで自動で進む（Phase 4 で更新がある場合のみ確認）
 - テスト・リファクタリングをスキップしない
+- 検証プロファイル（`.claude/verify-profile.md`）を用意したプロジェクトでは，Phase 1 の後に Phase 1b（verifier による動作確認．対象はローカル環境と，プロファイルが根拠つきで許可した検証用環境のみ．本番は対象外）が入り，人間が確認する範囲が絞られる（単独実行は `/verify`）．プロファイルが無ければ Phase 1b はスキップされ，動作確認は従来どおり人間が行う．**verifier の OK は人間の動作確認の代わりにならない**
 
 ### 手動確認が必要な作業（自分で完了させないこと）
 
@@ -23,7 +24,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 - 外部サービスの設定（コンソール操作，セキュリティルール変更等）
   - 例外: `gh` CLI で操作できる GitHub リポジトリ設定（Dependabot alerts / security updates の有効化）は Claude が `gh api` で行う（手順は `.claude/skills/setup/reference.md`，背景は GUIDE_01「環境構築」）
-- 実機・ブラウザでの動作確認
+- 実機・ブラウザでの動作確認（`verifier` による自動検証は前段であり，これを置き換えない）
 - ストアへのアップロード・リリース作業
 
 ### Git 運用

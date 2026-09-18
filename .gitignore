@@ -48,3 +48,6 @@ Thumbs.db
 
 # ブラウザ検証（/verify）のシナリオ・スクリーンショット
 .browser-verify/
+
+# .claude/hooks/ の Python フックとそのテスト（tests/test_hooks.py）が生成するバイトコードキャッシュ
+__pycache__/
