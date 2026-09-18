@@ -169,6 +169,29 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 
 ※ `.env.local` は `.gitignore` に含まれており，リポジトリにはコミットしない．
 
+### staging 検証用の環境変数 (Environment Variables for Staging Verification)
+
+Claude による staging 環境のブラウザ検証（`/verify staging`．`VERIFY_ENV=staging`）を使う場合だけ必要．ローカル検証（`/verify`）には不要．
+
+```bash
+cp .env.verify.staging.example .env.verify.staging
+```
+
+以下の値を埋める（`.env.verify.staging` は `.gitignore` 済み．**値はリポジトリに入れない**）．
+
+| キー | 取得元 |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase（staging）ダッシュボード → Project Settings → Data API の Project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上 → API Keys の anon / publishable key |
+| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーとフィクスチャの作成に使う） |
+| `VERIFY_BASE_URL` | staging アプリの URL（`https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`．[ENV_05](ENV_05_環境とリリース運用.md)） |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Vercel → プロジェクト → Settings → Deployment Protection → **Protection Bypass for Automation** でシークレットを生成してコピーする |
+
+- staging の Supabase プロジェクトは `iyqxjjopmjjnbgpsuiby`（本番 `fbgoamakfiijmcjhozzu` と混同しないこと．本番の値を入れてもガードが接続を拒否する）
+- Deployment Protection（SSO）が有効なため，Bypass シークレットが無いとヘッドレスブラウザは SSO 画面しか開けない
+- 設定できたかの確認: `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --dry-run --all scripts/browser-verify/smoke`（接続はせず，読み取った接続先と `protectionBypass: true` を表示する）
+- マイグレーション適用の確認に GitHub Actions を参照するため `gh auth status` が通っていること
+
 ## ローカル開発環境の起動 (Start Local Environment)
 
 ### Supabase ローカル環境の起動

@@ -5,8 +5,9 @@
 
 ## 種別・検証手段 (Target & Method)
 
-Web アプリケーション（Next.js App Router）．ヘッドレスブラウザ（Playwright ＋ Chromium）でローカルの開発サーバー（`http://localhost:3000`）を操作する．API の確認はブラウザのリクエスト機能（`page.request`．ログイン cookie が乗る）で行う．
-ヘルパーとランナーは `scripts/browser-verify/`（`session.mjs`・`run.mjs`）．
+Web アプリケーション（Next.js App Router）．ヘッドレスブラウザ（Playwright ＋ Chromium）で対象環境を操作する．API の確認はブラウザのリクエスト機能（`page.request`．ログイン cookie が乗る）で行う．
+ヘルパーとランナーは `scripts/browser-verify/`（`guard.mjs`・`session.mjs`・`run.mjs`・`smoke-helpers.mjs`）．
+対象環境は環境変数 `VERIFY_ENV` で切り替える（`local`（既定）= ローカルの開発サーバー，`staging` = `main` の Vercel Preview）．
 
 ## 仕様の参照先 (Where to Find Expected Behavior)
 
@@ -19,19 +20,48 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 ## 検証対象の環境 (Target Environments)
 
-- ローカルの接続先: `http://localhost:3000`（開発サーバー）・`http://127.0.0.1:54321`（ローカル Supabase）
-- ローカル以外で許可する環境: **なし**
-- 接続を禁止する環境（拒否リスト）: Vercel 上の staging・本番，リモートの Supabase プロジェクト（`fbgoamakfiijmcjhozzu`．MCP 経由を含む）．どんな場合もアクセスしない
+| 環境 | `VERIFY_ENV` | アプリ | Supabase | いつ使うか |
+| --- | --- | --- | --- | --- |
+| ローカル（既定） | `local` | `http://localhost:3000`（開発サーバー） | `http://127.0.0.1:54321`（ローカル Supabase） | L1．`/implement` の Phase 1b・引数なしの `/verify` |
+| staging（許可） | `staging` | `https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`（`main` の Vercel Preview） | `iyqxjjopmjjnbgpsuiby.supabase.co` | L3．`/verify staging`（`main` マージ後・リリースタグ前） |
 
-※ ヘルパーは `NEXT_PUBLIC_SUPABASE_URL` と対象 URL が localhost 以外なら例外を投げる（`session.mjs` の `assertLocal`）．
+- **staging を許可する根拠**: 本番とは別の Supabase プロジェクト（本番データに触れない）・URL は非公開（Vercel の Deployment Protection つき）・実ユーザーがいない・メール送信や課金等の外部副作用がない．検証データが残っても実害がないため，書き込み（選手・かるた会・対戦の作成）も許可する
+- **接続を禁止する環境（拒否リスト）**: 本番（`karuta-matcher.vercel.app`・Supabase `fbgoamakfiijmcjhozzu`．MCP 経由を含む）．`VERIFY_ENV` に何を指定してもアクセスしない
+- feature ブランチの Vercel Preview も対象外（許可リストは `main` の Preview のみ）
+
+※ ガードは `scripts/browser-verify/guard.mjs` の `assertAllowed`．拒否リストを先に評価し，次に `VERIFY_ENV` ごとの許可リストで判定する．ランナー起動時とヘルパー読み込み時の両方で走るため，許可されていない接続先はシナリオが始まる前に終了コード 2 で止まる．
+
+### staging 固有の事情 (Staging Specifics)
+
+- **資格情報**: `.env.verify.staging`（gitignore 済み．人間が用意する．雛形 `.env.verify.staging.example`）から読む．無ければ**検証不能**とし，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を人間に案内する
+- **Deployment Protection**: ランナーとヘルパーが `x-vercel-protection-bypass`（＋初回の `x-vercel-set-bypass-cookie`）を全リクエストに付ける．シークレットが無いと SSO 画面が返るだけで検証できない
+- **固定データ（フィクスチャ）**: staging にはシードも `dev_autojoin` トリガーも無い．`TEST_ORG_ID` はヘルパーが読み込み時に解決し，かるた会 `verify-fixture` と選手 `verify-fixture-1`〜`6`（級・区分はばらす）を**無ければ作り・不足分を補う**．フィクスチャは後始末の削除対象から除外される（毎回作り直さない）
+- **デプロイ待ち**: ランナーは `GET /api/health` の `commit` が `origin/main` と一致するまで（マイグレーションを含む場合は Actions「Supabase Migration」の success まで）最大 15 分待つ．待ちたくない場合のみ `--no-wait-deploy` を付ける．タイムアウトは終了コード 2（検証不能）
+- **検証データ**: staging に残っても実害はないが，ランナーが `verify-` データを物理削除する（フィクスチャは除く）．削除できなかったものは報告の「後始末」に必ず書く（共有環境のため）
+- **何を確認するか**: staging では「変更箇所 × staging でしか確認できないこと」に絞る（絞り込みルールは `.claude/skills/verify/SKILL.md` の「staging 検証（L3）」）．ブリーフに項目が列挙されていればそれだけを確認し，「スモークスイート全体」と指示された場合のみ `--all` で全件流す．`supabase/config.toml` の Auth 設定はどちらの環境でも検証できないので「人間が確認すべき残り項目」に回す
 
 ## 実行コマンド (Run Command)
 
-- シナリオの置き場所: `.browser-verify/<概要（kebab-case）>/scenario.mjs`（`.gitignore` 済み）．切り分け用の追加シナリオは同じディレクトリに `scenario-<用途>.mjs` として置いてよい
-- 実行コマンド: `node scripts/browser-verify/run.mjs <シナリオのパス>`
-- 出力先: `.browser-verify/<概要>/run-<日時>/`．実行ごとに別ディレクトリへ出力され，前回の証拠は上書きされない
-- 出力されるもの: `result.json`（判定の一覧と `problems`）・`NN-pass.png` / `NN-fail.png`（チェックごとの全画面スクリーンショット）・`dev-server.log`（ランナーが dev サーバーを起動した場合のみ）
-- ランナーの動き: ローカル Supabase の稼働を確認 → dev サーバーが無ければ起動（自分で起動したものだけ終了時に停止）→ シナリオ実行 → **成否に関わらず `verify-` で始まるデータを物理削除**して削除件数を表示する．終了コードは FAIL があれば 1，前提不備は 2
+- 使い捨てシナリオの置き場所: `.browser-verify/<概要（kebab-case）>/scenario.mjs`（`.gitignore` 済み）．切り分け用の追加シナリオは同じディレクトリに `scenario-<用途>.mjs` として置いてよい
+- コミット済みのスモークスイート: `scripts/browser-verify/smoke/`（`01-auth` 認証・リダイレクト / `02-organizations` かるた会ハブ / `03-players` 選手管理 / `04-matches-history` 対戦決定・履歴 / `05-screens-roles` 各画面とロール）．**編集・追加は `/implement` 経由で行い，検証中には書き換えない**
+- 実行コマンド:
+
+  | やること | コマンド |
+  | --- | --- |
+  | ローカルでシナリオを 1 件 | `node scripts/browser-verify/run.mjs <シナリオのパス>` |
+  | ローカルでスモークスイート全体 | `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` |
+  | staging でスモークを 1 件 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/01-auth.mjs` |
+  | staging でスモークスイート全体 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` |
+  | 接続せず設定だけ確認 | `[VERIFY_ENV=staging] node scripts/browser-verify/run.mjs --dry-run <パス>` |
+
+- ディレクトリを指定すると配下の `*.mjs` を名前順に実行し，最後にファイルごとの PASS / FAIL / ERROR と合計を出す（`--all` はディレクトリ指定と同義で，付けなくても一括実行される）
+- 集計の `ERROR` は**結果不明**（`result.json` が無い・判定に失敗が無いのに異常終了）を意味する．ログイン・フィクスチャの初期化で落ちた場合はここに出るので，PASS 0 / FAIL 0 を「成功」と読み替えない
+- 出力先: 使い捨てシナリオ 1 件は `.browser-verify/<概要>/run-<日時>/`，スモークスイートは `.browser-verify/smoke/<シナリオ名>/run-<日時>/`（リポジトリ内には書かない）．ディレクトリを指定した一括実行では，使い捨てシナリオでも `.browser-verify/<概要>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれる．実行ごとに別ディレクトリへ出力され，前回の証拠は上書きされない
+- 出力されるもの: `result.json`（`env`・`baseUrl`・判定の一覧・`problems`）・`NN-pass.png` / `NN-fail.png`（チェックごとの全画面スクリーンショット）・`dev-server.log`（ランナーが dev サーバーを起動した場合のみ．`--all` では最初のシナリオの出力先に置かれる）
+- ランナーの動き:
+  - `local`: `.env.local` を読む → ローカル Supabase の稼働を確認 → dev サーバーが無ければ起動（自分で起動したものだけ終了時に停止）→ シナリオ実行
+  - `staging`: `.env.verify.staging` を読む → `main` の反映を待つ（上記「デプロイ待ち」）→ 対象 URL の到達性を確認 → フィクスチャを用意 → シナリオ実行
+  - どちらも最後に **成否に関わらず `verify-` で始まるデータを物理削除**して削除件数を表示する（フィクスチャは除く）．終了コードは FAIL があれば 1，前提不備は 2
 
 ## 前提条件と確認方法 (Preconditions)
 
@@ -39,24 +69,29 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 | --- | --- | --- |
 | 依存がインストール済み | `ls node_modules/playwright` | 検証不能（`npm install` を人間に案内） |
 | 検証用 Chromium が導入済み | `ls ~/.cache/ms-playwright` に `chromium_headless_shell-*` がある | 検証不能（`npx playwright install --with-deps chromium` を人間に案内） |
-| ローカル Supabase が起動している | `supabase status`（`Stopped services: [supabase_imgproxy_* supabase_pooler_*]` は常時出る正常な表示．API・DB が起動していればよい） | `supabase start` を実行してよい（起動に 1 分前後かかる） |
-| `.env.local` がある | `ls .env.local` | 検証不能（値は人間しか知らない．`docs/02_ENV/ENV_02_環境構築手順.md`） |
+| ローカル Supabase が起動している（`local` のみ） | `supabase status`（`Stopped services: [supabase_imgproxy_* supabase_pooler_*]` は常時出る正常な表示．API・DB が起動していればよい） | `supabase start` を実行してよい（起動に 1 分前後かかる） |
+| `.env.local` がある（`local` のみ） | `ls .env.local` | 検証不能（値は人間しか知らない．`docs/02_ENV/ENV_02_環境構築手順.md`） |
+| `.env.verify.staging` がある（`staging` のみ） | `ls .env.verify.staging` | 検証不能（値は人間しか知らない．`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」を案内する） |
+| `gh` が認証済み（`staging` のみ） | `gh auth status` | マイグレーション適用の確認ができない．`--no-wait-deploy` で進めるか，人間に Actions の確認を依頼する |
 | マイグレーションがローカル DB に適用済み | 今回の変更に `supabase/migrations/` の追加・変更が無ければ満たされているとみなしてよい．ある場合は，ブリーフに「適用済み」と書かれていない限り未適用とみなす | 検証不能（適用は人間に依頼する．`supabase db reset` は禁止操作） |
 
 ※ 開発サーバーの起動・停止はランナーが行う．verifier は手作業で起動しない．ランナーが「ローカル Supabase が起動していません」と言った場合のみ `supabase start` を実行して再実行する．
 
 ## 認証方法・ロール (Auth & Roles)
 
-- 認証は Google OAuth のみで，ヘッドレスブラウザでは通せない．ヘルパー `launchLoggedIn({ role, viewport })` が，ローカル Supabase の Admin API で検証用ユーザー（`browser-verify-<role>@example.test`）を作り，magiclink の OTP を検証して得たセッションを cookie に注入したブラウザを返す（本番コードは無変更）
-- `role`: `'master'`（既定）/ `'editor'` / `'viewer'` / `null`（未ログイン）．シードの「テストかるた会」（`TEST_ORG_ID` = `c0000000-0000-0000-0000-000000000001`）に指定ロールで所属する．ロールごとに別ユーザーなので，権限の確認はロールごとにセッションを分ける（`admin` ロールは用意していない）
+- 認証は Google OAuth のみで，ヘッドレスブラウザでは通せない．ヘルパー `launchLoggedIn({ role, viewport })` が，対象環境の Supabase の Admin API で検証用ユーザー（`browser-verify-<role>@example.test`）を作り，magiclink の OTP を検証して得たセッションを cookie に注入したブラウザを返す（本番コードは無変更）
+- `role`: `'master'`（既定）/ `'editor'` / `'viewer'` / `null`（未ログイン）．`TEST_ORG_ID` のかるた会に指定ロールで所属する．ロールごとに別ユーザーなので，権限の確認はロールごとにセッションを分ける（`admin` ロールは用意していない）
+- `TEST_ORG_ID` は環境で変わる: `local` はシードの「テストかるた会」（`c0000000-0000-0000-0000-000000000001`），`staging` はフィクスチャ `verify-fixture`（ヘルパーが必要なら作る）．**値をシナリオに直接書かず必ず `TEST_ORG_ID` を使う**
 - `viewport`: `VIEWPORTS.desktop`（1280x800，既定）/ `VIEWPORTS.mobile`（390x844）
-- 認証情報の扱い: 検証用ユーザーはローカル Supabase にのみ存在する．本番・staging の資格情報は使わない．Google ログインを通る実経路は検証できないため「人間が確認すべき残り項目」に回す
+- 認証情報の扱い: 検証用ユーザーは `local` ではローカル Supabase，`staging` では staging Supabase にのみ作られる（どちらも実ユーザーとは別）．本番の資格情報は使わない．Google ログインを通る実経路は検証できないため「人間が確認すべき残り項目」に回す
+- サーバー生成の magiclink で `/auth/callback` を通すことはできない（implicit フローで `#access_token` が返り，`exchangeCodeForSession` が待つ `?code=` が付かない）．コールバックは「code 無し・無効な code で `/login?error=auth` に戻る」ことだけ確認できる（`smoke/01-auth.mjs`）
 
 ## テストデータの規約 (Test Data Rules)
 
 - 命名: 検証で作るデータ（選手・かるた会等）の名前は必ず `verify-` で始める（選手名は 8 文字以内なので `verify-1` のように収める）
 - 後始末: ランナーがシナリオ終了後に，`verify-` で始まる選手・かるた会と従属レコード（対戦・休み・区分テンプレート等）を**成否に関わらず物理削除**する．画面からの削除はソフトデリートで行が残り，pre-push フック（`scripts/dump-seed.sh`）が `supabase/seed.sql` に書き出してしまうため，シナリオ内で削除して済ませない
-- 触ってはいけないデータ: シードデータ（テストかるた会の既存選手・対戦・区分テンプレート）は編集・削除しない．更新系・削除系の確認は自分で作った `verify-` データに対して行う
+- 触ってはいけないデータ: シードデータ（テストかるた会の既存選手・対戦・区分テンプレート）とフィクスチャ（`verify-fixture` のかるた会・`verify-fixture-` で始まる選手）は編集・削除しない．更新系・削除系の確認は自分で作った `verify-` データに対して行う
+- **対戦・休みを作るときは，自分で作った `verify-` の選手だけで組む**（シード・フィクスチャの選手に紐づく対戦は後始末で消えず残る）
 - 削除できなかったデータ（ランナーが `⚠` を出した場合）は，報告の「後始末」に明記する
 - 検証用ユーザー `browser-verify-<role>@example.test` とテストかるた会への membership はヘルパーが作ったまま残る（仕様．`seed.sql` のダンプ対象外なので混入しない）．残存を後始末漏れとして報告しなくてよい
 
@@ -68,7 +103,8 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - API を直接叩くときは `x-org-id` ヘッダ（`TEST_ORG_ID`）を自分で付ける．無いと 401 になる
 - 未ログインのリダイレクト先は `/login?redirectTo=<元のパス>`（クエリ付き）．`waitForURL(/\/login$/)` は一致しないので `waitForURL('**/login**')` か `new URL(page.url()).pathname === '/login'` で判定する
 - 選手編集ページは URL 直打ち（ハードロード）だと「選手が見つかりません」で固まることがある（Issue #96）．検証では一覧の「編集」ボタン経由（クライアント遷移）で開く
-- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする
+- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする（スモークスイートは `smoke-helpers.mjs` の `TIMEOUT` = 30 秒で統一している）
+- 対戦履歴のように「選手一覧 → 対戦」の順で取得する画面は，dev の StrictMode 401 で「選手データの取得に失敗しました」になることがある．ヘッダーのリンク経由（クライアント遷移．`openViaNav`）で開くと避けられる
 
 ## 既知のノイズ (Known Noise)
 
@@ -76,6 +112,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - 意図したエラー応答（バリデーションの 400，権限の 403 等）は `problems` に載るが正常
 - モバイル幅（390px）でヘッダーのナビが潰れて横スクロールが出るのは既知（Issue #97）．今回の変更と無関係なら「気になった点」に既知として触れるだけでよい
 - Next.js のロゴ（画面左下の「N」ボタン）は dev ツールであり，スクリーンショットに写っていても崩れではない
+- `staging` では上の 2 件（StrictMode の 401・dev ツール）は起きない（本番ビルドのため）．代わりに，初回アクセスで Vercel の Deployment Protection の cookie を受け取るまで数百 ms 余分にかかる
 
 ## 禁止操作 (Prohibited Operations)
 
@@ -84,11 +121,13 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - Supabase MCP・Vercel MCP 経由のリモート操作（`execute_sql`・`apply_migration`・デプロイ等）
 - `supabase/seed.sql`・`supabase/seeds/` の編集
 - 自分が起動していないプロセスの停止（人間が起動済みの dev サーバーには触らない．`pkill` 等のパターン指定の停止は禁止）
-- `.browser-verify/` 以外へのファイル書き込み
+- `.browser-verify/` 以外へのファイル書き込み（`scripts/browser-verify/` のヘルパー・スモークスイートも検証中は書き換えない．修正が必要なら報告し `/implement` に回す）
+- 本番環境（`karuta-matcher.vercel.app`・Supabase `fbgoamakfiijmcjhozzu`）への接続（`VERIFY_ENV` に何を指定しても禁止）
+- `.env.verify.staging` の内容を報告・ログに書き出すこと（Bypass シークレット・service role key が含まれる）
 
 ## シナリオのテンプレート (Scenario Template)
 
-`.browser-verify/<概要>/scenario.mjs` に置く．そのまま動く例:
+`.browser-verify/<概要>/scenario.mjs` に置く（コミット済みのスモークスイートは `scripts/browser-verify/smoke/` にあり，共通の下ごしらえ（`createSuite`・`open`・`openViaNav`・`orgUrl`・`apiHeaders`・`TIMEOUT`）を `scripts/browser-verify/smoke-helpers.mjs` から import している．書き方の実例として読むとよい）．そのまま動く例:
 
 ```js
 import {

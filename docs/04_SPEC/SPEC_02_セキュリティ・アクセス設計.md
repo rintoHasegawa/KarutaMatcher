@@ -44,6 +44,14 @@
 - 画面（Server Component）は URL の `orgId` から、API（Route Handler）はクライアントが付与する `x-org-id` ヘッダから対象かるた会を解決し、いずれも `memberships` で所属を検証する
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する。ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
 
+### 認証不要な公開エンドポイント
+
+API ルートは原則としてハンドラー内で認証（`requireAuth`）と `x-org-id` による所属検証を行う。例外は次の 1 つだけで、追加する場合は本節に記載する。
+
+| エンドポイント | 用途 | 返す情報 |
+| --- | --- | --- |
+| `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印。ENV_04「ブラウザ検証」） | `commit`（`VERCEL_GIT_COMMIT_SHA`。無ければ `null`）と `env`（`VERCEL_ENV`。無ければ `local`）のみ。秘密情報・設定値・DB の内容は返さない |
+
 ## テーブル設計 (Database Schema)
 
 ### users

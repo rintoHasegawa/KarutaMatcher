@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: テンプレートを d15e7cc に同期し，ブラウザ検証をテンプレート版（verifier ＋検証プロファイル `.claude/verify-profile.md`）へ移行（2026-09-18）．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: staging 環境でのブラウザ検証（L3．`/verify staging` / `staging full`）とスモークスイートを追加（2026-09-18）．staging での初回実走は `.env.verify.staging` の準備後に人間が起動する．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

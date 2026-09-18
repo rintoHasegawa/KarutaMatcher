@@ -1,0 +1,77 @@
+// スモーク: 対戦決定と対戦履歴の正常系（薄く）．
+//   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/04-matches-history.mjs
+// 検証で作った verify- の選手だけで対戦を組む（シード・フィクスチャの選手に対戦を残さない）．
+import { BASE_URL, assert } from '../session.mjs';
+import {
+  apiHeaders,
+  createSuite,
+  open,
+  openViaNav,
+  orgUrl,
+  TIMEOUT,
+  waitLoaded,
+} from '../smoke-helpers.mjs';
+
+const { check, withBrowser, done } = createSuite(process.argv[2]);
+
+// 選手名は 8 文字以内（PLAYER_NAME_MAX_LENGTH）
+const PLAYERS = ['verify-x', 'verify-y'];
+const KANA = 'ベリファイ';
+const today = new Date().toISOString().slice(0, 10);
+
+/** 対戦相手にする選手を API で用意する（画面側の登録は 03-players.mjs で確認済み） */
+async function createPlayer(page, name) {
+  const res = await page.request.post(`${BASE_URL}/api/players`, {
+    headers: apiHeaders(),
+    data: { name, nameKana: KANA, rank: 'C', isGuest: false },
+  });
+  assert(res.ok(), `事前データ作成に失敗（${name}）: ${res.status()}`);
+}
+
+await withBrowser({ role: 'master' }, async (page) => {
+  await check('参加者を選んで対戦決めに進める', page, async () => {
+    for (const name of PLAYERS) await createPlayer(page, name);
+    await open(page, orgUrl('/matches'));
+    for (const name of PLAYERS) {
+      await page.getByRole('button').filter({ hasText: name }).first().click();
+    }
+    await page
+      .getByText(new RegExp(`^${PLAYERS.length} / \\d+ 人選択中$`))
+      .waitFor({ timeout: TIMEOUT });
+    await page.getByRole('button', { name: '対戦決めに進む' }).click();
+    await page.waitForURL((url) => url.pathname.endsWith('/matches/decide'), { timeout: TIMEOUT });
+    await waitLoaded(page);
+  });
+
+  await check('「対戦を決める」でペアが組まれ，保存できる', page, async () => {
+    await page.getByRole('button', { name: '対戦を決める' }).click();
+    await page.getByRole('heading', { name: /対戦ペア（\d+組）/ }).waitFor({ timeout: TIMEOUT });
+    await page.getByRole('button', { name: '確定・保存' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('対戦データを保存しますか？').waitFor({ timeout: TIMEOUT });
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await page.getByText('対戦データを保存しました').waitFor({ timeout: TIMEOUT });
+  });
+
+  await check('保存した対戦が対戦履歴に表示される', page, async () => {
+    // ヘッダーのリンク（クライアント遷移）で開く．dev の StrictMode では URL 直打ちの初回表示で
+    // x-org-id 無しの取得が 401 になり「選手データの取得に失敗しました」で止まることがある（Issue #96）
+    await openViaNav(page, '対戦履歴');
+    await page.getByRole('heading', { name: '対戦履歴' }).waitFor({ timeout: TIMEOUT });
+    await page.getByText(today).first().waitFor({ timeout: TIMEOUT });
+  });
+});
+
+await withBrowser({ role: 'viewer' }, async (page) => {
+  await check('viewer は対戦履歴を閲覧でき，対戦決定の画面には入れない', page, async () => {
+    await open(page, orgUrl('/history'));
+    await page.getByRole('heading', { name: '対戦履歴' }).waitFor({ timeout: TIMEOUT });
+    const add = await page.getByRole('link', { name: '追加' }).count();
+    assert(add === 0, 'viewer に対戦履歴の「追加」導線が見えている');
+
+    await page.goto(orgUrl('/matches'), { timeout: TIMEOUT });
+    await page.waitForURL((url) => url.pathname.endsWith('/history'), { timeout: TIMEOUT });
+  });
+});
+
+await done();
