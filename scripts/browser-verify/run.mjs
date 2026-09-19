@@ -64,12 +64,13 @@ try {
   fail(err.message);
 }
 
-// Vercel の Deployment Protection（SSO）を通すためのヘッダ（ローカルでは空）
+// Vercel の Deployment Protection（SSO）を通すためのヘッダ（ローカルでは空）．
+// ここは素の fetch 用なので x-vercel-set-bypass-cookie は付けない
+// （cookie を発行するため Vercel が同じ URL へ 307 を返すが，fetch は cookie を保持せず
+//  同じヘッダで再送するため 307 が無限に続き redirect count exceeded で落ちる）．
+// cookie を保持する Playwright 側は session.mjs の BYPASS_HEADERS を使う．
 const bypassHeaders = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
-  ? {
-      'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-      'x-vercel-set-bypass-cookie': 'true',
-    }
+  ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET }
   : {};
 
 /**
@@ -97,9 +98,7 @@ function collectScenarios(targetPath) {
  */
 function outDirFor(scenarioPath, stamp, isBatch) {
   const isSmoke = scenarioPath.startsWith(`${SMOKE_DIR}${path.sep}`);
-  const base = isSmoke
-    ? path.join(REPO_ROOT, '.browser-verify/smoke')
-    : path.dirname(scenarioPath);
+  const base = isSmoke ? path.join(REPO_ROOT, '.browser-verify/smoke') : path.dirname(scenarioPath);
   if (isSmoke || isBatch) {
     return path.join(base, path.basename(scenarioPath, '.mjs'), `run-${stamp}`);
   }
@@ -137,11 +136,32 @@ if (dryRun) {
   process.exit(0);
 }
 
-const isUp = (url) =>
-  fetch(url, { headers: bypassHeaders, signal: AbortSignal.timeout(5000) }).then(
-    () => true,
-    () => false,
-  );
+const warned = new Set();
+
+/** 握りつぶした失敗の理由を stderr に残す（ポーリングで何度も呼ばれるので同じ理由は 1 回だけ） */
+function warnOnce(message) {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.error(message);
+}
+
+/** fetch の失敗理由（TypeError: fetch failed だけでは原因が分からないので cause も添える） */
+const reasonOf = (err) =>
+  err.cause?.message ? `${err.message}（${err.cause.message}）` : err.message;
+
+/**
+ * 対象 URL が応答するか．
+ * @param options.quiet 未応答が異常でない場合（dev サーバーの起動待ち等）に理由の出力を抑える
+ */
+async function isUp(url, { quiet = false } = {}) {
+  try {
+    await fetch(url, { headers: bypassHeaders, signal: AbortSignal.timeout(5000) });
+    return true;
+  } catch (err) {
+    if (!quiet) warnOnce(`⚠ ${url} に接続できません: ${reasonOf(err)}`);
+    return false;
+  }
+}
 
 const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: REPO_ROOT }).toString().trim();
 
@@ -152,10 +172,16 @@ async function deployedCommit() {
       headers: bypassHeaders,
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      warnOnce(
+        `⚠ /api/health が ${res.status} を返しました（デプロイ済みコミットを判定できません）`,
+      );
+      return null;
+    }
     const body = await res.json();
     return body.commit ?? null;
-  } catch {
+  } catch (err) {
+    warnOnce(`⚠ /api/health を取得できません: ${reasonOf(err)}`);
     return null;
   }
 }
@@ -205,7 +231,9 @@ function migrationSucceeded(sha) {
     // 失敗後に再実行した場合は同じコミットに失敗と成功が並ぶため，1 つでも成功していれば適用済みとみなす
     return runs.some((r) => r.status === 'completed' && r.conclusion === 'success');
   } catch (err) {
-    console.error(`⚠ gh run list に失敗しました（gh auth status を確認してください）: ${err.message}`);
+    console.error(
+      `⚠ gh run list に失敗しました（gh auth status を確認してください）: ${err.message}`,
+    );
     return false;
   }
 }
@@ -257,12 +285,15 @@ function stopDevServer() {
   }
 }
 
+// これから起動する（または起動中の）dev サーバーの未応答は異常ではないので理由を出さない
+const devServerUp = () => isUp(`${BASE_URL}/login`, { quiet: true });
+
 /** local: ローカル Supabase の稼働確認と dev サーバーの起動 */
 async function prepareLocal(logDir) {
   if (!(await isUp(`${SUPABASE_URL}/auth/v1/health`))) {
     fail('ローカル Supabase が起動していません．`supabase start` を実行してください');
   }
-  if (await isUp(`${BASE_URL}/login`)) return;
+  if (await devServerUp()) return;
 
   mkdirSync(logDir, { recursive: true });
   const logPath = path.join(logDir, 'dev-server.log');
@@ -275,7 +306,7 @@ async function prepareLocal(logDir) {
   devServer.stdout.pipe(log);
   devServer.stderr.pipe(log);
   const deadline = Date.now() + 90_000;
-  while (!(await isUp(`${BASE_URL}/login`))) {
+  while (!(await devServerUp())) {
     if (Date.now() > deadline || devServer.exitCode !== null) {
       stopDevServer();
       fail(`dev サーバーを起動できませんでした（${logPath} を参照）`);
@@ -328,10 +359,13 @@ console.error(`出力先: ${plan.map(({ outDir }) => path.relative(REPO_ROOT, ou
 
 if (VERIFY_ENV === 'staging') {
   if (waitDeploy) await waitForDeploy();
-  if (!(await isUp(`${BASE_URL}/login`))) {
+  // 到達確認は /api/health の JSON で行う（Deployment Protection の SSO ログイン画面は HTTP 200 で
+  // 返るため，ページが引けるだけではアプリ本体に届いたか判定できない）
+  if ((await deployedCommit()) === null) {
     fail(
       `対象 URL に接続できません: ${BASE_URL}` +
-        '（Deployment Protection の Bypass シークレット VERCEL_AUTOMATION_BYPASS_SECRET を確認してください）',
+        '（原因の例: Deployment Protection の Bypass シークレット VERCEL_AUTOMATION_BYPASS_SECRET 不備・' +
+        'URL 誤り・ネットワーク．実際の理由は上の ⚠ 行を参照）',
     );
   }
 } else {

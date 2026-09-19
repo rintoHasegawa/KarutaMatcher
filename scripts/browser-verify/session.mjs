@@ -62,6 +62,8 @@ const FIXTURE_PLAYERS = [
  * Vercel の Deployment Protection（SSO）をヘッドレスから通すためのヘッダ．
  * シークレットが無い環境（ローカル）では空オブジェクトになる．
  * 初回リクエストで cookie を発行させるため x-vercel-set-bypass-cookie も付ける．
+ * run.mjs の bypassHeaders（素の fetch 用）とは別物なので共通化しないこと
+ * （cookie を保持しない fetch では 307 が繰り返され redirect count exceeded で落ちる）．
  */
 export const BYPASS_HEADERS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
   ? {
