@@ -34,10 +34,14 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 ### staging 固有の事情 (Staging Specifics)
 
 - **資格情報**: `.env.verify.staging`（gitignore 済み．人間が用意する．雛形 `.env.verify.staging.example`）から読む．無ければ**検証不能**とし，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を人間に案内する
-- **Deployment Protection**: ランナーとヘルパーが `x-vercel-protection-bypass`（＋初回の `x-vercel-set-bypass-cookie`）を全リクエストに付ける．シークレットが無いと SSO 画面が返るだけで検証できない
+- **Deployment Protection**: Playwright（ヘルパー）は `x-vercel-protection-bypass` ＋ `x-vercel-set-bypass-cookie` を全リクエストに付ける．ランナーの素の `fetch`（到達確認・デプロイ待ち）は `x-vercel-protection-bypass` **だけ**を付ける（`x-vercel-set-bypass-cookie` を付けると Vercel が cookie 発行のため同一 URL へ 307 を返し，cookie を保持しない `fetch` は無限リダイレクトで落ちる．Issue #103 で実証）．シークレットが無い・誤っていると Vercel の SSO 画面が **HTTP 200** で返るため，到達判定はステータスではなく `GET /api/health` が JSON を返すかで行う
+- **接続失敗の切り分け**: ランナーが「対象 URL に接続できません」「staging への反映を N 分待ちましたが完了しませんでした」で止まったら，まず直前の `⚠` 行（`/api/health` の失敗理由）を読む．`Unexpected token '<'` なら SSO 画面＝Bypass シークレット不備，`redirect count exceeded` ならヘッダの組み合わせ，`ENOTFOUND` なら URL・ネットワーク．デプロイ側の問題かは `x-vercel-protection-bypass` だけを付けた素の `fetch` で `/api/health` の `commit` を直接見れば 1 分で判る
 - **固定データ（フィクスチャ）**: staging にはシードも `dev_autojoin` トリガーも無い．`TEST_ORG_ID` はヘルパーが読み込み時に解決し，かるた会 `verify-fixture` と選手 `verify-fixture-1`〜`6`（級・区分はばらす）を**無ければ作り・不足分を補う**．フィクスチャは後始末の削除対象から除外される（毎回作り直さない）
-- **デプロイ待ち**: ランナーは `GET /api/health` の `commit` が `origin/main` と一致するまで（マイグレーションを含む場合は Actions「Supabase Migration」の success まで）最大 15 分待つ．待ちたくない場合のみ `--no-wait-deploy` を付ける．タイムアウトは終了コード 2（検証不能）
-- **検証データ**: staging に残っても実害はないが，ランナーが `verify-` データを物理削除する（フィクスチャは除く）．削除できなかったものは報告の「後始末」に必ず書く（共有環境のため）
+- **デプロイ待ち**: ランナーは `GET /api/health` の `commit` が `origin/main` と一致するまで（マイグレーションを含む場合は Actions「Supabase Migration」の success まで）最大 15 分待つ．待ちたくない場合のみ `--no-wait-deploy` を付ける．タイムアウトは終了コード 2（検証不能）．反映済みなら数秒で「反映を確認しました」になる．**未反映のコミットを実際に待つ経路と，マイグレーションを含むデプロイの Actions 待ちは 2026-09-19 時点で未観測**（初回実走時は `main` が反映済みだった）．次にその経路を通ったら所要時間をここに記録する
+- **所要時間の目安**: スモークスイート全体で約 3 分半（01-auth 12 秒・02 30 秒・03 45〜50 秒・04 40 秒・05 90 秒）．フィクスチャは空の staging DB からの初回作成でも数秒，2 回目以降は補充確認のみで 1〜2 秒
+- **検証データ**: staging に残っても実害はないが，ランナーが `verify-` データを物理削除する（フィクスチャは除く）．削除できなかったものは報告の「後始末」に必ず書く（共有環境のため）．画面から削除した選手はソフトデリート行として残り，ランナーの後始末で初めて物理削除される．**ランナーを介さずシナリオを単体実行したときは，後始末（`cleanupVerifyData()` 相当）を必ず自分で実行し**，`organizations` が `verify-fixture` のみ・`players` が `verify-fixture-*` のみになったことを確認してから報告する
+- **同時実行の禁止**: 後始末は `verify-` で始まるデータを名前で一括削除するため，複数の検証（別セッション・CI）を同時に staging で走らせると互いの一時データを消し合う．staging 検証は 1 本ずつ走らせる
+- **フィクスチャは消さない**: staging DB はフィクスチャ以外ほぼ空なので，消すと次回の初回実行が再作成から始まる（作成自体は冪等で安全だが無駄）．また，フィクスチャがあるため**選手 0 名・対戦 0 件の「0 件表示」の分岐は staging では通らない**．0 件表示の確認はローカルか人間に回す
 - **何を確認するか**: staging では「変更箇所 × staging でしか確認できないこと」に絞る（絞り込みルールは `.claude/skills/verify/SKILL.md` の「staging 検証（L3）」）．ブリーフに項目が列挙されていればそれだけを確認し，「スモークスイート全体」と指示された場合のみ `--all` で全件流す．`supabase/config.toml` の Auth 設定はどちらの環境でも検証できないので「人間が確認すべき残り項目」に回す
 
 ## 実行コマンド (Run Command)
@@ -103,7 +107,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - API を直接叩くときは `x-org-id` ヘッダ（`TEST_ORG_ID`）を自分で付ける．無いと 401 になる
 - 未ログインのリダイレクト先は `/login?redirectTo=<元のパス>`（クエリ付き）．`waitForURL(/\/login$/)` は一致しないので `waitForURL('**/login**')` か `new URL(page.url()).pathname === '/login'` で判定する
 - 選手編集ページは URL 直打ち（ハードロード）だと「選手が見つかりません」で固まることがある（Issue #96）．検証では一覧の「編集」ボタン経由（クライアント遷移）で開く
-- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする（スモークスイートは `smoke-helpers.mjs` の `TIMEOUT` = 30 秒で統一している）
+- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする（スモークスイートは `smoke-helpers.mjs` の `TIMEOUT` = 30 秒で統一している）．**staging では 30 秒側を採る**: 初回の `page.goto('/login')` は 5〜6 秒（Deployment Protection の cookie 取得＋コールドスタート），ログイン済みの画面遷移も 5〜6 秒かかるものがあり，15 秒では足りない場面がある
 - 対戦履歴のように「選手一覧 → 対戦」の順で取得する画面は，dev の StrictMode 401 で「選手データの取得に失敗しました」になることがある．ヘッダーのリンク経由（クライアント遷移．`openViaNav`）で開くと避けられる
 
 ## 既知のノイズ (Known Noise)
@@ -112,7 +116,10 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - 意図したエラー応答（バリデーションの 400，権限の 403 等）は `problems` に載るが正常
 - モバイル幅（390px）でヘッダーのナビが潰れて横スクロールが出るのは既知（Issue #97）．今回の変更と無関係なら「気になった点」に既知として触れるだけでよい
 - Next.js のロゴ（画面左下の「N」ボタン）は dev ツールであり，スクリーンショットに写っていても崩れではない
-- `staging` では上の 2 件（StrictMode の 401・dev ツール）は起きない（本番ビルドのため）．代わりに，初回アクセスで Vercel の Deployment Protection の cookie を受け取るまで数百 ms 余分にかかる
+- `staging` では上の 2 件（StrictMode の 401・dev ツール）は起きない（本番ビルドのため．2026-09-18 の初回実走で確認済み）．代わりに，初回アクセスで Vercel の Deployment Protection の cookie を受け取るまで数秒余分にかかる（上記「待ち方」）
+- `staging` のランナー起動時に stderr へ `fatal: No names found, cannot describe anything.` が出るのは，リリースタグ未作成で `git describe --tags` が失敗しているだけ（マイグレーション判定はデプロイ済みコミットとの差分で行われるため動作に影響なし）．初回リリースタグを打てば消える
+- `staging` の `problems` に載る意図したエラーは，スモークでは 02-organizations の `http 400: POST /api/organizations`（空白のみのかるた会名）とそのコンソールエラー 1 組のみ．それ以外の 4xx/5xx が出たら不具合として扱う
+- モバイル幅の横はみ出し（Issue #97）は `staging` でも必ず再現する（390px で `scrollWidth` が 470 前後）．デスクトップ 1280px でもヘッダーのナビ文言が折り返す．どちらも計測のみで FAIL にはしない
 
 ## 禁止操作 (Prohibited Operations)
 

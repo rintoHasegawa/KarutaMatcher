@@ -189,7 +189,8 @@ cp .env.verify.staging.example .env.verify.staging
 
 - staging の Supabase プロジェクトは `iyqxjjopmjjnbgpsuiby`（本番 `fbgoamakfiijmcjhozzu` と混同しないこと．本番の値を入れてもガードが接続を拒否する）
 - Deployment Protection（SSO）が有効なため，Bypass シークレットが無いとヘッドレスブラウザは SSO 画面しか開けない
-- 設定できたかの確認: `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --dry-run --all scripts/browser-verify/smoke`（接続はせず，読み取った接続先と `protectionBypass: true` を表示する）
+- 設定できたかの確認: `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --dry-run --all scripts/browser-verify/smoke`（接続はせず，読み取った接続先と `protectionBypass: true` を表示する）．実際に接続するには `--dry-run` を外して 1 件流す（`… run.mjs scripts/browser-verify/smoke/01-auth.mjs`．約 20 秒）
+- 「対象 URL に接続できません」で止まったときは，直前に出る `⚠ /api/health を取得できません: …` の理由を見る．`Unexpected token '<'` なら Vercel の SSO 画面が返っている（Bypass シークレットの値が誤っているか，Vercel 側で削除されている）．Supabase の鍵は Legacy（`eyJ…`）と新形式（`sb_publishable_…` / `sb_secret_…`）のどちらでも動く
 - マイグレーション適用の確認に GitHub Actions を参照するため `gh auth status` が通っていること
 
 ## ローカル開発環境の起動 (Start Local Environment)

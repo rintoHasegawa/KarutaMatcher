@@ -114,6 +114,12 @@
   - 失敗パターン（Phase 1b で verifier が検出，2 回差し戻し）: ① 一括実行の集計が `result.json` 前にクラッシュしたシナリオを PASS と表示 → `ERROR`（結果不明）を区別 / ② 一括実行の出力先が 1 つに重なり上書き・二重計上 → シナリオごとに分離 / ③ クライアント遷移後の「読み込み中」待ちが旧ページで即解決し，追加したエラーバナー判定が読み込み前に走る → URL 待ち＋画面ごとの描画完了の目印（`READY_MARKERS`）を待つ．いずれも検証コード側の問題で，アプリ側の不具合は無し
   - 後段: **staging での実走は未実施**（資格情報が無いため）．人間が `.env.verify.staging` を用意して `/verify staging full` を初回起動し，bypass ヘッダ・`/api/health` のキャッシュ・デプロイ待ち・フィクスチャ生成・RLS 越しの 403/401・Issue #96 の 401 が本番ビルドで消えるかを確認する．verifier が新たに見つけた既存の導線不整合（viewer の設定画面に「編集」「削除」リンクが見える）は未起票
 
+- [x] **staging 検証（L3）の初回実走とランナーの接続不具合修正（Issue #103）（2026-09-19）**: 人間が `.env.verify.staging` を用意し，`/verify staging full` を staging で初めて流した．アプリ側はスモーク 42 チェック全 PASS（bypass 通過・`/api/health` 非キャッシュ・フィクスチャの冪等生成と後始末・RLS 越しの 401/403・Issue #96 の 401 が本番ビルドで消えることを確認）．一方でランナー `run.mjs` が staging に接続できずシナリオを 1 本も起動できない不具合が見つかり，同ブランチで修正した．Google ログインの実経路は人間が確認済み
+  - 原因: ランナーの素の `fetch` に Playwright と同じ `x-vercel-set-bypass-cookie` を付けていた．Vercel は cookie 発行のため同一 URL へ 307 を返すが，cookie を保持しない `fetch` は同じヘッダで再送し続けて `redirect count exceeded` になる．例外を握りつぶしていたため「デプロイ未反映」「シークレット不備」と誤診断され，15 分待ってタイムアウトしていた．Playwright は cookie を保持するので同じヘッダで通る（局所的にしか再現しないため，ローカルの verifier では検出できなかった）
+  - 設計判断: ① 素の `fetch` は `x-vercel-protection-bypass` のみ，Playwright は両方，と用途で分け，**共通化しない**旨を両ファイルのコメントに残した ② Vercel の SSO 画面は HTTP 200 で返るため，到達判定を「ページが引けるか」から「`/api/health` が JSON を返すか」に変えた ③ 握りつぶす失敗は理由を `⚠` 行で必ず出す（同一理由は 1 回）．「シークレットを確認してください」のような断定的な案内は誤誘導になるので，原因候補の列挙＋実際の理由の参照に改めた
+  - テストは `run.mjs` を子プロセスで起動し `fetch`・`session.mjs`・`git`/`gh` を差し替える方式（実ネットワークに触れない）．verifier の切り分け手順（`x-vercel-protection-bypass` だけの素の `fetch` で `/api/health` を直接叩く）はプロファイルに残した
+  - 後段: 未反映コミットを実際に待つ経路とマイグレーションを含むデプロイの Actions 待ちは未観測（次に `main` へマージした直後の `/verify staging` で見る）．`/api/health` に明示的な `Cache-Control: no-store` が無い（実測は非キャッシュだが Vercel 既定への依存）．デスクトップ幅でもヘッダーのナビが折り返す（Issue #97 の範囲拡大の要否は人間の判断）．`/api/health` が `{ commit: null }` を返す到達可能デプロイでは `⚠` 行なしで「接続できません」になる（Vercel の git デプロイでは起きない）
+
 **次にやること**:
 
 - かるた会に導入・フィードバック収集
