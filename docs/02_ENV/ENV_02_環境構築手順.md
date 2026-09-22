@@ -319,3 +319,8 @@ docker ps
 - `devcontainer.json` が更新された場合:
   - コマンドパレットから「Dev Containers: Rebuild Container」を実行する．
   - ※ Claude / MCP の認証は named volume に保持されるため再認証は不要．
+
+### コンテナ作成時の初期セットアップが失敗した
+
+- `postCreateCommand`（`.devcontainer/post-create.sh`）は 1 ステップが失敗しても残りを続行し，最後に `[post-create] 失敗したステップ: ...` を表示する．コンテナ自体は使える．
+- 「Dev Containers: Show Container Log」で該当ステップのログを確認し，原因（ネットワーク等）を解消したらコンテナ内で `bash .devcontainer/post-create.sh` を再実行する（再実行しても安全）．

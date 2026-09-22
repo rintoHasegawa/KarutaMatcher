@@ -119,6 +119,9 @@
   - 設計判断: ① 素の `fetch` は `x-vercel-protection-bypass` のみ，Playwright は両方，と用途で分け，**共通化しない**旨を両ファイルのコメントに残した ② Vercel の SSO 画面は HTTP 200 で返るため，到達判定を「ページが引けるか」から「`/api/health` が JSON を返すか」に変えた ③ 握りつぶす失敗は理由を `⚠` 行で必ず出す（同一理由は 1 回）．「シークレットを確認してください」のような断定的な案内は誤誘導になるので，原因候補の列挙＋実際の理由の参照に改めた
   - テストは `run.mjs` を子プロセスで起動し `fetch`・`session.mjs`・`git`/`gh` を差し替える方式（実ネットワークに触れない）．verifier の切り分け手順（`x-vercel-protection-bypass` だけの素の `fetch` で `/api/health` を直接叩く）はプロファイルに残した
   - 後段: 未反映コミットを実際に待つ経路とマイグレーションを含むデプロイの Actions 待ちは未観測（次に `main` へマージした直後の `/verify staging` で見る）．`/api/health` に明示的な `Cache-Control: no-store` が無い（実測は非キャッシュだが Vercel 既定への依存）．デスクトップ幅でもヘッダーのナビが折り返す（Issue #97 の範囲拡大の要否は人間の判断）．`/api/health` が `{ commit: null }` を返す到達可能デプロイでは `⚠` 行なしで「接続できません」になる（Vercel の git デプロイでは起きない）
+- [x] **devcontainer の初期セットアップを失敗に強くする（2026-09-22）**: `postCreateCommand` の 1 行 `&&` 連結を `.devcontainer/post-create.sh` に切り出し，ステップごとに独立実行・失敗の一覧表示・冪等化（再実行で復旧可）・Supabase CLI の版固定を行った．rebuild で全ステップ成功と Docker（docker-in-docker 4.1.0）の起動を確認
+  - 原因: 9/20 作成のコンテナは `npm install` 以降（Playwright・Supabase CLI・gh・gcloud）が未導入のまま．連結の途中 1 か所の失敗で後続がすべて飛ぶ構造だった（失敗ステップ自体はログが無く特定できず，単体では全ステップ成功）
+  - 後段: `supabase start` は rebuild 後に未確認（9/15 の docker-in-docker 4.1.0 の revert 判断はこれで確定する）
 
 **次にやること**:
 
