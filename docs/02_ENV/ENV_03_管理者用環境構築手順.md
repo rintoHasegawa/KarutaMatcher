@@ -80,7 +80,7 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
 - リポジトリルートに `.devcontainer/devcontainer.json` を作成する．
 - 設定内容:
   - ベースイメージ: Node.js LTS（TypeScript 対応）
-  - `postCreateCommand`: `npm install` および Supabase CLI のインストール
+  - `postCreateCommand`: `.devcontainer/post-create.sh` を実行する（`npm install`，Playwright Chromium・Supabase CLI・GitHub CLI・Google Cloud CLI・Claude Code の導入，Git フックの配置）．各ステップは独立して実行され，失敗したステップは最後に一覧表示される
   - ポート転送: 3000（Next.js），54321（Supabase API），54323（Supabase Studio）
   - VSCode 拡張機能: ESLint，Prettier
 

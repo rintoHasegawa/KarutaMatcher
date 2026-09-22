@@ -34,6 +34,7 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | staging 環境に対して実行する（`.env.verify.staging` が必要．`main` の反映を最大 15 分待ってから流す） |
 | `node scripts/browser-verify/run.mjs --dry-run <パス>` | 接続せず，読み取った接続先・シナリオ一覧・出力先だけを表示する（設定の確認用） |
 | `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
+| `bash .devcontainer/post-create.sh` | devcontainer の初期セットアップ（npm install・各 CLI の導入・Git フック）を再実行する．コンテナ作成時の失敗から復旧するとき用（冪等） |
 
 ※ `--all` はディレクトリ指定と同義（ディレクトリを渡せば付けなくても配下の `*.mjs` を一括実行する）．ディレクトリ指定では配下の本数に関わらず出力先が `<出力ベース>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれ，シナリオごとに `PASS` / `FAIL` / `ERROR`（結果不明: `result.json` が無い・異常終了）を表示する（1 件だけの実行でも状態行を 1 行出す）．
 ※ verifier が読むプロジェクト固有の情報（環境・ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
