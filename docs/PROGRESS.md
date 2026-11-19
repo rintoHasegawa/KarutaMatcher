@@ -122,6 +122,12 @@
 - [x] **devcontainer の初期セットアップを失敗に強くする（2026-09-22）**: `postCreateCommand` の 1 行 `&&` 連結を `.devcontainer/post-create.sh` に切り出し，ステップごとに独立実行・失敗の一覧表示・冪等化（再実行で復旧可）・Supabase CLI の版固定を行った．rebuild で全ステップ成功と Docker（docker-in-docker 4.1.0）の起動を確認
   - 原因: 9/20 作成のコンテナは `npm install` 以降（Playwright・Supabase CLI・gh・gcloud）が未導入のまま．連結の途中 1 か所の失敗で後続がすべて飛ぶ構造だった（失敗ステップ自体はログが無く特定できず，単体では全ステップ成功）
   - 後段: `supabase start` は rebuild 後に未確認（9/15 の docker-in-docker 4.1.0 の revert 判断はこれで確定する）
+- [x] **依存更新の一括取り込みと vitest 4.1.12 への更新（2026-11-19）**: `/deps-update` で Dependabot の PR 9 件（security 7 件・version 2 件．next の Critical な RCE 3 件を含む）を `main` に取り込み，staging で人間が動作確認した．続いて，Dependabot が修正 PR を作れなかった `@vitest/mocker` の alert 2 件を，`vitest` と `@vitest/coverage-v8` を 4.1.12 に揃えて解消した
+  - 原因: `vitest` と `@vitest/coverage-v8` は peer で互いを同じ版に厳密固定している．そのため推移的依存の `@vitest/mocker` だけを上げる経路が無く，security update が `security_update_not_possible` になっていた．vitest 5 の PR（#108 / #107）が CI 赤のまま放置されていたのも同じ理由で，Dependabot が 2 つを別々の PR に分けたため片方だけ上がったロックファイルの `npm ci` が ERESOLVE で落ちていた
+  - 失敗パターン: ① devcontainer の npm 10 系でロックファイルを作ると，npm 11 が書いた `libc` 指定が削られて差分ノイズになる（rebuild 直後の `main` がこれで汚れていた）→ 再生成は `npx -y npm@11 install --package-lock-only` に統一した（ENV_04）．npm 10.9.8 では再解決そのものがクラッシュしていたが，10.9.9 では再現しない ② `--legacy-peer-deps` は完走するが peer 由来のパッケージがロックファイルから消えるので使えない
+  - docker-in-docker 4.1.3 への更新後，rebuild と `supabase start`（全サービス稼働・REST 応答）を確認した．9/22 の後段で未確認だった件はこれで解消
+  - 判断: typescript 7（#89）は typescript-eslint が未対応で `npm run lint` がクラッシュするため，見送りを推奨した（`@dependabot ignore` を投稿するかは人間の判断待ち）．vitest 5 への移行は #108 / #107 を 1 本に統合し，別タスクとして行う
+  - 後段: `qs` / `minimatch` の alert は未対応（Stryker が版を固定している．`overrides` で解消でき，検証済み）．テストを走らせる CI ワークフローが無く，Vercel のチェックはビルドのみのため，Dependabot PR の「CI 緑」はテスト結果を保証しない．`post-create.sh` の `npm install` を `npm ci` に変えれば，rebuild 時の `libc` 差分は出なくなる
 
 **次にやること**:
 

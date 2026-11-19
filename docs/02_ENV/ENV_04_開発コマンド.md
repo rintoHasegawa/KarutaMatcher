@@ -49,6 +49,20 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | `npm run lint` | ESLint によるチェック |
 | `npm run format` | Prettier で `src/**/*.{ts,tsx}` を整形する |
 
+## 依存関係の更新 (Dependency Updates)
+
+Dependabot の PR は `/deps-update` で処理する．以下は依存を手で更新するとき（`/implement` で追従する場合等）のコマンド．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm ci` | ロックファイルどおりに依存をインストールする（ロックファイルを書き換えない）．検証の前にはこちらを使う |
+| `npx -y npm@11 install --package-lock-only` | `package.json` を編集した後，ロックファイルだけを再生成する |
+| `npm audit` | 既知の脆弱性を一覧表示する（更新の前後で比べて，対象の指摘が消えたことを確認する） |
+
+※ ロックファイルは npm 11 で書かれている．devcontainer 同梱の npm 10 系で `npm install` すると，プラットフォーム別パッケージの `libc` 指定（34 箇所・約 100 行）が削られて差分が出る．ロックファイルの再生成は必ず npm 11 で行う．devcontainer の作成時（`post-create.sh` の `npm install`）にも同じ差分が出るので，その場合は `git checkout -- package-lock.json` で破棄する．
+※ `--legacy-peer-deps` は使わない．完走はするが，peer 由来のパッケージ（`@testing-library/dom` 等）がロックファイルから消える．
+※ `vitest` と `@vitest/coverage-v8` は peer で互いを同じ版に厳密固定している．必ず同時に同じ版へ上げる（片方だけ上げると `npm ci` が ERESOLVE で失敗する）．
+
 ## リリース (Release)
 
 | コマンド | 内容 |
