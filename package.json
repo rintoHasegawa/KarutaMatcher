@@ -42,6 +42,17 @@
     "typescript": "^5",
     "vitest": "^4.1.12"
   },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "^6.16.1"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.9"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.9"
+    }
+  },
   "engines": {
     "node": "22.x"
   }

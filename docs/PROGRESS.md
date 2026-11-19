@@ -128,6 +128,9 @@
   - docker-in-docker 4.1.3 への更新後，rebuild と `supabase start`（全サービス稼働・REST 応答）を確認した．9/22 の後段で未確認だった件はこれで解消
   - 判断: typescript 7（#89）は typescript-eslint が未対応で `npm run lint` がクラッシュするため，見送りを推奨した（`@dependabot ignore` を投稿するかは人間の判断待ち）．vitest 5 への移行は #108 / #107 を 1 本に統合し，別タスクとして行う
   - 後段: `qs` / `minimatch` の alert は未対応（Stryker が版を固定している．`overrides` で解消でき，検証済み）．テストを走らせる CI ワークフローが無く，Vercel のチェックはビルドのみのため，Dependabot PR の「CI 緑」はテスト結果を保証しない．`post-create.sh` の `npm install` を `npm ci` に変えれば，rebuild 時の `libc` 差分は出なくなる
+- [x] **開発依存の脆弱性を overrides で解消し，vitest 系の Dependabot PR をまとめる（2026-11-19）**: Stryker と typescript-eslint が版を固定していて Dependabot が直せなかった `qs`・`minimatch` の alert を，`package.json` のスコープ付き `overrides` で解消した（`npm audit` は 0 件）．あわせて `dependabot.yml` に `vitest` と `@vitest/*` をまとめるグループを追加し，vitest 5 の PR が 2 本に分かれて CI が赤になった問題の再発を防いだ
+  - 設計判断: `overrides` は経路を指定するスコープ付きにした．トップレベルの `minimatch` 3 系は eslint 系が使っていて脆弱範囲外なので，全体を上書きすると巻き込んでしまう．上流（Stryker・typescript-eslint）の対応待ちは長期化しそうなので，待たずに塞ぐことにした
+  - 後段: 上流が修正版を取り込んだら `overrides` を外す（外し方は ENV_04）．Stryker の typed-rest-client 更新は stryker-js#6177 で進行中
 
 **次にやること**:
 
