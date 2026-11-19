@@ -131,6 +131,7 @@
 - [x] **開発依存の脆弱性を overrides で解消し，vitest 系の Dependabot PR をまとめる（2026-11-19）**: Stryker と typescript-eslint が版を固定していて Dependabot が直せなかった `qs`・`minimatch` の alert を，`package.json` のスコープ付き `overrides` で解消した（`npm audit` は 0 件）．あわせて `dependabot.yml` に `vitest` と `@vitest/*` をまとめるグループを追加し，vitest 5 の PR が 2 本に分かれて CI が赤になった問題の再発を防いだ
   - 設計判断: `overrides` は経路を指定するスコープ付きにした．トップレベルの `minimatch` 3 系は eslint 系が使っていて脆弱範囲外なので，全体を上書きすると巻き込んでしまう．上流（Stryker・typescript-eslint）の対応待ちは長期化しそうなので，待たずに塞ぐことにした
   - 後段: 上流が修正版を取り込んだら `overrides` を外す（外し方は ENV_04）．Stryker の typed-rest-client 更新は stryker-js#6177 で進行中
+- [x] **テンプレート同期（リポジトリ外アクセス制限フックの強化・帰属行の委譲）（2026-11-19）**: programming-template を `3db9db5` → `7874ae3` に同期．リポジトリ外アクセス制限フックが検出漏れの修正・想定外入力の拒否・PowerShell／NotebookEdit 対応・`allow_write` 設定に対応し，フックの起動パスが `$CLAUDE_PROJECT_DIR` 起点になった．ops-runner に呼び出し元の帰属行を渡す方式，`/task-start` からの `/implement` 自動移行，Project ボードの任意化も入った．台帳の `commit/SKILL.md`・`commit/reference.md` は 3-way マージで競合なし
 
 **次にやること**:
 
