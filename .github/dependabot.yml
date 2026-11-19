@@ -11,6 +11,12 @@ updates:
     commit-message:
       prefix: "[update]"
     groups:
+      # vitest と @vitest/coverage-v8 は peer で互いを同じ版に厳密固定しており，片方だけ上がると npm ci が ERESOLVE で失敗する
+      # メジャー更新も含めて 1 つの PR にまとめるため update-types で絞らず，最初にマッチしたグループが使われるので minor-and-patch より前に置く
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       minor-and-patch:
         update-types:
           - "minor"
