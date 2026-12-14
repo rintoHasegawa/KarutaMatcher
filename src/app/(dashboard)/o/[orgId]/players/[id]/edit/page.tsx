@@ -33,27 +33,42 @@ export default function EditPlayerPage() {
 
   useEffect(() => {
     if (isRedirecting) return;
+    // 取得をやり直したとき、古い応答で新しい結果を上書きしないよう破棄済みの応答は無視する
+    let ignore = false;
     async function fetchPlayer() {
-      const res = await apiFetch(`/api/players/${id}`);
-      if (!res.ok) {
-        setNotFound(true);
-        setLoading(false);
-        return;
-      }
+      setLoading(true);
+      setNotFound(false);
+      try {
+        const res = await apiFetch(`/api/players/${id}`);
+        if (ignore) return;
+        if (!res.ok) {
+          setNotFound(true);
+          return;
+        }
 
-      const player = await res.json();
-      setFormData({
-        name: player.name,
-        nameKana: player.name_kana ?? '',
-        rank: player.rank as Rank,
-        gradeOptionId: player.grade_option_id ?? '',
-        isGuest: player.is_guest,
-        isActive: player.is_active ?? true,
-        guestOrgName: player.guest_org_name ?? '',
-      });
-      setLoading(false);
+        const player = await res.json();
+        if (ignore) return;
+        setFormData({
+          name: player.name,
+          nameKana: player.name_kana ?? '',
+          rank: player.rank as Rank,
+          gradeOptionId: player.grade_option_id ?? '',
+          isGuest: player.is_guest,
+          isActive: player.is_active ?? true,
+          guestOrgName: player.guest_org_name ?? '',
+        });
+      } catch (error) {
+        if (ignore) return;
+        console.error('Failed to fetch player:', error);
+        setNotFound(true);
+      } finally {
+        if (!ignore) setLoading(false);
+      }
     }
     fetchPlayer();
+    return () => {
+      ignore = true;
+    };
   }, [isRedirecting, id, setFormData]);
 
   async function handleSubmit(e: React.FormEvent) {
