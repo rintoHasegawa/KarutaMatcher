@@ -18,9 +18,15 @@ export async function GET(request: NextRequest) {
   const dateTo = searchParams.get('date_to');
   const activeFilter = searchParams.get('active') ?? 'all';
 
-  // 対戦データを取得
+  // 対戦データを取得．直接対決等で対戦数が同じ相手の並びが読み込むたびに変わらないよう，順序を固定する（Issue #165）
   const matchQuery = applyDateRange(
-    supabase.from('matches').select('*').eq('org_id', session.orgId).order('date', { ascending: false }),
+    supabase
+      .from('matches')
+      .select('*')
+      .eq('org_id', session.orgId)
+      .order('date', { ascending: false })
+      .order('match_no', { ascending: false })
+      .order('id', { ascending: true }),
     dateFrom,
     dateTo,
   );

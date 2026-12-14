@@ -83,6 +83,22 @@ describe('GET /api/matches', () => {
     const res = await GET(buildRequest('http://localhost/api/matches'));
     expect(res.status).toBe(500);
   });
+
+  // Issue #165: 同じ試合の中のペアの順序が読み込むたびに入れ替わらないよう，
+  // 日付・試合番号の降順に加えて id の昇順で並びを固定する
+  test('日付降順 → 試合番号降順 → id 昇順の順に並べ替えを指定する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: [] }] },
+    });
+    mockApiClient.current = client;
+    const res = await GET(buildRequest('http://localhost/api/matches'));
+    expect(res.status).toBe(200);
+    expect(client.calls['matches'].order).toEqual([
+      ['date', { ascending: false }],
+      ['match_no', { ascending: false }],
+      ['id', { ascending: true }],
+    ]);
+  });
 });
 
 describe('POST /api/matches', () => {

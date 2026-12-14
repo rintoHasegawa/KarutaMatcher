@@ -8,6 +8,7 @@ import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
 
+import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
 import type { MatchWithPlayers } from '../utils/types';
 import type { RestPlayerMap } from '../hooks/use-match-history-page';
 
@@ -56,27 +57,98 @@ function PlayerName({
   return <span>{name}</span>;
 }
 
-/** ペア行（表示のみ） */
-function MatchRow({ match }: { match: MatchWithPlayers }) {
+/** カードでだけ出す項目名（表では列見出しがあるので出さない） */
+function CardLabel({ children }: { children: React.ReactNode }) {
+  return <span className="w-12 shrink-0 text-xs text-gray-500 sm:hidden">{children}</span>;
+}
+
+/** カードで勝者の名前の横に付ける印（表では名前の色だけで示す） */
+function CardWinnerMark() {
+  return <span className="shrink-0 rounded bg-green-600 px-1.5 py-0.5 text-xs text-white sm:hidden">勝ち</span>;
+}
+
+/** カードの 1 項目（項目名と値を横に並べる） */
+const CARD_ITEM_CLASS = 'max-sm:flex max-sm:items-baseline max-sm:gap-2 max-sm:text-left';
+/** 値の側．長い選手名・備考も折り返してカードの幅に収める */
+const CARD_VALUE_CLASS = 'min-w-0 max-sm:wrap-anywhere';
+
+/**
+ * ペア行（表示のみ）．
+ * 640px（sm）未満ではカードにし，「（日付→試合）→選手1→選手2→勝敗（未記録時のみ）→枚数差→備考」の順に縦に並べる．
+ * DOM は表の列順（（日付・試合）・選手1・枚差・選手2・備考）のままなので order で並べ替える．
+ * showMatchInfo は選手名フィルター時のフラット表で使い，日付・試合の列を足して選手名を左寄せにする（従来の表の見た目）
+ */
+function MatchRow({ match, showMatchInfo = false }: { match: MatchWithPlayers; showMatchInfo?: boolean }) {
+  const isPlayer1Winner = match.winner_id === match.player1_id;
+  const isPlayer2Winner = match.winner_id === match.player2_id;
+  const playerAlignClass = showMatchInfo ? '' : 'sm:text-center';
   return (
-    <tr className="border-b hover:bg-gray-50">
-      <td className="px-3 py-2 text-center">
-        <PlayerName name={match.player1?.name ?? '不明'} deletedAt={match.player1?.deleted_at} isWinner={match.winner_id === match.player1_id} />
+    <tr className={`${CARD_TABLE_ROW_CLASS} sm:border-b sm:border-gray-200 sm:hover:bg-gray-50`}>
+      {showMatchInfo && (
+        <>
+          <td className={`${CARD_ITEM_CLASS} whitespace-nowrap sm:px-3 sm:py-2`}>
+            <CardLabel>日付</CardLabel>
+            <span>{match.date}</span>
+          </td>
+          <td className={`${CARD_ITEM_CLASS} sm:px-3 sm:py-2`}>
+            <CardLabel>試合</CardLabel>
+            <span>
+              <span className="sm:hidden">第</span>
+              {match.match_no}
+              <span className="sm:hidden">試合</span>
+            </span>
+          </td>
+        </>
+      )}
+      <td className={`${CARD_ITEM_CLASS} max-sm:order-1 sm:px-3 sm:py-2 ${playerAlignClass}`}>
+        <CardLabel>選手1</CardLabel>
+        <span className={CARD_VALUE_CLASS}>
+          <PlayerName name={match.player1?.name ?? '不明'} deletedAt={match.player1?.deleted_at} isWinner={isPlayer1Winner} />
+        </span>
+        {isPlayer1Winner && <CardWinnerMark />}
       </td>
-      <td className="px-3 py-2 text-center">{match.card_diff !== null ? match.card_diff : '-'}</td>
-      <td className="px-3 py-2 text-center">
-        <PlayerName name={match.player2?.name ?? '不明'} deletedAt={match.player2?.deleted_at} isWinner={match.winner_id === match.player2_id} />
+      <td className={`${CARD_ITEM_CLASS} max-sm:order-4 sm:px-3 sm:py-2 sm:text-center`}>
+        <CardLabel>枚数差</CardLabel>
+        {match.card_diff !== null ? (
+          <span>
+            {match.card_diff}
+            <span className="sm:hidden">枚</span>
+          </span>
+        ) : (
+          <>
+            <span className="sm:hidden">未記録</span>
+            <span className="max-sm:hidden">-</span>
+          </>
+        )}
       </td>
-      <td className="max-w-[120px] truncate px-3 py-2 text-gray-500">{match.note || '-'}</td>
+      <td className={`${CARD_ITEM_CLASS} max-sm:order-2 sm:px-3 sm:py-2 ${playerAlignClass}`}>
+        <CardLabel>選手2</CardLabel>
+        <span className={CARD_VALUE_CLASS}>
+          <PlayerName name={match.player2?.name ?? '不明'} deletedAt={match.player2?.deleted_at} isWinner={isPlayer2Winner} />
+        </span>
+        {isPlayer2Winner && <CardWinnerMark />}
+      </td>
+      {/* 勝者は選手名の横の印で示すため，カードで別の行に出すのは未記録のときだけ */}
+      {match.winner_id === null && (
+        <td className={`${CARD_ITEM_CLASS} max-sm:order-3 sm:hidden`}>
+          <CardLabel>勝敗</CardLabel>
+          <span>未記録</span>
+        </td>
+      )}
+      {/* 表では列幅に収めるため省略表示にするが，カードでは全文を折り返して出す */}
+      <td className={`${CARD_ITEM_CLASS} text-gray-500 max-sm:order-5 sm:max-w-[120px] sm:truncate sm:px-3 sm:py-2`}>
+        <CardLabel>備考</CardLabel>
+        <span className={`${CARD_VALUE_CLASS} max-sm:whitespace-pre-wrap`}>{match.note || '-'}</span>
+      </td>
     </tr>
   );
 }
 
-/** ペア詳細テーブルのヘッダー */
+/** ペア詳細テーブルのヘッダー（カード表示では各項目に項目名を出すので隠す） */
 function PairTableHead() {
   return (
-    <thead>
-      <tr className="border-b bg-gray-50 text-left text-gray-600">
+    <thead className="max-sm:hidden">
+      <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
         <th className="w-[11rem] px-3 py-2 text-center">選手1</th>
         <th className="w-16 px-3 py-2 text-center">枚差</th>
         <th className="w-[11rem] px-3 py-2 text-center">選手2</th>
@@ -172,11 +244,12 @@ function MatchGroupRow({
         <div
           role="button"
           tabIndex={0}
-          className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-sm hover:bg-gray-50"
+          className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-sm hover:bg-gray-50"
           onClick={onToggle}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle(); } }}
         >
-          <div className="flex items-center gap-4">
+          {/* 狭い画面では右側の操作に幅を残すため，項目単位で折り返す（項目の途中では折り返さない） */}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap sm:gap-x-4">
             {!indent && <span className="font-medium">{group.date}</span>}
             <span className="text-gray-600">第{group.matchNo}試合</span>
             <span className="inline-block w-[5.5rem] rounded-full bg-gray-100 px-2 py-0.5 text-center text-xs text-gray-600">
@@ -188,7 +261,7 @@ function MatchGroupRow({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <RoleGuard roles={['admin', 'master', 'editor']}>
               <button
                 type="button"
@@ -196,15 +269,24 @@ function MatchGroupRow({
                   e.stopPropagation();
                   onToggleLock?.(group.date, group.matchNo, !isLocked);
                 }}
+                // 見出し行の onKeyDown が preventDefault すると Enter / Space でボタンが押されないため，伝播を止める
+                onKeyDown={(e) => e.stopPropagation()}
                 className={`shrink-0 rounded p-1 transition-colors ${isLocked ? 'text-blue-600 hover:text-blue-800' : 'text-gray-300 hover:text-gray-500'}`}
                 aria-label={isLocked ? '保護を解除' : '保護する'}
               >
                 {isLocked ? <LockIcon /> : <UnlockIcon />}
               </button>
+              {/*
+                保護中は押しても何も起きない（遷移も開閉もしない）．pointer-events-none で無効化すると
+                クリックが下の見出し行に届いて開閉してしまうため，クリック自体は受けて既定動作と伝播を止める（Issue #165）．
+                キーボード（Enter）でも見出し行の onKeyDown に伝わって開閉しないよう，keydown の伝播も止める
+              */}
               <Link
                 href={orgPath(orgId, `/history/${group.date}/${group.matchNo}/edit`)}
+                aria-disabled={isLocked || undefined}
                 onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
-                className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
+                onKeyDown={(e) => e.stopPropagation()}
+                className={`rounded px-2 py-1 text-xs ${isLocked ? 'cursor-not-allowed text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
               >
                 編集
               </Link>
@@ -214,10 +296,12 @@ function MatchGroupRow({
         </div>
 
         {isExpanded && (
-          <div className="border-t px-2 pb-2">
-            <table className="w-full table-fixed border-collapse text-sm">
+          // 640px（sm）未満ではペアごとのカードにする（Issue #165．追加画面・結果編集と同じ方針．
+          // 固定幅の列が狭い画面からはみ出すため）
+          <div className="border-t border-gray-200 px-2 pb-2 max-sm:pt-2">
+            <table className="w-full table-fixed border-collapse text-sm max-sm:block">
               <PairTableHead />
-              <tbody>
+              <tbody className={CARD_TABLE_BODY_CLASS}>
                 {group.matches.map((match) => (
                   <MatchRow key={match.id} match={match} />
                 ))}
@@ -263,10 +347,12 @@ export function MatchHistoryTable({
   // 選手名フィルター時: フラット表示
   if (isFiltered) {
     return (
+      // 640px（sm）未満では展開したペアと同じくカードにする（Issue #165．横スクロールで備考が隠れ，
+      // 選手名や列見出しが途中で折り返して読みにくいため）．sm 以上は従来の表
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="border-b bg-gray-50 text-left text-gray-600">
+        <table className="w-full border-collapse text-sm max-sm:block">
+          <thead className="max-sm:hidden">
+            <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
               <th className="px-3 py-2">日付</th>
               <th className="px-3 py-2">試合</th>
               <th className="px-3 py-2">選手1</th>
@@ -275,32 +361,9 @@ export function MatchHistoryTable({
               <th className="px-3 py-2">備考</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className={CARD_TABLE_BODY_CLASS}>
             {matches.map((match) => (
-              <tr key={match.id} className="border-b hover:bg-gray-50">
-                <td className="whitespace-nowrap px-3 py-2">{match.date}</td>
-                <td className="px-3 py-2">{match.match_no}</td>
-                <td className="px-3 py-2">
-                  <PlayerName
-                    name={match.player1?.name ?? '不明'}
-                    deletedAt={match.player1?.deleted_at}
-                    isWinner={match.winner_id === match.player1_id}
-                  />
-                </td>
-                <td className="px-3 py-2 text-center">
-                  {match.card_diff !== null ? match.card_diff : '-'}
-                </td>
-                <td className="px-3 py-2">
-                  <PlayerName
-                    name={match.player2?.name ?? '不明'}
-                    deletedAt={match.player2?.deleted_at}
-                    isWinner={match.winner_id === match.player2_id}
-                  />
-                </td>
-                <td className="max-w-[120px] truncate px-3 py-2 text-gray-500">
-                  {match.note || '-'}
-                </td>
-              </tr>
+              <MatchRow key={match.id} match={match} showMatchInfo />
             ))}
           </tbody>
         </table>
@@ -354,10 +417,10 @@ export function MatchHistoryTable({
               <div key={dg.date} className={`rounded-lg border ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
                 <button
                   type="button"
-                  className="flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-gray-50"
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm hover:bg-gray-50"
                   onClick={() => toggleKey(dateKey)}
                 >
-                  <div className="flex items-center gap-4">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 whitespace-nowrap sm:gap-x-4">
                     <span className="font-medium">{dg.date}</span>
                     <span className="inline-block w-[4rem] rounded-full bg-blue-100 px-2 py-0.5 text-center text-xs text-blue-700">
                       {dg.matchCount}試合
@@ -371,11 +434,11 @@ export function MatchHistoryTable({
                       </span>
                     )}
                   </div>
-                  <span className="text-gray-400">{isDateExpanded ? '▲' : '▼'}</span>
+                  <span className="shrink-0 text-gray-400">{isDateExpanded ? '▲' : '▼'}</span>
                 </button>
 
                 {isDateExpanded && (
-                  <div className="space-y-2 border-t px-2 py-2">
+                  <div className="space-y-2 border-t border-gray-200 px-2 py-2">
                     {dg.matchGroups
                       .sort((a, b) => a.matchNo - b.matchNo)
                       .map((group) => (

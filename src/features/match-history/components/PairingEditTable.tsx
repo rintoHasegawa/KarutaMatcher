@@ -192,14 +192,14 @@ export function PairingEditTable({
     <>
       <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm" onClick={(e) => e.stopPropagation()}>
         <thead>
-          <tr className="border-b bg-gray-50 text-gray-600">
+          <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
             <th className="w-[42%] px-3 py-2 text-center">選手1</th>
             <th className="w-8 px-1 py-2" />
             <th className="w-[42%] px-3 py-2 text-center">選手2</th>
             <th className="px-2 py-2" />
           </tr>
         </thead>
-        <tbody className="divide-y">
+        <tbody className="divide-y divide-gray-200">
         {matches.flatMap((match) => {
           const pairing = pairingEdits.get(match.id);
           if (!pairing) return [];

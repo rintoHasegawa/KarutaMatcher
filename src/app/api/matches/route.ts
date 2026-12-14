@@ -74,7 +74,10 @@ async function shiftMatchNumbers(
   }
 }
 
-/** 対戦履歴を取得する（日付・試合番号の降順） */
+/**
+ * 対戦履歴を取得する（日付・試合番号の降順）．
+ * 同じ試合の中のペアは並び順が決まらず読み込むたびに入れ替わりうるため，id で順序を固定する（Issue #165）
+ */
 export async function GET(request: NextRequest) {
   const auth = await authenticate();
   if (auth instanceof NextResponse) return auth;
@@ -91,7 +94,8 @@ export async function GET(request: NextRequest) {
       .select('*')
       .eq('org_id', session.orgId)
       .order('date', { ascending: false })
-      .order('match_no', { ascending: false }),
+      .order('match_no', { ascending: false })
+      .order('id', { ascending: true }),
     dateFrom,
     dateTo,
   );

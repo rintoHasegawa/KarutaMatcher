@@ -136,7 +136,7 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
           {/* 列を減らさない代わりに折り返しを禁止し，選手名・区分が 1 文字ずつ縦に折り返すのを防ぐ */}
           <table className="w-full border-collapse whitespace-nowrap text-sm">
             <thead>
-              <tr className="border-b bg-gray-50 text-left text-gray-600">
+              <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
                 <th className={`${STICKY_NAME_CELL} bg-gray-50`}>選手名</th>
                 <th className="px-3 py-2">級</th>
                 <th className="px-3 py-2">区分</th>
@@ -184,7 +184,7 @@ function PlayerStatRow({
 }) {
   return (
     <>
-      <tr className="group border-b hover:bg-gray-50">
+      <tr className="group border-b border-gray-200 hover:bg-gray-50">
         <td className={`${STICKY_NAME_CELL} bg-white font-medium group-hover:bg-gray-50`}>
           {stat.playerName}
         </td>
@@ -233,7 +233,7 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
         ) : (
           <table className="w-full border-collapse text-xs">
             <thead>
-              <tr className="border-b text-left text-gray-500">
+              <tr className="border-b border-gray-200 text-left text-gray-500">
                 <th className="px-2 py-1">相手</th>
                 <th className="px-2 py-1 text-right">対戦</th>
                 <th className="px-2 py-1 text-right">勝</th>
@@ -242,7 +242,7 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
             </thead>
             <tbody>
               {stat.headToHead.map((h2h) => (
-                <tr key={h2h.opponentId} className="border-b">
+                <tr key={h2h.opponentId} className="border-b border-gray-200">
                   <td className="px-2 py-1">{h2h.opponentName}</td>
                   <td className="px-2 py-1 text-right">{h2h.matches}</td>
                   <td className="px-2 py-1 text-right">{h2h.wins}</td>
@@ -262,7 +262,7 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
         ) : (
           <table className="w-full border-collapse text-xs">
             <thead>
-              <tr className="border-b text-left text-gray-500">
+              <tr className="border-b border-gray-200 text-left text-gray-500">
                 <th className="px-2 py-1">級</th>
                 <th className="px-2 py-1 text-right">対戦</th>
                 <th className="px-2 py-1 text-right">勝</th>
@@ -271,7 +271,7 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
             </thead>
             <tbody>
               {stat.gradeStats.map((gs) => (
-                <tr key={gs.rank} className="border-b">
+                <tr key={gs.rank} className="border-b border-gray-200">
                   <td className="px-2 py-1">{gs.rank}</td>
                   <td className="px-2 py-1 text-right">{gs.matches}</td>
                   <td className="px-2 py-1 text-right">{gs.wins}</td>
