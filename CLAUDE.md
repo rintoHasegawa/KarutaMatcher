@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 既存不具合 5 件（Issue #92・#95〜#98）と ESLint 10 追従（#84）をワークツリーで並行対応（2026-12-14）．`npm audit` に cross-spawn（critical）・minimatch（low）が新たに出ており未対応．typescript 7 は見送り推奨，vitest 5 への移行は未対応．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: 前回の並行対応で見つかった別件 6 件（Issue #150〜#155．会をまたぐ ID 指定の API の絞り込み・編集画面の古い応答・viewer の設定画面・390px の表 2 つ）をワークツリーで並行対応（2026-12-14）．`npm audit` は 0 件（#152 は Dependabot PR #138・#139 で解消済み）．typescript 7 は見送り推奨，vitest 5 への移行は未対応．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
