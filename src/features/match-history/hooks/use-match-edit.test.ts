@@ -672,3 +672,279 @@ describe('useMatchEdit: 二重送信の防止', () => {
     });
   });
 });
+
+// 仕様（Issue #151）: 編集画面を開いてすぐ入力・勝者選択をしても値が消えず，保存すると入力どおりに保存される。
+// StrictMode の二重実行やパラメータ変更で破棄された（effect のクリーンアップ後に返った）取得の応答は
+// state に反映しない。保存後の再取得は従来どおり保存済みの値で初期化する
+describe('useMatchEdit: 破棄された取得の応答を反映しない', () => {
+  type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
+  function deferred<T>(): Deferred<T> {
+    let resolve!: (v: T) => void;
+    const promise = new Promise<T>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  function failRes(data: unknown = { error: 'NG' }) {
+    return { ok: false, json: async () => data } as Response;
+  }
+
+  const players = [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')];
+  const rows = [
+    matchRow({ id: 'm1', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
+    matchRow({ id: 'm2', match_no: 2, player1_id: 'p1', player2_id: 'p3' }),
+  ];
+
+  /**
+   * 対戦一覧 GET を呼び出し順に保留する fetch モック。
+   * 選手・休みの GET は即座に成功し，書き込み系は成功扱いにする
+   */
+  function setupDeferredMatches() {
+    const pending: Deferred<Response>[] = [];
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (path.startsWith('/api/matches?') && init?.method === undefined) {
+        const d = deferred<Response>();
+        pending.push(d);
+        return d.promise;
+      }
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(players));
+      if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
+      return Promise.resolve(okRes({ success: true }));
+    });
+    return { fetchMock, pending };
+  }
+
+  /** 保留中の応答を返した後，フックの非同期処理を流し切る */
+  async function flush() {
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('StrictMode で表示直後に入力した勝者・枚数差が，遅れて返った古い応答で消えず，入力どおりに保存される', async () => {
+    const { fetchMock, pending } = setupDeferredMatches();
+    const { result } = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }), {
+      reactStrictMode: true,
+    });
+
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    await flush();
+    const calls = [...pending];
+
+    // 最後（有効な effect）の取得から先に返す
+    act(() => calls[calls.length - 1].resolve(okRes(rows)));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.edits.get('m1')).toEqual({ winnerId: null, cardDiff: '', note: '' });
+
+    // 表示直後にユーザーが入力する
+    act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+    act(() => result.current.updateEdit('m1', 'cardDiff', '3'));
+
+    // 破棄された取得の応答が後から返っても入力は上書きされない
+    for (const d of calls.slice(0, -1)) d.resolve(okRes(rows));
+    await flush();
+    expect(result.current.edits.get('m1')).toEqual({ winnerId: 'p1', cardDiff: '3', note: '' });
+    expect(result.current.hasResultChanges()).toBe(true);
+
+    await act(async () => {
+      expect(await result.current.saveResults()).toBe(true);
+    });
+    const put = fetchMock.mock.calls.find(
+      ([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit)?.method === 'PUT',
+    );
+    expect(put).toBeDefined();
+    expect(JSON.parse((put![1] as RequestInit).body as string)).toEqual({
+      winner_id: 'p1',
+      card_diff: 3,
+      note: '',
+    });
+  });
+
+  test('パラメータ変更で破棄された取得の応答が後から返っても，新しい試合の表示と入力を上書きしない', async () => {
+    const { pending } = setupDeferredMatches();
+    const { result, rerender } = renderHook(
+      ({ matchNo }) => useMatchEdit({ date: DATE, matchNo }),
+      { initialProps: { matchNo: '1' } },
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    rerender({ matchNo: '2' });
+    await waitFor(() => expect(pending).toHaveLength(2));
+
+    act(() => pending[1].resolve(okRes(rows)));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+
+    act(() => result.current.updateEdit('m2', 'cardDiff', '7'));
+
+    // 破棄された（第1試合向けの）応答が遅れて返る
+    act(() => pending[0].resolve(okRes(rows)));
+    await flush();
+
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.edits.has('m1')).toBe(false);
+    expect(result.current.edits.get('m2')?.cardDiff).toBe('7');
+  });
+
+  test('JSON の読み込み中に破棄された応答は，読み込み完了後も反映しない', async () => {
+    const { pending } = setupDeferredMatches();
+    const { result, rerender } = renderHook(
+      ({ matchNo }) => useMatchEdit({ date: DATE, matchNo }),
+      { initialProps: { matchNo: '1' } },
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    // 1 回目の応答はヘッダまで返り，本文（JSON）の読み込みが保留される
+    const body = deferred<MatchRow[]>();
+    act(() => pending[0].resolve({ ok: true, json: () => body.promise } as Response));
+    await flush();
+
+    rerender({ matchNo: '2' });
+    await waitFor(() => expect(pending).toHaveLength(2));
+    act(() => pending[1].resolve(okRes(rows)));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.updateEdit('m2', 'winnerId', 'p3'));
+
+    act(() => body.resolve(rows));
+    await flush();
+
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.edits.get('m2')?.winnerId).toBe('p3');
+  });
+
+  test('破棄された取得が失敗しても error・loading を変えない', async () => {
+    const { pending } = setupDeferredMatches();
+    const { result, rerender } = renderHook(
+      ({ matchNo }) => useMatchEdit({ date: DATE, matchNo }),
+      { initialProps: { matchNo: '1' } },
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+    rerender({ matchNo: '2' });
+    await waitFor(() => expect(pending).toHaveLength(2));
+
+    // 破棄された取得が先に失敗で返る: 有効な取得はまだ読み込み中のまま
+    act(() => pending[0].resolve(failRes()));
+    await flush();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(true);
+
+    act(() => pending[1].resolve(okRes(rows)));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+  });
+
+  test('破棄された取得が通信エラーで reject しても error・loading を変えない', async () => {
+    const pending: { reject: (e: unknown) => void }[] = [];
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    let count = 0;
+    fetchMock.mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/matches?')) {
+        count++;
+        if (count === 1) {
+          return new Promise<Response>((_, reject) => pending.push({ reject }));
+        }
+        return Promise.resolve(okRes(rows));
+      }
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(players));
+      return Promise.resolve(okRes([]));
+    });
+    const { result, rerender } = renderHook(
+      ({ matchNo }) => useMatchEdit({ date: DATE, matchNo }),
+      { initialProps: { matchNo: '1' } },
+    );
+    await waitFor(() => expect(pending).toHaveLength(1));
+    rerender({ matchNo: '2' });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => pending[0].reject(new Error('network')));
+    await flush();
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+  });
+
+  test('破棄されていない取得の失敗はこれまでどおり error に反映し，loading を解除する', async () => {
+    const { pending } = setupDeferredMatches();
+    const { result } = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+
+    act(() => pending[0].resolve(failRes()));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe('対戦データの取得に失敗しました');
+  });
+
+  test('savePairing 成功後の再取得では，編集中の値を保存済みの値で初期化する', async () => {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    let matchesGetCount = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (path.startsWith('/api/matches?') && init?.method === undefined) {
+        matchesGetCount++;
+        // 2 回目以降（保存後の再取得）はサーバー側で記録済みの結果を返す
+        return Promise.resolve(
+          okRes(
+            matchesGetCount === 1
+              ? rows
+              : [{ ...rows[0], winner_id: 'p2', card_diff: 4, note: 'サーバー' }, rows[1]],
+          ),
+        );
+      }
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(players));
+      if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
+      return Promise.resolve(okRes({ success: true }));
+    });
+    const { result } = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.updateEdit('m1', 'cardDiff', '9'));
+    act(() => result.current.selectRestPlayer('p3'));
+    await act(async () => {
+      expect(await result.current.savePairing()).toBe(true);
+    });
+
+    await waitFor(() => expect(matchesGetCount).toBe(2));
+    await waitFor(() =>
+      expect(result.current.edits.get('m1')).toEqual({ winnerId: 'p2', cardDiff: '4', note: 'サーバー' }),
+    );
+    expect(result.current.hasResultChanges()).toBe(false);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('休みの JSON が壊れていた場合は何も反映せずエラーを表示する', async () => {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/matches?')) return Promise.resolve(okRes(rows));
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(players));
+      if (path.startsWith('/api/match-rests')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => {
+            throw new SyntaxError('Unexpected token');
+          },
+        } as unknown as Response);
+      }
+      return Promise.resolve(okRes({ success: true }));
+    });
+    const { result } = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.matches).toEqual([]);
+    expect(result.current.edits.size).toBe(0);
+  });
+});
