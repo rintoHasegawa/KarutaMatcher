@@ -145,6 +145,76 @@ await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) =
     await remove.click();
     await page.getByRole('heading', { name: /^対戦ペア/ }).waitFor({ state: 'hidden', timeout: TIMEOUT });
   });
+
+  // 対戦履歴の一覧は試合を展開すると固定幅の列の表が出てはみ出し，320px では見出し行だけでもはみ出していた（Issue #165）．
+  // 640px 未満ではペアごとのカードになる．表示するだけで保存はしない
+  await check('モバイル幅(390px・320px)で対戦履歴の一覧の試合を展開しても横スクロールが出ない', page, async () => {
+    await open(page, orgUrl('/history'));
+    // 試合の見出し行（MatchHistoryTable.tsx の MatchGroupRow．role="button" で「第N試合」を含む）
+    const groupHeader = page.getByRole('button', { name: /第\d+試合/ }).first();
+    await groupHeader.waitFor({ timeout: TIMEOUT });
+    await groupHeader.click();
+    const firstPair = page.locator('tbody tr').first();
+    await firstPair.waitFor({ timeout: TIMEOUT });
+
+    try {
+      for (const width of [VIEWPORTS.mobile.width, 320]) {
+        await page.setViewportSize({ width, height: VIEWPORTS.mobile.height });
+        const { scrollWidth, clientWidth } = await measureOverflow(page);
+        assert(scrollWidth <= clientWidth, `対戦履歴の一覧(${width}px): scrollWidth=${scrollWidth} clientWidth=${clientWidth}`);
+        // カードの各項目（選手1・選手2・枚数差・備考等）が横方向に画面内へ収まること
+        const boxes = await firstPair.locator('td').evaluateAll((tds) =>
+          tds.map((td) => td.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => ({ x: r.x, right: r.right })),
+        );
+        assert(boxes.length > 0, `対戦履歴の一覧(${width}px): 展開したペアの項目が表示されていない`);
+        for (const box of boxes) {
+          assert(box.x >= 0 && box.right <= clientWidth, `対戦履歴の一覧(${width}px): 項目が画面外: ${JSON.stringify(box)}`);
+        }
+      }
+    } finally {
+      await page.setViewportSize(VIEWPORTS.mobile);
+    }
+  });
+
+  // 選手名で絞り込んだときのフラット表は横スクロールになり，備考が枠外に隠れていた（Issue #165）．
+  // 640px 未満では展開したペアと同じくカードになる．絞り込むだけで保存はしない
+  await check('モバイル幅(390px・320px)で対戦履歴を選手名で絞り込んでも表がはみ出さない', page, async () => {
+    await open(page, orgUrl('/history'));
+    // 絞り込みに使う選手名を，展開した最初のペアの選手1から取る（データに依存しないため）
+    const groupHeader = page.getByRole('button', { name: /第\d+試合/ }).first();
+    await groupHeader.waitFor({ timeout: TIMEOUT });
+    await groupHeader.click();
+    const firstPlayerCell = page.locator('tbody tr').first().locator('td').first();
+    await firstPlayerCell.waitFor({ timeout: TIMEOUT });
+    // td の子は「項目名（選手1）・選手名・勝ちの印」の順（MatchHistoryTable.tsx の MatchRow）
+    const playerName = (await firstPlayerCell.locator(':scope > span').nth(1).innerText()).replace('(削除済み)', '').trim();
+    assert(playerName.length > 0, '絞り込みに使う選手名が取れない');
+
+    await page.getByLabel('選手名', { exact: true }).fill(playerName);
+    await page.getByRole('button', { name: '検索', exact: true }).click();
+    // フラット表示になると試合の見出し行が消える
+    await page.getByRole('button', { name: /第\d+試合/ }).first().waitFor({ state: 'hidden', timeout: TIMEOUT });
+    const firstRow = page.locator('tbody tr').first();
+    await firstRow.waitFor({ timeout: TIMEOUT });
+
+    try {
+      for (const width of [VIEWPORTS.mobile.width, 320]) {
+        await page.setViewportSize({ width, height: VIEWPORTS.mobile.height });
+        const { scrollWidth, clientWidth } = await measureOverflow(page);
+        assert(scrollWidth <= clientWidth, `絞り込み時の対戦履歴(${width}px): scrollWidth=${scrollWidth} clientWidth=${clientWidth}`);
+        // カードの各項目（日付・試合・選手1・選手2・枚数差・備考等）が横方向に画面内へ収まること
+        const boxes = await firstRow.locator('td').evaluateAll((tds) =>
+          tds.map((td) => td.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => ({ x: r.x, right: r.right })),
+        );
+        assert(boxes.length >= 6, `絞り込み時の対戦履歴(${width}px): 表示されている項目が足りない: ${boxes.length}`);
+        for (const box of boxes) {
+          assert(box.x >= 0 && box.right <= clientWidth, `絞り込み時の対戦履歴(${width}px): 項目が画面外: ${JSON.stringify(box)}`);
+        }
+      }
+    } finally {
+      await page.setViewportSize(VIEWPORTS.mobile);
+    }
+  });
 });
 
 await done();

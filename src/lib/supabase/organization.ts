@@ -22,3 +22,58 @@ export async function fetchOrgTemplateId(
 
   return { templateId: data?.grade_template_id ?? null, error };
 }
+
+/**
+ * 区分（grade_options）の ID が、orgId のかるた会のテンプレートの区分かを確かめる。
+ *
+ * 選手の登録・更新で受け取った区分 ID が別の会のテンプレートのものでないかを
+ * 検証するために使う（grade_options は org_id を持たず、RLS は所属するどの会の
+ * テンプレートの区分も通すため）。テンプレートが未設定の会では常に false。
+ *
+ * @returns owned はこの会の区分なら true。error は取得時のエラー（無ければ null）。
+ */
+export async function isOrgGradeOption(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  gradeOptionId: string,
+): Promise<{ owned: boolean; error: PostgrestError | null }> {
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, orgId);
+  if (orgError) return { owned: false, error: orgError };
+  if (!templateId) return { owned: false, error: null };
+
+  const { data, error } = await supabase
+    .from('grade_options')
+    .select('id')
+    .eq('id', gradeOptionId)
+    .eq('template_id', templateId)
+    .maybeSingle();
+
+  return { owned: !!data, error };
+}
+
+/**
+ * かるた会（organization）の行を更新する。
+ *
+ * organizations の RLS（org_update）を満たさない場合、Supabase はエラーを返さず
+ * 0 行更新として成功扱いにするため、更新件数を確認し 0 行ならエラーとして返す
+ * （呼び出し側が「反映されていないのに成功」を返さないようにする）。
+ *
+ * @returns error は更新時のエラー、または 0 行更新を表すエラー（成功時は null）。
+ */
+export async function updateOrganization(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  values: Database['public']['Tables']['organizations']['Update'],
+): Promise<{ error: { message: string } | null }> {
+  const { data, error } = await supabase
+    .from('organizations')
+    .update(values)
+    .eq('id', orgId)
+    .select('id');
+
+  if (error) return { error };
+  if (!data || data.length === 0) {
+    return { error: { message: `organizations update affected 0 rows (org_id: ${orgId})` } };
+  }
+  return { error: null };
+}

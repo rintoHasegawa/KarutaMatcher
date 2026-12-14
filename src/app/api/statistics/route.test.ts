@@ -63,4 +63,22 @@ describe('GET /api/statistics', () => {
     expect(res.status).toBe(200);
     expect(Array.isArray(await res.json())).toBe(true);
   });
+
+  // Issue #165: 対戦数が同じ相手の並び等が読み込むたびに変わらないよう，対戦データの取得順を固定する
+  test('対戦データを日付降順 → 試合番号降順 → id 昇順で取得する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [] }],
+        players: [{ data: [] }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    expect(res.status).toBe(200);
+    expect(client.calls['matches'].order).toEqual([
+      ['date', { ascending: false }],
+      ['match_no', { ascending: false }],
+      ['id', { ascending: true }],
+    ]);
+  });
 });

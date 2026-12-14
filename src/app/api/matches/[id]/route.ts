@@ -2,12 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
-import { fetchPlayerRankMap } from '@/lib/supabase/player';
+import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import type { TablesUpdate } from '@/types/database';
+import { isUuid } from '@/utils/uuid';
 
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+const INVALID_PLAYER_MESSAGE = '選手の指定が不正です';
+const NOT_FOUND_MESSAGE = '対戦データが見つかりません';
 
 /** 対戦結果を更新する（勝者・枚数差） */
 export async function PUT(request: NextRequest, { params }: RouteParams) {
@@ -16,9 +20,23 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない対戦として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
+
   const body = await request.json();
 
   const { winner_id, card_diff, note, player1_id, player2_id } = body;
+
+  // 選手 ID は指定するなら UUID の形の文字列。勝者は未記録に戻す null も受け付ける
+  if (
+    (player1_id !== undefined && !isUuid(player1_id)) ||
+    (player2_id !== undefined && !isUuid(player2_id)) ||
+    (winner_id !== undefined && winner_id !== null && !isUuid(winner_id))
+  ) {
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+  }
 
   const updateData: TablesUpdate<'matches'> = { updated_by: session.userId };
   if (winner_id !== undefined) updateData.winner_id = winner_id;
@@ -31,14 +49,28 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });
   }
 
-  // 選手が変更された場合、対戦時の級もあわせて更新する
-  const playerIdsToLookup: string[] = [];
-  if (player1_id) playerIdsToLookup.push(player1_id);
-  if (player2_id) playerIdsToLookup.push(player2_id);
+  // 参照する選手（対戦者・勝者）が全てこの会の選手かを、更新より前に確かめる
+  // （RLS は所属するどの会の選手も通すため）。既存の対戦の編集では、後から削除された
+  // 選手の入れ替えや結果の再保存があるため、削除済みの選手は許す。
+  // 同じ問い合わせで、選手が変更された場合の対戦時の級の更新も兼ねる
+  const referencedIds = [player1_id, player2_id, winner_id].filter(isUuid);
 
-  const rankMap = await fetchPlayerRankMap(supabase, session.orgId, playerIdsToLookup);
-  if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
-  if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
+  const { players, error: playersError } = await fetchOrgPlayerRefs(
+    supabase,
+    session.orgId,
+    referencedIds,
+  );
+
+  if (playersError) {
+    return serverError(playersError);
+  }
+
+  if (!referencedIds.every((playerId) => players.has(playerId))) {
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+  }
+
+  if (player1_id) updateData.player1_rank = players.get(player1_id)?.rank;
+  if (player2_id) updateData.player2_rank = players.get(player2_id)?.rank;
 
   const { data, error } = await supabase
     .from('matches')
@@ -46,14 +78,15 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     .eq('id', id)
     .eq('org_id', session.orgId)
     .select('*')
-    .single();
+    .maybeSingle();
 
   if (error) {
     return serverError(error);
   }
 
+  // 0 件（別の会の対戦・存在しない）は 404
   if (!data) {
-    return NextResponse.json({ error: '対戦データが見つかりません' }, { status: 404 });
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json(data);
@@ -66,14 +99,24 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const { error } = await supabase
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
+
+  const { data, error } = await supabase
     .from('matches')
     .delete()
     .eq('id', id)
-    .eq('org_id', session.orgId);
+    .eq('org_id', session.orgId)
+    .select('id');
 
   if (error) {
     return serverError(error);
+  }
+
+  // 0 件（別の会の対戦・存在しない）は 404
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });

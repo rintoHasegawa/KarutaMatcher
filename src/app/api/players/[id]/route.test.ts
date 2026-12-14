@@ -18,11 +18,18 @@ import { GET, PATCH, DELETE } from './route';
 
 const USER = createAuthUser();
 
+// ID は UUID の形（route はパスの ID が UUID の形でないとき 404 を返す）
+const PLAYER_ID = '00000000-0000-4000-8000-0000000000a1';
+const OTHER_ORG_PLAYER = '00000000-0000-4000-8000-0000000000f1';
+const TEMPLATE_ID = '00000000-0000-4000-8000-0000000000d1';
+const GRADE_ID = '00000000-0000-4000-8000-0000000000b1';
+const OTHER_ORG_GRADE = '00000000-0000-4000-8000-0000000000b9';
+
 function buildRequest(init?: RequestInit): NextRequest {
-  return makeRequest('http://localhost/api/players/p1', init);
+  return makeRequest(`http://localhost/api/players/${PLAYER_ID}`, init);
 }
 
-function makeParams(id = 'p1') {
+function makeParams(id = PLAYER_ID) {
   return { params: Promise.resolve({ id }) };
 }
 
@@ -38,7 +45,7 @@ describe('GET /api/players/[id]', () => {
   });
 
   test('選手が見つかれば 200', async () => {
-    const player = { id: 'p1', name: '山田' };
+    const player = { id: PLAYER_ID, name: '山田' };
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: { players: [{ data: player }] },
     });
@@ -77,7 +84,7 @@ describe('PATCH /api/players/[id]', () => {
   });
 
   test('正常時は更新結果を返す', async () => {
-    const updated = { id: 'p1', name: '新名前' };
+    const updated = { id: PLAYER_ID, name: '新名前' };
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: { players: [{ data: updated }] },
     });
@@ -110,7 +117,7 @@ describe('DELETE /api/players/[id]', () => {
 
   test('正常時は success を返す', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { players: [{ data: [{ id: 'p1' }], error: null }] },
+      tables: { players: [{ data: [{ id: PLAYER_ID }], error: null }] },
     });
     const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
     expect(res.status).toBe(200);
@@ -133,7 +140,7 @@ describe('DELETE /api/players/[id]', () => {
 describe('PATCH /api/players/[id] のアクティブ設定', () => {
   async function patchWith(body: Record<string, unknown>) {
     const client = createAuthedMockClient(USER, {
-      tables: { players: [{ data: { id: 'p1' } }] },
+      tables: { players: [{ data: { id: PLAYER_ID } }] },
     });
     mockApiClient.current = client;
     const res = await PATCH(
@@ -190,14 +197,14 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
 
   test('GET は id と x-org-id のかるた会で絞り込み，削除済みを除く', async () => {
     const client = createAuthedMockClient(ORG_USER, {
-      tables: { players: [{ data: { id: 'p1', org_id: 'org-A' } }] },
+      tables: { players: [{ data: { id: PLAYER_ID, org_id: 'org-A' } }] },
     });
     mockApiClient.current = client;
 
-    const res = await GET(buildRequest(), makeParams('p1'));
+    const res = await GET(buildRequest(), makeParams(PLAYER_ID));
 
     expect(res.status).toBe(200);
-    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['id', PLAYER_ID]);
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
     expect(client.calls.players.is).toContainEqual(['deleted_at', null]);
   });
@@ -209,7 +216,7 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
       },
     });
 
-    const res = await GET(buildRequest(), makeParams('other-org-player'));
+    const res = await GET(buildRequest(), makeParams(OTHER_ORG_PLAYER));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe('選手が見つかりません');
@@ -217,17 +224,17 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
 
   test('PATCH は id と x-org-id のかるた会で絞り込んで更新する', async () => {
     const client = createAuthedMockClient(ORG_USER, {
-      tables: { players: [{ data: { id: 'p1', name: '新名前' } }] },
+      tables: { players: [{ data: { id: PLAYER_ID, name: '新名前' } }] },
     });
     mockApiClient.current = client;
 
     const res = await PATCH(
       buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '新名前' }) }),
-      makeParams('p1'),
+      makeParams(PLAYER_ID),
     );
 
     expect(res.status).toBe(200);
-    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['id', PLAYER_ID]);
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
   });
 
@@ -238,7 +245,7 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
 
     const res = await PATCH(
       buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '新名前' }) }),
-      makeParams('other-org-player'),
+      makeParams(OTHER_ORG_PLAYER),
     );
 
     expect(res.status).toBe(404);
@@ -247,14 +254,14 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
 
   test('DELETE は id と x-org-id のかるた会で絞り込んで論理削除する', async () => {
     const client = createAuthedMockClient(ORG_USER, {
-      tables: { players: [{ data: [{ id: 'p1' }] }] },
+      tables: { players: [{ data: [{ id: PLAYER_ID }] }] },
     });
     mockApiClient.current = client;
 
-    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('p1'));
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(PLAYER_ID));
 
     expect(res.status).toBe(200);
-    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['id', PLAYER_ID]);
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
     // 論理削除（物理削除はしない）
     expect(client.calls.players.delete).toBeUndefined();
@@ -270,9 +277,169 @@ describe('/api/players/[id] の対象かるた会による絞り込み', () => {
       tables: { players: [{ data, error: null }] },
     });
 
-    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('other-org-player'));
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(OTHER_ORG_PLAYER));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe('選手が見つかりません');
+  });
+});
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）: パスの ID が UUID の形でないときも 404（DB に問い合わせない）．
+ */
+describe('/api/players/[id] のパスの ID の形式', () => {
+  test.each([
+    ['GET', () => GET(buildRequest(), makeParams('not-a-uuid'))],
+    ['PATCH', () => PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '新名前' }) }), makeParams('not-a-uuid'))],
+    ['DELETE', () => DELETE(buildRequest({ method: 'DELETE' }), makeParams('not-a-uuid'))],
+  ])('%s はパスの ID が UUID の形でなければ 404「選手が見つかりません」', async (_label, call) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [{ id: PLAYER_ID }] }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await call();
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('選手が見つかりません');
+    expect(client.calls.players).toBeUndefined();
+  });
+});
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）: 選手の区分 ID は対象かるた会のテンプレートの区分かを
+ * 書き込みより前に検証し，違えば（UUID の形でない場合も含む）400「区分の指定が不正です」．
+ * null・空のときは未設定として扱う．
+ */
+describe('PATCH /api/players/[id] の参照 ID（区分）の検証', () => {
+  const INVALID = '区分の指定が不正です';
+
+  function patch(body: Record<string, unknown>) {
+    return PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify(body) }), makeParams());
+  }
+
+  test('この会のテンプレートの区分なら更新し，grade_option_id に保存する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: { id: GRADE_ID } }],
+        players: [{ data: { id: PLAYER_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(200);
+    expect(client.calls.organizations.eq).toContainEqual(['id', USER.orgId]);
+    expect(client.calls.grade_options.eq).toContainEqual(['id', GRADE_ID]);
+    expect(client.calls.grade_options.eq).toContainEqual(['template_id', TEMPLATE_ID]);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload.grade_option_id).toBe(GRADE_ID);
+  });
+
+  test('別の会のテンプレートの区分（この会のテンプレートで絞って 0 件）なら 400 で更新しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: null }],
+        players: [{ data: { id: PLAYER_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId: OTHER_ORG_GRADE });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test('テンプレート未設定の会で区分を指定すると 400 で更新しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: null } }],
+        grade_options: [{ data: { id: GRADE_ID } }],
+        players: [{ data: { id: PLAYER_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test.each([
+    ['UUID の形でない文字列', 'not-a-uuid'],
+    ['数値', 1],
+  ])('区分 ID が %s なら 400 で，区分の問い合わせも更新もしない', async (_label, gradeOptionId) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: PLAYER_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.organizations).toBeUndefined();
+    expect(client.calls.grade_options).toBeUndefined();
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test.each([
+    ['null', null],
+    ['空文字', ''],
+  ])('区分 ID が %s なら区分を問い合わせず，未設定（null）に更新する', async (_label, gradeOptionId) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: PLAYER_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId });
+
+    expect(res.status).toBe(200);
+    expect(client.calls.organizations).toBeUndefined();
+    expect(client.calls.grade_options).toBeUndefined();
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload.grade_option_id).toBeNull();
+  });
+
+  test('区分 ID を送らなければ区分を問い合わせず，grade_option_id も更新対象に含めない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: PLAYER_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ name: '山田' });
+
+    expect(res.status).toBe(200);
+    expect(client.calls.grade_options).toBeUndefined();
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('grade_option_id');
+  });
+
+  test.each([
+    ['かるた会の取得', { organizations: [{ data: null, error: { message: 'fail' } }] }],
+    [
+      '区分の取得',
+      {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: null, error: { message: 'fail' } }],
+      },
+    ],
+  ])('%s でエラーなら 500 で更新しない', async (_label, tables) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { ...tables, players: [{ data: { id: PLAYER_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await patch({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(500);
+    expect(client.calls.players).toBeUndefined();
   });
 });

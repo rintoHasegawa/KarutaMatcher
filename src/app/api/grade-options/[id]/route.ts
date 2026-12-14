@@ -5,6 +5,7 @@ import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { isUuid } from '@/utils/uuid';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,6 +17,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選択肢として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
 
   const body = await request.json();
   const { label } = body;
@@ -66,6 +72,11 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選択肢として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 

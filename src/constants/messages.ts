@@ -37,3 +37,8 @@ export const PLAYER_MESSAGES = {
   updateFailed: '選手の更新に失敗しました。時間をおいて再度お試しください',
   deleteFailed: '選手の削除に失敗しました。時間をおいて再度お試しください',
 } as const;
+
+/** API 共通の失敗メッセージ（500 応答の本文。DB のエラー文はクライアントに返さない） */
+export const API_MESSAGES = {
+  unexpectedError: '予期しないエラーが発生しました',
+} as const;
