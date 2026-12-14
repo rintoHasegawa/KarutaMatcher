@@ -1,5 +1,5 @@
-import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { StatisticsView } from './StatisticsView';
@@ -90,5 +90,225 @@ describe('StatisticsView', () => {
         dateTo: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       }),
     );
+  });
+});
+
+/** 統計テーブルの選手行（「詳細」/「閉じる」ボタンを持つ行）を選手名で取得する */
+function getPlayerRow(playerName: string): HTMLElement {
+  const row = screen
+    .getAllByRole('row')
+    .find(
+      (r) =>
+        within(r).queryAllByRole('cell')[0]?.textContent === playerName &&
+        within(r).queryByRole('button', { name: /^(詳細|閉じる)$/ }) !== null,
+    );
+  if (!row) throw new Error(`選手行が見つからない: ${playerName}`);
+  return row;
+}
+
+describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）', () => {
+  const yamada = createPlayerStat();
+  const suzuki = createPlayerStat({
+    playerId: 'p2',
+    playerName: '鈴木花子',
+    playerNameKana: 'スズキハナコ',
+    rank: 'B',
+    matchesPlayed: 4,
+    wins: 1,
+    losses: 2,
+    unrecorded: 1,
+    winRate: 25,
+    headToHead: [
+      { opponentId: 'p3', opponentName: '佐藤一郎', matches: 4, wins: 1, losses: 2 },
+    ],
+    gradeStats: [{ rank: 'D', matches: 4, wins: 1, winRate: 25 }],
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('列を減らさず，全列の見出しを表示する', () => {
+    render(
+      <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
+    expect(headers).toEqual(['選手名', '級', '区分', '対戦数', '勝', '負', '未記録', '勝率', '詳細']);
+  });
+
+  test('各行に選手名・級・区分・対戦数・勝・負・未記録・勝率のセルが揃う', () => {
+    render(
+      <StatisticsView
+        statistics={[createPlayerStat({ gradeLabel: '一般', unrecorded: 2 })]}
+        filter={defaultFilter}
+        onFilterChange={vi.fn()}
+      />,
+    );
+
+    const row = getPlayerRow('山田太郎');
+    const cells = within(row).getAllByRole('cell').map((td) => td.textContent);
+    expect(cells).toEqual(['山田太郎', 'A', '一般', '10', '7', '3', '2', '70%', '詳細']);
+  });
+
+  test('区分が無い選手は区分セルに「-」を表示する', () => {
+    render(
+      <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    const row = getPlayerRow('山田太郎');
+    expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('-');
+  });
+
+  test('「詳細」で展開行に直接対決・級別勝率の内容が出て，「閉じる」で閉じる', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '詳細' }));
+
+    expect(screen.getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '級別勝率' })).toBeInTheDocument();
+    expect(screen.getByText('鈴木花子')).toBeInTheDocument();
+    expect(screen.getByText('60%')).toBeInTheDocument();
+    expect(screen.getByText('66.7%')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '詳細' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '閉じる' }));
+
+    expect(screen.queryByRole('heading', { name: '直接対決' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '級別勝率' })).not.toBeInTheDocument();
+    expect(screen.queryByText('鈴木花子')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '詳細' })).toBeInTheDocument();
+  });
+
+  test('展開行は対象選手の行の直後に表に属する行として出る', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView
+        statistics={[yamada, suzuki]}
+        filter={defaultFilter}
+        onFilterChange={vi.fn()}
+      />,
+    );
+
+    const yamadaRow = getPlayerRow('山田太郎');
+    await user.click(within(yamadaRow).getByRole('button', { name: '詳細' }));
+
+    const detailRow = yamadaRow.nextElementSibling as HTMLElement;
+    expect(detailRow.tagName).toBe('TR');
+    expect(within(detailRow).getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
+    expect(within(detailRow).getByRole('heading', { name: '級別勝率' })).toBeInTheDocument();
+    // 展開行は全列にまたがる
+    expect(detailRow.querySelector('td')).toHaveAttribute('colspan', '9');
+  });
+
+  test('別の選手の「詳細」を押すとその選手の詳細に切り替わる', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView
+        statistics={[yamada, suzuki]}
+        filter={defaultFilter}
+        onFilterChange={vi.fn()}
+      />,
+    );
+
+    const yamadaRow = getPlayerRow('山田太郎');
+    await user.click(within(yamadaRow).getByRole('button', { name: '詳細' }));
+    expect(screen.getByText('60%')).toBeInTheDocument();
+
+    const suzukiRow = getPlayerRow('鈴木花子');
+    await user.click(within(suzukiRow).getByRole('button', { name: '詳細' }));
+
+    // 鈴木花子の詳細（相手: 佐藤一郎，級 D）が出て，山田太郎の詳細は閉じる
+    expect(screen.getByText('佐藤一郎')).toBeInTheDocument();
+    expect(screen.queryByText('60%')).not.toBeInTheDocument();
+    expect(screen.queryByText('66.7%')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: '直接対決' })).toHaveLength(1);
+    expect(within(yamadaRow).getByRole('button', { name: '詳細' })).toBeInTheDocument();
+    expect(within(suzukiRow).getByRole('button', { name: '閉じる' })).toBeInTheDocument();
+  });
+
+  test('直接対決・級別勝率が空の選手は「データなし」を表示する', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView
+        statistics={[createPlayerStat({ headToHead: [], gradeStats: [] })]}
+        filter={defaultFilter}
+        onFilterChange={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '詳細' }));
+    expect(screen.getAllByText('データなし')).toHaveLength(2);
+  });
+
+  test.each([
+    { label: '直近7日', dateFrom: '2026-12-07' },
+    { label: '直近30日', dateFrom: '2026-11-14' },
+    { label: '直近90日', dateFrom: '2026-09-15' },
+  ])('「$label」で開始日 $dateFrom・終了日 今日 が渡る', async ({ label, dateFrom }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    render(
+      <StatisticsView statistics={[]} filter={defaultFilter} onFilterChange={onFilterChange} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: label }));
+
+    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange).toHaveBeenCalledWith({ dateFrom, dateTo: '2026-12-14' });
+  });
+
+  test('「全期間」で開始日・終了日が空に戻る', async () => {
+    const user = userEvent.setup();
+    const onFilterChange = vi.fn();
+    render(
+      <StatisticsView
+        statistics={[yamada]}
+        filter={{ dateFrom: '2026-11-14', dateTo: '2026-12-14' }}
+        onFilterChange={onFilterChange}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '全期間' }));
+
+    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange).toHaveBeenCalledWith({ dateFrom: '', dateTo: '' });
+  });
+
+  test('期間プリセットと「全期間」は押せるボタンとして全て表示される', () => {
+    render(
+      <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    for (const name of ['直近7日', '直近30日', '直近90日', '全期間']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+  });
+
+  test('0 件のときは「統計データがありません」を表示し，表を出さない', () => {
+    render(
+      <StatisticsView statistics={[]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    expect(screen.getByText('統計データがありません')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  test('対戦数 0 の選手は勝率に「-」を表示する', () => {
+    render(
+      <StatisticsView
+        statistics={[createPlayerStat({ matchesPlayed: 0, wins: 0, losses: 0, winRate: 0 })]}
+        filter={defaultFilter}
+        onFilterChange={vi.fn()}
+      />,
+    );
+
+    const row = getPlayerRow('山田太郎');
+    expect(within(row).getAllByRole('cell')[7]).toHaveTextContent('-');
   });
 });
