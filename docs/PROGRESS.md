@@ -156,6 +156,10 @@
   - 設計判断（#163）: `serverError` は詳細をサーバーログに出し，クライアントには定型文「予期しないエラーが発生しました」だけを返す（DB の制約名等が画面に出ていた）．全 API に影響する
   - 設計判断（#164）: 既存の対戦の更新（PUT）では同じ会の削除済み選手を許す．結果の再保存・入れ替えで毎回選手 ID が送られるため，弾くと削除された選手を含む過去の対戦が直せなくなる．新規作成・休みでは弾く
   - 後段: 削除済みの選手が対戦履歴の一覧・編集画面で「不明」と表示される件，members/[id] の PATCH・DELETE が 0 件でも success を返す件，grade-options/reorder が UUID の形でない ID で 500 になりうる件，match-history 以外の画面（選手一覧・ヘッダー・メンバー・かるた会一覧）で色の指定が無い線が黒く出る件は別 Issue で扱う．同じ試合内のペアの並びは id 順で固定したが作成順ではない（matches に created_at が無い）
+- [x] **テスト用 CI の追加（2026-12-14）**: PR と `main` への push で lint・型チェック・ユニットテストを実行する `test` ジョブと，ランナー上でローカル Supabase を起動して RLS テストを実行する `db-test` ジョブを GitHub Actions（`ci.yml`）に追加した．`npm run typecheck`・`test:unit`・`test:db` を新設．これで Dependabot PR の「CI 緑」がテスト結果も保証するようになる
+  - 失敗パターン: 初版は「テストは全てモックで DB 不要」として 1 ジョブにしたが，`supabase/tests/` の RLS テストが実 DB に接続しており CI で `ECONNREFUSED` になった → RLS はマルチテナントの防御線なので CI から外さず，ローカル Supabase を起動する別ジョブにした（Supabase CLI は devcontainer と同じ版に固定）
+  - 設計判断: public リポジトリのため，`pull_request`（`pull_request_target` ではなく）・シークレット参照なし・読み取り権限のみとし，この前提を `ci.test.ts` で回帰検査する．ロックファイルが npm 11 製なので CI でも npm 11 を入れてから `npm ci` する．`next-env.d.ts` は gitignore 対象なので `next typegen` で生成してから `tsc`
+  - 後段: GitHub 上での初回実行の確認．必須チェック（ブランチ保護）への登録は人間の判断．手元の `npm run test` が `.claude/worktrees/` 配下のテストを拾う問題は `test:unit` / `test:db` で回避した（`npm run test` 自体は未対応）
 
 **次にやること**:
 
