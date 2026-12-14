@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
     if (!pair.player2Rank) playerIds.add(pair.player2Id);
   }
 
-  const rankMap = await fetchPlayerRankMap(supabase, [...playerIds]);
+  const rankMap = await fetchPlayerRankMap(supabase, session.orgId, [...playerIds]);
 
   const inserts = pairs.map(
     (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({
