@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import type { Rank } from '@/constants/rank';
 import { RANKS } from '@/constants/rank';
+import { useSubmitGuard } from '@/hooks/use-submit-guard';
 
 export type PlayerFormData = {
   name: string;
@@ -34,32 +35,19 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     ...initialData,
   });
   const [errors, setErrors] = useState<PlayerFormErrors>({});
-  const [submitting, setSubmitting] = useState(false);
+  const guard = useSubmitGuard();
+  const { submitting, endSubmit } = guard;
   // API 送信の失敗（400 / 500・通信エラー）を画面に表示するためのメッセージ
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // submitting（state）は再レンダリングまでボタンの disabled に反映されないため、
-  // 同一ティック〜次レンダリングまでの連打を弾く同期フラグを別に持つ
-  const submittingRef = useRef(false);
 
   /**
-   * 送信を開始する（二重送信ガード）
+   * 送信を開始する（二重送信ガード．開始時に前回の送信失敗メッセージを消す）
    * @returns 送信を開始できたら true。既に送信中なら false（呼び出し側は送信せず中断する）
    */
   function beginSubmit(): boolean {
-    if (submittingRef.current) return false;
-    submittingRef.current = true;
-    setSubmitting(true);
+    if (!guard.beginSubmit()) return false;
     setSubmitError(null);
     return true;
-  }
-
-  /**
-   * 送信状態を解除して再送信できる状態に戻す
-   * 成功して画面遷移する場合は呼ばない（遷移完了までボタンを無効のままにして連打を防ぐ）
-   */
-  function endSubmit(): void {
-    submittingRef.current = false;
-    setSubmitting(false);
   }
 
   /**

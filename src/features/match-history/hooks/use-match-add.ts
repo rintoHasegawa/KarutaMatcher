@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { useSubmitGuard } from '@/hooks/use-submit-guard';
 
 import type { EditPlayer } from '../utils/types';
 import { useNextMatchNo } from './use-next-match-no';
@@ -36,6 +37,11 @@ type UseMatchAddReturn = {
   addPair: (player1Id: string, player2Id: string) => void;
   removePair: (index: number) => void;
   updatePair: (index: number, field: keyof AddPairEntry, value: string | null) => void;
+  /**
+   * 対戦を保存する
+   * 成功時は保存中状態を解除しない（呼び出し側が画面遷移する前提。遷移完了までの再送信を防ぐ）
+   * @returns 保存に成功したら true。失敗・送信中の再呼び出しは false
+   */
   save: () => Promise<boolean>;
   usedPlayerIds: Set<string>;
 };
@@ -47,7 +53,7 @@ export function useMatchAdd(): UseMatchAddReturn {
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
   const [players, setPlayers] = useState<EditPlayer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const { submitting: saving, beginSubmit, endSubmit } = useSubmitGuard();
   const [error, setError] = useState<string | null>(null);
 
   // 選手一覧を取得
@@ -134,7 +140,7 @@ export function useMatchAdd(): UseMatchAddReturn {
       return false;
     }
 
-    setSaving(true);
+    if (!beginSubmit()) return false;
     setError(null);
 
     try {
@@ -189,14 +195,14 @@ export function useMatchAdd(): UseMatchAddReturn {
         });
       }
 
+      // 成功時は endSubmit しない（呼び出し側の画面遷移が完了するまで保存ボタンを無効のままにする）
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存に失敗しました');
+      endSubmit();
       return false;
-    } finally {
-      setSaving(false);
     }
-  }, [date, matchNo, pairs, players]);
+  }, [date, matchNo, pairs, players, beginSubmit, endSubmit]);
 
   return {
     date,

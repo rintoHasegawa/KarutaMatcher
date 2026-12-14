@@ -7,6 +7,7 @@ import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import { playerMatchesKeyword } from '@/utils/player-search';
 import { mapById } from '@/utils/collection';
+import { useSubmitGuard } from '@/hooks/use-submit-guard';
 import type {
   EditPlayer,
   MatchRaw,
@@ -21,12 +22,22 @@ type UseMatchEditParams = {
   matchNo: string;
 };
 
+/** 結果・対戦の保存オプション */
+export type MatchEditSaveOptions = {
+  /**
+   * 成功後に画面遷移する場合は true（保存中状態を解除せず、遷移完了までの再送信を防ぐ）
+   * 未指定時は保存後もこの画面に留まるため、成功時も保存中状態を解除する
+   */
+  keepSavingOnSuccess?: boolean;
+};
+
 export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
   // ── 共通 state ──
   const [matches, setMatches] = useState<MatchEditData[]>([]);
   const [players, setPlayers] = useState<EditPlayer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  // 保存・削除の送信ガード（同一ティックの連打でも API を 1 回しか呼ばない）
+  const { submitting: saving, beginSubmit, endSubmit } = useSubmitGuard();
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editMode, setEditMode] = useState<'result' | 'pairing'>('result');
@@ -167,16 +178,20 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     setSaved(false);
   };
 
-  const saveResults = async () => {
-    setSaving(true);
+  /**
+   * 結果の編集を保存する
+   * @returns 保存に成功したら true。失敗・送信中の再呼び出しは false
+   */
+  const saveResults = async (options: MatchEditSaveOptions = {}): Promise<boolean> => {
+    if (!beginSubmit()) return false;
     setError(null);
     try {
       for (const [id, edit] of edits) {
         const diff = edit.cardDiff ? parseInt(edit.cardDiff, 10) : null;
         if (edit.cardDiff && (isNaN(diff!) || diff! < 0 || diff! > MAX_CARD_DIFF)) {
           setError(`枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`);
-          setSaving(false);
-          return;
+          endSubmit();
+          return false;
         }
 
         const res = await apiFetch(`/api/matches/${id}`, {
@@ -191,10 +206,12 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       }
       setSaved(true);
       setInitialEdits(new Map(edits));
+      if (!options.keepSavingOnSuccess) endSubmit();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存に失敗しました');
-    } finally {
-      setSaving(false);
+      endSubmit();
+      return false;
     }
   };
 
@@ -476,8 +493,12 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   // ── 対戦編集: 保存 ──
 
-  const savePairing = async () => {
-    setSaving(true);
+  /**
+   * 対戦の編集（削除・入れ替え・追加・休み）を保存する
+   * @returns 保存に成功したら true。失敗・送信中の再呼び出しは false
+   */
+  const savePairing = async (options: MatchEditSaveOptions = {}): Promise<boolean> => {
+    if (!beginSubmit()) return false;
     setError(null);
     try {
       for (const id of deletedIds) {
@@ -542,10 +563,12 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
       setSaved(true);
       await fetchMatches();
+      if (!options.keepSavingOnSuccess) endSubmit();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存に失敗しました');
-    } finally {
-      setSaving(false);
+      endSubmit();
+      return false;
     }
   };
 
@@ -659,8 +682,10 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     discardAndSwitchMode,
 
     // 試合削除
-    deleteMatch: async () => {
-      setSaving(true);
+    // 成功時は呼び出し側が画面遷移するため保存中状態を解除しない（遷移完了までの再送信を防ぐ）
+    // 戻り値: 削除に成功したら true。失敗・送信中の再呼び出しは false（呼び出し側は遷移しない）
+    deleteMatch: async (): Promise<boolean> => {
+      if (!beginSubmit()) return false;
       setError(null);
       try {
         for (const match of matches) {
@@ -678,12 +703,11 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ date }),
         });
+        return true;
       } catch (e) {
         setError(e instanceof Error ? e.message : '削除に失敗しました');
-        setSaving(false);
-        throw e;
-      } finally {
-        setSaving(false);
+        endSubmit();
+        return false;
       }
     },
   };

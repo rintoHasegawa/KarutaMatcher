@@ -484,3 +484,168 @@ describe('useMatchAdd', () => {
     });
   });
 });
+
+// 仕様（SPEC_01「フォーム送信の二重送信防止」/ Issue #95）:
+// 連打で save が複数回呼ばれても POST は 1 回だけ。成功して遷移する経路では送信中を解除せず，
+// 失敗時（res.ok が false・通信エラー）は解除して再送信できる状態に戻す
+describe('useMatchAdd: 二重送信の防止', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
+  /** POST /api/matches の応答だけを差し替える（他は setupFetch の既定どおり） */
+  function overridePost(fetchMock: ReturnType<typeof vi.fn>, post: () => Promise<Response>) {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url) === '/api/matches' && init?.method === 'POST') return post();
+      return base(url, init);
+    });
+  }
+
+  async function renderWithPair() {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 1 }, created: [{ id: 'm1' }] });
+    const view = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    act(() => view.result.current.addPair('p1', 'p2'));
+    return { ...view, fetchMock };
+  }
+
+  test('同一ティックで save を 2 回呼んでも POST は 1 回だけで，2 回目は false を返す', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    const pending = deferred<Response>();
+    overridePost(fetchMock, () => pending.promise);
+
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.save();
+      second = result.current.save();
+    });
+
+    expect(await second).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(okRes([{ id: 'm1' }]));
+      expect(await first).toBe(true);
+    });
+    expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+
+  test('送信中（再レンダリング後）に save を再度呼んでも POST は増えない', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    const pending = deferred<Response>();
+    overridePost(fetchMock, () => pending.promise);
+
+    let first!: Promise<boolean>;
+    act(() => {
+      first = result.current.save();
+    });
+    await waitFor(() => expect(result.current.saving).toBe(true));
+
+    let second: boolean | undefined;
+    await act(async () => {
+      second = await result.current.save();
+    });
+
+    expect(second).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(okRes([{ id: 'm1' }]));
+      await first;
+    });
+  });
+
+  test('保存に成功しても送信中のまま（遷移完了まで再送信できない）', async () => {
+    const { result, fetchMock } = await renderWithPair();
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.saving).toBe(true);
+
+    let again: boolean | undefined;
+    await act(async () => {
+      again = await result.current.save();
+    });
+    expect(again).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+
+  test('POST が失敗（res.ok が false）すると送信中が解除され，再送信できる', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    overridePost(fetchMock, () => Promise.resolve(ngRes({ error: '保存できません' })));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.saving).toBe(false);
+    expect(result.current.error).toBe('保存できません');
+
+    overridePost(fetchMock, () => Promise.resolve(okRes([{ id: 'm1' }])));
+    let retried: boolean | undefined;
+    await act(async () => {
+      retried = await result.current.save();
+    });
+
+    expect(retried).toBe(true);
+    expect(postBodies(fetchMock)).toHaveLength(2);
+  });
+
+  test('通信エラー（fetch が reject）でも送信中が解除され，再送信できる', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    overridePost(fetchMock, () => Promise.reject(new Error('network down')));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.saving).toBe(false);
+    expect(result.current.error).toBe('network down');
+
+    overridePost(fetchMock, () => Promise.resolve(okRes([{ id: 'm1' }])));
+    let retried: boolean | undefined;
+    await act(async () => {
+      retried = await result.current.save();
+    });
+    expect(retried).toBe(true);
+  });
+
+  test('ペア未追加の入力エラーでは送信中にならず，ペア追加後に保存できる', async () => {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 1 } });
+    const { result } = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(result.current.saving).toBe(false);
+
+    act(() => result.current.addPair('p1', 'p2'));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(true);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+});
