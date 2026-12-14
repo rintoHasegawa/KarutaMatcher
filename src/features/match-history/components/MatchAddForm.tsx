@@ -7,6 +7,7 @@ import { KanaInput } from '@/components/ui/KanaInput';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { playerMatchesKeyword } from '@/utils/player-search';
 
+import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
 import type { EditPlayer } from '../utils/types';
 import type { AddPairEntry } from '../hooks/use-match-add';
 
@@ -191,7 +192,7 @@ export function MatchAddForm({
               <col className="w-10" />
             </colgroup>
             <thead className="max-sm:hidden">
-              <tr className="border-b bg-gray-50 text-gray-600">
+              <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
                 <th className="px-3 py-2 text-center">選手1</th>
                 <th className="px-2 py-2 text-center">枚差</th>
                 <th className="px-3 py-2 text-center">選手2</th>
@@ -199,7 +200,7 @@ export function MatchAddForm({
                 <th className="px-2 py-2" />
               </tr>
             </thead>
-            <tbody className="max-sm:flex max-sm:flex-col max-sm:gap-3 sm:divide-y">
+            <tbody className={`${CARD_TABLE_BODY_CLASS} sm:divide-y sm:divide-gray-200`}>
               {pairs.map((pair, i) => {
                 const cardDiffId = `${idPrefix}-card-diff-${i}`;
                 const noteId = `${idPrefix}-note-${i}`;
@@ -208,7 +209,7 @@ export function MatchAddForm({
                 return (
                   <tr
                     key={i}
-                    className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-gray-200 max-sm:bg-white max-sm:p-3"
+                    className={CARD_TABLE_ROW_CLASS}
                   >
                     <td className="overflow-hidden max-sm:order-1 max-sm:block sm:px-3 sm:py-2">
                       <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手1</span>
