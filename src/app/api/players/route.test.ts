@@ -320,3 +320,63 @@ describe('POST /api/players', () => {
     expect((await res.json()).error).toBe('insert fail');
   });
 });
+
+/**
+ * 仕様（SPEC_01「選手管理 > アクティブ設定」）:
+ * POST は isActive（boolean）を players.is_active に保存する．未指定は true，boolean 以外は 400．
+ */
+describe('POST /api/players のアクティブ設定', () => {
+  const BASE = { name: '山田', nameKana: 'ヤマダ', rank: 'A' };
+
+  async function postWith(extra: Record<string, unknown>) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ ...BASE, ...extra }),
+      }),
+    );
+    return { res, client };
+  }
+
+  test('isActive: false を送ると is_active=false で登録される', async () => {
+    const { res, client } = await postWith({ isActive: false });
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_active).toBe(false);
+  });
+
+  test('isActive: true を送ると is_active=true で登録される', async () => {
+    const { res, client } = await postWith({ isActive: true });
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_active).toBe(true);
+  });
+
+  test('isActive が未指定なら is_active=true（アクティブ）で登録される', async () => {
+    const { res, client } = await postWith({});
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_active).toBe(true);
+  });
+
+  test.each([
+    ['文字列 "false"', 'false'],
+    ['文字列 "true"', 'true'],
+    ['null', null],
+    ['数値 0', 0],
+    ['数値 1', 1],
+  ])('isActive が boolean 以外（%s）なら 400 を返し，登録しない', async (_label, value) => {
+    const { res, client } = await postWith({ isActive: value });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('アクティブの指定が不正です');
+    expect(client.calls.players?.insert ?? []).toHaveLength(0);
+  });
+});

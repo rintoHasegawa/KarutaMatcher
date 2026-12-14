@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
 
 import type { EditPlayer } from '../utils/types';
@@ -21,9 +22,13 @@ export type AddPairEntry = {
 type UseMatchAddReturn = {
   date: string;
   setDate: (date: string) => void;
-  matchNo: number;
+  /** 試合番号。その日付の次の番号を取得できていない間（取得中・取得失敗）は null */
+  matchNo: number | null;
   setMatchNo: (n: number) => void;
-  maxMatchNo: number;
+  /** 入力可能な上限（＝末尾追加の番号）。未取得の間は null */
+  maxMatchNo: number | null;
+  /** 次の試合番号の取得失敗メッセージ（保存エラーの `error` とは別に表示する） */
+  matchNoError: string | null;
   pairs: AddPairEntry[];
   players: EditPlayer[];
   loading: boolean;
@@ -44,7 +49,7 @@ type UseMatchAddReturn = {
 export function useMatchAdd(): UseMatchAddReturn {
   const today = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState(today);
-  const [matchNo, setMatchNo] = useState(1);
+  const [matchNo, setMatchNo] = useState<number | null>(null);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
   const [players, setPlayers] = useState<EditPlayer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,16 +86,19 @@ export function useMatchAdd(): UseMatchAddReturn {
     return () => { cancelled = true; };
   }, []);
 
-  // 日付変更時に次の試合番号を反映（取得値が変わった時だけ追従させ、それ以外は利用者の入力を保つ）
-  // effect ではなくレンダー中に調整することで、余分な再レンダーを挟まずに同じ結果を得る
-  const fetchedNextNo = useNextMatchNo(date);
-  const [appliedNextNo, setAppliedNextNo] = useState<number | null>(null);
-  if (fetchedNextNo !== appliedNextNo) {
-    setAppliedNextNo(fetchedNextNo);
-    if (fetchedNextNo != null) setMatchNo(fetchedNextNo);
+  // 日付を変えたら常に自動採番へ戻す（手動入力は捨てる）。取得値だけをキーにすると、
+  // 切替先の次の番号が偶然同じ時に手動値が残るため、日付もキーに含める（SPEC_01）。
+  // 取得中・取得失敗の間は null とし、前の日付の番号で保存（繰り下げ挿入）させない。
+  // effect ではなくレンダー中に調整する（effect 内の同期 setState は
+  // react-hooks/set-state-in-effect に抵触する。SPEC_01「effect 内の同期 setState を避ける」）
+  const { nextMatchNo: fetchedNextNo, error: matchNoError } = useNextMatchNo(date);
+  const [applied, setApplied] = useState<{ date: string; nextNo: number | null } | null>(null);
+  if (applied?.date !== date || applied.nextNo !== fetchedNextNo) {
+    setApplied({ date, nextNo: fetchedNextNo });
+    setMatchNo(fetchedNextNo);
   }
-  // 入力可能な上限は取得値そのものなので state に持たない（未取得時は 1）
-  const maxMatchNo = fetchedNextNo ?? 1;
+  // 入力可能な上限は取得値そのものなので state に持たない
+  const maxMatchNo = fetchedNextNo;
 
   const usedPlayerIds = useMemo(() => {
     const ids = new Set<string>();
@@ -122,6 +130,11 @@ export function useMatchAdd(): UseMatchAddReturn {
   );
 
   const save = useCallback(async (): Promise<boolean> => {
+    // 未取得の番号で保存すると既存の番号を誤って繰り下げうるため、取得できるまで保存させない
+    if (matchNo == null) {
+      setError(MATCH_NO_MESSAGES.notReady);
+      return false;
+    }
     if (pairs.length === 0) {
       setError('ペアを1つ以上追加してください');
       return false;
@@ -197,6 +210,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     matchNo,
     setMatchNo,
     maxMatchNo,
+    matchNoError,
     pairs,
     players,
     loading,

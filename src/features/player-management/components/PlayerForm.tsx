@@ -20,6 +20,8 @@ type PlayerFormProps = {
   errors: PlayerFormErrors;
   gradeOptions: GradeOption[];
   submitting: boolean;
+  /** API 送信の失敗メッセージ（無ければ null / 未指定） */
+  submitError?: string | null;
   submitLabel: string;
   onSubmit: (e: React.FormEvent) => void;
   onCancel: () => void;
@@ -32,6 +34,7 @@ export function PlayerForm({
   errors,
   gradeOptions,
   submitting,
+  submitError,
   submitLabel,
   onSubmit,
   onCancel,
@@ -139,6 +142,12 @@ export function PlayerForm({
           <span className="text-xs text-gray-500">（対戦決定の参加者選択に表示されません）</span>
         )}
       </div>
+
+      {submitError && (
+        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">
+          {submitError}
+        </p>
+      )}
 
       <div className="flex justify-end gap-2 pt-4">
         <Button type="button" variant="secondary" onClick={onCancel}>

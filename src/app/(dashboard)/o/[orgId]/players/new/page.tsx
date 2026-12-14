@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 
+import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
@@ -15,8 +16,17 @@ export default function NewPlayerPage() {
   const orgId = useOrgId();
   const isRedirecting = useViewerRedirect('/players');
   const { gradeOptions } = useGradeOptions();
-  const { formData, errors, submitting, beginSubmit, endSubmit, updateField, validate } =
-    usePlayerForm();
+  const {
+    formData,
+    errors,
+    submitting,
+    submitError,
+    beginSubmit,
+    endSubmit,
+    failSubmit,
+    updateField,
+    validate,
+  } = usePlayerForm();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -38,12 +48,13 @@ export default function NewPlayerPage() {
           rank: formData.rank,
           gradeOptionId: formData.gradeOptionId || null,
           isGuest: formData.isGuest,
+          isActive: formData.isActive,
           guestOrgName: formData.guestOrgName,
         }),
       });
 
       if (!res.ok) {
-        endSubmit();
+        failSubmit(await readApiErrorMessage(res, PLAYER_MESSAGES.createFailed));
         return;
       }
 
@@ -51,7 +62,7 @@ export default function NewPlayerPage() {
       router.push(orgPath(orgId, '/players'));
     } catch (error) {
       console.error('Failed to create player:', error);
-      endSubmit();
+      failSubmit(AUTH_MESSAGES.networkError);
     }
   }
 
@@ -65,6 +76,7 @@ export default function NewPlayerPage() {
         errors={errors}
         gradeOptions={gradeOptions}
         submitting={submitting}
+        submitError={submitError}
         submitLabel="登録"
         onSubmit={handleSubmit}
         onCancel={() => router.push(orgPath(orgId, '/players'))}

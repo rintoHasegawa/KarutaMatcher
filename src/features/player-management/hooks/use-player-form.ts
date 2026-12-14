@@ -35,7 +35,29 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     ...initialData,
   });
   const [errors, setErrors] = useState<PlayerFormErrors>({});
-  const { submitting, beginSubmit, endSubmit } = useSubmitGuard();
+  const guard = useSubmitGuard();
+  const { submitting, endSubmit } = guard;
+  // API 送信の失敗（400 / 500・通信エラー）を画面に表示するためのメッセージ
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  /**
+   * 送信を開始する（二重送信ガード．開始時に前回の送信失敗メッセージを消す）
+   * @returns 送信を開始できたら true。既に送信中なら false（呼び出し側は送信せず中断する）
+   */
+  function beginSubmit(): boolean {
+    if (!guard.beginSubmit()) return false;
+    setSubmitError(null);
+    return true;
+  }
+
+  /**
+   * 送信失敗を記録し、再送信できる状態に戻す
+   * @param message - 画面に表示するエラーメッセージ
+   */
+  function failSubmit(message: string): void {
+    setSubmitError(message);
+    endSubmit();
+  }
 
   function updateField<K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) {
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -65,8 +87,10 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     formData,
     errors,
     submitting,
+    submitError,
     beginSubmit,
     endSubmit,
+    failSubmit,
     updateField,
     validate,
     setFormData,

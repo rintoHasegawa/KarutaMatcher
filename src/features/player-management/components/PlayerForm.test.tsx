@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -96,5 +96,37 @@ describe('PlayerForm', () => {
     expect(screen.getByText('小学生')).toBeInTheDocument();
     expect(screen.getByText('中高生')).toBeInTheDocument();
     expect(screen.getByText('大学生')).toBeInTheDocument();
+  });
+
+  // 仕様（SPEC_01「選手管理 > 送信失敗の表示」）: 送信失敗時はフォーム内にエラーメッセージを表示する
+  test('submitError を渡すとフォーム内にエラーメッセージ（alert）を表示する', () => {
+    const { container } = renderForm({ submitError: '選手の登録に失敗しました' });
+
+    const form = container.querySelector('form')!;
+    const alert = within(form).getByRole('alert');
+    expect(alert).toHaveTextContent('選手の登録に失敗しました');
+  });
+
+  test.each([
+    ['null', null],
+    ['未指定', undefined],
+  ])('submitError が %s ならエラーメッセージを表示しない', (_label, submitError) => {
+    const { container } = renderForm({ submitError });
+
+    const form = container.querySelector('form')!;
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('エラーメッセージ表示中も送信ボタンは押せる（再送信できる）', async () => {
+    const user = userEvent.setup();
+    const { props } = renderForm({
+      formData: { ...defaultFormData, name: '山田', nameKana: 'ヤマダ' },
+      submitError: '選手の登録に失敗しました',
+    });
+
+    const button = screen.getByRole('button', { name: '登録' });
+    expect(button).toBeEnabled();
+    await user.click(button);
+    expect(props.onSubmit).toHaveBeenCalledTimes(1);
   });
 });
