@@ -146,6 +146,10 @@
   - #152 は着手時点で Dependabot PR #138（minimatch）・#139（cross-spawn）のマージにより解消済みだった（`npm audit` 0 件，Dependabot alerts open 0 件．どちらも開発依存のみ）．前回のエントリの「未対応」は起票時の古い観測による
   - 設計判断（#150）: 別の会のリソースは 403 ではなく 404 で返す（存在を知らせない）．`grade_options` は `org_id` を持たないため，その会のテンプレート id で絞り込む．reorder は更新前に全 ID の所有を確かめ，一部だけ並び替わる状態を防ぐ
   - 後段: editor がソート順・テンプレートを変更しても `organizations` の RLS（admin / master のみ）で反映されない件（SPEC_02 どおり master 以上に絞る），選手の `gradeOptionId`・対戦の選手 ID が自分の会のものかを確かめていない件，390px で対戦履歴の一覧を展開すると表がはみ出す件（320px では展開しなくても 9px）は別 Issue で扱う
+- [x] **依存更新の取り込みと vitest 5 への移行（2026-12-14）**: `/deps-update` で cross-spawn（critical）・minimatch（low）の security update（#138・#139）を手元検証のうえマージし，`npm audit` は 0 件になった．vitest と @vitest/coverage-v8 を 5.1.2 に同時更新した（コード修正なし，テスト件数は 4 系と同じ）
+  - 原因: Dependabot の vitest メジャー更新は `vitest` グループを設定していても 2 本の PR（#131・#135）に分かれ，互いの版を完全一致で要求する peer のせいで単独ではどちらも `npm ci` が ERESOLVE になる．手で 1 本にまとめるしかない
+  - 既存の問題: vitest と stryker は `.claude/worktrees/` 配下の他セッションのワークツリーまで拾うため，ワークツリーがあると `npm run test` が main でも失敗する（今回は `--exclude '.claude/**'` で比較した）．`vitest.config.ts` の `test.exclude` と `stryker.conf.json` の `ignorePatterns` に `.claude/**` を加える対応は未実施
+  - 後段: typescript 7（#89）は見送り推奨のまま．#140（next 16.5.1 ほかのグループ）は rebase 待ち
 
 **次にやること**:
 
