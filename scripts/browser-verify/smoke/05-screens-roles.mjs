@@ -99,22 +99,14 @@ for (const role of ['editor', 'viewer']) {
   });
 }
 
-// モバイル幅の横はみ出しはヘッダーのナビが潰れる既知の不具合（Issue #97）．
-// 今回の観測で FAIL にしてしまうと他の判定が埋もれるため，計測値を出すだけにする．
+// モバイル幅（390px）で横スクロールが出ないこと（Issue #97 でヘッダーのメニュー化と本文のはみ出しを解消した）．
 await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) => {
   for (const { path, heading } of [...SCREENS, { path: '/players', heading: '選手一覧' }]) {
-    await check(
-      `[既知 Issue #97・判定しない] モバイル幅(390px)で ${heading} 画面の横幅を計測する`,
-      page,
-      async () => {
-        await open(page, orgUrl(path));
-        const { scrollWidth, clientWidth } = await measureOverflow(page);
-        console.error(
-          `モバイル幅 ${heading}: scrollWidth=${scrollWidth} clientWidth=${clientWidth}` +
-            `${scrollWidth > clientWidth ? '（横スクロールあり: Issue #97 の既知の崩れ）' : ''}`,
-        );
-      },
-    );
+    await check(`モバイル幅(390px)で ${heading} 画面に横スクロールが出ない`, page, async () => {
+      await open(page, orgUrl(path));
+      const { scrollWidth, clientWidth } = await measureOverflow(page);
+      assert(scrollWidth <= clientWidth, `${heading}: scrollWidth=${scrollWidth} clientWidth=${clientWidth}`);
+    });
   }
 });
 
