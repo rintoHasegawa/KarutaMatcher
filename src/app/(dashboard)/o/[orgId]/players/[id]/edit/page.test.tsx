@@ -3,14 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
+import { ORG_ID_HEADER } from '@/constants/org';
 import { renderWithAuth } from '@/test-utils/auth';
 
 const push = vi.fn();
 const replace = vi.fn();
+/** useParams が返す値（テストごとに id を差し替えて再取得を再現する） */
+const params = { id: 'p1' };
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, replace }),
-  useParams: () => ({ id: 'p1' }),
+  useParams: () => params,
 }));
 
 import EditPlayerPage from './page';
@@ -107,6 +110,7 @@ describe('EditPlayerPage（選手編集）', () => {
     vi.stubGlobal('fetch', vi.fn());
     push.mockClear();
     replace.mockClear();
+    params.id = 'p1';
   });
 
   afterEach(() => {
@@ -371,6 +375,199 @@ describe('EditPlayerPage（選手編集）', () => {
         await pending.promise;
       });
       await waitFor(() => expect(push).toHaveBeenCalledWith(`/o/${ORG_ID}/players`));
+    });
+  });
+
+  describe('URL 直接アクセス時の読み込み（Issue #96）', () => {
+    /** GET /api/players/<id> の呼び出しだけを取り出す */
+    function playerGetCalls(path = PLAYER_PATH) {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      return fetchMock.mock.calls.filter(
+        (call) => String(call[0]) === path && !(call[1] as RequestInit)?.method,
+      );
+    }
+
+    test('StrictMode（開発時の初回表示）でも選手情報が表示され，取得には x-org-id が付く', async () => {
+      setupFetch();
+      // Next.js の開発時と同じく，ルート全体（Provider を含む）を StrictMode で描画する
+      renderWithAuth(<EditPlayerPage />, { reactStrictMode: true });
+
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('ヤマダタロウ'));
+      expect(screen.queryByText('選手が見つかりません')).not.toBeInTheDocument();
+
+      const calls = playerGetCalls();
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) {
+        expect(new Headers((call[1] as RequestInit).headers).get(ORG_ID_HEADER)).toBe(ORG_ID);
+      }
+    });
+
+    test('StrictMode で破棄された 1 回目の取得が後から失敗で返っても，表示中の選手情報は消えない', async () => {
+      const first = deferred<unknown>();
+      let getCount = 0;
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) => {
+        if (String(url) === PLAYER_PATH) {
+          getCount += 1;
+          return getCount === 1 ? first.promise : Promise.resolve(okRes(existingPlayer));
+        }
+        return Promise.resolve(okRes([]));
+      });
+
+      // Next.js の開発時と同じく，ルート全体（Provider を含む）を StrictMode で描画する
+      renderWithAuth(<EditPlayerPage />, { reactStrictMode: true });
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('ヤマダタロウ'));
+
+      await act(async () => {
+        first.resolve(ngRes(401));
+        await first.promise;
+      });
+
+      expect(screen.queryByText('選手が見つかりません')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('名前')).toHaveValue('ヤマダタロウ');
+    });
+
+    test('選手の取得中は「読み込み中...」を表示する', async () => {
+      const pending = deferred<unknown>();
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) =>
+        String(url) === PLAYER_PATH ? pending.promise : Promise.resolve(okRes([])),
+      );
+
+      renderWithAuth(<EditPlayerPage />);
+      expect(screen.getByText('読み込み中...')).toBeInTheDocument();
+
+      await act(async () => {
+        pending.resolve(okRes(existingPlayer));
+        await pending.promise;
+      });
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('ヤマダタロウ'));
+      expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
+    });
+
+    test('取得が通信エラー（fetch が reject）になると「選手が見つかりません」を表示する', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) =>
+        String(url) === PLAYER_PATH
+          ? Promise.reject(new Error('network down'))
+          : Promise.resolve(okRes([])),
+      );
+
+      renderWithAuth(<EditPlayerPage />);
+
+      await waitFor(() => expect(screen.getByText('選手が見つかりません')).toBeInTheDocument());
+      expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '更新' })).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    test('応答の JSON 解析が失敗しても「選手が見つかりません」を表示し，読み込み中のままにならない', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) =>
+        String(url) === PLAYER_PATH
+          ? Promise.resolve({
+              ok: true,
+              json: async () => {
+                throw new SyntaxError('bad json');
+              },
+            })
+          : Promise.resolve(okRes([])),
+      );
+
+      renderWithAuth(<EditPlayerPage />);
+
+      await waitFor(() => expect(screen.getByText('選手が見つかりません')).toBeInTheDocument());
+      expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
+    });
+
+    test('選手 ID が変わったとき，古い ID の応答が後から返っても新しい選手の表示を上書きしない', async () => {
+      const oldRes = deferred<unknown>();
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) => {
+        const path = String(url);
+        if (path === PLAYER_PATH) return oldRes.promise;
+        if (path === '/api/players/p2') {
+          return Promise.resolve(okRes({ ...existingPlayer, id: 'p2', name: 'スズキハナコ' }));
+        }
+        return Promise.resolve(okRes([]));
+      });
+
+      const { rerender } = renderWithAuth(<EditPlayerPage />);
+      params.id = 'p2';
+      rerender(<EditPlayerPage />);
+
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('スズキハナコ'));
+
+      await act(async () => {
+        oldRes.resolve(okRes(existingPlayer));
+        await oldRes.promise;
+      });
+      expect(screen.getByLabelText('名前')).toHaveValue('スズキハナコ');
+    });
+
+    test('選手 ID が変わったとき，古い ID の失敗応答が後から返っても「選手が見つかりません」にならない', async () => {
+      const oldRes = deferred<unknown>();
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) => {
+        const path = String(url);
+        if (path === PLAYER_PATH) return oldRes.promise;
+        if (path === '/api/players/p2') {
+          return Promise.resolve(okRes({ ...existingPlayer, id: 'p2', name: 'スズキハナコ' }));
+        }
+        return Promise.resolve(okRes([]));
+      });
+
+      const { rerender } = renderWithAuth(<EditPlayerPage />);
+      params.id = 'p2';
+      rerender(<EditPlayerPage />);
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('スズキハナコ'));
+
+      await act(async () => {
+        oldRes.resolve(ngRes(404));
+        await oldRes.promise;
+      });
+      expect(screen.queryByText('選手が見つかりません')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '更新' })).toBeInTheDocument();
+    });
+
+    test('一度「選手が見つかりません」になった後，別の選手 ID の取得に成功すると表示が戻る', async () => {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) => {
+        const path = String(url);
+        if (path === '/api/players/missing') return Promise.resolve(ngRes(404));
+        if (path === PLAYER_PATH) return Promise.resolve(okRes(existingPlayer));
+        return Promise.resolve(okRes([]));
+      });
+
+      params.id = 'missing';
+      const { rerender } = renderWithAuth(<EditPlayerPage />);
+      await waitFor(() => expect(screen.getByText('選手が見つかりません')).toBeInTheDocument());
+
+      params.id = 'p1';
+      rerender(<EditPlayerPage />);
+
+      await waitFor(() => expect(screen.getByLabelText('名前')).toHaveValue('ヤマダタロウ'));
+      expect(screen.queryByText('選手が見つかりません')).not.toBeInTheDocument();
+    });
+
+    test('応答が返る前にアンマウントされてもエラーにならない', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const pending = deferred<unknown>();
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string) =>
+        String(url) === PLAYER_PATH ? pending.promise : Promise.resolve(okRes([])),
+      );
+
+      const { unmount } = renderWithAuth(<EditPlayerPage />);
+      unmount();
+
+      await act(async () => {
+        pending.resolve(okRes(existingPlayer));
+        await pending.promise;
+      });
+      expect(consoleError).not.toHaveBeenCalled();
     });
   });
 });
