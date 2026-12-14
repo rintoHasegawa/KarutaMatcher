@@ -56,3 +56,4 @@ __pycache__/
 
 # tests/test_hooks.py が一時的に作る作業ディレクトリ（テストが強制終了された場合の取り残し対策）
 .claude/hooks/tests/_restrict_sandbox_*/
+.claude/worktrees/
