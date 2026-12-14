@@ -57,3 +57,6 @@ __pycache__/
 # tests/test_hooks.py が一時的に作る作業ディレクトリ（テストが強制終了された場合の取り残し対策）
 .claude/hooks/tests/_restrict_sandbox_*/
 .claude/worktrees/
+
+# next dev が起動のたびに生成するエージェント向けファイル（内容は CLAUDE.md 末尾の自動生成ブロックと同じ）
+AGENTS.md
