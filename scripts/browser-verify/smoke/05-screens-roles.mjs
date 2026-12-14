@@ -108,6 +108,43 @@ await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) =
       assert(scrollWidth <= clientWidth, `${heading}: scrollWidth=${scrollWidth} clientWidth=${clientWidth}`);
     });
   }
+
+  // 対戦履歴の追加画面はペアを追加すると表が出て，固定幅の列ではみ出していた（Issue #154）．
+  // 既存の選手（シード・フィクスチャ）を 2 名選んでペアを 1 組作るだけで保存はしないため，DB にデータは残らない
+  await check('モバイル幅(390px)で対戦履歴の追加画面にペアを追加しても横スクロールが出ない', page, async () => {
+    // URL 直打ちの初回表示は選手の取得が 401 になることがあるため（Issue #96），一覧の「追加」から開く
+    await open(page, orgUrl('/history'));
+    await page.getByRole('link', { name: '追加', exact: true }).click();
+    await page.waitForURL((url) => url.pathname.endsWith('/history/new'), { timeout: TIMEOUT });
+    await page.getByRole('heading', { name: '対戦履歴を追加' }).waitFor({ timeout: TIMEOUT });
+
+    // 選手の候補ボタンは「ペアを追加」の枠内にだけある（MatchAddForm.tsx）
+    const candidates = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'ペアを追加' }) })
+      .getByRole('button');
+    await candidates.first().waitFor({ timeout: TIMEOUT });
+    // 1 人目を選ぶと候補の並びは変わらないが，2 人目でペアが確定すると 2 名とも候補から消える
+    await candidates.nth(0).click();
+    await candidates.nth(1).click();
+    await page.getByRole('heading', { name: '対戦ペア（1組）' }).waitFor({ timeout: TIMEOUT });
+
+    const { scrollWidth, clientWidth } = await measureOverflow(page);
+    assert(scrollWidth <= clientWidth, `対戦履歴の追加: scrollWidth=${scrollWidth} clientWidth=${clientWidth}`);
+
+    // 全ての入力欄と削除ボタンが横方向に画面内へ収まり，操作できること
+    const cardDiff = page.getByLabel('枚数差', { exact: true });
+    const note = page.getByLabel('備考', { exact: true });
+    const remove = page.getByRole('button', { name: 'ペアを削除' });
+    for (const [label, locator] of [['枚数差', cardDiff], ['備考', note], ['削除', remove]]) {
+      const box = await locator.boundingBox();
+      assert(box && box.x >= 0 && box.x + box.width <= clientWidth, `${label} が画面外: ${JSON.stringify(box)}`);
+    }
+    await cardDiff.fill('3');
+    await note.fill('verify');
+    await remove.click();
+    await page.getByRole('heading', { name: /^対戦ペア/ }).waitFor({ state: 'hidden', timeout: TIMEOUT });
+  });
 });
 
 await done();
