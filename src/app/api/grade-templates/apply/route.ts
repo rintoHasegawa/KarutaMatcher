@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { GRADE_PRESETS } from '@/constants/grade';
-import { fetchOrgTemplateId } from '@/lib/supabase/organization';
+import { fetchOrgTemplateId, updateOrganization } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
-import { WRITE_ROLES } from '@/lib/auth/session';
+import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 
 
 /** プリセットテンプレートを適用する（コピーして org 所有にする） */
 export async function POST(request: NextRequest) {
-  const auth = await authenticate(WRITE_ROLES);
+  const auth = await authenticate(ORG_SETTINGS_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
@@ -33,10 +33,9 @@ export async function POST(request: NextRequest) {
 
   // organizations の参照を先に外す（旧テンプレート削除のため）
   if (oldTemplateId) {
-    const { error: clearError } = await supabase
-      .from('organizations')
-      .update({ grade_template_id: null })
-      .eq('id', session.orgId);
+    const { error: clearError } = await updateOrganization(supabase, session.orgId, {
+      grade_template_id: null,
+    });
 
     if (clearError) {
       return serverError(clearError);
@@ -61,7 +60,7 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (templateError || !newTemplate) {
-    return NextResponse.json({ error: templateError?.message ?? 'テンプレート作成に失敗しました' }, { status: 500 });
+    return serverError(templateError ?? { message: 'grade_templates insert returned no row' });
   }
 
   // 区分選択肢をコピー挿入
@@ -80,10 +79,9 @@ export async function POST(request: NextRequest) {
   }
 
   // organizations にテンプレートを紐付け
-  const { error: updateError } = await supabase
-    .from('organizations')
-    .update({ grade_template_id: newTemplate.id })
-    .eq('id', session.orgId);
+  const { error: updateError } = await updateOrganization(supabase, session.orgId, {
+    grade_template_id: newTemplate.id,
+  });
 
   if (updateError) {
     return serverError(updateError);

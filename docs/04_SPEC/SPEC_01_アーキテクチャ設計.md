@@ -431,6 +431,8 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 エラーメッセージは `src/constants/messages.ts` に集約する（ハードコード禁止）．
 
+API の 500 応答の本文には DB のエラー文（制約名・テーブル名等の内部情報）を入れない．共通ヘルパー `serverError`（`src/lib/api/response.ts`）は詳細を `console.error` でサーバーログに出し，本文は定型文 `{ error: API_MESSAGES.unexpectedError }`（「予期しないエラーが発生しました」）を返す．クライアントは 500 の本文をそのまま表示してよい（内部情報は含まれない）．
+
 ### フォーム送信の二重送信防止
 
 作成・更新を行ってから画面遷移するフォームは，次の方針で二重送信を防ぐ．送信ガードは共通フック `useSubmitGuard`（`src/hooks/use-submit-guard.ts`．`submitting` / `beginSubmit()` / `endSubmit()`）で持つ（選手の登録・編集，対戦履歴の追加・編集，かるた会の作成で適用済み）：
