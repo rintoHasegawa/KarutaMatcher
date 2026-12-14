@@ -13,12 +13,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate();
   if (auth instanceof NextResponse) return auth;
-  const { supabase } = auth;
+  const { supabase, session } = auth;
 
+  // RLS は所属するどのかるた会の選手も読めるため，x-org-id のかるた会で絞り込む。
+  // 別の会の選手は存在を明かさないよう「見つからない」（404）として扱う
   const { data, error } = await supabase
     .from('players')
     .select('*, grade_options(label)')
     .eq('id', id)
+    .eq('org_id', session.orgId)
     .is('deleted_at', null)
     .single();
 
@@ -82,12 +85,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     .from('players')
     .update(updateData)
     .eq('id', id)
+    .eq('org_id', session.orgId)
     .is('deleted_at', null)
     .select('*, grade_options(label)')
-    .single();
+    .maybeSingle();
 
   if (error) {
     return NextResponse.json({ error: '更新に失敗しました' }, { status: 500 });
+  }
+
+  // 0 件（別の会の選手・存在しない・削除済み）は 404
+  if (!data) {
+    return NextResponse.json({ error: '選手が見つかりません' }, { status: 404 });
   }
 
   return NextResponse.json(data);
@@ -100,14 +109,21 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('players')
     .update({ deleted_at: new Date().toISOString(), updated_by: session.userId })
     .eq('id', id)
-    .is('deleted_at', null);
+    .eq('org_id', session.orgId)
+    .is('deleted_at', null)
+    .select('id');
 
   if (error) {
     return NextResponse.json({ error: '削除に失敗しました' }, { status: 500 });
+  }
+
+  // 0 件（別の会の選手・存在しない・削除済み）は 404
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: '選手が見つかりません' }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });

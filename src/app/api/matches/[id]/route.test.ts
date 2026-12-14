@@ -89,6 +89,36 @@ describe('PUT /api/matches/[id]', () => {
   });
 });
 
+/**
+ * 仕様（SPEC_02「マルチテナント」）: 選手変更時の級の補完は，x-org-id のかるた会の選手に絞って参照する．
+ * 別の会の選手 ID を指定しても，その選手の級は対戦に書き込まれない．
+ */
+describe('PUT /api/matches/[id] の級の補完と対象かるた会', () => {
+  test('選手変更時，級は x-org-id のかるた会の選手から補完し，返らない選手の級は書き込まない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [{ data: [{ id: 'p1', rank: 'B' }] }],
+        matches: [{ data: { id: 'm1' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(
+      buildRequest({
+        method: 'PUT',
+        body: JSON.stringify({ player1_id: 'p1', player2_id: 'other-org-player' }),
+      }),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['org_id', USER.orgId]);
+    const payload = client.calls.matches.update[0][0] as Record<string, unknown>;
+    expect(payload.player1_rank).toBe('B');
+    expect(payload).not.toHaveProperty('player2_rank');
+  });
+});
+
 describe('DELETE /api/matches/[id]', () => {
   test('viewer は 403', async () => {
     mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });

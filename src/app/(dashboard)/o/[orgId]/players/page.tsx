@@ -3,9 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { RoleGuard } from '@/components/ui/RoleGuard';
@@ -22,6 +23,7 @@ export default function PlayersPage() {
   const { sortOrder } = useSortSettings();
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setSortField(sortOrder[0]);
@@ -31,12 +33,21 @@ export default function PlayersPage() {
     if (!deleteTarget) return;
 
     setDeleting(true);
-    const res = await apiFetch(`/api/players/${deleteTarget.id}`, { method: 'DELETE' });
-    setDeleting(false);
-    setDeleteTarget(null);
-
-    if (res.ok) {
-      refetch();
+    setDeleteError(null);
+    try {
+      const res = await apiFetch(`/api/players/${deleteTarget.id}`, { method: 'DELETE' });
+      // 404 は別の端末で既に削除済み等で一覧が古いだけなので，取り直して表示を合わせる
+      if (res.ok || res.status === 404) {
+        refetch();
+      } else {
+        setDeleteError(await readApiErrorMessage(res, PLAYER_MESSAGES.deleteFailed));
+      }
+    } catch (err) {
+      console.error('Failed to delete player:', err);
+      setDeleteError(AUTH_MESSAGES.networkError);
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
     }
   }
 
@@ -62,6 +73,11 @@ export default function PlayersPage() {
       </div>
 
       {error && <p className="mb-4 text-red-600">{error}</p>}
+      {deleteError && (
+        <p role="alert" className="mb-4 text-red-600">
+          {deleteError}
+        </p>
+      )}
 
       {loading ? (
         <p className="py-8 text-center text-gray-500">読み込み中...</p>

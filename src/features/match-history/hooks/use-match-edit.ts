@@ -70,7 +70,15 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   // ── データ取得 ──
 
-  const fetchMatches = useCallback(async () => {
+  /**
+   * 試合・選手・休みを取得して編集 state を初期化する
+   * isStale が true を返す応答は破棄済み（effect のクリーンアップ後）として state に反映しない。
+   * StrictMode の二重実行等で遅れて返った古い応答が、ユーザーの編集を初期値で上書きするのを防ぐ
+   * 保存後の再取得では省略し、従来どおり保存済みの値で初期化する
+   */
+  const fetchMatches = useCallback(async (isStale: () => boolean = () => false) => {
+    // StrictMode では初回の effect が取得開始前にクリーンアップされるため、無駄なリクエストを送らない
+    if (isStale()) return;
     setLoading(true);
     try {
       const [matchesRes, playersRes, restsRes] = await Promise.all([
@@ -78,11 +86,17 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
         apiFetch(playersApiPath()),
         apiFetch(`/api/match-rests?date_from=${date}`),
       ]);
+      if (isStale()) return;
       if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
       if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
 
       const matchesRaw: MatchRaw[] = await matchesRes.json();
       const playersData: EditPlayer[] = await playersRes.json();
+      // 休みの JSON 読み込みを含め、state へ反映する前に全ての await を済ませる
+      // （途中で破棄されたときに一部の state だけ古い応答で更新されるのを防ぐ）
+      let restsData: { player_id: string; date: string; match_no: number }[] | null = null;
+      if (restsRes.ok) restsData = await restsRes.json();
+      if (isStale()) return;
       setPlayers(playersData);
       const playerMap = mapById(playersData);
 
@@ -117,8 +131,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
       // この試合番号の休み選手を反映する（休みが居ない場合は null）
       let currentRestPlayerId: string | null = null;
-      if (restsRes.ok) {
-        const restsData: { player_id: string; date: string; match_no: number }[] = await restsRes.json();
+      if (restsData) {
         const rest = restsData.find((r) => r.date === date && r.match_no === Number(matchNo));
         currentRestPlayerId = rest?.player_id ?? null;
       }
@@ -127,16 +140,22 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
       setEditingRest(false);
       setRestSearch('');
     } catch (e) {
+      if (isStale()) return;
       setError(e instanceof Error ? e.message : 'エラーが発生しました');
     } finally {
-      setLoading(false);
+      if (!isStale()) setLoading(false);
     }
   }, [date, matchNo]);
 
   // 保存後の再取得（savePairing）と共有する取得処理のため、effect 内で同期的に setState しないよう
   // マイクロタスクへ逃がす（SPEC_01「取得（共通フック useAsyncResource）」と同じ方針）
+  // クリーンアップ後に返った応答は破棄する（選手編集ページの初回取得と同じ方針）
   useEffect(() => {
-    void Promise.resolve().then(fetchMatches);
+    let ignore = false;
+    void Promise.resolve().then(() => fetchMatches(() => ignore));
+    return () => {
+      ignore = true;
+    };
   }, [fetchMatches]);
 
   // ── 変更検知 ──

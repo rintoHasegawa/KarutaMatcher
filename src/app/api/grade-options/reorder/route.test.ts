@@ -18,6 +18,14 @@ import { PUT } from './route';
 
 const USER = createAuthUser();
 
+/** x-org-id のかるた会が使う区分テンプレートの取得結果（organizations の先頭の応答） */
+const ORG_TEMPLATE = { data: { grade_template_id: 't1' }, error: null };
+
+/** 所有確認（その会のテンプレートの選択肢か）の select が返す行 */
+function ownedRows(ids: string[]) {
+  return { data: ids.map((id) => ({ id })), error: null };
+}
+
 function buildRequest(body: unknown): NextRequest {
   return makeRequest('http://localhost/api/grade-options/reorder', {
     method: 'PUT',
@@ -51,7 +59,10 @@ describe('PUT /api/grade-options/reorder', () => {
 
   test('正常時は success を返す', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { grade_options: [{ data: null, error: null }] },
+      tables: {
+        organizations: [ORG_TEMPLATE],
+        grade_options: [ownedRows(['g1', 'g2', 'g3']), { data: null, error: null }],
+      },
     });
     const res = await PUT(buildRequest({ orderedIds: ['g1', 'g2', 'g3'] }));
     expect(res.status).toBe(200);
@@ -60,25 +71,146 @@ describe('PUT /api/grade-options/reorder', () => {
 
   test('各 id に配列順の sort_order（1始まり）を割り当てて更新する', async () => {
     const client = createAuthedMockClient(USER, {
-      tables: { grade_options: [{ data: null, error: null }] },
+      tables: {
+        organizations: [ORG_TEMPLATE],
+        grade_options: [ownedRows(['gA', 'gB', 'gC']), { data: null, error: null }],
+      },
     });
     mockApiClient.current = client;
 
     await PUT(buildRequest({ orderedIds: ['gC', 'gA', 'gB'] }));
 
     const updates = client.calls.grade_options.update ?? [];
-    const eqs = client.calls.grade_options.eq ?? [];
+    const idEqs = (client.calls.grade_options.eq ?? []).filter((e) => e[0] === 'id');
     expect(updates.length).toBe(3);
     // i 番目の update は sort_order=i+1、対応する eq('id', orderedIds[i])
     expect(updates.map((u) => (u[0] as { sort_order: number }).sort_order)).toEqual([1, 2, 3]);
-    expect(eqs.map((e) => e[1])).toEqual(['gC', 'gA', 'gB']);
+    expect(idEqs.map((e) => e[1])).toEqual(['gC', 'gA', 'gB']);
   });
 
   test('更新エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { grade_options: [{ data: null, error: { message: 'fail' } }] },
+      tables: {
+        organizations: [ORG_TEMPLATE],
+        grade_options: [ownedRows(['g1', 'g2']), { data: null, error: { message: 'fail' } }],
+      },
     });
     const res = await PUT(buildRequest({ orderedIds: ['g1', 'g2'] }));
     expect(res.status).toBe(500);
+  });
+});
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）:
+ * org_id を持たない grade_options は，対象かるた会のテンプレートの template_id で絞り込む（RLS だけに頼らない）．
+ * 別の会の行は「見つからない」として 404．
+ * 重複 ID は並び順データとして不正（400「並び順データが不正です」．ユーザー判断で追加された仕様）．
+ */
+describe('PUT /api/grade-options/reorder の対象かるた会による絞り込み', () => {
+  const ORG_USER = createAuthUser({ orgId: 'org-A' });
+  const NOT_FOUND = '区分選択肢が見つかりません';
+
+  test('x-org-id のかるた会のテンプレートで全 ID の所有を確認し，各 update も template_id で絞り込む', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: {
+        organizations: [ORG_TEMPLATE],
+        grade_options: [ownedRows(['g1', 'g2']), { data: null, error: null }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1', 'g2'] }));
+
+    expect(res.status).toBe(200);
+    expect(client.calls.organizations.eq).toContainEqual(['id', 'org-A']);
+    const ins = client.calls.grade_options.in ?? [];
+    expect(ins).toHaveLength(1);
+    expect([...(ins[0][1] as string[])].sort()).toEqual(['g1', 'g2']);
+    // 所有確認 1 回 + update 2 回の，いずれも template_id で絞り込む
+    const templateEqs = (client.calls.grade_options.eq ?? []).filter((e) => e[0] === 'template_id');
+    expect(templateEqs).toEqual([
+      ['template_id', 't1'],
+      ['template_id', 't1'],
+      ['template_id', 't1'],
+    ]);
+    expect(client.calls.grade_options.update).toHaveLength(2);
+  });
+
+  test('一部が別の会の id（所有確認で件数が足りない）なら 404 で，update を 1 回も呼ばない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: {
+        organizations: [ORG_TEMPLATE],
+        grade_options: [ownedRows(['g1', 'g2']), { data: null, error: null }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1', 'other-org-option', 'g2'] }));
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe(NOT_FOUND);
+    expect(client.calls.grade_options.update ?? []).toHaveLength(0);
+  });
+
+  test('全てが別の会の id（所有確認で 0 件）なら 404 で，update を呼ばない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [ownedRows([])] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['x1', 'x2'] }));
+
+    expect(res.status).toBe(404);
+    expect(client.calls.grade_options.update ?? []).toHaveLength(0);
+  });
+
+  test('かるた会にテンプレートが未設定なら 404 で，grade_options を操作しない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { organizations: [{ data: { grade_template_id: null } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1'] }));
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe(NOT_FOUND);
+    expect(client.calls.grade_options).toBeUndefined();
+  });
+
+  test('かるた会のテンプレート取得でエラーなら 500 で，grade_options を操作しない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { organizations: [{ data: null, error: { message: 'fail' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1'] }));
+
+    expect(res.status).toBe(500);
+    expect(client.calls.grade_options).toBeUndefined();
+  });
+
+  test('所有確認の取得でエラーなら 500 で，update を呼ばない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: null, error: { message: 'fail' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1'] }));
+
+    expect(res.status).toBe(500);
+    expect(client.calls.grade_options.update ?? []).toHaveLength(0);
+  });
+
+  test('orderedIds に重複があれば 400「並び順データが不正です」で，DB を操作しない', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [ownedRows(['g1', 'g2'])] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ orderedIds: ['g1', 'g2', 'g1'] }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('並び順データが不正です');
+    expect(client.calls.grade_options).toBeUndefined();
   });
 });

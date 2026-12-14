@@ -36,7 +36,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (player1_id) playerIdsToLookup.push(player1_id);
   if (player2_id) playerIdsToLookup.push(player2_id);
 
-  const rankMap = await fetchPlayerRankMap(supabase, playerIdsToLookup);
+  const rankMap = await fetchPlayerRankMap(supabase, session.orgId, playerIdsToLookup);
   if (player1_id && rankMap[player1_id]) updateData.player1_rank = rankMap[player1_id];
   if (player2_id && rankMap[player2_id]) updateData.player2_rank = rankMap[player2_id];
 
