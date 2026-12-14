@@ -10,14 +10,16 @@ type ResultEditTableProps = {
 
 export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTableProps) {
   return (
-    <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm">
-      <colgroup>
+    // 640px（sm）未満では同じ表を対戦ごとのカードとして表示する（Issue #154．MatchAddForm と同じ方針）．
+    // 入力欄・id・label を二重に描画しないよう要素は 1 組だけ置き，max-sm: の表示切り替えで見た目だけを変える
+    <table className="w-full text-sm max-sm:block sm:table-fixed sm:rounded-lg sm:border sm:border-gray-200 sm:bg-white">
+      <colgroup className="max-sm:hidden">
         <col className="w-[11rem]" />
         <col className="w-[5rem]" />
         <col className="w-[11rem]" />
         <col />
       </colgroup>
-      <thead>
+      <thead className="max-sm:hidden">
         <tr className="border-b bg-gray-50 text-gray-600">
           <th className="px-3 py-2 text-center">選手1</th>
           <th className="px-2 py-2 text-center">枚差</th>
@@ -25,16 +27,25 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
           <th className="px-3 py-2 text-center">備考</th>
         </tr>
       </thead>
-      <tbody className="divide-y">
+      <tbody className="max-sm:flex max-sm:flex-col max-sm:gap-3 sm:divide-y">
       {matches.map((match) => {
         const edit = edits.get(match.id);
         if (!edit) return null;
         const player1Name = match.player1?.name ?? '不明';
         const player2Name = match.player2?.name ?? '不明';
 
+        const winnerName =
+          edit.winnerId === match.player1_id ? player1Name : edit.winnerId === match.player2_id ? player2Name : null;
+
+        // カードでは「選手1→選手2→勝者→枚数差→備考」の順に縦に並べる．
+        // DOM は表の列順（選手1・枚差・選手2・備考）のままなので order で並べ替える
         return (
-          <tr key={match.id}>
-            <td className="overflow-hidden px-3 py-2 text-right">
+          <tr
+            key={match.id}
+            className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-gray-200 max-sm:bg-white max-sm:p-3"
+          >
+            <td className="overflow-hidden max-sm:order-1 max-sm:block sm:px-3 sm:py-2 sm:text-right">
+              <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手1</span>
               <button
                 type="button"
                 className={`block w-full truncate rounded-md border px-3 py-1.5 text-sm transition-colors ${
@@ -48,7 +59,10 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 {match.player1?.deleted_at && <DeletedBadge />}
               </button>
             </td>
-            <td className="px-2 py-2 text-center">
+            <td className="max-sm:order-4 max-sm:block sm:px-2 sm:py-2 sm:text-center">
+              <label htmlFor={`diff-${match.id}`} className="mb-1 block text-xs text-gray-500 sm:sr-only">
+                枚数差
+              </label>
               <input
                 id={`diff-${match.id}`}
                 type="text"
@@ -59,7 +73,8 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 placeholder="-"
               />
             </td>
-            <td className="overflow-hidden px-3 py-2">
+            <td className="overflow-hidden max-sm:order-2 max-sm:block sm:px-3 sm:py-2">
+              <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手2</span>
               <button
                 type="button"
                 className={`block w-full truncate rounded-md border px-3 py-1.5 text-sm transition-colors ${
@@ -73,8 +88,16 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 {match.player2?.deleted_at && <DeletedBadge />}
               </button>
             </td>
-            <td className="px-3 py-2">
+            {/* 表では勝者を選手ボタンの色だけで示すが，縦に並ぶカードでは分かりにくいので文字でも出す */}
+            <td className="text-xs text-gray-600 max-sm:order-3 max-sm:block sm:hidden">
+              勝者: {winnerName ?? '未選択（勝った選手をタップ）'}
+            </td>
+            <td className="max-sm:order-5 max-sm:block sm:px-3 sm:py-2">
+              <label htmlFor={`note-${match.id}`} className="mb-1 block text-xs text-gray-500 sm:sr-only">
+                備考
+              </label>
               <input
+                id={`note-${match.id}`}
                 type="text"
                 value={edit.note}
                 onChange={(e) => onUpdateEdit(match.id, 'note', e.target.value)}
