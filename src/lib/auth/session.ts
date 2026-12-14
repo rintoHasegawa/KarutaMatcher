@@ -10,7 +10,7 @@ import type { UserRole, UserSession } from './roles';
 // ロールの型・定数は roles.ts（クライアント安全）に集約している。
 // 既存のサーバー側 import 経路を維持するためここから再エクスポートする。
 export type { UserRole, UserSession };
-export { WRITE_ROLES, MANAGE_ROLES } from './roles';
+export { WRITE_ROLES, MANAGE_ROLES, ORG_SETTINGS_ROLES } from './roles';
 
 /**
  * ユーザーの指定 org における membership ロールを解決する。

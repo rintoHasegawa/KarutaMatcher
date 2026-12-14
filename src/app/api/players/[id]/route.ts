@@ -2,11 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
+import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { isOrgGradeOption } from '@/lib/supabase/organization';
 import type { TablesUpdate } from '@/types/database';
+import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+const NOT_FOUND_MESSAGE = '選手が見つかりません';
 
 /** 選手を 1 件取得する */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
@@ -14,6 +19,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   const auth = await authenticate();
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選手として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
 
   // RLS は所属するどのかるた会の選手も読めるため，x-org-id のかるた会で絞り込む。
   // 別の会の選手は存在を明かさないよう「見つからない」（404）として扱う
@@ -26,7 +36,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: '選手が見つかりません' }, { status: 404 });
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json(data);
@@ -38,6 +48,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選手として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
 
   const body = await request.json();
 
@@ -67,11 +82,30 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
   }
 
+  // 区分は null・空なら未設定に戻す。指定されていれば、この会のテンプレートの区分かを確かめる
+  // （RLS は所属するどの会のテンプレートの区分も通すため）
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、ここで弾く
+  if (gradeOptionId !== undefined && gradeOptionId !== null && gradeOptionId !== '' && !isUuid(gradeOptionId)) {
+    return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
+  }
+
+  if (gradeOptionId) {
+    const { owned, error: gradeError } = await isOrgGradeOption(supabase, session.orgId, gradeOptionId);
+
+    if (gradeError) {
+      return serverError(gradeError);
+    }
+
+    if (!owned) {
+      return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
+    }
+  }
+
   const updateData: TablesUpdate<'players'> = { updated_by: session.userId };
   if (name !== undefined) updateData.name = name.trim();
   if (nameKana !== undefined) updateData.name_kana = nameKana.trim();
   if (rank !== undefined) updateData.rank = rank;
-  if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId;
+  if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId || null;
   if (isActive !== undefined) updateData.is_active = isActive;
   if (isGuest !== undefined) {
     updateData.is_guest = isGuest;
@@ -96,7 +130,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   // 0 件（別の会の選手・存在しない・削除済み）は 404
   if (!data) {
-    return NextResponse.json({ error: '選手が見つかりません' }, { status: 404 });
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json(data);
@@ -108,6 +142,11 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選手として 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
 
   const { data, error } = await supabase
     .from('players')
@@ -123,7 +162,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   // 0 件（別の会の選手・存在しない・削除済み）は 404
   if (!data || data.length === 0) {
-    return NextResponse.json({ error: '選手が見つかりません' }, { status: 404 });
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });
