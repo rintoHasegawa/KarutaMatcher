@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: 既存不具合 5 件（Issue #92・#95〜#98）と ESLint 10 追従（#84）をワークツリーで並行対応（2026-12-14）．`npm audit` に cross-spawn（critical）・minimatch（low）が新たに出ており未対応．typescript 7 は見送り推奨，vitest 5 への移行は未対応．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: vitest・@vitest/coverage-v8 を 5.1.2 に同時更新（Dependabot #131・#135 をまとめる）（2026-12-14）．直前は `/deps-update` で cross-spawn・minimatch の security update（#138・#139）を取り込み `npm audit` は 0 件．ESLint 10 追従（#84）は #148 で完了．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

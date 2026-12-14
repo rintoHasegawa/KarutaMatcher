@@ -142,6 +142,10 @@
   - 判断（#84）: eslint-plugin-react / import / jsx-a11y は最新版でも peer が eslint `^9` までで `npm install` に ERESOLVE 警告が出るが，vercel/next.js#89764 が Next 16.4.0 で修正済みで lint のクラッシュは再現せず，各ルールの検出も確認できたため取り込んだ（`--legacy-peer-deps`・`@eslint/compat` は不要）．`next dev` が生成する `AGENTS.md` は `.gitignore` に入れた
   - 失敗パターン: ワークツリーを並行させると，同じファイルを触る組（#96 と #98 の選手編集ページ，#92 と #95 の `use-match-add.ts`，#95 と #98 の `use-player-form.ts`）でマージ時に競合する．着手前に変更ファイルの重なりを見て，重なる組は直列にするか後発で解消する
   - 後段: 選手 API の GET / PATCH が URL のかるた会で絞り込まず RLS に頼っている件，対戦履歴の編集画面で二重に走った読み込みが入力を初期化する件（dev のみ），390px で対戦履歴の追加画面の表（列幅固定）がはみ出す件と統計画面の表の見せ方，viewer にも設定画面の区分の編集・削除ボタンが見える件，`npm audit` の cross-spawn（critical）・minimatch（low）は別 Issue で扱う．リファクタリング候補（通信エラー文言の共通化，`readApiErrorMessage` への統一，`useNextMatchNo` と `useAsyncResource` の共通化）はマージ後にまとめて整理する
+- [x] **依存更新の取り込みと vitest 5 への移行（2026-12-14）**: `/deps-update` で cross-spawn（critical）・minimatch（low）の security update（#138・#139）を手元検証のうえマージし，`npm audit` は 0 件になった．vitest と @vitest/coverage-v8 を 5.1.2 に同時更新した（コード修正なし，テスト件数は 4 系と同じ）
+  - 原因: Dependabot の vitest メジャー更新は `vitest` グループを設定していても 2 本の PR（#131・#135）に分かれ，互いの版を完全一致で要求する peer のせいで単独ではどちらも `npm ci` が ERESOLVE になる．手で 1 本にまとめるしかない
+  - 既存の問題: vitest と stryker は `.claude/worktrees/` 配下の他セッションのワークツリーまで拾うため，ワークツリーがあると `npm run test` が main でも失敗する（今回は `--exclude '.claude/**'` で比較した）．`vitest.config.ts` の `test.exclude` と `stryker.conf.json` の `ignorePatterns` に `.claude/**` を加える対応は未実施
+  - 後段: typescript 7（#89）は見送り推奨のまま．#140（next 16.5.1 ほかのグループ）は rebase 待ち
 
 **次にやること**:
 
