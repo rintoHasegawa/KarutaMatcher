@@ -3,9 +3,9 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { RoleGuard } from '@/components/ui/RoleGuard';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSession } from '@/contexts/auth-context';
+import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import { GradeOptionList } from '@/features/grade-management/components/GradeOptionList';
 import { GradeTemplateSelector } from '@/features/grade-management/components/GradeTemplateSelector';
 import { SortOrderEditor } from '@/features/grade-management/components/SortOrderEditor';
@@ -25,7 +25,11 @@ export default function SettingsPage() {
   const { options, loading: optionsLoading, error: optionsError, addOption, updateOption, deleteOption, reorderOptions, refetch: refetchOptions } = useGradeOptionsManager();
   const { sortOrder, error: sortError, updateSortOrder } = useSortSettings();
   const session = useSession();
-  const isViewer = session.role === 'viewer';
+  // ロール判定はここで一括して行い、子には boolean で渡す（RoleGuard と併用しない）。
+  // 区分（grade_options）の追加・編集・削除・並べ替えは editor 以上、
+  // テンプレートの選択・変更・削除とソート順の変更は master 以上（SPEC_02「権限ごとの操作範囲」）
+  const canEditOptions = WRITE_ROLES.includes(session.role);
+  const canManageOrgSettings = ORG_SETTINGS_ROLES.includes(session.role);
   const [activeSection, setActiveSection] = useState<SettingsSection>('grade');
   const [showSelector, setShowSelector] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -61,7 +65,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-4xl px-4 py-8">
       <h1 className="mb-6 text-2xl font-bold">設定</h1>
 
-      {isViewer && (
+      {!canEditOptions && (
         <p className="mb-4 rounded bg-gray-50 px-3 py-2 text-sm text-gray-500">閲覧のみ可能です。変更するには編集権限が必要です。</p>
       )}
 
@@ -106,14 +110,18 @@ export default function SettingsPage() {
               onUpdate={updateOption}
               onDelete={deleteOption}
               onReorder={reorderOptions}
-              readOnly={isViewer}
+              canEditOptions={canEditOptions}
+              canManageTemplate={canManageOrgSettings}
             />
           )}
 
           {activeSection === 'sort' && (
             <section>
               <h2 className="mb-4 text-lg font-semibold">ソート順設定</h2>
-              <SortOrderEditor label="ソート項目の並び順" order={sortOrder} onChange={updateSortOrder} readOnly={isViewer} />
+              <SortOrderEditor label="ソート項目の並び順" order={sortOrder} onChange={updateSortOrder} readOnly={!canManageOrgSettings} />
+              {canEditOptions && !canManageOrgSettings && (
+                <p className="mt-2 text-sm text-gray-500">ソート順はマスターが変更できます。</p>
+              )}
             </section>
           )}
         </div>
@@ -144,7 +152,8 @@ function GradeSection({
   onUpdate,
   onDelete,
   onReorder,
-  readOnly,
+  canEditOptions,
+  canManageTemplate,
 }: {
   template: { id: string; name: string } | null;
   options: { id: string; label: string; sort_order: number }[];
@@ -158,31 +167,35 @@ function GradeSection({
   onUpdate: (id: string, label: string) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onReorder: (orderedIds: string[]) => Promise<boolean>;
-  /** viewer 向けに変更操作（テンプレート選択・区分の追加/編集/削除/並べ替え）を出さない */
-  readOnly: boolean;
+  /** 区分の追加・編集・削除・並べ替えを出すか（editor 以上） */
+  canEditOptions: boolean;
+  /** テンプレートの選択・変更・削除を出すか（master 以上） */
+  canManageTemplate: boolean;
 }) {
   return (
     <section>
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold">区分設定</h2>
-        <RoleGuard roles={['admin', 'master', 'editor']}>
-          {template && !showSelector && (
-            <div className="flex gap-2">
-              <Button variant="secondary" className="text-xs" onClick={onShowSelector}>
-                テンプレートを変更
-              </Button>
-              <Button variant="ghost" className="text-xs text-red-600" onClick={onConfirmRemove}>
-                区分を削除
-              </Button>
-            </div>
-          )}
-        </RoleGuard>
+        {canManageTemplate && template && !showSelector && (
+          <div className="flex gap-2">
+            <Button variant="secondary" className="text-xs" onClick={onShowSelector}>
+              テンプレートを変更
+            </Button>
+            <Button variant="ghost" className="text-xs text-red-600" onClick={onConfirmRemove}>
+              区分を削除
+            </Button>
+          </div>
+        )}
       </div>
 
       {!template && !showSelector && (
         <div className="space-y-4">
-          {readOnly ? (
-            <p className="text-sm text-gray-500">区分が設定されていません。</p>
+          {!canManageTemplate ? (
+            <p className="text-sm text-gray-500">
+              区分が設定されていません。
+              {/* editor は自分では設定できないため，誰に頼めばよいかを示す */}
+              {canEditOptions && '区分のテンプレートはマスターが設定できます。'}
+            </p>
           ) : (
             <>
               <p className="text-sm text-gray-500">区分が設定されていません。テンプレートから選択して始めることができます。</p>
@@ -192,7 +205,7 @@ function GradeSection({
         </div>
       )}
 
-      {showSelector && !readOnly && (
+      {showSelector && canManageTemplate && (
         <div className="mb-6">
           <GradeTemplateSelector hasExisting={!!template} onSelect={onApplyPreset} onSkip={onHideSelector} />
         </div>
@@ -212,7 +225,7 @@ function GradeSection({
               onUpdate={onUpdate}
               onDelete={onDelete}
               onReorder={onReorder}
-              readOnly={readOnly}
+              readOnly={!canEditOptions}
             />
           )}
         </div>
