@@ -4,7 +4,9 @@ import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants
 import { RANKS } from '@/constants/rank';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { isOrgGradeOption } from '@/lib/supabase/organization';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { isUuid } from '@/utils/uuid';
 
 
 /** 選手一覧を取得する */
@@ -95,6 +97,27 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
   }
 
+  // 区分は未指定（null・空）なら未設定。指定されていれば、この会のテンプレートの区分かを確かめる
+  // （RLS は所属するどの会のテンプレートの区分も通すため）
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、ここで弾く
+  if (gradeOptionId !== undefined && gradeOptionId !== null && gradeOptionId !== '' && !isUuid(gradeOptionId)) {
+    return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
+  }
+
+  const gradeId: string | null = gradeOptionId || null;
+
+  if (gradeId) {
+    const { owned, error: gradeError } = await isOrgGradeOption(supabase, session.orgId, gradeId);
+
+    if (gradeError) {
+      return serverError(gradeError);
+    }
+
+    if (!owned) {
+      return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
+    }
+  }
+
   const { data, error } = await supabase
     .from('players')
     .insert({
@@ -102,7 +125,7 @@ export async function POST(request: NextRequest) {
       name: name.trim(),
       name_kana: nameKana.trim(),
       rank,
-      grade_option_id: gradeOptionId ?? null,
+      grade_option_id: gradeId,
       is_guest: isGuest ?? false,
       is_active: isActive ?? true,
       guest_org_name: isGuest ? guestOrgName?.trim() || null : null,

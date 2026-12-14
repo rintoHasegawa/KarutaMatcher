@@ -2,11 +2,26 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
-import { fetchPlayerRankMap } from '@/lib/supabase/player';
+import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { isUuid } from '@/utils/uuid';
 
+type PairInput = {
+  player1Id: string;
+  player2Id: string;
+  player1Rank?: string;
+  player2Rank?: string;
+  note?: string;
+};
+
+/** ペアの選手 ID が UUID の形の文字列で指定されているか */
+function hasPlayerIds(pair: unknown): pair is PairInput {
+  if (!pair || typeof pair !== 'object') return false;
+  const { player1Id, player2Id } = pair as Record<string, unknown>;
+  return isUuid(player1Id) && isUuid(player2Id);
+}
 
 /**
  * 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応）
@@ -115,33 +130,57 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
   }
 
+  if (!pairs.every(hasPlayerIds)) {
+    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+  }
+
+  // 休み選手は任意。指定されていれば UUID の形に限る（DB に渡すと 500 になるため）
+  // 未指定（undefined・null・空文字）は休みなし．それ以外は UUID の形でなければ不正
+  const hasRest = restPlayerId !== undefined && restPlayerId !== null && restPlayerId !== '';
+  if (hasRest && !isUuid(restPlayerId)) {
+    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+  }
+
+  const restId = hasRest ? (restPlayerId as string) : null;
+
+  // 参照する選手（ペア・休み）が全てこの会の削除されていない選手かを、書き込み
+  // （繰り下げ・一括作成）より前に確かめる。RLS は所属するどの会の選手も通すため、
+  // 別の会の選手 ID を送ると別の会の選手を参照する対戦が作られてしまう。
+  // 同じ問い合わせで、ペイロードに無い級の補完も兼ねる
+  const referencedIds = pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]);
+  if (restId) referencedIds.push(restId);
+
+  const { players, error: playersError } = await fetchOrgPlayerRefs(
+    supabase,
+    session.orgId,
+    referencedIds,
+  );
+
+  if (playersError) {
+    return serverError(playersError);
+  }
+
+  if (!referencedIds.every((id) => players.get(id)?.deleted === false)) {
+    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+  }
+
   // 明示的に要求された場合のみ、途中挿入のため既存レコードの試合番号をずらす
   if (shiftExisting) {
     await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
   }
 
-  // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得する
-  const playerIds = new Set<string>();
-  for (const pair of pairs) {
-    if (!pair.player1Rank) playerIds.add(pair.player1Id);
-    if (!pair.player2Rank) playerIds.add(pair.player2Id);
-  }
-
-  const rankMap = await fetchPlayerRankMap(supabase, session.orgId, [...playerIds]);
-
-  const inserts = pairs.map(
-    (pair: { player1Id: string; player2Id: string; player1Rank?: string; player2Rank?: string; note?: string }) => ({
-      org_id: session.orgId,
-      date,
-      match_no: matchNo,
-      player1_id: pair.player1Id,
-      player2_id: pair.player2Id,
-      player1_rank: pair.player1Rank ?? rankMap[pair.player1Id] ?? 'F',
-      player2_rank: pair.player2Rank ?? rankMap[pair.player2Id] ?? 'F',
-      note: pair.note ?? '',
-      updated_by: session.userId,
-    }),
-  );
+  // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得した級を使う
+  const inserts = pairs.map((pair) => ({
+    org_id: session.orgId,
+    date,
+    match_no: matchNo,
+    player1_id: pair.player1Id,
+    player2_id: pair.player2Id,
+    player1_rank: pair.player1Rank ?? players.get(pair.player1Id)?.rank ?? 'F',
+    player2_rank: pair.player2Rank ?? players.get(pair.player2Id)?.rank ?? 'F',
+    note: pair.note ?? '',
+    updated_by: session.userId,
+  }));
 
   const { data, error } = await supabase.from('matches').insert(inserts).select('*');
 
@@ -151,13 +190,13 @@ export async function POST(request: NextRequest) {
 
   // 休み選手を記録する。UNIQUE(org_id, date, match_no) 制約下では、途中挿入で
   // 同一試合番号に既存の休みが残っていると insert が衝突するため upsert で置換する。
-  if (restPlayerId && typeof restPlayerId === 'string') {
+  if (restId) {
     const { error: restError } = await supabase.from('match_rests').upsert(
       {
         org_id: session.orgId,
         date,
         match_no: matchNo,
-        player_id: restPlayerId,
+        player_id: restId,
         updated_by: session.userId,
       },
       { onConflict: MATCH_REST_CONFLICT_TARGET },

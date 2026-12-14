@@ -22,3 +22,31 @@ export async function fetchOrgTemplateId(
 
   return { templateId: data?.grade_template_id ?? null, error };
 }
+
+/**
+ * 区分（grade_options）の ID が、orgId のかるた会のテンプレートの区分かを確かめる。
+ *
+ * 選手の登録・更新で受け取った区分 ID が別の会のテンプレートのものでないかを
+ * 検証するために使う（grade_options は org_id を持たず、RLS は所属するどの会の
+ * テンプレートの区分も通すため）。テンプレートが未設定の会では常に false。
+ *
+ * @returns owned はこの会の区分なら true。error は取得時のエラー（無ければ null）。
+ */
+export async function isOrgGradeOption(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  gradeOptionId: string,
+): Promise<{ owned: boolean; error: PostgrestError | null }> {
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, orgId);
+  if (orgError) return { owned: false, error: orgError };
+  if (!templateId) return { owned: false, error: null };
+
+  const { data, error } = await supabase
+    .from('grade_options')
+    .select('id')
+    .eq('id', gradeOptionId)
+    .eq('template_id', templateId)
+    .maybeSingle();
+
+  return { owned: !!data, error };
+}

@@ -21,11 +21,15 @@ const USER = createAuthUser();
 /** x-org-id のかるた会が使う区分テンプレートの取得結果（organizations の先頭の応答） */
 const ORG_TEMPLATE = { data: { grade_template_id: 't1' }, error: null };
 
+// ID は UUID の形（route はパスの ID が UUID の形でないとき 404 を返す）
+const OPTION_ID = '00000000-0000-4000-8000-0000000000b1';
+const OTHER_ORG_OPTION = '00000000-0000-4000-8000-0000000000b9';
+
 function buildRequest(init?: RequestInit): NextRequest {
-  return makeRequest('http://localhost/api/grade-options/g1', init);
+  return makeRequest(`http://localhost/api/grade-options/${OPTION_ID}`, init);
 }
 
-function makeParams(id = 'g1') {
+function makeParams(id = OPTION_ID) {
   return { params: Promise.resolve({ id }) };
 }
 
@@ -59,7 +63,7 @@ describe('PATCH /api/grade-options/[id]', () => {
   });
 
   test('正常時は更新結果を返す', async () => {
-    const updated = { id: 'g1', label: 'B級' };
+    const updated = { id: OPTION_ID, label: 'B級' };
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: updated }] },
     });
@@ -92,7 +96,7 @@ describe('DELETE /api/grade-options/[id]', () => {
 
   test('正常時は success を返す', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: [{ id: 'g1' }], error: null }] },
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: [{ id: OPTION_ID }], error: null }] },
     });
     const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
     expect(res.status).toBe(200);
@@ -123,29 +127,29 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
 
   test('PATCH は x-org-id のかるた会のテンプレートと id で絞り込んで更新する', async () => {
     const client = createAuthedMockClient(ORG_USER, {
-      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: { id: 'g1', label: 'B級' } }] },
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: { id: OPTION_ID, label: 'B級' } }] },
     });
     mockApiClient.current = client;
 
-    const res = await PATCH(patchRequest(), makeParams('g1'));
+    const res = await PATCH(patchRequest(), makeParams(OPTION_ID));
 
     expect(res.status).toBe(200);
     expect(client.calls.organizations.eq).toContainEqual(['id', 'org-A']);
-    expect(client.calls.grade_options.eq).toContainEqual(['id', 'g1']);
+    expect(client.calls.grade_options.eq).toContainEqual(['id', OPTION_ID]);
     expect(client.calls.grade_options.eq).toContainEqual(['template_id', 't1']);
   });
 
   test('DELETE は x-org-id のかるた会のテンプレートと id で絞り込んで削除する', async () => {
     const client = createAuthedMockClient(ORG_USER, {
-      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: [{ id: 'g1' }] }] },
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: [{ id: OPTION_ID }] }] },
     });
     mockApiClient.current = client;
 
-    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('g1'));
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(OPTION_ID));
 
     expect(res.status).toBe(200);
     expect(client.calls.organizations.eq).toContainEqual(['id', 'org-A']);
-    expect(client.calls.grade_options.eq).toContainEqual(['id', 'g1']);
+    expect(client.calls.grade_options.eq).toContainEqual(['id', OPTION_ID]);
     expect(client.calls.grade_options.eq).toContainEqual(['template_id', 't1']);
   });
 
@@ -155,7 +159,7 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
     });
     mockApiClient.current = client;
 
-    const res = await PATCH(patchRequest(), makeParams('g1'));
+    const res = await PATCH(patchRequest(), makeParams(OPTION_ID));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe(NOT_FOUND);
@@ -168,7 +172,7 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
     });
     mockApiClient.current = client;
 
-    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('g1'));
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(OPTION_ID));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe(NOT_FOUND);
@@ -180,7 +184,7 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
       tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: null, error: null }] },
     });
 
-    const res = await PATCH(patchRequest(), makeParams('other-org-option'));
+    const res = await PATCH(patchRequest(), makeParams(OTHER_ORG_OPTION));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe(NOT_FOUND);
@@ -194,7 +198,7 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
       tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data, error: null }] },
     });
 
-    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('other-org-option'));
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(OTHER_ORG_OPTION));
 
     expect(res.status).toBe(404);
     expect((await res.json()).error).toBe(NOT_FOUND);
@@ -205,7 +209,7 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
       tables: { organizations: [{ data: null, error: { message: 'fail' } }] },
     });
     mockApiClient.current = patchClient;
-    const patchRes = await PATCH(patchRequest(), makeParams('g1'));
+    const patchRes = await PATCH(patchRequest(), makeParams(OPTION_ID));
     expect(patchRes.status).toBe(500);
     expect(patchClient.calls.grade_options).toBeUndefined();
 
@@ -213,8 +217,30 @@ describe('/api/grade-options/[id] の対象かるた会による絞り込み', (
       tables: { organizations: [{ data: null, error: { message: 'fail' } }] },
     });
     mockApiClient.current = deleteClient;
-    const deleteRes = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('g1'));
+    const deleteRes = await DELETE(buildRequest({ method: 'DELETE' }), makeParams(OPTION_ID));
     expect(deleteRes.status).toBe(500);
     expect(deleteClient.calls.grade_options).toBeUndefined();
+  });
+});
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）: パスの ID が UUID の形でないときも 404（DB に問い合わせない）．
+ */
+describe('/api/grade-options/[id] のパスの ID の形式', () => {
+  test.each([
+    ['PATCH', () => PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify({ label: 'B級' }) }), makeParams('g1'))],
+    ['DELETE', () => DELETE(buildRequest({ method: 'DELETE' }), makeParams('g1'))],
+  ])('%s はパスの ID が UUID の形でなければ 404「区分選択肢が見つかりません」', async (_label, call) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { organizations: [ORG_TEMPLATE], grade_options: [{ data: [{ id: OPTION_ID }] }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await call();
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('区分選択肢が見つかりません');
+    expect(client.calls.organizations).toBeUndefined();
+    expect(client.calls.grade_options).toBeUndefined();
   });
 });
