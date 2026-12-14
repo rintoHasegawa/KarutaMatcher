@@ -2,7 +2,8 @@
  * CI ワークフロー（.github/workflows/ci.yml）の回帰テスト
  *
  * フォークからの PR でシークレットが渡らない構成と，PR・main への push で
- * lint・型チェック・ユニットテストを実行する構成が将来崩れないことを守る．
+ * lint・型チェック・ユニットテスト（test ジョブ）とローカル Supabase での RLS テスト（db-test ジョブ）を
+ * 実行する構成が将来崩れないことを守る．
  * YAML パーサーは依存に無いため，コメントを除いたテキストとして検査する．
  */
 import { readFileSync } from 'fs';
@@ -10,6 +11,7 @@ import path from 'path';
 
 const ciPath = path.resolve(__dirname, 'ci.yml');
 const packageJsonPath = path.resolve(__dirname, '../../package.json');
+const postCreatePath = path.resolve(__dirname, '../../.devcontainer/post-create.sh');
 
 /** 行コメント（行頭の # と，空白に続く #）を取り除く */
 function stripComments(yaml: string): string[] {
@@ -28,9 +30,65 @@ function topLevelBlock(lines: string[], key: string): string[] {
   return block;
 }
 
+/** jobs 配下のジョブ（インデント 2）の行を返す */
+function jobBlock(lines: string[], job: string): string[] {
+  const jobs = topLevelBlock(lines, 'jobs');
+  const start = jobs.findIndex((line) => line === `  ${job}:`);
+  if (start === -1) return [];
+  const block: string[] = [jobs[start]];
+  for (const line of jobs.slice(start + 1)) {
+    if (/^ {0,2}\S/.test(line)) break;
+    block.push(line);
+  }
+  return block;
+}
+
+/** ジョブ内の steps を 1 ステップずつ（`- ` で始まる行から次の `- ` の前まで）に分けて返す */
+function jobSteps(job: string[]): string[][] {
+  const start = job.findIndex((line) => /^\s+steps:$/.test(line));
+  if (start === -1) return [];
+  const stepIndent = job[start + 1]?.match(/^(\s*)-\s/)?.[1];
+  if (stepIndent === undefined) return [];
+  const steps: string[][] = [];
+  for (const line of job.slice(start + 1)) {
+    if (line.startsWith(`${stepIndent}- `)) steps.push([line]);
+    else if (steps.length > 0) steps[steps.length - 1].push(line);
+  }
+  return steps;
+}
+
+/** ステップのキーの値（`- key: value` または `  key: value`）を返す */
+function stepValue(step: string[], key: string): string | undefined {
+  for (const line of step) {
+    const match = line.match(new RegExp(`^\\s+(?:-\\s+)?${key}:\\s*(.*)$`));
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+/** ジョブ内で，条件を満たす最初のステップの位置（無ければ -1） */
+function stepIndex(steps: string[][], predicate: (step: string[]) => boolean): number {
+  return steps.findIndex(predicate);
+}
+
+const runIs = (command: string) => (step: string[]) => stepValue(step, 'run') === command;
+const runStartsWith = (prefix: string) => (step: string[]) =>
+  (stepValue(step, 'run') ?? '').startsWith(prefix);
+const usesAction = (action: string) => (step: string[]) =>
+  (stepValue(step, 'uses') ?? '').startsWith(`${action}@`);
+
+/** 位置がすべて見つかり，昇順に並んでいることを検査する */
+function expectInOrder(indices: number[]): void {
+  expect(indices.every((index) => index >= 0)).toBe(true);
+  expect([...indices].sort((a, b) => a - b)).toEqual(indices);
+}
+
 const raw = readFileSync(ciPath, 'utf-8');
 const lines = stripComments(raw);
 const code = lines.join('\n');
+const testSteps = jobSteps(jobBlock(lines, 'test'));
+const dbTestSteps = jobSteps(jobBlock(lines, 'db-test'));
+const allSteps = [...testSteps, ...dbTestSteps];
 
 describe('ci.yml: トリガー', () => {
   test('pull_request でトリガーされる', () => {
@@ -74,30 +132,85 @@ describe('ci.yml: シークレット・権限', () => {
     expect(code).not.toMatch(/write-all/);
   });
 
-  test('checkout は persist-credentials: false で GITHUB_TOKEN を作業ツリーに残さない', () => {
-    expect(code).toMatch(/uses:\s*actions\/checkout@/);
-    expect(code).toMatch(/persist-credentials:\s*false/);
+  test('ジョブは test と db-test の 2 本', () => {
+    const jobNames = topLevelBlock(lines, 'jobs')
+      .filter((line) => /^ {2}\S/.test(line))
+      .map((line) => line.trim().replace(/:$/, ''));
+    expect(jobNames).toEqual(['test', 'db-test']);
+  });
+
+  test('checkout がある（各ジョブで 1 回以上）', () => {
+    expect(testSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
+    expect(dbTestSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
+  });
+
+  test('すべての checkout が persist-credentials: false で GITHUB_TOKEN を作業ツリーに残さない', () => {
+    const checkoutLines = lines.filter((line) => /uses:\s*actions\/checkout@/.test(line));
+    const checkouts = allSteps.filter(usesAction('actions/checkout'));
+    // jobSteps の取りこぼしが無いこと（ファイル中の checkout の数とステップの数が一致する）
+    expect(checkouts.length).toBe(checkoutLines.length);
+    for (const step of checkouts) {
+      expect(stepValue(step, 'persist-credentials')).toBe('false');
+    }
+    const persistFalse = lines.filter((line) => /persist-credentials:\s*false\s*$/.test(line));
+    expect(persistFalse.length).toBe(checkoutLines.length);
   });
 });
 
-describe('ci.yml: 実行内容', () => {
-  test.each(['npm run lint', 'npm run typecheck', 'npm run test'])('%s を実行する', (command) => {
-    const runs = lines
-      .filter((line) => /^\s+(-\s+)?run:/.test(line))
-      .map((line) => line.replace(/^\s+(-\s+)?run:\s*/, ''));
-    expect(runs).toContain(command);
-  });
+describe('ci.yml: test ジョブ', () => {
+  test.each(['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'])(
+    '%s を実行する',
+    (command) => {
+      expect(stepIndex(testSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+    },
+  );
 
-  test('依存は npm ci でインストールする', () => {
-    expect(code).toMatch(/^\s+(-\s+)?run:\s*npm ci$/m);
-  });
-
-  test('依存のインストール → lint → 型チェック → テストの順に実行する', () => {
-    const order = ['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test'].map((command) =>
-      lines.findIndex((line) => line.trim().replace(/^-\s+/, '') === `run: ${command}`),
+  test('依存のインストール → lint → 型チェック → ユニットテストの順に実行する', () => {
+    expectInOrder(
+      ['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'].map((command) =>
+        stepIndex(testSteps, runIs(command)),
+      ),
     );
-    expect(order.every((index) => index >= 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  test('全テスト（npm run test）ではなく test:unit を実行する（RLS テストは db-test で実行する）', () => {
+    expect(stepIndex(testSteps, runIs('npm run test'))).toBe(-1);
+  });
+});
+
+describe('ci.yml: db-test ジョブ', () => {
+  test.each(['npm ci', 'npm run test:db'])('%s を実行する', (command) => {
+    expect(stepIndex(dbTestSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('Supabase CLI を supabase/setup-cli で導入する', () => {
+    expect(stepIndex(dbTestSteps, usesAction('supabase/setup-cli'))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('supabase start を実行する', () => {
+    expect(stepIndex(dbTestSteps, runStartsWith('supabase start'))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('npm ci・Supabase CLI 導入 → supabase start → RLS テストの順に実行する', () => {
+    const npmCi = stepIndex(dbTestSteps, runIs('npm ci'));
+    const setupCli = stepIndex(dbTestSteps, usesAction('supabase/setup-cli'));
+    const start = stepIndex(dbTestSteps, runStartsWith('supabase start'));
+    const testDb = stepIndex(dbTestSteps, runIs('npm run test:db'));
+    expectInOrder([npmCi, start, testDb]);
+    expectInOrder([setupCli, start, testDb]);
+  });
+
+  test('Supabase CLI の版を固定し，devcontainer（post-create.sh の SUPABASE_VERSION）と揃える', () => {
+    const setupCli = dbTestSteps.find(usesAction('supabase/setup-cli'));
+    expect(setupCli).toBeDefined();
+    const version = stepValue(setupCli ?? [], 'version')?.replace(/^['"]|['"]$/g, '');
+    expect(version).toBeTruthy();
+    expect(version).not.toBe('latest');
+    const devcontainerVersion = readFileSync(postCreatePath, 'utf-8').match(
+      /^SUPABASE_VERSION=["']?([^"'\s]+)["']?/m,
+    )?.[1];
+    expect(devcontainerVersion).toBeTruthy();
+    expect(version).toBe(devcontainerVersion);
   });
 });
 
@@ -110,8 +223,16 @@ describe('package.json: CI から呼ぶスクリプト', () => {
     expect(scripts.typecheck).toMatch(/\btsc\b[^&|;]*--noEmit/);
   });
 
-  test('lint と test のスクリプトが定義されている', () => {
+  test('lint のスクリプトが定義されている', () => {
     expect(scripts.lint).toBeTruthy();
-    expect(scripts.test).toBeTruthy();
+  });
+
+  test('test:unit は supabase/tests（実 DB が必要な RLS テスト）を除外する', () => {
+    expect(scripts['test:unit']).toMatch(/^vitest run\b/);
+    expect(scripts['test:unit']).toMatch(/--exclude[ =]['"]?supabase\/tests(\/\*\*)?['"]?(\s|$)/);
+  });
+
+  test('test:db は supabase/tests だけを対象にする', () => {
+    expect(scripts['test:db']).toMatch(/^vitest run (--dir[ =])?['"]?supabase\/tests\/?['"]?$/);
   });
 });

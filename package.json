@@ -11,6 +11,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
     "test": "vitest run",
+    "test:unit": "vitest run --exclude 'supabase/tests/**' --exclude '.claude/**'",
+    "test:db": "vitest run --dir supabase/tests",
     "test:watch": "vitest",
     "mutation": "stryker run"
   },
