@@ -24,3 +24,9 @@ export const SORT_SETTINGS_MESSAGES = {
 export const AUTH_MESSAGES = {
   networkError: '通信に失敗しました。ネットワークを確認して再度お試しください',
 } as const;
+
+/** 選手（players）の登録・編集の失敗メッセージ */
+export const PLAYER_MESSAGES = {
+  createFailed: '選手の登録に失敗しました。時間をおいて再度お試しください',
+  updateFailed: '選手の更新に失敗しました。時間をおいて再度お試しください',
+} as const;

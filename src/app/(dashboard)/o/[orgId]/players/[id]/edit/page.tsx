@@ -3,7 +3,8 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
+import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import type { Rank } from '@/constants/rank';
 import { useOrgId } from '@/contexts/org-context';
@@ -22,8 +23,10 @@ export default function EditPlayerPage() {
     formData,
     errors,
     submitting,
+    submitError,
     beginSubmit,
     endSubmit,
+    failSubmit,
     updateField,
     validate,
     setFormData,
@@ -82,7 +85,7 @@ export default function EditPlayerPage() {
       });
 
       if (!res.ok) {
-        endSubmit();
+        failSubmit(await readApiErrorMessage(res, PLAYER_MESSAGES.updateFailed));
         return;
       }
 
@@ -90,7 +93,7 @@ export default function EditPlayerPage() {
       router.push(orgPath(orgId, '/players'));
     } catch (error) {
       console.error('Failed to update player:', error);
-      endSubmit();
+      failSubmit(AUTH_MESSAGES.networkError);
     }
   }
 
@@ -120,6 +123,7 @@ export default function EditPlayerPage() {
         errors={errors}
         gradeOptions={gradeOptions}
         submitting={submitting}
+        submitError={submitError}
         submitLabel="更新"
         onSubmit={handleSubmit}
         onCancel={() => router.push(orgPath(orgId, '/players'))}

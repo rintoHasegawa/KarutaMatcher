@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { renderWithAuth } from '@/test-utils/auth';
 
 const push = vi.fn();
@@ -250,5 +251,126 @@ describe('EditPlayerPage（選手編集）', () => {
 
     await waitFor(() => expect(screen.getByText('選手が見つかりません')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: '更新' })).not.toBeInTheDocument();
+  });
+
+  // 仕様（SPEC_01「選手管理 > アクティブ設定」）: 編集でも「アクティブ」の値を isActive として PATCH する
+  test('「アクティブ」のチェックを外して更新すると isActive: false を送る', async () => {
+    setupFetch(okRes({ id: 'p1' }));
+    const user = userEvent.setup();
+    await renderLoaded();
+
+    expect(screen.getByLabelText('アクティブ')).toBeChecked();
+    await user.click(screen.getByLabelText('アクティブ'));
+    await user.click(submitButton());
+
+    await waitFor(() => expect(patchCount()).toBe(1));
+    expect(JSON.parse(String((patchCalls()[0][1] as RequestInit).body)).isActive).toBe(false);
+  });
+
+  /**
+   * 仕様（SPEC_01「選手管理 > 送信失敗の表示」）:
+   * 送信失敗（400 / 500 / 通信エラー）時はフォーム内にエラーメッセージを表示し，再送信できる状態に戻す．
+   * API のエラー本文（{ error }）があればそれを，無ければ PLAYER_MESSAGES（通信エラーは AUTH_MESSAGES.networkError）．
+   * メッセージは次の送信開始時に消す．
+   */
+  describe('送信失敗の表示', () => {
+    function formAlert() {
+      return within(formElement()).queryByRole('alert');
+    }
+
+    function errorRes(status: number, json: () => Promise<unknown>) {
+      return { ok: false, status, json };
+    }
+
+    test('送信前はエラーメッセージを表示しない', async () => {
+      setupFetch();
+      await renderLoaded();
+
+      expect(formAlert()).not.toBeInTheDocument();
+    });
+
+    test('400 でエラー本文があれば，その文言を表示し再送信できる', async () => {
+      setupFetch(errorRes(400, async () => ({ error: '級が不正です' })));
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent('級が不正です'));
+      expect(screen.getByRole('button', { name: '更新' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('500 でエラー本文があれば，その文言を表示する', async () => {
+      setupFetch(errorRes(500, async () => ({ error: '更新に失敗しました' })));
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent('更新に失敗しました'));
+    });
+
+    test('500 で本文が JSON でなければ，更新失敗の定型文を表示する', async () => {
+      setupFetch(
+        errorRes(500, async () => {
+          throw new SyntaxError('Unexpected token <');
+        }),
+      );
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(PLAYER_MESSAGES.updateFailed));
+      expect(screen.getByRole('button', { name: '更新' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('500 で本文に error が無ければ，更新失敗の定型文を表示する', async () => {
+      setupFetch(errorRes(500, async () => ({})));
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(PLAYER_MESSAGES.updateFailed));
+    });
+
+    test('通信エラーなら通信エラーの定型文を表示し，再送信できる', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(AUTH_MESSAGES.networkError));
+      expect(screen.getByRole('button', { name: '更新' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('再送信を開始するとエラーメッセージが消え，成功すれば一覧へ遷移する', async () => {
+      setupFetch(errorRes(500, async () => ({})));
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+      await waitFor(() => expect(formAlert()).toBeInTheDocument());
+
+      const pending = deferred<unknown>();
+      setupFetch(pending.promise);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: '保存中...' })).toBeDisabled());
+      expect(formAlert()).not.toBeInTheDocument();
+      expect(patchCount()).toBe(2);
+
+      await act(async () => {
+        pending.resolve(okRes({ id: 'p1' }));
+        await pending.promise;
+      });
+      await waitFor(() => expect(push).toHaveBeenCalledWith(`/o/${ORG_ID}/players`));
+    });
   });
 });

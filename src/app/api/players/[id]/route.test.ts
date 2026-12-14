@@ -125,3 +125,57 @@ describe('DELETE /api/players/[id]', () => {
     expect(res.status).toBe(500);
   });
 });
+
+/**
+ * 仕様（SPEC_01「選手管理 > アクティブ設定」）:
+ * PATCH も isActive（boolean）を players.is_active に保存する．boolean 以外は 400．
+ */
+describe('PATCH /api/players/[id] のアクティブ設定', () => {
+  async function patchWith(body: Record<string, unknown>) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+    const res = await PATCH(
+      buildRequest({ method: 'PATCH', body: JSON.stringify(body) }),
+      makeParams(),
+    );
+    return { res, client };
+  }
+
+  test('isActive: false を送ると is_active=false で更新される', async () => {
+    const { res, client } = await patchWith({ name: '山田', isActive: false });
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload.is_active).toBe(false);
+  });
+
+  test('isActive: true を送ると is_active=true で更新される', async () => {
+    const { res, client } = await patchWith({ isActive: true });
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload.is_active).toBe(true);
+  });
+
+  test('isActive を送らなければ is_active は更新対象に含まれない', async () => {
+    const { res, client } = await patchWith({ name: '山田' });
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('is_active');
+  });
+
+  test.each([
+    ['文字列 "false"', 'false'],
+    ['null', null],
+    ['数値 0', 0],
+  ])('isActive が boolean 以外（%s）なら 400 を返し，更新しない', async (_label, value) => {
+    const { res, client } = await patchWith({ name: '山田', isActive: value });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('アクティブの指定が不正です');
+    expect(client.calls.players?.update ?? []).toHaveLength(0);
+  });
+});
