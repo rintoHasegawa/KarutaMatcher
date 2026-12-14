@@ -99,13 +99,19 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
             value={filter.dateTo}
             onChange={(e) => onFilterChange({ ...filter, dateTo: e.target.value })}
           />
-          <div className="flex gap-2">
+          {/* 狭い幅ではボタンを縮めて文字を折り返すより，行ごと折り返す */}
+          <div className="flex flex-wrap gap-2">
             {PERIOD_PRESETS.map((preset) => (
-              <Button key={preset.days} variant="secondary" onClick={() => handlePreset(preset.days)}>
+              <Button
+                key={preset.days}
+                variant="secondary"
+                className="whitespace-nowrap"
+                onClick={() => handlePreset(preset.days)}
+              >
                 {preset.label}
               </Button>
             ))}
-            <Button variant="ghost" onClick={handleResetFilter}>
+            <Button variant="ghost" className="whitespace-nowrap" onClick={handleResetFilter}>
               全期間
             </Button>
           </div>
@@ -124,11 +130,14 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
       {sortedStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+        // 狭い画面では表の中だけを横スクロールさせ，選手名列を左端に固定して行の対応を見失わないようにする．
+        // @container は詳細行の幅をスクロール領域の幅に合わせるため（PlayerStatRow 参照）
+        <div className="@container overflow-x-auto">
+          {/* 列を減らさない代わりに折り返しを禁止し，選手名・区分が 1 文字ずつ縦に折り返すのを防ぐ */}
+          <table className="w-full border-collapse whitespace-nowrap text-sm">
             <thead>
               <tr className="border-b bg-gray-50 text-left text-gray-600">
-                <th className="px-3 py-2">選手名</th>
+                <th className={`${STICKY_NAME_CELL} bg-gray-50`}>選手名</th>
                 <th className="px-3 py-2">級</th>
                 <th className="px-3 py-2">区分</th>
                 <th className="px-3 py-2 text-right">対戦数</th>
@@ -156,6 +165,13 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
   );
 }
 
+/**
+ * 選手名列（左端に固定）のセル共通クラス．
+ * 背景色は呼び出し側で付ける（下を流れる列が透けないようにするため必須）．
+ * border-collapse ではセルの border が固定に追従しないため，右端の境界線は box-shadow で描き，横スクロールできることの目印にする
+ */
+const STICKY_NAME_CELL = 'sticky left-0 z-10 px-3 py-2 shadow-[1px_0_0_0_var(--color-gray-200)]';
+
 /** 選手統計行 */
 function PlayerStatRow({
   stat,
@@ -168,8 +184,10 @@ function PlayerStatRow({
 }) {
   return (
     <>
-      <tr className="border-b hover:bg-gray-50">
-        <td className="px-3 py-2 font-medium">{stat.playerName}</td>
+      <tr className="group border-b hover:bg-gray-50">
+        <td className={`${STICKY_NAME_CELL} bg-white font-medium group-hover:bg-gray-50`}>
+          {stat.playerName}
+        </td>
         <td className="px-3 py-2">{stat.rank}</td>
         <td className="px-3 py-2 text-gray-600">{stat.gradeLabel ?? '-'}</td>
         <td className="px-3 py-2 text-right">{stat.matchesPlayed}</td>
@@ -191,8 +209,11 @@ function PlayerStatRow({
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={9} className="bg-gray-50 px-4 py-3">
-            <PlayerDetail stat={stat} />
+          <td colSpan={9} className="bg-gray-50 p-0">
+            {/* 表が横スクロールしても詳細はスクロール領域の左端に留め，幅も見えている範囲に収める */}
+            <div className="sticky left-0 w-[100cqw] px-4 py-3 whitespace-normal">
+              <PlayerDetail stat={stat} />
+            </div>
           </td>
         </tr>
       )}
