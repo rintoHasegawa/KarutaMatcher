@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { ORG_ID_HEADER } from '@/constants/org';
 
-import { apiFetch, setActiveOrgId } from './client';
+import { apiFetch, readApiErrorMessage, setActiveOrgId } from './client';
 
 /**
  * apiFetch は「アクティブなかるた会 ID」を x-org-id ヘッダとして自動付与する
@@ -83,5 +83,58 @@ describe('apiFetch', () => {
     const fetchMock = fetch as ReturnType<typeof vi.fn>;
     expect(new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers).get(ORG_ID_HEADER)).toBe('org-1');
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).get(ORG_ID_HEADER)).toBe('org-2');
+  });
+});
+
+/**
+ * 仕様（SPEC_01「選手管理 > 送信失敗の表示」）:
+ * API のエラー本文（{ error }）があればそれを表示し，無ければ定型文を表示する．
+ */
+describe('readApiErrorMessage', () => {
+  const FALLBACK = '定型文';
+
+  function jsonRes(body: unknown, status = 400) {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  test('本文が { error: string } ならその error を返す', async () => {
+    expect(await readApiErrorMessage(jsonRes({ error: '名前は必須です' }), FALLBACK)).toBe('名前は必須です');
+  });
+
+  test('error 以外のキーがあっても error を返す', async () => {
+    expect(await readApiErrorMessage(jsonRes({ error: 'NG', detail: 'x' }, 500), FALLBACK)).toBe('NG');
+  });
+
+  test('本文が空なら fallback を返す', async () => {
+    expect(await readApiErrorMessage(new Response(null, { status: 500 }), FALLBACK)).toBe(FALLBACK);
+  });
+
+  test('本文が JSON でない（HTML 等）なら fallback を返す', async () => {
+    const res = new Response('<html>Internal Server Error</html>', { status: 500 });
+    expect(await readApiErrorMessage(res, FALLBACK)).toBe(FALLBACK);
+  });
+
+  test('JSON だが error キーが無ければ fallback を返す', async () => {
+    expect(await readApiErrorMessage(jsonRes({ message: 'x' }, 500), FALLBACK)).toBe(FALLBACK);
+  });
+
+  test.each([
+    ['空文字', ''],
+    ['数値', 123],
+    ['null', null],
+    ['オブジェクト', { message: 'x' }],
+  ])('error が空でない文字列でない（%s）なら fallback を返す', async (_label, error) => {
+    expect(await readApiErrorMessage(jsonRes({ error }), FALLBACK)).toBe(FALLBACK);
+  });
+
+  test.each([
+    ['null', null],
+    ['文字列', 'エラー'],
+    ['配列', ['エラー']],
+  ])('JSON の値がオブジェクトでない（%s）なら fallback を返す', async (_label, body) => {
+    expect(await readApiErrorMessage(jsonRes(body), FALLBACK)).toBe(FALLBACK);
   });
 });

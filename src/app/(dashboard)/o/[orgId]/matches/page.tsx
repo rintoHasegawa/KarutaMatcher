@@ -32,7 +32,7 @@ export default function MatchesPage() {
   });
   const [loading, setLoading] = useState(true);
   const [today] = useState(() => new Date().toISOString().split('T')[0]);
-  const nextMatchNo = useNextMatchNo(today);
+  const { nextMatchNo } = useNextMatchNo(today);
   const { sortOrder } = useSortSettings();
 
   useEffect(() => {

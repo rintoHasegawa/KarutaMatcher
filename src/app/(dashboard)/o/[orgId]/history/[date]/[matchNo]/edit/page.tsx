@@ -103,9 +103,17 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
 
   const saveAndSwitchMode = async () => {
     setShowModeChangeConfirm(false);
-    await handleSave();
+    // 保存に失敗した（または送信中の連打で弾かれた）場合は切り替えない（エラー表示と未保存の変更を残す）
+    if (!(await handleSave())) return;
     switchMode(pendingMode!);
     setPendingMode(null);
+  };
+
+  const saveAndLeave = async () => {
+    setShowLeaveConfirm(false);
+    // 遷移するため成功時も保存中状態を解除しない。失敗時は遷移せずエラーを表示したまま留まる
+    if (!(await handleSave({ keepSavingOnSuccess: true }))) return;
+    router.push(orgPath(orgId, '/history'));
   };
 
   const handleBack = () => {
@@ -151,7 +159,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
               <h2 className="mb-2 text-lg font-bold">確認</h2>
               <p className="mb-6 text-sm text-gray-600">変更が保存されていません。</p>
               <div className="flex flex-col gap-2">
-                <Button onClick={async () => { setShowLeaveConfirm(false); await handleSave(); router.push(orgPath(orgId, '/history')); }}>
+                <Button onClick={saveAndLeave} disabled={saving}>
                   保存して戻る
                 </Button>
                 <Button variant="danger" onClick={() => router.push(orgPath(orgId, '/history'))}>
@@ -186,12 +194,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         cancelLabel="キャンセル"
         onConfirm={async () => {
           setShowDeleteMatchConfirm(false);
-          try {
-            await deleteMatch();
-            router.push(orgPath(orgId, '/history'));
-          } catch {
-            // エラーはフック内で処理済み
-          }
+          // 失敗時のエラーはフック内で表示済みのため遷移しない
+          if (await deleteMatch()) router.push(orgPath(orgId, '/history'));
         }}
         onCancel={() => setShowDeleteMatchConfirm(false)}
       />

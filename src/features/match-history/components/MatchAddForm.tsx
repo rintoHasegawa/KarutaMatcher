@@ -13,9 +13,13 @@ import type { AddPairEntry } from '../hooks/use-match-add';
 type MatchAddFormProps = {
   date: string;
   onDateChange: (date: string) => void;
-  matchNo: number;
+  /** 試合番号。未取得（取得中・取得失敗）の間は null */
+  matchNo: number | null;
   onMatchNoChange: (n: number) => void;
-  maxMatchNo: number;
+  /** 入力可能な上限。未取得の間は null */
+  maxMatchNo: number | null;
+  /** 試合番号の取得失敗メッセージ */
+  matchNoError: string | null;
   pairs: AddPairEntry[];
   players: EditPlayer[];
   usedPlayerIds: Set<string>;
@@ -33,6 +37,7 @@ export function MatchAddForm({
   matchNo,
   onMatchNoChange,
   maxMatchNo,
+  matchNoError,
   pairs,
   players,
   usedPlayerIds,
@@ -73,7 +78,9 @@ export function MatchAddForm({
 
   const playerName = (id: string) => players.find((p) => p.id === id)?.name ?? '不明';
 
-  const isInsert = matchNo < maxMatchNo;
+  // 未取得の間は番号を入力させず保存もさせない（誤った番号での繰り下げ挿入を防ぐ）
+  const matchNoReady = matchNo != null && maxMatchNo != null;
+  const isInsert = matchNoReady && matchNo < maxMatchNo;
 
   return (
     <div className="space-y-6">
@@ -100,12 +107,19 @@ export function MatchAddForm({
               id="match-no"
               type="number"
               min={1}
-              max={maxMatchNo}
-              value={matchNo}
+              max={maxMatchNo ?? undefined}
+              value={matchNo ?? ''}
+              placeholder={matchNoError ? '-' : '取得中'}
+              disabled={!matchNoReady}
               onChange={(e) => onMatchNoChange(Math.max(1, Number(e.target.value)))}
-              className="w-20 rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-20 rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
             />
           </div>
+          {matchNoError && (
+            <span role="alert" className="text-xs text-red-600">
+              {matchNoError}
+            </span>
+          )}
           {isInsert && (
             <span className="text-xs text-amber-600">
               ※ 既存の第{matchNo}試合以降の番号が1つずつ繰り下がります
@@ -250,7 +264,7 @@ export function MatchAddForm({
       )}
 
       {/* 保存 */}
-      <Button onClick={onSave} disabled={saving || pairs.length === 0}>
+      <Button onClick={onSave} disabled={saving || pairs.length === 0 || !matchNoReady}>
         {saving ? '保存中...' : '保存'}
       </Button>
     </div>

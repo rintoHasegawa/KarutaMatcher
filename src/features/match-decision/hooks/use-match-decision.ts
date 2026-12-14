@@ -66,7 +66,7 @@ export function useMatchDecision(
   initialSelectedIds?: Set<string>,
 ) {
   const today = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const nextMatchNo = useNextMatchNo(today);
+  const { nextMatchNo } = useNextMatchNo(today);
 
   const [state, setState] = useState<MatchDecisionState>(() =>
     buildInitialState(allPlayers, initialSelectedIds),
