@@ -107,3 +107,74 @@ describe('GradeOptionList', () => {
     });
   });
 });
+
+describe('GradeOptionList（readOnly: viewer 向け表示のみ）', () => {
+  test('ラベルは全件表示される', () => {
+    render(<GradeOptionList {...defaultProps} readOnly />);
+
+    expect(screen.getByText('社会人')).toBeInTheDocument();
+    expect(screen.getByText('大学生')).toBeInTheDocument();
+    expect(screen.getByText('高校生')).toBeInTheDocument();
+  });
+
+  test('「編集」「削除」ボタンが表示されない', () => {
+    render(<GradeOptionList {...defaultProps} readOnly />);
+
+    expect(screen.queryByRole('button', { name: '編集' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '削除' })).not.toBeInTheDocument();
+  });
+
+  test('一覧があるとき追加フォームが表示されない', () => {
+    render(<GradeOptionList {...defaultProps} readOnly />);
+
+    expect(screen.queryByPlaceholderText('新しい区分名')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '追加' })).not.toBeInTheDocument();
+  });
+
+  test('一覧が空のときも追加フォームが表示されない（空メッセージは表示される）', () => {
+    render(<GradeOptionList {...defaultProps} options={[]} readOnly />);
+
+    expect(screen.getByText('区分が設定されていません')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('新しい区分名')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '追加' })).not.toBeInTheDocument();
+  });
+
+  test('ドラッグハンドルが表示されない', () => {
+    render(<GradeOptionList {...defaultProps} readOnly />);
+
+    expect(screen.queryByText('⠿')).not.toBeInTheDocument();
+  });
+
+  test('各行はドラッグできず，cursor-grab も付かない', () => {
+    const { container } = render(<GradeOptionList {...defaultProps} readOnly />);
+
+    defaultOptions.forEach((option) => {
+      const row = container.querySelector(`[data-id="${option.id}"]`);
+      expect(row).not.toBeNull();
+      expect(row).toHaveAttribute('draggable', 'false');
+      expect(row).not.toHaveClass('cursor-grab');
+    });
+    expect(container.querySelector('[draggable="true"]')).toBeNull();
+    expect(container.querySelector('.cursor-grab')).toBeNull();
+  });
+
+  test('readOnly=false を明示すると従来どおり操作が表示される', () => {
+    const { container } = render(<GradeOptionList {...defaultProps} readOnly={false} />);
+
+    expect(screen.getAllByRole('button', { name: '編集' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: '削除' })).toHaveLength(3);
+    expect(screen.getByPlaceholderText('新しい区分名')).toBeInTheDocument();
+    expect(screen.getAllByText('⠿')).toHaveLength(3);
+    defaultOptions.forEach((option) => {
+      const row = container.querySelector(`[data-id="${option.id}"]`);
+      expect(row).toHaveAttribute('draggable', 'true');
+      expect(row).toHaveClass('cursor-grab');
+    });
+  });
+
+  test('readOnly 未指定（既定）でも空一覧で追加フォームが表示される', () => {
+    render(<GradeOptionList {...defaultProps} options={[]} />);
+
+    expect(screen.getByPlaceholderText('新しい区分名')).toBeInTheDocument();
+  });
+});

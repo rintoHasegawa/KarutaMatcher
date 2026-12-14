@@ -20,10 +20,12 @@ type GradeOptionListProps = {
   onUpdate: (id: string, label: string) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onReorder: (orderedIds: string[]) => Promise<boolean>;
+  /** true の場合は一覧表示のみ（追加・編集・削除・並べ替えの操作を出さない．viewer 向け） */
+  readOnly?: boolean;
 };
 
 /** 区分選択肢の一覧・編集・追加・削除・ドラッグ並べ替え */
-export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder }: GradeOptionListProps) {
+export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder, readOnly = false }: GradeOptionListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editLabel, setEditLabel] = useState('');
   const [newLabel, setNewLabel] = useState('');
@@ -80,12 +82,14 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
     return (
       <div className="space-y-3">
         <p className="py-4 text-center text-sm text-gray-500">区分が設定されていません</p>
-        <AddForm
-          value={newLabel}
-          onChange={setNewLabel}
-          onAdd={handleAdd}
-          adding={adding}
-        />
+        {!readOnly && (
+          <AddForm
+            value={newLabel}
+            onChange={setNewLabel}
+            onAdd={handleAdd}
+            adding={adding}
+          />
+        )}
       </div>
     );
   }
@@ -101,14 +105,15 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
         {options.map((option, index) => {
           const isDragging = dragFromIndex === index;
           const offsetY = offsets?.[index] ?? 0;
+          const canDrag = !readOnly && editingId !== option.id;
 
           return (
             <div
               key={option.id}
               data-id={option.id}
-              draggable={editingId !== option.id}
-              onDragStart={(e) => handleDragStart(e, index)}
-              onDragEnd={handleDragEnd}
+              draggable={canDrag}
+              onDragStart={canDrag ? (e) => handleDragStart(e, index) : undefined}
+              onDragEnd={canDrag ? handleDragEnd : undefined}
               style={{
                 transform: offsetY ? `translateY(${offsetY}px)` : undefined,
                 transition: dragFromIndex !== null ? 'transform 150ms ease-out' : undefined,
@@ -117,7 +122,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
               }}
               className={`flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2 last:border-b-0 ${
                 isDragging ? 'rounded-md bg-blue-50 shadow-md ring-2 ring-blue-300' : ''
-              } ${editingId !== option.id ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              } ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
             >
               {editingId === option.id ? (
                 <>
@@ -145,18 +150,22 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
                 </>
               ) : (
                 <>
-                  <span className="text-gray-300" aria-hidden="true">⠿</span>
+                  {!readOnly && <span className="text-gray-300" aria-hidden="true">⠿</span>}
                   <span className="min-w-0 flex-1 break-all text-sm">{option.label}</span>
-                  <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => handleStartEdit(option)}>
-                    編集
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                    onClick={() => setDeleteTarget(option)}
-                  >
-                    削除
-                  </Button>
+                  {!readOnly && (
+                    <>
+                      <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => handleStartEdit(option)}>
+                        編集
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                        onClick={() => setDeleteTarget(option)}
+                      >
+                        削除
+                      </Button>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -164,12 +173,14 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
         })}
       </div>
 
-      <AddForm
-        value={newLabel}
-        onChange={setNewLabel}
-        onAdd={handleAdd}
-        adding={adding}
-      />
+      {!readOnly && (
+        <AddForm
+          value={newLabel}
+          onChange={setNewLabel}
+          onAdd={handleAdd}
+          adding={adding}
+        />
+      )}
 
       <ConfirmDialog
         open={deleteTarget !== null}

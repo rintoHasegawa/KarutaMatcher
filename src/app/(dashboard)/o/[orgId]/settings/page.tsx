@@ -106,13 +106,14 @@ export default function SettingsPage() {
               onUpdate={updateOption}
               onDelete={deleteOption}
               onReorder={reorderOptions}
+              readOnly={isViewer}
             />
           )}
 
           {activeSection === 'sort' && (
             <section>
               <h2 className="mb-4 text-lg font-semibold">ソート順設定</h2>
-              <SortOrderEditor label="ソート項目の並び順" order={sortOrder} onChange={updateSortOrder} />
+              <SortOrderEditor label="ソート項目の並び順" order={sortOrder} onChange={updateSortOrder} readOnly={isViewer} />
             </section>
           )}
         </div>
@@ -143,6 +144,7 @@ function GradeSection({
   onUpdate,
   onDelete,
   onReorder,
+  readOnly,
 }: {
   template: { id: string; name: string } | null;
   options: { id: string; label: string; sort_order: number }[];
@@ -156,6 +158,8 @@ function GradeSection({
   onUpdate: (id: string, label: string) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onReorder: (orderedIds: string[]) => Promise<boolean>;
+  /** viewer 向けに変更操作（テンプレート選択・区分の追加/編集/削除/並べ替え）を出さない */
+  readOnly: boolean;
 }) {
   return (
     <section>
@@ -177,12 +181,18 @@ function GradeSection({
 
       {!template && !showSelector && (
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">区分が設定されていません。テンプレートから選択して始めることができます。</p>
-          <GradeTemplateSelector hasExisting={false} onSelect={onApplyPreset} />
+          {readOnly ? (
+            <p className="text-sm text-gray-500">区分が設定されていません。</p>
+          ) : (
+            <>
+              <p className="text-sm text-gray-500">区分が設定されていません。テンプレートから選択して始めることができます。</p>
+              <GradeTemplateSelector hasExisting={false} onSelect={onApplyPreset} />
+            </>
+          )}
         </div>
       )}
 
-      {showSelector && (
+      {showSelector && !readOnly && (
         <div className="mb-6">
           <GradeTemplateSelector hasExisting={!!template} onSelect={onApplyPreset} onSkip={onHideSelector} />
         </div>
@@ -202,6 +212,7 @@ function GradeSection({
               onUpdate={onUpdate}
               onDelete={onDelete}
               onReorder={onReorder}
+              readOnly={readOnly}
             />
           )}
         </div>

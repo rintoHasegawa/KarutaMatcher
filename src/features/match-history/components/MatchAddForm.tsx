@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useId } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { KanaInput } from '@/components/ui/KanaInput';
@@ -50,6 +50,8 @@ export function MatchAddForm({
 }: MatchAddFormProps) {
   const [search, setSearch] = useState('');
   const [selection, setSelection] = useState<string[]>([]);
+  // ペアの入力欄と label を結ぶ id の接頭辞（同じ画面に複数置かれても衝突しないよう useId を使う）
+  const idPrefix = useId();
 
   const availablePlayers = players.filter((p) => !usedPlayerIds.has(p.id));
 
@@ -174,15 +176,21 @@ export function MatchAddForm({
           <h2 className="text-sm font-semibold text-gray-800">
             対戦ペア（{pairs.length}組）
           </h2>
-          <table className="w-full table-fixed rounded-lg border border-gray-200 bg-white text-sm">
-            <colgroup>
+          {/*
+            640px（sm）未満では同じ表をペアごとのカードとして表示する（Issue #154）．
+            表とカードを別々に描画すると入力欄・id・label が二重になるため，要素は 1 組だけ置き，
+            max-sm: の表示切り替え（table/tr/td を block・flex にする）で見た目だけを変える．
+            sm 以上は従来の表のまま（max-sm: のクラスは効かない）
+          */}
+          <table className="w-full text-sm max-sm:block sm:table-fixed sm:rounded-lg sm:border sm:border-gray-200 sm:bg-white">
+            <colgroup className="max-sm:hidden">
               <col className="w-[11rem]" />
               <col className="w-[5rem]" />
               <col className="w-[11rem]" />
               <col />
               <col className="w-10" />
             </colgroup>
-            <thead>
+            <thead className="max-sm:hidden">
               <tr className="border-b bg-gray-50 text-gray-600">
                 <th className="px-3 py-2 text-center">選手1</th>
                 <th className="px-2 py-2 text-center">枚差</th>
@@ -191,66 +199,90 @@ export function MatchAddForm({
                 <th className="px-2 py-2" />
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {pairs.map((pair, i) => (
-                <tr key={i}>
-                  <td className="overflow-hidden px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player1Id ? null : pair.player1Id)}
-                      className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
-                        pair.winnerId === pair.player1Id
-                          ? 'border-green-500 bg-green-100 text-green-700'
-                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      {playerName(pair.player1Id)}
-                    </button>
-                  </td>
-                  <td className="px-2 py-2 text-center">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="-"
-                      value={pair.cardDiff}
-                      onChange={(e) => onUpdatePair(i, 'cardDiff', e.target.value.replace(/[^0-9]/g, ''))}
-                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </td>
-                  <td className="overflow-hidden px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player2Id ? null : pair.player2Id)}
-                      className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
-                        pair.winnerId === pair.player2Id
-                          ? 'border-green-500 bg-green-100 text-green-700'
-                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      {playerName(pair.player2Id)}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="text"
-                      placeholder="備考"
-                      value={pair.note}
-                      onChange={(e) => onUpdatePair(i, 'note', e.target.value)}
-                      className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </td>
-                  <td className="px-2 py-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => onRemovePair(i)}
-                      className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
-                      aria-label="ペアを削除"
-                    >
-                      <CloseIcon />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+            <tbody className="max-sm:flex max-sm:flex-col max-sm:gap-3 sm:divide-y">
+              {pairs.map((pair, i) => {
+                const cardDiffId = `${idPrefix}-card-diff-${i}`;
+                const noteId = `${idPrefix}-note-${i}`;
+                // カードでは「選手1→選手2→勝者→枚数差→備考→削除」の順に縦に並べる．
+                // DOM は表の列順（選手1・枚差・選手2・備考・削除）のままなので order で並べ替える
+                return (
+                  <tr
+                    key={i}
+                    className="max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:rounded-lg max-sm:border max-sm:border-gray-200 max-sm:bg-white max-sm:p-3"
+                  >
+                    <td className="overflow-hidden max-sm:order-1 max-sm:block sm:px-3 sm:py-2">
+                      <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手1</span>
+                      <button
+                        type="button"
+                        onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player1Id ? null : pair.player1Id)}
+                        className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
+                          pair.winnerId === pair.player1Id
+                            ? 'border-green-500 bg-green-100 text-green-700'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        {playerName(pair.player1Id)}
+                      </button>
+                    </td>
+                    <td className="max-sm:order-4 max-sm:block sm:px-2 sm:py-2 sm:text-center">
+                      <label htmlFor={cardDiffId} className="mb-1 block text-xs text-gray-500 sm:sr-only">
+                        枚数差
+                      </label>
+                      <input
+                        id={cardDiffId}
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="-"
+                        value={pair.cardDiff}
+                        onChange={(e) => onUpdatePair(i, 'cardDiff', e.target.value.replace(/[^0-9]/g, ''))}
+                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 max-sm:w-24"
+                      />
+                    </td>
+                    <td className="overflow-hidden max-sm:order-2 max-sm:block sm:px-3 sm:py-2">
+                      <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手2</span>
+                      <button
+                        type="button"
+                        onClick={() => onUpdatePair(i, 'winnerId', pair.winnerId === pair.player2Id ? null : pair.player2Id)}
+                        className={`block w-full truncate rounded-md border px-3 py-1.5 text-center text-sm font-medium transition-colors ${
+                          pair.winnerId === pair.player2Id
+                            ? 'border-green-500 bg-green-100 text-green-700'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        {playerName(pair.player2Id)}
+                      </button>
+                    </td>
+                    {/* 表では勝者を選手ボタンの色だけで示すが，縦に並ぶカードでは分かりにくいので文字でも出す */}
+                    <td className="text-xs text-gray-600 max-sm:order-3 max-sm:block sm:hidden">
+                      勝者: {pair.winnerId ? playerName(pair.winnerId) : '未選択（勝った選手をタップ）'}
+                    </td>
+                    <td className="max-sm:order-5 max-sm:block sm:px-3 sm:py-2">
+                      <label htmlFor={noteId} className="mb-1 block text-xs text-gray-500 sm:sr-only">
+                        備考
+                      </label>
+                      <input
+                        id={noteId}
+                        type="text"
+                        placeholder="備考"
+                        value={pair.note}
+                        onChange={(e) => onUpdatePair(i, 'note', e.target.value)}
+                        className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </td>
+                    <td className="max-sm:order-6 max-sm:flex max-sm:justify-end sm:px-2 sm:py-2 sm:text-center">
+                      <button
+                        type="button"
+                        onClick={() => onRemovePair(i)}
+                        className="inline-flex items-center gap-1 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+                        aria-label="ペアを削除"
+                      >
+                        <CloseIcon />
+                        <span className="text-xs sm:hidden">削除</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
