@@ -171,4 +171,50 @@ describe('usePlayerForm', () => {
       expect(result.current.submitting).toBe(true);
     });
   });
+
+  /**
+   * 仕様（SPEC_01「選手管理 > 送信失敗の表示」）:
+   * 送信失敗時はエラーメッセージを表示して再送信できる状態に戻し，次の送信開始時にメッセージを消す．
+   */
+  describe('送信失敗メッセージ', () => {
+    test('初期状態ではエラーメッセージは無い', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      expect(result.current.submitError).toBeNull();
+    });
+
+    test('failSubmit でメッセージが記録され，送信中が解除される', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      act(() => {
+        result.current.beginSubmit();
+      });
+      act(() => {
+        result.current.failSubmit('登録に失敗しました');
+      });
+
+      expect(result.current.submitError).toBe('登録に失敗しました');
+      expect(result.current.submitting).toBe(false);
+    });
+
+    test('failSubmit 後は再び送信でき，送信開始でメッセージが消える', () => {
+      const { result } = renderHook(() => usePlayerForm());
+
+      act(() => {
+        result.current.beginSubmit();
+      });
+      act(() => {
+        result.current.failSubmit('登録に失敗しました');
+      });
+
+      let retried: boolean;
+      act(() => {
+        retried = result.current.beginSubmit();
+      });
+
+      expect(retried!).toBe(true);
+      expect(result.current.submitting).toBe(true);
+      expect(result.current.submitError).toBeNull();
+    });
+  });
 });

@@ -60,6 +60,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
+  if (isActive !== undefined && typeof isActive !== 'boolean') {
+    return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
+  }
+
   const updateData: TablesUpdate<'players'> = { updated_by: session.userId };
   if (name !== undefined) updateData.name = name.trim();
   if (nameKana !== undefined) updateData.name_kana = nameKana.trim();

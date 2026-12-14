@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
 
-  const { name, nameKana, rank, gradeOptionId, isGuest, guestOrgName } = body;
+  const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
 
   if (!name || typeof name !== 'string' || name.trim() === '') {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -90,6 +90,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
+  // 未指定時は DB の既定値と同じく true（アクティブ）として扱う
+  if (isActive !== undefined && typeof isActive !== 'boolean') {
+    return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
+  }
+
   const { data, error } = await supabase
     .from('players')
     .insert({
@@ -99,6 +104,7 @@ export async function POST(request: NextRequest) {
       rank,
       grade_option_id: gradeOptionId ?? null,
       is_guest: isGuest ?? false,
+      is_active: isActive ?? true,
       guest_org_name: isGuest ? guestOrgName?.trim() || null : null,
       updated_by: session.userId,
     })
