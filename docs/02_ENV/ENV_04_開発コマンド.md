@@ -47,7 +47,16 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | コマンド | 内容 |
 | --- | --- |
 | `npm run lint` | ESLint によるチェック |
+| `npm run typecheck` | 型チェック（`next typegen` で `next-env.d.ts` とルートの型を生成してから `tsc --noEmit`） |
 | `npm run format` | Prettier で `src/**/*.{ts,tsx}` を整形する |
+
+## CI (Continuous Integration)
+
+PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」．ジョブ名 `test`）が `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test` を実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
+
+※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
+※ テストは外部サービスをすべてモックしており，実 DB・シークレットを必要としない．実 DB を使うテストを足すときは CI の構成から見直す．
+※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npx vitest run --exclude '.claude/**' --exclude '**/node_modules/**'` で実行する．
 
 ## 依存関係の更新 (Dependency Updates)
 

@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: リポジトリを public にし MIT ライセンスを追加（2026-12-14）．直前は vitest・@vitest/coverage-v8 を 5.1.2 に同時更新．`npm audit` は 0 件（#138・#139 で解消）．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: PR と main への push で lint・型チェック・テストを走らせる CI を追加（2026-12-14）．直前はリポジトリを public にし MIT ライセンスを追加．`npm audit` は 0 件（#138・#139 で解消）．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

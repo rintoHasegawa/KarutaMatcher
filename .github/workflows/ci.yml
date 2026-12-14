@@ -1,0 +1,53 @@
+name: CI
+
+# PR と main への push で lint・型チェック・ユニットテスト（Vitest）を実行する。
+#   Vercel のチェックはビルドのみのため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
+# ⚠ フォークからの PR でもシークレットが渡らない構成にしている。
+#    - トリガーは pull_request（pull_request_target は使わない。フォークの PR ではシークレットが渡されず、GITHUB_TOKEN は読み取り専用になる）
+#    - secrets.* を参照しない（テストは Supabase 等の外部サービスをモックしており、実 DB・シークレットを必要としない）
+#    - permissions は contents: read のみ
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# 同じブランチ（PR）の古い実行は、新しい push が来たら取り消す
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # ロックファイルは npm 11 で生成している（ENV_04「依存関係の更新」）。Node 22 同梱の npm 10 ではなく npm 11 で npm ci する
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # next typegen で next-env.d.ts と .next/types を生成してから tsc を走らせる（next-env.d.ts は gitignore 対象）
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test

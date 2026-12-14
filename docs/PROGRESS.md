@@ -152,6 +152,9 @@
   - 後段: typescript 7（#89）は見送り推奨のまま．#140（next 16.5.1 ほかのグループ）は rebase 待ち
 - [x] **リポジトリの公開と MIT ライセンスの追加（2026-12-14）**: 収益化の保留を受けて GitHub リポジトリを public にし（人間が実施），`LICENSE`（MIT）を追加した．公開前に履歴の秘密情報を確認し，実鍵は無し（Supabase のローカル用デモ鍵のみ）．過去コミットの作者メールアドレスは履歴に残る前提で受け入れた
   - 後段: Vercel Hobby は非商用条件のため，収益化を再開する場合は Pro への移行が必要
+- [x] **テスト用 CI の追加（2026-12-14）**: PR と `main` への push で lint・型チェック・Vitest を実行する GitHub Actions（`ci.yml`）を追加し，型チェック用の `npm run typecheck` を新設した．これで Dependabot PR の「CI 緑」がテスト結果も保証するようになる
+  - 設計判断: public リポジトリのため，`pull_request`（`pull_request_target` ではなく）・シークレット参照なし・読み取り権限のみとし，この前提を `ci.test.ts` で回帰検査する．ロックファイルが npm 11 製なので CI でも npm 11 を入れてから `npm ci` する．`next-env.d.ts` は gitignore 対象なので `next typegen` で生成してから `tsc`
+  - 後段: GitHub 上での初回実行の確認．必須チェック（ブランチ保護）への登録は人間の判断．Vitest が `.claude/worktrees/` 配下のテストを拾う既存の問題（`vitest.config.ts` の `exclude` に `.claude/**` を足せば直る）は未対応
 
 **次にやること**:
 
