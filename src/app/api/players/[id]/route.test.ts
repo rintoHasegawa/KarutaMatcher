@@ -110,7 +110,7 @@ describe('DELETE /api/players/[id]', () => {
 
   test('正常時は success を返す', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
-      tables: { players: [{ data: null, error: null }] },
+      tables: { players: [{ data: [{ id: 'p1' }], error: null }] },
     });
     const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
     expect(res.status).toBe(200);
@@ -177,5 +177,102 @@ describe('PATCH /api/players/[id] のアクティブ設定', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('アクティブの指定が不正です');
     expect(client.calls.players?.update ?? []).toHaveLength(0);
+  });
+});
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）:
+ * ID 指定の取得・更新・削除も対象かるた会（x-org-id）の org_id で絞り込む（RLS だけに頼らない）．
+ * 別の会の行は存在を明かさないよう「見つからない」として 404 を返し，更新・削除で対象が 0 件のときも 404．
+ */
+describe('/api/players/[id] の対象かるた会による絞り込み', () => {
+  const ORG_USER = createAuthUser({ orgId: 'org-A' });
+
+  test('GET は id と x-org-id のかるた会で絞り込み，削除済みを除く', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { players: [{ data: { id: 'p1', org_id: 'org-A' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await GET(buildRequest(), makeParams('p1'));
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
+    expect(client.calls.players.is).toContainEqual(['deleted_at', null]);
+  });
+
+  test('GET で別の会の選手（絞り込みで 0 件）は 404「選手が見つかりません」', async () => {
+    mockApiClient.current = createAuthedMockClient(ORG_USER, {
+      tables: {
+        players: [{ data: null, error: { message: 'JSON object requested, multiple (or no) rows returned' } }],
+      },
+    });
+
+    const res = await GET(buildRequest(), makeParams('other-org-player'));
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('選手が見つかりません');
+  });
+
+  test('PATCH は id と x-org-id のかるた会で絞り込んで更新する', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { players: [{ data: { id: 'p1', name: '新名前' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PATCH(
+      buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '新名前' }) }),
+      makeParams('p1'),
+    );
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
+  });
+
+  test('PATCH で更新対象が 0 件（別の会の選手・存在しない・削除済み）なら 404', async () => {
+    mockApiClient.current = createAuthedMockClient(ORG_USER, {
+      tables: { players: [{ data: null, error: null }] },
+    });
+
+    const res = await PATCH(
+      buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '新名前' }) }),
+      makeParams('other-org-player'),
+    );
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('選手が見つかりません');
+  });
+
+  test('DELETE は id と x-org-id のかるた会で絞り込んで論理削除する', async () => {
+    const client = createAuthedMockClient(ORG_USER, {
+      tables: { players: [{ data: [{ id: 'p1' }] }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('p1'));
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['id', 'p1']);
+    expect(client.calls.players.eq).toContainEqual(['org_id', 'org-A']);
+    // 論理削除（物理削除はしない）
+    expect(client.calls.players.delete).toBeUndefined();
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(typeof payload.deleted_at).toBe('string');
+  });
+
+  test.each([
+    ['空配列', []],
+    ['null', null],
+  ])('DELETE で削除対象が 0 件（%s）なら 404', async (_label, data) => {
+    mockApiClient.current = createAuthedMockClient(ORG_USER, {
+      tables: { players: [{ data, error: null }] },
+    });
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams('other-org-player'));
+
+    expect(res.status).toBe(404);
+    expect((await res.json()).error).toBe('選手が見つかりません');
   });
 });

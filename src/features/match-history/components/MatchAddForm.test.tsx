@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
@@ -110,5 +110,259 @@ describe('MatchAddForm 試合番号', () => {
     renderForm({ pairs: [], usedPlayerIds: new Set() });
 
     expect(saveButton()).toBeDisabled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #154: 640px 未満ではペアごとのカード型，sm 以上は従来の表．
+// jsdom は CSS を適用しないためレイアウト（横はみ出し・表示切り替え）はブラウザ検証で確認済み．
+// ここでは振る舞いとアクセシビリティ（label との結び付き・勝者の文字表示・削除）を確かめる
+// ---------------------------------------------------------------------------
+
+const FOUR_PLAYERS: EditPlayer[] = [
+  ...PLAYERS,
+  { id: 'p3', name: 'う選手', name_kana: 'ウセンシュ', rank: 'C', deleted_at: null },
+  { id: 'p4', name: 'え選手', name_kana: 'エセンシュ', rank: 'C', deleted_at: null },
+  { id: 'p5', name: 'お選手', name_kana: 'オセンシュ', rank: 'C', deleted_at: null },
+  { id: 'p6', name: 'か選手', name_kana: 'カセンシュ', rank: 'C', deleted_at: null },
+] as EditPlayer[];
+
+const pair = (player1Id: string, player2Id: string, overrides: Partial<AddPairEntry> = {}): AddPairEntry => ({
+  player1Id,
+  player2Id,
+  winnerId: null,
+  cardDiff: '',
+  note: '',
+  ...overrides,
+});
+
+/** 親（use-match-add）の状態更新を最小限に再現し，入力がペアへ反映される流れを確かめるためのラッパー */
+function StatefulForm({ initialPairs }: { initialPairs: AddPairEntry[] }) {
+  const [pairs, setPairs] = useState<AddPairEntry[]>(initialPairs);
+  return (
+    <MatchAddForm
+      date="2026-04-01"
+      onDateChange={() => {}}
+      matchNo={1}
+      onMatchNoChange={() => {}}
+      maxMatchNo={1}
+      matchNoError={null}
+      pairs={pairs}
+      players={FOUR_PLAYERS}
+      usedPlayerIds={new Set(pairs.flatMap((p) => [p.player1Id, p.player2Id]))}
+      saving={false}
+      error={null}
+      onAddPair={(a, b) => setPairs((prev) => [...prev, pair(a, b)])}
+      onRemovePair={(index) => setPairs((prev) => prev.filter((_, i) => i !== index))}
+      onUpdatePair={(index, field, value) =>
+        setPairs((prev) => prev.map((p, i) => (i === index ? { ...p, [field]: value } : p)))
+      }
+      onSave={() => {}}
+    />
+  );
+}
+
+const rowOf = (el: HTMLElement) => el.closest('tr') as HTMLElement;
+const diffInputs = () => screen.getAllByLabelText('枚数差') as HTMLInputElement[];
+const noteInputs = () => screen.getAllByLabelText('備考') as HTMLInputElement[];
+
+describe('MatchAddForm ペアの入力欄（Issue #154）', () => {
+  test('各ペアの枚数差・備考の入力欄が label で取得でき，ペアごとに別の入力欄になる', () => {
+    renderForm({
+      pairs: [pair('p1', 'p2'), pair('p3', 'p4'), pair('p5', 'p6')],
+      players: FOUR_PLAYERS,
+      usedPlayerIds: new Set(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']),
+    });
+
+    const diffs = diffInputs();
+    const notes = noteInputs();
+    expect(diffs).toHaveLength(3);
+    expect(notes).toHaveLength(3);
+
+    // id がペア間・欄間で重複しない（label の for が別の入力欄を指さない）
+    const ids = [...diffs, ...notes].map((el) => el.id);
+    expect(ids.every((id) => id !== '')).toBe(true);
+    expect(new Set(ids).size).toBe(6);
+    expect(document.querySelectorAll('label[for]').length).toBeGreaterThanOrEqual(6);
+    for (const id of ids) {
+      expect(document.querySelectorAll(`[id="${CSS.escape(id)}"]`)).toHaveLength(1);
+    }
+
+    // label で取れた入力欄が，それぞれ該当ペアの行に属する
+    expect(within(rowOf(diffs[1])).getByRole('button', { name: 'う選手' })).toBeInTheDocument();
+    expect(within(rowOf(notes[2])).getByRole('button', { name: 'お選手' })).toBeInTheDocument();
+  });
+
+  test('枚数差・備考の入力が該当ペアの index で通知される', async () => {
+    const user = userEvent.setup();
+    const props = renderForm({
+      pairs: [pair('p1', 'p2'), pair('p3', 'p4')],
+      players: FOUR_PLAYERS,
+      usedPlayerIds: new Set(['p1', 'p2', 'p3', 'p4']),
+    });
+
+    await user.type(diffInputs()[1], '5');
+    expect(props.onUpdatePair).toHaveBeenLastCalledWith(1, 'cardDiff', '5');
+
+    await user.type(noteInputs()[0], 'x');
+    expect(props.onUpdatePair).toHaveBeenLastCalledWith(0, 'note', 'x');
+  });
+
+  test('枚数差には数字以外を入力できない', async () => {
+    const user = userEvent.setup();
+    const props = renderForm();
+
+    await user.type(diffInputs()[0], 'a');
+    expect(props.onUpdatePair).toHaveBeenLastCalledWith(0, 'cardDiff', '');
+  });
+
+  test('入力した値が該当ペアの入力欄にだけ反映される', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2'), pair('p3', 'p4')]} />);
+
+    await user.type(diffInputs()[0], '12');
+    await user.type(noteInputs()[1], '払い手');
+
+    expect(diffInputs()[0]).toHaveValue('12');
+    expect(diffInputs()[1]).toHaveValue('');
+    expect(noteInputs()[0]).toHaveValue('');
+    expect(noteInputs()[1]).toHaveValue('払い手');
+  });
+});
+
+describe('MatchAddForm 勝者の表示（Issue #154）', () => {
+  test('未選択 → 選手をタップで「勝者: 名前」→ 同じ選手を再タップで未選択に戻る', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2')]} />);
+
+    expect(screen.getByText('勝者: 未選択（勝った選手をタップ）')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'い選手' }));
+    expect(screen.getByText('勝者: い選手')).toBeInTheDocument();
+    expect(screen.queryByText(/未選択（勝った選手をタップ）/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'い選手' }));
+    expect(screen.getByText('勝者: 未選択（勝った選手をタップ）')).toBeInTheDocument();
+  });
+
+  test('勝者を相手に切り替えると表示も切り替わる', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2')]} />);
+
+    await user.click(screen.getByRole('button', { name: 'あ選手' }));
+    expect(screen.getByText('勝者: あ選手')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'い選手' }));
+    expect(screen.getByText('勝者: い選手')).toBeInTheDocument();
+    expect(screen.queryByText('勝者: あ選手')).not.toBeInTheDocument();
+  });
+
+  test('勝者の表示はペアごとに独立している', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2'), pair('p3', 'p4')]} />);
+
+    await user.click(screen.getByRole('button', { name: 'え選手' }));
+
+    const row1 = rowOf(screen.getByRole('button', { name: 'あ選手' }));
+    const row2 = rowOf(screen.getByRole('button', { name: 'え選手' }));
+    expect(within(row1).getByText('勝者: 未選択（勝った選手をタップ）')).toBeInTheDocument();
+    expect(within(row2).getByText('勝者: え選手')).toBeInTheDocument();
+  });
+
+  test('選手のタップで該当ペアの勝者が通知され，勝者を再タップすると null が通知される', async () => {
+    const user = userEvent.setup();
+    const props = renderForm({ pairs: [pair('p1', 'p2', { winnerId: 'p1' })] });
+
+    expect(screen.getByText('勝者: あ選手')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'あ選手' }));
+    expect(props.onUpdatePair).toHaveBeenLastCalledWith(0, 'winnerId', null);
+
+    await user.click(screen.getByRole('button', { name: 'い選手' }));
+    expect(props.onUpdatePair).toHaveBeenLastCalledWith(0, 'winnerId', 'p2');
+  });
+});
+
+describe('MatchAddForm ペアの削除（Issue #154）', () => {
+  test('削除ボタンは各ペアに 1 つずつあり，アクセシブル名は「ペアを削除」', () => {
+    renderForm({
+      pairs: [pair('p1', 'p2'), pair('p3', 'p4')],
+      players: FOUR_PLAYERS,
+      usedPlayerIds: new Set(['p1', 'p2', 'p3', 'p4']),
+    });
+
+    expect(screen.getAllByRole('button', { name: 'ペアを削除' })).toHaveLength(2);
+  });
+
+  test('削除ボタンで該当ペアの index が通知される', async () => {
+    const user = userEvent.setup();
+    const props = renderForm({
+      pairs: [pair('p1', 'p2'), pair('p3', 'p4')],
+      players: FOUR_PLAYERS,
+      usedPlayerIds: new Set(['p1', 'p2', 'p3', 'p4']),
+    });
+
+    await user.click(screen.getAllByRole('button', { name: 'ペアを削除' })[1]);
+    expect(props.onRemovePair).toHaveBeenCalledWith(1);
+  });
+
+  test('中央のペアを削除すると該当ペアだけ消え，残りのペアの入力値・勝者がずれない', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatefulForm
+        initialPairs={[
+          pair('p1', 'p2', { cardDiff: '3', note: '一組目', winnerId: 'p1' }),
+          pair('p3', 'p4', { cardDiff: '7', note: '二組目', winnerId: 'p4' }),
+          pair('p5', 'p6', { cardDiff: '11', note: '三組目' }),
+        ]}
+      />,
+    );
+
+    await user.click(screen.getAllByRole('button', { name: 'ペアを削除' })[1]);
+
+    expect(screen.getByText('対戦ペア（2組）')).toBeInTheDocument();
+    // 削除したペアの選手は表から消え，追加候補の一覧に戻る
+    const table = screen.getByRole('table');
+    expect(within(table).queryByRole('button', { name: 'う選手' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('button', { name: 'え選手' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'う選手' })).toBeInTheDocument();
+
+    const diffs = diffInputs();
+    const notes = noteInputs();
+    expect(diffs.map((el) => el.value)).toEqual(['3', '11']);
+    expect(notes.map((el) => el.value)).toEqual(['一組目', '三組目']);
+
+    const row1 = rowOf(screen.getByRole('button', { name: 'あ選手' }));
+    const row2 = rowOf(screen.getByRole('button', { name: 'お選手' }));
+    expect(within(row1).getByText('勝者: あ選手')).toBeInTheDocument();
+    expect(within(row2).getByText('勝者: 未選択（勝った選手をタップ）')).toBeInTheDocument();
+    expect(within(row2).getByLabelText('枚数差')).toHaveValue('11');
+
+    // 削除後も label と入力欄の結び付きが崩れない（id が重複しない）
+    const ids = [...diffs, ...notes].map((el) => el.id);
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  test('最後の 1 組を削除するとペアの一覧が消え，保存できなくなる', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2')]} />);
+
+    await user.click(screen.getByRole('button', { name: 'ペアを削除' }));
+
+    expect(screen.queryByText(/対戦ペア（/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('枚数差')).not.toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  test('削除した後に追加したペアの入力欄は空で始まる', async () => {
+    const user = userEvent.setup();
+    render(<StatefulForm initialPairs={[pair('p1', 'p2', { cardDiff: '4', note: 'メモ' }), pair('p3', 'p4')]} />);
+
+    await user.click(screen.getAllByRole('button', { name: 'ペアを削除' })[0]);
+    await user.click(screen.getByRole('button', { name: 'あ選手' }));
+    await user.click(screen.getByRole('button', { name: 'い選手' }));
+
+    expect(diffInputs().map((el) => el.value)).toEqual(['', '']);
+    expect(noteInputs().map((el) => el.value)).toEqual(['', '']);
   });
 });
