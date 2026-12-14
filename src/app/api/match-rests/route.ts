@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { isUuid } from '@/utils/uuid';
 
 type RestTarget = { date: string; matchNo: number };
 
@@ -80,6 +82,22 @@ export async function PUT(request: NextRequest) {
 
   if (!playerId || typeof playerId !== 'string') {
     return NextResponse.json({ error: '休み選手は必須です' }, { status: 400 });
+  }
+
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、先に弾く
+  if (!isUuid(playerId)) {
+    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+  }
+
+  // 休み選手がこの会の削除されていない選手かを確かめる（RLS は所属するどの会の選手も通すため）
+  const { players, error: playersError } = await fetchOrgPlayerRefs(supabase, session.orgId, [playerId]);
+
+  if (playersError) {
+    return serverError(playersError);
+  }
+
+  if (players.get(playerId)?.deleted !== false) {
+    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
   }
 
   // (org_id, date, match_no) の衝突時は既存行を置換する（1 試合 1 休み）

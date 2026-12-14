@@ -385,3 +385,132 @@ describe('POST /api/players のアクティブ設定', () => {
     expect(client.calls.players?.insert ?? []).toHaveLength(0);
   });
 });
+
+/**
+ * 仕様（SPEC_02「マルチテナント」）: 選手の区分 ID は対象かるた会のテンプレートの区分かを
+ * 書き込みより前に検証し，違えば（UUID の形でない場合も含む）400「区分の指定が不正です」．
+ * null・空のときは未設定として扱う．
+ */
+describe('POST /api/players の参照 ID（区分）の検証', () => {
+  const BASE = { name: '山田', nameKana: 'ヤマダ', rank: 'A' };
+  const TEMPLATE_ID = '00000000-0000-4000-8000-0000000000d1';
+  const GRADE_ID = '00000000-0000-4000-8000-0000000000b1';
+  const OTHER_ORG_GRADE = '00000000-0000-4000-8000-0000000000b9';
+  const INVALID = '区分の指定が不正です';
+
+  function post(extra: Record<string, unknown>) {
+    return POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ ...BASE, ...extra }),
+      }),
+    );
+  }
+
+  test('この会のテンプレートの区分なら登録し，grade_option_id に保存する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: { id: GRADE_ID } }],
+        players: [{ data: { id: 'p1' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(201);
+    expect(client.calls.organizations.eq).toContainEqual(['id', USER.orgId]);
+    expect(client.calls.grade_options.eq).toContainEqual(['id', GRADE_ID]);
+    expect(client.calls.grade_options.eq).toContainEqual(['template_id', TEMPLATE_ID]);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.grade_option_id).toBe(GRADE_ID);
+  });
+
+  test('別の会のテンプレートの区分（この会のテンプレートで絞って 0 件）なら 400 で登録しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: null }],
+        players: [{ data: { id: 'p1' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId: OTHER_ORG_GRADE });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test('テンプレート未設定の会で区分を指定すると 400 で登録しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: null } }],
+        grade_options: [{ data: { id: GRADE_ID } }],
+        players: [{ data: { id: 'p1' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test.each([
+    ['UUID の形でない文字列', 'not-a-uuid'],
+    ['数値', 1],
+  ])('区分 ID が %s なら 400 で，区分の問い合わせも登録もしない', async (_label, gradeOptionId) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(INVALID);
+    expect(client.calls.organizations).toBeUndefined();
+    expect(client.calls.grade_options).toBeUndefined();
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test.each([
+    ['null', null],
+    ['空文字', ''],
+    ['未指定', undefined],
+  ])('区分 ID が %s なら区分を問い合わせず，未設定（null）で登録する', async (_label, gradeOptionId) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId });
+
+    expect(res.status).toBe(201);
+    expect(client.calls.organizations).toBeUndefined();
+    expect(client.calls.grade_options).toBeUndefined();
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.grade_option_id).toBeNull();
+  });
+
+  test('区分の取得でエラーなら 500 で登録しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: null, error: { message: 'fail' } }],
+        players: [{ data: { id: 'p1' } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await post({ gradeOptionId: GRADE_ID });
+
+    expect(res.status).toBe(500);
+    expect(client.calls.players).toBeUndefined();
+  });
+});
