@@ -5,18 +5,16 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ## 開発進捗
 
-最新: テンプレートを `7874ae3` に同期し，リポジトリ外アクセス制限フックの強化と帰属行の委譲を取り込んだ（2026-11-19）．直前は開発依存の `qs` / `minimatch` の脆弱性を `overrides` で解消（`npm audit` 0 件）．typescript 7 は見送り推奨，vitest 5 への移行は未対応．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: テンプレートを `2503e9c` に同期し，ワークツリー運用ルール・`/implement` の軽量化・auto 系 skill の分割を取り込んだ（2026-12-14）．直前は開発依存の `qs` / `minimatch` の脆弱性を `overrides` で解消（`npm audit` 0 件）．typescript 7 は見送り推奨，vitest 5 への移行は未対応．残る既存不具合は Issue #95〜#98．初回リリースタグ `v1.0.0` は保留中．Issue #84（ESLint 10 追従）は上流未対応のため保留継続．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
 
 ### エージェントチーム（GUIDE_02 準拠）
 
-- 実装は `/implement <タスク>` で開始する（コーディング → テスト → リファクタリング → ドキュメント更新）
-- Phase 1 後に人間が動作確認，Phase 2 でテスト失敗時のみ方針判断
-- Phase 2 成功後は Phase 3 → Phase 4 まで自動で進む（Phase 4 で更新がある場合のみ確認）
-- テスト・リファクタリングをスキップしない
-- 検証プロファイル（`.claude/verify-profile.md`）を用意したプロジェクトでは，Phase 1 の後に Phase 1b（verifier による動作確認．対象はローカル環境と，プロファイルが根拠つきで許可した検証用環境のみ．本番は対象外）が入り，人間が確認する範囲が絞られる（単独実行は `/verify`）．プロファイルが無ければ Phase 1b はスキップされ，動作確認は従来どおり人間が行う．**verifier の OK は人間の動作確認の代わりにならない**
+- 実装は `/implement <タスク>` で開始する（コーディング → テスト →（指定時のみ）リファクタリング → ドキュメント更新．手順の正本は `.claude/skills/implement/SKILL.md`，原則は GUIDE_02）
+- テストをスキップしない．リファクタリングは既定では実行しない（実行する条件は GUIDE_02）
+- Phase 1 の後は人間の動作確認を待つ．検証プロファイル（`.claude/verify-profile.md`）があるプロジェクトでは，その前に Phase 1b（verifier による動作確認．単独実行は `/verify`）が入るが，**verifier の OK は人間の動作確認の代わりにならない**
 
 ### 手動確認が必要な作業（自分で完了させないこと）
 
@@ -35,12 +33,13 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 - ブランチ名・コミットメッセージの書式は `.claude/rules/git-conventions.md` に従う（常時ロードされる）
 - コミットは `/commit` を使用する（push・PR 作成は `/commit push`，マージ・プルまで行う場合は `/commit merge`）
-- **`/commit` はユーザーが明示的に指示した時のみ実行する．Claude が自発的に `/commit` や `git commit` を呼んではならない**（`/implement` 完了後も，案内するだけで自分ではコミットしない．`/commit` skill は `disable-model-invocation` によりユーザー起動限定として強制されている）
+- **`/commit` はユーザーが明示的に指示した時のみ実行する．Claude が自発的に `/commit` や `git commit` を呼んではならない**（`/commit` 自発実行禁止）（`/implement` 完了後も，案内するだけで自分ではコミットしない．`/commit` skill は `disable-model-invocation` によりユーザー起動限定として強制されている）
   - **例外**: 以下（無人運転ループ）はユーザー承認済みの例外として専用ブランチに自律コミットする．いずれも push・PR・マージ・`main` への操作はしない（取り込みは人間が `/commit push` 等で行う）
     - `/auto-refactor`（リファクタ／ドキュメント整理ループ）→ `refactor/` 専用ブランチ
     - `/auto-audit`（バグ／脆弱性の巡回監査ループ）→ `fix/` 専用ブランチ
   - **例外（`main` へのマージ）**: `/deps-update` は，Dependabot が作成した依存更新 PR に限り，ゲート（メジャー更新でない・競合なし・CI 緑またはローカル検証緑）を満たすものを `gh pr merge` で `main` に取り込む（`main` への push は staging 環境にのみ反映される．本番への反映はリリースタグで人間が行う．ユーザーが明示的に起動した時のみ．メジャー更新・CI 赤・PR が付かない alert は報告して人間が判断する）
-- **ops-runner によるマージは承認済みの定常操作**: `/commit merge` および `/deps-update` では，ユーザーが明示的に起動したことを受けて，ops-runner サブエージェント（軽量モデル）が手順書に従い `git push` → `gh pr create` → `gh pr merge --merge --delete-branch` で自リポジトリの PR を `main` にマージする．force push・`--admin`・`main` への直接 push は行わない（権限設定は `docs/01_GUIDE/GUIDE_01` の「Claude Code の権限設定」）
+- **別の作業が進行中の作業ディレクトリでは，ブランチの切り替えもファイルの変更もせず，ワークツリー（`git worktree`）を作ってそこで作業する**（Claude Code を別ターミナルで複数立ち上げたときに，互いの変更が混ざるのを防ぐ）．変更を始める前に `git status` と現在のブランチを確認し，このセッションのものではない未コミットの変更がある，または今回のタスクと無関係な作業ブランチにいる場合が該当する．条件・作り方・片付けは `.claude/rules/git-conventions.md` の「ワークツリー」に従う
+- **ops-runner によるマージは承認済みの定常操作**: `/commit merge` と `/deps-update` では，ユーザーが明示的に起動したことを受けて，ops-runner サブエージェント（軽量モデル）が手順書に従い自リポジトリの PR を `main` にマージする．`/commit merge` は自分の作業ブランチを `git push` → `gh pr create` → `gh pr merge --merge --delete-branch` でマージする．`/deps-update` は Dependabot が作成した既存の PR を `gh pr merge` でマージするだけで，push・PR 作成はしない（コード修正が要る更新は影響分析を付けて報告し，人が `/implement` → `/commit push` で対応する）．いずれも force push・`--admin`・`main` への直接 push は行わない（権限設定は `docs/01_GUIDE/GUIDE_01` の「Claude Code の権限設定」）
 
 ### テンプレート同期
 
@@ -49,9 +48,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 ### タスク管理（任意）
 
-- やるべきことを GitHub Issues で管理してよい（solo / team 共通）．`/task-create`（起票・事前計画）→ `/task-start <Issue番号>`（着手準備．人間の判断が要らなければそのまま `/implement` に進む）→ `/task-handoff`（中断時の引継ぎメモ投稿）を使う
-- Issue は必須ではない．小さい変更や試験的作業は Issue 無しで進めてよい
-- solo モードでは進捗記録（`.claude/rules/progress-log.md`）は従来どおり運用し，Issue はタスクの管理・引継ぎの補助として使う
+- やるべきことを GitHub Issues で管理してよい（必須ではない．小さい変更や試験的作業は Issue 無しで進めてよい）．`/task-create`（起票・事前計画）→ `/task-start <Issue番号>`（着手準備）→ `/task-handoff`（中断時の進捗メモ投稿）を使う
 
 ### 開発コマンド
 
@@ -72,7 +69,7 @@ Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
 
 - プロジェクト立ち上げフロー: docs/01_GUIDE/GUIDE_01_プロジェクト立ち上げフロー.md
 - エージェント運用ルール: docs/01_GUIDE/GUIDE_02_エージェント運用ルール.md
-- ※ Git 規約・ドキュメント書式・命名規則・進捗記録・テンプレート改変記録・フックのクロスプラットフォーム対応は `.claude/rules/`（git-conventions / markdown-style / docs-naming / progress-log / template-customization / hooks-cross-platform）に定義されている（git-conventions は常時，他は該当ファイル編集時に自動ロード）
+- ※ Git 規約・ドキュメント書式・命名規則等の規約は `.claude/rules/` に定義されている（git-conventions は常時，他は該当ファイル編集時に自動ロード）
 - ※ コーディング規約・ディレクトリ構造・テスト方針・エラーハンドリングも `.claude/rules/`（coding-style / project-structure / testing / error-handling）に path-scoped rule として定義されている
 
 ### 02_ENV（環境）

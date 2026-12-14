@@ -23,7 +23,7 @@ bash ヘルパーの定義と各ファイルの個別マージ手順は本スキ
 | `CLAUDE.md` | プロジェクト名・開発進捗・固有規約を保持する必要がある | テンプレートで変更された共通セクション（必須ルール，エージェントチーム，ドキュメント構成等）のみを Edit で更新．プロジェクト固有セクションは触らない |
 | `docs/PROGRESS.md` | プロジェクト固有の進捗ログを保持する必要がある | 既存ファイルがある場合は内容を上書きしない．テンプレート側の骨組み（タイトル・案内コメント）に差分があれば通知のみ行い手動マージを促す |
 | `.gitattributes` | プロジェクトによって設定が異なる可能性がある | 差分を表示し，ユーザーに「上書き / マージ / スキップ」を問う |
-| `.claude/settings.json` | team モードで SessionStart(check_sync) 配線を追加している等，プロジェクト固有の hook 設定・permissions を保持する必要がある | 既存の hooks・`permissions` を保持しつつ，テンプレート側で追加・変更された hook・allow ルールのみ統合．差分を表示しユーザーに確認 |
+| `.claude/settings.json` | team モードで SessionStart(check_sync) 配線を追加している等，プロジェクト固有の hook 設定・permissions・env を保持する必要がある | 既存の hooks・`permissions`・`env` を保持しつつ，テンプレート側で追加・変更された hook・allow ルール・`env` の変数のみ統合．差分を表示しユーザーに確認 |
 | `.claude/template-overrides.md` | プロジェクト固有の「テンプレート改変台帳」．登録内容はプロジェクト固有 | 既存ファイルがある場合は内容を上書きしない．テンプレート側の骨組み（説明文・記入例）に差分があれば通知のみ行い手動マージを促す（`docs/PROGRESS.md` と同じ扱い） |
 
 マージ処理の対象は **既存ファイルが存在する場合のみ**．初回同期（`.claude/template-sync-sha` がない状態）では全ファイルが A 扱いとなるが，これらのファイルはフレームワーク初期化（`flutter create` / `npm init` 等）や `/init` で既にプロジェクトに存在するのが通常なので，そのままマージ処理に入る．既存ファイルがない稀なケースに限り通常の `cp` で配置する．
@@ -63,12 +63,13 @@ bash ヘルパーの定義と各ファイルの個別マージ手順は本スキ
 | `README.md` | テンプレートの README は GitHub の repo ページ向けのテンプレート紹介用．各プロジェクトは独自の README を持つべき | プロジェクト側にコピー・上書きしない．テンプレート側の追加・変更・削除も無視する |
 | `.claude/tests/`（配下すべて） | テンプレート自身のメタテスト（skill・エージェント定義・README 等がテンプレートとして整合しているかを検証する）．テンプレート固有の内容を前提とするため派生プロジェクトでは必ず失敗する | 同上 |
 | `.github/workflows/hooks-ci.yml` | テンプレートのフック（`.claude/hooks/`）を 3 OS で検証する CI．フックの修正はテンプレート側で行い，この CI で確認してから派生プロジェクトへ同期する運用のため，派生プロジェクトの CI には含めない | 同上 |
+| `.github/workflows/template-tests.yml` | テンプレート自身のメタテスト（`.claude/tests/`）を実行する CI．対象のテストが派生プロジェクトに配布されないため，この CI も派生プロジェクトには含めない | 同上 |
 
 判定はステップ 5.3 のループ内でマージ必須ファイル判定より先に行う．`SKIP_FILES` の末尾が `/` の項目はディレクトリ指定で，配下のすべてのパスに前方一致で適用する（`reference.md`「変数・判定ヘルパー」）．
 
-## モード依存ファイル (Mode-gated / Team-layer Files)
+## team 層ファイル (Team-layer Files)
 
-テンプレートは個人開発（solo）とチーム開発（team）の両モードを 1 つのリポジトリで提供する（GUIDE_03）．以下の**チーム層ファイル**は team モードのプロジェクトにのみ配置し，solo モードのプロジェクトには同期しない．
+テンプレートは個人開発（solo）とチーム開発（team）の両モードを 1 つのリポジトリで提供する（GUIDE_03）．以下の**team 層ファイル**は team モードのプロジェクトにのみ配置し，solo モードのプロジェクトには同期しない．
 
 | ファイル | レイヤ |
 | --- | --- |
@@ -77,19 +78,19 @@ bash ヘルパーの定義と各ファイルの個別マージ手順は本スキ
 
 ※ `task-create`・`task-start`（+ `reference.md`）・`task-handoff` の各 skill は**共通層**（solo でも Issue ベースのタスク管理に使う）であり，モードに関わらず通常どおり同期する．
 
-※ **共通層のファイルはチーム層ファイルの存在を前提にしてはならない**．前提にする場合は存在ガードを付け，solo では失敗ではなく skip・無効化になるようにする（例: `.claude/hooks/tests/test_hooks.py` の `TestCheckSync` は `check_sync.sh` が無ければ skip する）．この不変条件はメタテスト `.claude/tests/test_mode_layers.py` が検査する．
+※ **共通層のファイルは team 層ファイルの存在を前提にしてはならない**．前提にする場合は存在ガードを付け，solo では失敗ではなく skip・無効化になるようにする（例: `.claude/hooks/tests/test_hooks.py` の `TestCheckSync` は `check_sync.sh` が無ければ skip する）．この不変条件はメタテスト `.claude/tests/test_mode_layers.py` が検査する．
 
 判定はプロジェクトの `.claude/project-mode`（`solo` または `team`．`/setup` が作成）で行う:
 
-- **`team`**: チーム層ファイルを通常どおり同期（A/M/D すべて反映）．
-- **`solo`**: チーム層ファイルを同期対象外ファイルと同様に**完全スキップ**（コピー・上書き・削除いずれもしない）．solo プロジェクトは `/setup` 時にこれらを削除済みのため，再配置しない．
-- **`.claude/project-mode` が存在しない**（本機能導入前に作られた既存プロジェクト）: 安全側に倒して **`solo` 扱い**とし，チーム層を配置しない．同期の最後に「チーム開発なら `.claude/project-mode` に `team` と記入し再同期してください」と案内する．
+- **`team`**: team 層ファイルを通常どおり同期（A/M/D すべて反映）．
+- **`solo`**: team 層ファイルを同期対象外ファイルと同様に**完全スキップ**（コピー・上書き・削除いずれもしない）．solo プロジェクトは `/setup` 時にこれらを削除済みのため，再配置しない．
+- **`.claude/project-mode` が存在しない**（本機能導入前に作られた既存プロジェクト）: 安全側に倒して **`solo` 扱い**とし，team 層を配置しない．同期の最後に「チーム開発なら `.claude/project-mode` に `team` と記入し再同期してください」と案内する．
 
 なお `.claude/project-mode` 自体はテンプレートに含まれない（`/setup` が各プロジェクトで生成する）ため，同期で触れることはない．Project ボードの有効化ファイル `.claude/project-board`（GUIDE_03「Project ボード」）も同様にプロジェクト所有でテンプレートに含まれず，モードとも独立しているため同期で触れない．
 
 ## ステップ 1: 事前確認
 
-`git status` でワーキングツリーがクリーンか確認する．
+`git status` で作業ツリーがクリーンか確認する．
 
 **コミットされていない変更がある場合:**
 
@@ -156,7 +157,7 @@ CHANGED_ENTRIES=$(cd "$TEMP_DIR" && find . -type f -not -path "./.git/*" | sed '
 - `CLAUDE.md`（既存にプロジェクト固有セクションが {L} 行．テンプレート更新セクションのみマージ）
 - `docs/PROGRESS.md`（プロジェクト固有の進捗ログ．既存があれば内容を保持し，差分があれば通知のみ）
 - `.gitattributes`（差分 {D} 行．処理方針をユーザーに確認）
-- `.claude/settings.json`（既存の hooks・`permissions` を保持し，テンプレート側で追加・変更された hook・`permissions.allow` のルールのみ統合．permissions を更新した場合はセッション再起動が必要な旨を伝える）
+- `.claude/settings.json`（既存の hooks・`permissions`・`env` を保持し，テンプレート側で追加・変更された hook・`permissions.allow` のルール・`env` の変数のみ統合．permissions・`env` を更新した場合はセッション再起動が必要な旨を伝える）
 - `.claude/template-overrides.md`（台帳の行を保持し，骨組みの差分があれば通知のみ）
 
 **📒 台帳登録済みのプロジェクト固有改変ファイルに変更があります（方針に従って処理します）:**
@@ -184,7 +185,7 @@ CHANGED_ENTRIES=$(cd "$TEMP_DIR" && find . -type f -not -path "./.git/*" | sed '
 `reference.md`「通常コピーループ」を実行する．各エントリは次の順で判定し，最初に該当した扱いになる:
 
 1. 同期対象外ファイル → 完全スキップ
-2. solo モードのチーム層ファイル → 完全スキップ
+2. solo モードの team 層ファイル → 完全スキップ
 3. マージ必須ファイル（既存あり） → 5.4 へ
 4. 台帳登録ファイル（既存あり） → `$WORK_DIR/overrides.tsv` に記録し 5.5 へ（リネームで旧パスが登録済みの場合は `RENAMED` 行として記録）
 5. 未登録改変ファイル（`is_diverged` が真） → `$WORK_DIR/diverged.tsv` に記録し 5.6 へ
@@ -309,7 +310,7 @@ CHANGED_ENTRIES=$(cd "$TEMP_DIR" && find . -type f -not -path "./.git/*" | sed '
 「**テンプレート同期が完了しました．**
 
 - ブランチ: `{ブランチ名}`
-- 開発モード: `{PROJECT_MODE}`（チーム層ファイルは {team: 同期対象 / solo: スキップ}）
+- 開発モード: `{PROJECT_MODE}`（team 層ファイルは {team: 同期対象 / solo: スキップ}）
 - 取り込んだ変更: {変更の要約}
 - プロジェクト固有改変: 台帳登録 {N} 件を処理（keep {a} / merge {b} / ask {c}），未登録改変 {M} 件を確認（台帳に {K} 件追加）
 - コード修正: {あり（内容）/なし}
@@ -328,7 +329,7 @@ CHANGED_ENTRIES=$(cd "$TEMP_DIR" && find . -type f -not -path "./.git/*" | sed '
 - マージ必須ファイル（冒頭の表）は必ずステップ 5.4 の手順でマージする．盲目的な `cp` で上書きしない（フレームワーク固有の除外ルール，プロジェクト固有セクション，team の SessionStart(check_sync) 配線等が失われる）
 - `/sync-template` は**プロジェクトの改変を黙って消さない**ことを最優先にする．テンプレート改変台帳（`.claude/template-overrides.md`）に登録されたファイルは `cp` せず方針（`keep` / `merge` / `ask`）に従ってステップ 5.5 で処理し，台帳に無くても前回同期版と内容が異なるローカルファイルは上書きせずステップ 5.6 でユーザーに確認する．判断に迷う場合は上書きせずユーザーに問う
 - 台帳への登録は必ず理由を添える（ユーザーから聞く）．理由の無い登録は次回同期時の判断材料にならない．台帳の書式（パス列はバッククォート囲み，方針列は `keep` / `merge` / `ask`）を崩さない
-- 同期対象外ファイル（`README.md`）はテンプレート紹介用のためプロジェクトには反映しない．テンプレート側で追加・変更・削除があってもプロジェクトの該当ファイルは触らない
-- チーム層ファイル（`GUIDE_03`／`check_sync.sh`）は `.claude/project-mode` が `team` のプロジェクトにのみ同期する．`task-*` skill は共通層のためモードに関わらず同期する．`solo`（または未設定）のプロジェクトには配置・更新・削除いずれもしない．`/sync-template` は「版の追従」のみを行い，**モードの切り替えはしない**．solo↔team の切替は `/set-mode <solo|team>` を使う（team 層ファイルの配置／削除・`settings.json` 配線・`CLAUDE.md` の team 化／solo 化・`project-mode` 更新を一括で行う）．`.claude/project-mode` を手で書き換えるだけでは切り替わらない
+- 同期対象外ファイル（「同期対象外ファイル」の表．`README.md` 等）はテンプレート固有のためプロジェクトには反映しない．テンプレート側で追加・変更・削除があってもプロジェクトの該当ファイルは触らない
+- team 層ファイル（`GUIDE_03`／`check_sync.sh`）は `.claude/project-mode` が `team` のプロジェクトにのみ同期する．`task-*` skill は共通層のためモードに関わらず同期する．`solo`（または未設定）のプロジェクトには配置・更新・削除いずれもしない．`/sync-template` は「版の追従」のみを行い，**モードの切り替えはしない**．solo↔team の切替は `/set-mode <solo|team>` を使う（team 層ファイルの配置／削除・`settings.json` 配線・`CLAUDE.md` の team 化／solo 化・`project-mode` 更新を一括で行う）．`.claude/project-mode` を手で書き換えるだけでは切り替わらない
 - テンプレートが管理するのは `.claude/` 配下のうち `agents/`，`skills/`，`rules/`，`hooks/`，`settings.json`，`template-sync-sha`，`template-overrides.md`（雛形のみ．登録内容はプロジェクト固有）のみ．`.claude/plans/`・`.claude/commit-context.md`・`.claude/verify-profile.md`（検証プロファイル．テンプレートが持つのは雛形 `.claude/skills/verify/profile-template.md` のみ）・`.claude/repo-access.json`（リポジトリ外アクセス制限フックの設定（禁止リスト `deny_read`・書き込み許可ディレクトリ `allow_write`）．GUIDE_01「環境構築」）・`.claude/project-mode`・`.claude/project-board`（Project ボードの有効化と対象 Project の指定．`.claude/skills/task-start/reference.md`「ボード設定の判定」）等のプロジェクト固有ファイルはテンプレートに含まれないため同期対象外（`$CHANGED_ENTRIES` に現れず，コピー・上書き・削除のいずれも起きない）
 - `chore/sync-template` ブランチは他の作業ブランチと混ぜず，作成後は速やかにマージすること．複数の作業ブランチで `/sync-template` を実行すると `.claude/template-sync-sha` がコンフリクトする．コンフリクト時は新しい（HEAD 側の）SHA を採用すること．
