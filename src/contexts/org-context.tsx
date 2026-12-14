@@ -19,9 +19,11 @@ export function OrgProvider({
 }) {
   // apiFetch はフックではない素の関数のため、アクティブ org をモジュール変数へ橋渡しする
   setActiveOrgId(orgId);
+  // クリーンアップで null に戻さない。StrictMode では effect が「実行 → クリーンアップ → 再実行」され、
+  // 子の effect が親より先に再実行されるため、null に戻すと子の API 呼び出しが x-org-id 無しで飛ぶ。
+  // apiFetch の呼び出し元は全て OrgProvider 配下にあり、org 切り替え時はレンダリング時の設定で上書きされる
   useEffect(() => {
     setActiveOrgId(orgId);
-    return () => setActiveOrgId(null);
   }, [orgId]);
 
   return <OrgContext.Provider value={orgId}>{children}</OrgContext.Provider>;
