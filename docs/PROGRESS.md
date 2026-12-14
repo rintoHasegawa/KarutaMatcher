@@ -134,6 +134,8 @@
 - [x] **テンプレート同期（リポジトリ外アクセス制限フックの強化・帰属行の委譲）（2026-11-19）**: programming-template を `3db9db5` → `7874ae3` に同期．リポジトリ外アクセス制限フックが検出漏れの修正・想定外入力の拒否・PowerShell／NotebookEdit 対応・`allow_write` 設定に対応し，フックの起動パスが `$CLAUDE_PROJECT_DIR` 起点になった．ops-runner に呼び出し元の帰属行を渡す方式，`/task-start` からの `/implement` 自動移行，Project ボードの任意化も入った．台帳の `commit/SKILL.md`・`commit/reference.md` は 3-way マージで競合なし
 - [x] **テンプレート同期（ワークツリー運用・/implement の軽量化・auto 系 skill の分割）（2026-12-14）**: programming-template を `7874ae3` → `2503e9c` に同期．別作業と並行するときのワークツリー運用ルール，`/implement` の軽い経路と tester の並列起動（リファクタリングは既定で実行しない方針に変更），`/auto-audit`・`/auto-refactor` の 3 ファイル分割，`/commit` の push／マージ手順の `push-merge.md` への分離，サブエージェントの既定モデル（`CLAUDE_CODE_SUBAGENT_MODEL=opus`）が入った
   - 設計判断: 台帳の `commit/reference.md` は，テンプレートが開発フロー以降を `push-merge.md` へ移したため競合した．プロジェクト独自の「リリース（タグ → 本番）」節は `reference.md` に残し（既存の参照 `reference.md`「リリース」を保つため），`push-merge.md` は無改変とした．`git-conventions.md`・`commit/SKILL.md` は双方の追記節を併置して解消
+- [x] **収益化をいったん保留（2026-12-14）**: 個人アプリの課金（料金プラン・決済連携・初期費用）を保留とし，PLAN_01 を中心に関連ドキュメントへ保留中である旨を記した．課金の記述は再開時の構想として残し，個人アプリの開発計画は維持する
+  - 動機: 決済サービス連携・課金状態の整合・特定商取引法の表記など，課金の仕組みの整備が難しいため
 
 **次にやること**:
 
