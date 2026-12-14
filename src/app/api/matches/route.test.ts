@@ -221,6 +221,8 @@ describe('POST /api/matches', () => {
 
     // players テーブルが rank 取得のために参照される
     expect(client.calls.players?.select).toBeDefined();
+    // 級の補完は x-org-id のかるた会の選手に絞る（SPEC_02「マルチテナント」）
+    expect(client.calls.players.eq).toContainEqual(['org_id', USER.orgId]);
     const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
     expect(inserted[0].player1_rank).toBe('C');
     expect(inserted[0].player2_rank).toBe('D');
