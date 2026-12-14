@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithAuth } from '@/test-utils/auth';
 
@@ -103,6 +103,40 @@ describe('MatchHistoryTable', () => {
         'href',
         '/o/test-org-id/history/2026-03-15/1/edit',
       );
+    });
+    // 仕様（SPEC_01「試合ロック（保護）」）: ロック中は編集ページへの遷移を無効化する
+    describe('編集リンクと保護', () => {
+      test('保護中の試合では編集リンクをクリックしても遷移しない（既定動作が取り消される）', () => {
+        const matches = [
+          createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2', is_locked: true }),
+        ];
+        renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} />);
+
+        const editLink = screen.getByText('編集').closest('a')!;
+        expect(editLink).toHaveAttribute('href', '/o/test-org-id/history/2026-03-15/1/edit');
+        // fireEvent は preventDefault された場合に false を返す
+        expect(fireEvent.click(editLink)).toBe(false);
+        // クリックがグループ行に伝わらず，展開もされない
+        expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
+      });
+
+      test('保護中でない試合では編集リンクのクリックでグループが展開されない（行のクリックに伝わらない）', () => {
+        const matches = [
+          createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2', is_locked: false }),
+        ];
+        renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} />);
+
+        const editLink = screen.getByText('編集').closest('a')!;
+        // jsdom は文書間の遷移を実装していないため，伝播の最後で既定動作だけを止める
+        const stopNavigation = (e: Event) => e.preventDefault();
+        document.addEventListener('click', stopNavigation);
+        try {
+          fireEvent.click(editLink);
+        } finally {
+          document.removeEventListener('click', stopNavigation);
+        }
+        expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
+      });
     });
   });
 

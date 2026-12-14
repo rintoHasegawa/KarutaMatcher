@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import Link from 'next/link';
 
 import { orgPath } from '@/constants/org';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
@@ -200,13 +201,13 @@ function MatchGroupRow({
               >
                 {isLocked ? <LockIcon /> : <UnlockIcon />}
               </button>
-              <a
+              <Link
                 href={orgPath(orgId, `/history/${group.date}/${group.matchNo}/edit`)}
                 onClick={(e) => { e.stopPropagation(); if (isLocked) e.preventDefault(); }}
                 className={`rounded px-2 py-1 text-xs ${isLocked ? 'pointer-events-none text-gray-300' : 'text-blue-600 hover:bg-blue-50'}`}
               >
                 編集
-              </a>
+              </Link>
             </RoleGuard>
             <span className="text-gray-400">{isExpanded ? '▲' : '▼'}</span>
           </div>
