@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { updateOrganization } from '@/lib/supabase/organization';
 import { serverError } from '@/lib/api/response';
-import { WRITE_ROLES } from '@/lib/auth/session';
+import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 
 
 const VALID_FIELDS = ['name', 'rank', 'grade'];
@@ -37,7 +38,7 @@ export async function GET() {
 
 /** ソート順設定を更新する */
 export async function PATCH(request: NextRequest) {
-  const auth = await authenticate(WRITE_ROLES);
+  const auth = await authenticate(ORG_SETTINGS_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
@@ -48,10 +49,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'ソート順が不正です' }, { status: 400 });
   }
 
-  const { error } = await supabase
-    .from('organizations')
-    .update({ sort_order: sortOrder })
-    .eq('id', session.orgId);
+  const { error } = await updateOrganization(supabase, session.orgId, { sort_order: sortOrder });
 
   if (error) {
     return serverError(error);

@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { API_MESSAGES } from '@/constants/messages';
 import { makeRequest } from '@/test-utils/request';
 
 import {
@@ -57,7 +58,9 @@ describe('GET /api/players', () => {
     const body = await res.json();
 
     expect(res.status).toBe(500);
-    expect(body.error).toBe('db error');
+    // 500 の本文は定型文で，DB のエラー文を含まない（SPEC_01「変更系（mutation）の契約」）
+    expect(body.error).toBe(API_MESSAGES.unexpectedError);
+    expect(JSON.stringify(body)).not.toContain('db error');
   });
 
   test('sort_field=grade のとき grade_options.sort_order 昇順に並べ替える', async () => {
@@ -317,7 +320,9 @@ describe('POST /api/players', () => {
     );
 
     expect(res.status).toBe(500);
-    expect((await res.json()).error).toBe('insert fail');
+    const body = await res.json();
+    expect(body.error).toBe(API_MESSAGES.unexpectedError);
+    expect(JSON.stringify(body)).not.toContain('insert fail');
   });
 });
 

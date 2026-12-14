@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 
-import { fetchOrgTemplateId } from '@/lib/supabase/organization';
+import { fetchOrgTemplateId, updateOrganization } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
-import { WRITE_ROLES } from '@/lib/auth/session';
+import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 
 
 /** かるた会の現在のテンプレート情報を取得する */
@@ -37,7 +37,7 @@ export async function GET() {
 
 /** かるた会のテンプレートを削除する（区分なしにする） */
 export async function DELETE() {
-  const auth = await authenticate(WRITE_ROLES);
+  const auth = await authenticate(ORG_SETTINGS_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
@@ -48,10 +48,9 @@ export async function DELETE() {
   }
 
   // organizations の参照を先に外す
-  const { error: updateError } = await supabase
-    .from('organizations')
-    .update({ grade_template_id: null })
-    .eq('id', session.orgId);
+  const { error: updateError } = await updateOrganization(supabase, session.orgId, {
+    grade_template_id: null,
+  });
 
   if (updateError) {
     return serverError(updateError);
