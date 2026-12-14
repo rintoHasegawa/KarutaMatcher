@@ -24,3 +24,9 @@ export const SORT_SETTINGS_MESSAGES = {
 export const AUTH_MESSAGES = {
   networkError: '通信に失敗しました。ネットワークを確認して再度お試しください',
 } as const;
+
+/** 対戦履歴の手入力追加における試合番号（自動採番）の失敗メッセージ */
+export const MATCH_NO_MESSAGES = {
+  fetchFailed: '試合番号の取得に失敗しました。ページを再読み込みしてください',
+  notReady: '試合番号が決まっていないため保存できません',
+} as const;
