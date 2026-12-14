@@ -62,7 +62,7 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 ※ ロックファイルは npm 11 で書かれている．devcontainer 同梱の npm 10 系で `npm install` すると，プラットフォーム別パッケージの `libc` 指定（34 箇所・約 100 行）が削られて差分が出る．ロックファイルの再生成は必ず npm 11 で行う．devcontainer の作成時（`post-create.sh` の `npm install`）にも同じ差分が出るので，その場合は `git checkout -- package-lock.json` で破棄する．
 ※ `--legacy-peer-deps` は使わない．完走はするが，peer 由来のパッケージ（`@testing-library/dom` 等）がロックファイルから消える．
 ※ `vitest` と `@vitest/coverage-v8` は peer で互いを同じ版に厳密固定している．必ず同時に同じ版へ上げる（片方だけ上げると `npm ci` が ERESOLVE で失敗する）．Dependabot も `.github/dependabot.yml` の `vitest` グループで 1 つの PR にまとめている．
-※ `package.json` の `overrides` は，上流が修正版に追従していない開発依存の脆弱性を塞ぐための一時的な措置である．`@stryker-mutator/core` 配下の `qs`・`minimatch` と，`@typescript-eslint/typescript-estree` 配下の `minimatch` を上書きしている．上流が修正版を取り込んだら該当行を外し，ロックファイルを再生成して `npm audit` に指摘が戻らないことを確認する（外し忘れると，上流の版指定と食い違ったまま固定され続ける）．
+※ `package.json` の `overrides` は，上流が修正版に追従していない開発依存の脆弱性を塞ぐための一時的な措置である．`typed-rest-client` 配下の `qs`（`@stryker-mutator/core` → `typed-rest-client` の経路），`@stryker-mutator/core` 配下の `minimatch`，`@typescript-eslint/typescript-estree` 配下の `minimatch` を上書きしている．上流が修正版を取り込んだら該当行を外し，ロックファイルを再生成して `npm audit` に指摘が戻らないことを確認する（外し忘れると，上流の版指定と食い違ったまま固定され続ける）．
 
 ## リリース (Release)
 

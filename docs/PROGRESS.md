@@ -142,6 +142,10 @@
   - 判断（#84）: eslint-plugin-react / import / jsx-a11y は最新版でも peer が eslint `^9` までで `npm install` に ERESOLVE 警告が出るが，vercel/next.js#89764 が Next 16.4.0 で修正済みで lint のクラッシュは再現せず，各ルールの検出も確認できたため取り込んだ（`--legacy-peer-deps`・`@eslint/compat` は不要）．`next dev` が生成する `AGENTS.md` は `.gitignore` に入れた
   - 失敗パターン: ワークツリーを並行させると，同じファイルを触る組（#96 と #98 の選手編集ページ，#92 と #95 の `use-match-add.ts`，#95 と #98 の `use-player-form.ts`）でマージ時に競合する．着手前に変更ファイルの重なりを見て，重なる組は直列にするか後発で解消する
   - 後段: 選手 API の GET / PATCH が URL のかるた会で絞り込まず RLS に頼っている件，対戦履歴の編集画面で二重に走った読み込みが入力を初期化する件（dev のみ），390px で対戦履歴の追加画面の表（列幅固定）がはみ出す件と統計画面の表の見せ方，viewer にも設定画面の区分の編集・削除ボタンが見える件，`npm audit` の cross-spawn（critical）・minimatch（low）は別 Issue で扱う．リファクタリング候補（通信エラー文言の共通化，`readApiErrorMessage` への統一，`useNextMatchNo` と `useAsyncResource` の共通化）はマージ後にまとめて整理する
+- [x] **前回の並行対応で見つかった別件 6 件をワークツリーで並行対応（Issue #150〜#155）（2026-12-14）**: #150（ID 指定の API が URL のかるた会で絞り込まず RLS だけに頼っていた．players・grade-options・級の解決を修正し SPEC_02 に方針を追記）・#151（対戦履歴の編集画面で破棄された取得の応答が入力を初期化していた．一覧の「編集」を `Link` に）・#153（viewer の設定画面で変更操作を非表示）・#154（390px で追加画面と編集画面の結果タブのペアをカード表示）・#155（統計の表の選手名列を固定し表内で横スクロール．期間ボタンの折り返し）
+  - #152 は着手時点で Dependabot PR #138（minimatch）・#139（cross-spawn）のマージにより解消済みだった（`npm audit` 0 件，Dependabot alerts open 0 件．どちらも開発依存のみ）．前回のエントリの「未対応」は起票時の古い観測による
+  - 設計判断（#150）: 別の会のリソースは 403 ではなく 404 で返す（存在を知らせない）．`grade_options` は `org_id` を持たないため，その会のテンプレート id で絞り込む．reorder は更新前に全 ID の所有を確かめ，一部だけ並び替わる状態を防ぐ
+  - 後段: editor がソート順・テンプレートを変更しても `organizations` の RLS（admin / master のみ）で反映されない件（SPEC_02 どおり master 以上に絞る），選手の `gradeOptionId`・対戦の選手 ID が自分の会のものかを確かめていない件，390px で対戦履歴の一覧を展開すると表がはみ出す件（320px では展開しなくても 9px）は別 Issue で扱う
 
 **次にやること**:
 
