@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
+import { useSubmitGuard } from '@/hooks/use-submit-guard';
 import { createClient } from '@/lib/supabase/client';
 
 type Membership = {
@@ -32,7 +33,8 @@ export function OrganizationsHub() {
   const [loading, setLoading] = useState(true);
   const [orgName, setOrgName] = useState('');
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
+  // 作成は state だけだと再レンダリング前の連打（Enter キー連打含む）で二重作成されうるため同期ガードを使う
+  const { submitting: creating, beginSubmit, endSubmit } = useSubmitGuard();
   const [signingOut, setSigningOut] = useState(false);
 
   const fetchMemberships = useCallback(async () => {
@@ -57,7 +59,7 @@ export function OrganizationsHub() {
       return;
     }
 
-    setCreating(true);
+    if (!beginSubmit()) return;
 
     try {
       const res = await fetch('/api/organizations', {
@@ -70,16 +72,17 @@ export function OrganizationsHub() {
 
       if (!res.ok) {
         setError(data.error ?? '登録に失敗しました。時間をおいて再度お試しください');
-        setCreating(false);
+        endSubmit();
         return;
       }
 
+      // 成功時は endSubmit しない（遷移が完了するまで作成ボタンを無効のままにする）
       router.push(orgPath(data.id, '/matches'));
       router.refresh();
     } catch (err) {
       console.error('Failed to create organization:', err);
       setError(AUTH_MESSAGES.networkError);
-      setCreating(false);
+      endSubmit();
     }
   }
 

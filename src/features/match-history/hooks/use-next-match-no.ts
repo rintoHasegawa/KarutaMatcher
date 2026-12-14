@@ -1,28 +1,62 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { apiFetch } from '@/lib/api/client';
 
-/** 指定日の次の試合番号を取得するフック */
-export function useNextMatchNo(date: string) {
-  const [nextMatchNo, setNextMatchNo] = useState<number | null>(null);
+import { apiFetch } from '@/lib/api/client';
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
+
+/** 取得結果（成功時は番号、失敗時はエラーメッセージ） */
+type FetchResult = { matchNo: number; error: null } | { matchNo: null; error: string };
+
+type UseNextMatchNoReturn = {
+  /** 指定日の次の試合番号。取得中・取得失敗時は null */
+  nextMatchNo: number | null;
+  /** 指定日の番号を取得中か */
+  loading: boolean;
+  /** 取得失敗時のエラーメッセージ */
+  error: string | null;
+};
+
+/**
+ * 指定日の次の試合番号を取得するフック
+ *
+ * - 日付が変わったら直ちに未取得（null）へ戻し、前の日付の番号を使わせない
+ * - 取得失敗は握りつぶさず `error` で返す（番号は null のまま）
+ * - 日付切替前の古い応答は破棄する
+ */
+export function useNextMatchNo(date: string): UseNextMatchNoReturn {
+  const [result, setResult] = useState<FetchResult | null>(null);
+
+  // 日付が変わったら前の日付の結果を捨てる。effect 内で同期的に setState すると
+  // react-hooks/set-state-in-effect に抵触するため、レンダー中に調整する（SPEC_01）
+  const [resultDate, setResultDate] = useState(date);
+  if (resultDate !== date) {
+    setResultDate(date);
+    setResult(null);
+  }
 
   useEffect(() => {
     let cancelled = false;
     async function fetchNextNo() {
       try {
         const res = await apiFetch(`/api/matches/next-match-no?date=${date}`);
-        if (res.ok) {
-          const { matchNo } = await res.json();
-          if (!cancelled) setNextMatchNo(matchNo);
-        }
+        if (!res.ok) throw new Error(MATCH_NO_MESSAGES.fetchFailed);
+        const { matchNo } = await res.json();
+        if (typeof matchNo !== 'number') throw new Error(MATCH_NO_MESSAGES.fetchFailed);
+        if (!cancelled) setResult({ matchNo, error: null });
       } catch {
-        // エラー時は null のまま
+        if (!cancelled) setResult({ matchNo: null, error: MATCH_NO_MESSAGES.fetchFailed });
       }
     }
     fetchNextNo();
     return () => { cancelled = true; };
   }, [date]);
 
-  return nextMatchNo;
+  // 日付切替直後のレンダーでは result がまだ前の日付のものなので、日付が一致する時だけ使う
+  const current = resultDate === date ? result : null;
+  return {
+    nextMatchNo: current?.matchNo ?? null,
+    loading: current == null,
+    error: current?.error ?? null,
+  };
 }

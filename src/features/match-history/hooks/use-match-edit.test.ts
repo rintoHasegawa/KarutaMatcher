@@ -338,3 +338,337 @@ describe('useMatchEdit', () => {
     });
   });
 });
+
+// 仕様（SPEC_01「フォーム送信の二重送信防止」/ Issue #95）:
+// 連打で保存・削除が複数回呼ばれても API は 1 回だけ。失敗時（res.ok が false・通信エラー・
+// 入力エラー）は送信中を解除して再送信できる状態に戻す。成功して遷移する経路では解除しない
+describe('useMatchEdit: 二重送信の防止', () => {
+  const PLAYERS = [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')];
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
+  function ngRes(error = '失敗しました') {
+    return { ok: false, json: async () => ({ error }) } as Response;
+  }
+
+  /** /api/matches/m1 への指定メソッドの呼び出し */
+  function m1Calls(fetchMock: ReturnType<typeof vi.fn>, method: string) {
+    return fetchMock.mock.calls.filter(
+      ([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit | undefined)?.method === method,
+    );
+  }
+
+  /** /api/matches/m1 への指定メソッドの応答だけを差し替える */
+  function overrideM1(fetchMock: ReturnType<typeof vi.fn>, method: string, respond: () => Promise<Response>) {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url) === '/api/matches/m1' && init?.method === method) return respond();
+      return base(url, init);
+    });
+  }
+
+  async function renderLoaded() {
+    const fetchMock = setupMount({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: PLAYERS,
+      rests: [],
+    });
+    const view = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }));
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return { ...view, fetchMock };
+  }
+
+  describe('saveResults', () => {
+    test('同一ティックで 2 回呼んでも PUT は 1 回だけで，2 回目は false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+      const pending = deferred<Response>();
+      overrideM1(fetchMock, 'PUT', () => pending.promise);
+
+      let first!: Promise<boolean>;
+      let second!: Promise<boolean>;
+      act(() => {
+        first = result.current.saveResults();
+        second = result.current.saveResults();
+      });
+
+      expect(await second).toBe(false);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+
+      await act(async () => {
+        pending.resolve(okRes({ success: true }));
+        expect(await first).toBe(true);
+      });
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+    });
+
+    test('オプション未指定なら成功後に送信中が解除される（画面に留まって続けて編集できる）', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.saveResults();
+      });
+
+      expect(ok).toBe(true);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.saved).toBe(true);
+
+      act(() => result.current.updateEdit('m1', 'cardDiff', '3'));
+      await act(async () => {
+        ok = await result.current.saveResults();
+      });
+      expect(ok).toBe(true);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(2);
+    });
+
+    test('keepSavingOnSuccess: true なら成功後も送信中のまま（遷移完了まで再送信できない）', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.saveResults({ keepSavingOnSuccess: true });
+      });
+
+      expect(ok).toBe(true);
+      expect(result.current.saving).toBe(true);
+
+      let again: boolean | undefined;
+      await act(async () => {
+        again = await result.current.saveResults();
+      });
+      expect(again).toBe(false);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+    });
+
+    test('PUT が失敗（res.ok が false）すると keepSavingOnSuccess: true でも解除され，再送信できる', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+      overrideM1(fetchMock, 'PUT', () => Promise.resolve(ngRes('更新できません')));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.saveResults({ keepSavingOnSuccess: true });
+      });
+      expect(ok).toBe(false);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toBe('更新できません');
+
+      overrideM1(fetchMock, 'PUT', () => Promise.resolve(okRes({ success: true })));
+      await act(async () => {
+        ok = await result.current.saveResults();
+      });
+      expect(ok).toBe(true);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(2);
+    });
+
+    test('通信エラー（fetch が reject）でも解除され，false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
+      overrideM1(fetchMock, 'PUT', () => Promise.reject(new Error('network down')));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.saveResults({ keepSavingOnSuccess: true });
+      });
+      expect(ok).toBe(false);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toBe('network down');
+    });
+
+    test('枚数差の入力エラーでは API を呼ばずに解除され，修正後に再送信できる', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.updateEdit('m1', 'cardDiff', '99'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.saveResults({ keepSavingOnSuccess: true });
+      });
+      expect(ok).toBe(false);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toMatch(/枚数差は0〜\d+の整数で入力してください/);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(0);
+
+      act(() => result.current.updateEdit('m1', 'cardDiff', '5'));
+      await act(async () => {
+        ok = await result.current.saveResults();
+      });
+      expect(ok).toBe(true);
+      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+    });
+  });
+
+  describe('savePairing', () => {
+    test('同一ティックで 2 回呼んでも DELETE は 1 回だけで，2 回目は false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.deletePair('m1'));
+      const pending = deferred<Response>();
+      overrideM1(fetchMock, 'DELETE', () => pending.promise);
+
+      let first!: Promise<boolean>;
+      let second!: Promise<boolean>;
+      act(() => {
+        first = result.current.savePairing();
+        second = result.current.savePairing();
+      });
+
+      expect(await second).toBe(false);
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+
+      await act(async () => {
+        pending.resolve(okRes({ success: true }));
+        expect(await first).toBe(true);
+      });
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+    });
+
+    test('オプション未指定なら成功後に送信中が解除される', async () => {
+      const { result } = await renderLoaded();
+      act(() => result.current.selectRestPlayer('p3'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.savePairing();
+      });
+
+      expect(ok).toBe(true);
+      expect(result.current.saving).toBe(false);
+    });
+
+    test('keepSavingOnSuccess: true なら成功後も送信中のまま', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.deletePair('m1'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.savePairing({ keepSavingOnSuccess: true });
+      });
+
+      expect(ok).toBe(true);
+      expect(result.current.saving).toBe(true);
+
+      let again: boolean | undefined;
+      await act(async () => {
+        again = await result.current.savePairing();
+      });
+      expect(again).toBe(false);
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+    });
+
+    test('API が失敗すると keepSavingOnSuccess: true でも解除され，再送信できる', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.deletePair('m1'));
+      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(ngRes('削除できません')));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.savePairing({ keepSavingOnSuccess: true });
+      });
+      expect(ok).toBe(false);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toBe('削除できません');
+
+      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(okRes({ success: true })));
+      await act(async () => {
+        ok = await result.current.savePairing();
+      });
+      expect(ok).toBe(true);
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(2);
+    });
+
+    test('通信エラー（fetch が reject）でも解除され，false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      act(() => result.current.deletePair('m1'));
+      overrideM1(fetchMock, 'DELETE', () => Promise.reject(new Error('network down')));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.savePairing();
+      });
+      expect(ok).toBe(false);
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toBe('network down');
+    });
+  });
+
+  describe('deleteMatch', () => {
+    test('同一ティックで 2 回呼んでも DELETE は 1 回だけで，2 回目は false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      const pending = deferred<Response>();
+      overrideM1(fetchMock, 'DELETE', () => pending.promise);
+
+      let first!: Promise<boolean>;
+      let second!: Promise<boolean>;
+      act(() => {
+        first = result.current.deleteMatch();
+        second = result.current.deleteMatch();
+      });
+
+      expect(await second).toBe(false);
+
+      await act(async () => {
+        pending.resolve(okRes({ success: true }));
+        expect(await first).toBe(true);
+      });
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+    });
+
+    test('成功すると true を返し，送信中のまま（遷移完了まで再実行できない）', async () => {
+      const { result } = await renderLoaded();
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deleteMatch();
+      });
+
+      expect(ok).toBe(true);
+      expect(result.current.saving).toBe(true);
+    });
+
+    test('失敗すると例外を投げずに false を返し，送信中が解除される', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(ngRes('削除できません')));
+
+      await act(async () => {
+        await expect(result.current.deleteMatch()).resolves.toBe(false);
+      });
+
+      expect(result.current.saving).toBe(false);
+      expect(result.current.error).toBe('削除できません');
+    });
+
+    test('通信エラーでも例外を投げずに false を返し，再実行できる', async () => {
+      const { result, fetchMock } = await renderLoaded();
+      overrideM1(fetchMock, 'DELETE', () => Promise.reject(new Error('network down')));
+
+      await act(async () => {
+        await expect(result.current.deleteMatch()).resolves.toBe(false);
+      });
+      expect(result.current.saving).toBe(false);
+
+      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(okRes({ success: true })));
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.deleteMatch();
+      });
+      expect(ok).toBe(true);
+      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(2);
+    });
+  });
+});

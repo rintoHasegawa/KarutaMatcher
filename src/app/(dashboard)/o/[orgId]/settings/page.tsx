@@ -67,9 +67,10 @@ export default function SettingsPage() {
 
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
 
-      <div className="flex gap-6">
+      {/* 狭い幅ではサイドバーの固定幅で本文が潰れるため，sm 未満は縦並びにする */}
+      <div className="flex flex-col gap-6 sm:flex-row">
         {/* サイドバー */}
-        <nav className="w-44 shrink-0 rounded-lg bg-gray-100 p-3">
+        <nav className="rounded-lg bg-gray-100 p-3 sm:w-44 sm:shrink-0">
           <ul className="space-y-1">
             {MENU_ITEMS.map((item) => (
               <li key={item.key}>

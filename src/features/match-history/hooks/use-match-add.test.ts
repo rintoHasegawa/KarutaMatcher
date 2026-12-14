@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
+
 import { useMatchAdd } from './use-match-add';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
@@ -57,6 +59,31 @@ function setupFetch(opts: {
   return fetchMock;
 }
 
+/** 次の試合番号 API の呼び出し一覧 */
+function nextNoCalls() {
+  return (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
+    String(url).startsWith('/api/matches/next-match-no'),
+  );
+}
+
+/**
+ * 以降の次の試合番号 GET の応答を保留にする（resolvers[i] で i 番目の要求に応答する）。
+ * それ以外の要求は元の実装に委ねる。
+ */
+function deferNextNo(fetchMock: ReturnType<typeof vi.fn>) {
+  const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+  const resolvers: ((res: Response) => void)[] = [];
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (String(url).startsWith('/api/matches/next-match-no')) {
+      return new Promise<Response>((resolve) => {
+        resolvers.push(resolve);
+      });
+    }
+    return base(url, init);
+  });
+  return { resolvers };
+}
+
 /** POST /api/matches に渡されたリクエストボディ */
 function postBodies(fetchMock: ReturnType<typeof vi.fn>) {
   return fetchMock.mock.calls
@@ -103,12 +130,23 @@ describe('useMatchAdd', () => {
       await waitFor(() => expect(result.current.maxMatchNo).toBe(3));
     });
 
-    test('番号を取得できていない間は試合番号・上限ともに 1 として扱う', async () => {
+    // 仕様: 取得失敗時は番号を未取得（空欄）として扱い，番号欄の横にエラーを表示する
+    test('番号の取得に失敗すると試合番号・上限ともに未取得（null）となりエラーが設定される', async () => {
       // 次の試合番号 API が失敗する（= 取得値なし）ケース
       const { result } = await renderLoaded({});
 
-      expect(result.current.matchNo).toBe(1);
-      expect(result.current.maxMatchNo).toBe(1);
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+      expect(result.current.matchNo).toBeNull();
+      expect(result.current.maxMatchNo).toBeNull();
+      // 保存エラーとは別に持つ
+      expect(result.current.error).toBeNull();
+    });
+
+    test('番号を取得できた場合は matchNoError は null', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3 });
+
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+      expect(result.current.matchNoError).toBeNull();
     });
 
     test('日付を変更すると，その日付の次の試合番号へ追従する', async () => {
@@ -139,45 +177,142 @@ describe('useMatchAdd', () => {
       expect(result.current.maxMatchNo).toBe(7);
     });
 
-    // 仕様（SPEC_01）は「日付選択時に自動採番」とだけ定めており，手動変更後に
-    // 別日付へ切り替えた場合の扱いは明記されていない。現行実装は「取得値が前回と
-    // 変わった時だけ追従する」ため，切替先の次の試合番号が偶然同じだと手入力が残る。
-    test('日付を変更しても次の試合番号が同値なら手入力の番号が残る（現行挙動）', async () => {
+    // 仕様: 手動で番号を変更した後に日付を切り替えた場合は，手動の番号を捨てて
+    // 切り替え先の日付の自動採番へ戻す（切り替え先の次の番号が偶然同じでも同様）
+    test('手動入力後に日付を切り替えると，次の番号が同値でも切り替え先の自動採番へ戻る', async () => {
       const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 3 });
       await waitFor(() => expect(result.current.matchNo).toBe(3));
 
       act(() => result.current.setMatchNo(1));
+      expect(result.current.matchNo).toBe(1);
       act(() => result.current.setDate(OTHER_DATE));
 
       // 別日付の取得完了を待つ（API 呼び出しが 2 回目まで到達したことで確認する）
-      await waitFor(() =>
-        expect(
-          (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
-            String(url).startsWith('/api/matches/next-match-no'),
-          ),
-        ).toHaveLength(2),
-      );
+      await waitFor(() => expect(nextNoCalls()).toHaveLength(2));
 
-      expect(result.current.matchNo).toBe(1);
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
       expect(result.current.maxMatchNo).toBe(3);
     });
 
-    test('日付変更後の番号取得に失敗した場合は直前に取得した番号を保つ', async () => {
+    test('手動入力後に日付を切り替えると，切り替え先の異なる自動採番へ戻る', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 7 });
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.setMatchNo(2));
+      act(() => result.current.setDate(OTHER_DATE));
+
+      await waitFor(() => expect(result.current.matchNo).toBe(7));
+      expect(result.current.maxMatchNo).toBe(7);
+    });
+
+    test('手動入力後に別日付へ切り替えて元の日付に戻すと，元の日付の自動採番へ戻る', async () => {
+      const { result } = await renderLoaded({ [TODAY]: 3, [OTHER_DATE]: 3 });
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+
+      act(() => result.current.setDate(OTHER_DATE));
+      await waitFor(() => expect(nextNoCalls()).toHaveLength(2));
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+      act(() => result.current.setMatchNo(1));
+
+      act(() => result.current.setDate(TODAY));
+      await waitFor(() => expect(nextNoCalls()).toHaveLength(3));
+
+      await waitFor(() => expect(result.current.matchNo).toBe(3));
+    });
+
+    // 仕様: 取得失敗時は前の日付の番号や入力上限を引き継がない
+    test('日付変更後の番号取得に失敗した場合は未取得（null）となりエラーが設定される', async () => {
       const { result } = await renderLoaded({ [TODAY]: 4 });
       await waitFor(() => expect(result.current.matchNo).toBe(4));
 
       // OTHER_DATE は nextNoByDate に無いため取得失敗になる
       act(() => result.current.setDate(OTHER_DATE));
-      await waitFor(() =>
-        expect(
-          (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) =>
-            String(url).startsWith('/api/matches/next-match-no'),
-          ),
-        ).toHaveLength(2),
-      );
+      await waitFor(() => expect(nextNoCalls()).toHaveLength(2));
 
-      expect(result.current.matchNo).toBe(4);
-      expect(result.current.maxMatchNo).toBe(4);
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+      expect(result.current.matchNo).toBeNull();
+      expect(result.current.maxMatchNo).toBeNull();
+    });
+
+    test('取得失敗の日付から取得できる日付へ切り替えるとエラーが消え番号が反映される', async () => {
+      const { result } = await renderLoaded({ [OTHER_DATE]: 6 });
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+
+      act(() => result.current.setDate(OTHER_DATE));
+
+      await waitFor(() => expect(result.current.matchNo).toBe(6));
+      expect(result.current.matchNoError).toBeNull();
+      expect(result.current.maxMatchNo).toBe(6);
+    });
+
+    // 仕様: 取得中は番号を未取得として扱い，前の日付の番号や入力上限を引き継がない
+    test('日付切り替え後の取得中は前の日付の番号・上限を引き継がず未取得（null）となる', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 4 });
+      await waitFor(() => expect(result.current.matchNo).toBe(4));
+
+      const pending = deferNextNo(fetchMock);
+      act(() => result.current.setDate(OTHER_DATE));
+
+      expect(result.current.matchNo).toBeNull();
+      expect(result.current.maxMatchNo).toBeNull();
+      expect(result.current.matchNoError).toBeNull();
+
+      // 応答が届くと切り替え先の番号が反映される
+      await waitFor(() => expect(pending.resolvers).toHaveLength(1));
+      await act(async () => {
+        pending.resolvers[0](okRes({ matchNo: 9 }));
+      });
+      await waitFor(() => expect(result.current.matchNo).toBe(9));
+      expect(result.current.maxMatchNo).toBe(9);
+    });
+
+    test('日付切り替え前の古い応答が後から届いても切り替え先の番号を上書きしない', async () => {
+      const fetchMock = setupFetch({ nextNoByDate: {} });
+      const pending = deferNextNo(fetchMock);
+      const { result } = renderHook(() => useMatchAdd());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      // TODAY の要求が保留中
+      await waitFor(() => expect(pending.resolvers).toHaveLength(1));
+
+      act(() => result.current.setDate(OTHER_DATE));
+      await waitFor(() => expect(pending.resolvers).toHaveLength(2));
+
+      // 新しい日付（OTHER_DATE）の応答が先に届く
+      await act(async () => {
+        pending.resolvers[1](okRes({ matchNo: 7 }));
+      });
+      await waitFor(() => expect(result.current.matchNo).toBe(7));
+
+      // 古い日付（TODAY）の応答が後から届く
+      await act(async () => {
+        pending.resolvers[0](okRes({ matchNo: 2 }));
+      });
+
+      expect(result.current.matchNo).toBe(7);
+      expect(result.current.maxMatchNo).toBe(7);
+      expect(result.current.date).toBe(OTHER_DATE);
+    });
+
+    test('日付切り替え前の古い失敗応答が後から届いてもエラーにしない', async () => {
+      const fetchMock = setupFetch({ nextNoByDate: {} });
+      const pending = deferNextNo(fetchMock);
+      const { result } = renderHook(() => useMatchAdd());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() => expect(pending.resolvers).toHaveLength(1));
+
+      act(() => result.current.setDate(OTHER_DATE));
+      await waitFor(() => expect(pending.resolvers).toHaveLength(2));
+      await act(async () => {
+        pending.resolvers[1](okRes({ matchNo: 7 }));
+      });
+      await waitFor(() => expect(result.current.matchNo).toBe(7));
+
+      await act(async () => {
+        pending.resolvers[0](ngRes());
+      });
+
+      expect(result.current.matchNo).toBe(7);
+      expect(result.current.matchNoError).toBeNull();
     });
 
     test('手動入力後に他の操作で再レンダーされても番号は保持される', async () => {
@@ -220,8 +355,63 @@ describe('useMatchAdd', () => {
       ]);
     });
 
+    // 仕様: 未取得の間は保存をできなくする（誤った番号で既存の番号を繰り下げないため）
+    test('番号の取得に失敗している間は保存せず notReady エラーで false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded({});
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+      act(() => result.current.addPair('p1', 'p2'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.notReady);
+      expect(postBodies(fetchMock)).toHaveLength(0);
+    });
+
+    test('番号の取得中（応答保留）は保存せず notReady エラーで false を返す', async () => {
+      const fetchMock = setupFetch({ nextNoByDate: {} });
+      const pending = deferNextNo(fetchMock);
+      const { result } = renderHook(() => useMatchAdd());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      await waitFor(() => expect(pending.resolvers).toHaveLength(1));
+
+      expect(result.current.matchNo).toBeNull();
+      act(() => result.current.addPair('p1', 'p2'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.notReady);
+      expect(postBodies(fetchMock)).toHaveLength(0);
+    });
+
+    test('日付切り替え直後の取得中は前の日付の番号で保存しない', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 4 });
+      await waitFor(() => expect(result.current.matchNo).toBe(4));
+      act(() => result.current.addPair('p1', 'p2'));
+
+      deferNextNo(fetchMock);
+      act(() => result.current.setDate(OTHER_DATE));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.notReady);
+      expect(postBodies(fetchMock)).toHaveLength(0);
+    });
+
     test('勝敗・枚差が入力されたペアだけ結果が更新される', async () => {
       const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 }, [{ id: 'm1' }, { id: 'm2' }]);
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
 
       act(() => result.current.addPair('p1', 'p2'));
       act(() => result.current.addPair('p3', 'p1'));
@@ -240,6 +430,7 @@ describe('useMatchAdd', () => {
 
     test('ペアが 1 つも無い場合は保存せずエラーを返す', async () => {
       const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
 
       let ok: boolean | undefined;
       await act(async () => {
@@ -253,6 +444,7 @@ describe('useMatchAdd', () => {
 
     test('保存 API が失敗するとエラーメッセージを保持して false を返す', async () => {
       const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
       act(() => result.current.addPair('p1', 'p2'));
 
       fetchMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -290,5 +482,170 @@ describe('useMatchAdd', () => {
 
       expect([...result.current.usedPlayerIds].sort()).toEqual(['p1', 'p2']);
     });
+  });
+});
+
+// 仕様（SPEC_01「フォーム送信の二重送信防止」/ Issue #95）:
+// 連打で save が複数回呼ばれても POST は 1 回だけ。成功して遷移する経路では送信中を解除せず，
+// 失敗時（res.ok が false・通信エラー）は解除して再送信できる状態に戻す
+describe('useMatchAdd: 二重送信の防止', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
+  /** POST /api/matches の応答だけを差し替える（他は setupFetch の既定どおり） */
+  function overridePost(fetchMock: ReturnType<typeof vi.fn>, post: () => Promise<Response>) {
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url) === '/api/matches' && init?.method === 'POST') return post();
+      return base(url, init);
+    });
+  }
+
+  async function renderWithPair() {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 1 }, created: [{ id: 'm1' }] });
+    const view = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    act(() => view.result.current.addPair('p1', 'p2'));
+    return { ...view, fetchMock };
+  }
+
+  test('同一ティックで save を 2 回呼んでも POST は 1 回だけで，2 回目は false を返す', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    const pending = deferred<Response>();
+    overridePost(fetchMock, () => pending.promise);
+
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.save();
+      second = result.current.save();
+    });
+
+    expect(await second).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(okRes([{ id: 'm1' }]));
+      expect(await first).toBe(true);
+    });
+    expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+
+  test('送信中（再レンダリング後）に save を再度呼んでも POST は増えない', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    const pending = deferred<Response>();
+    overridePost(fetchMock, () => pending.promise);
+
+    let first!: Promise<boolean>;
+    act(() => {
+      first = result.current.save();
+    });
+    await waitFor(() => expect(result.current.saving).toBe(true));
+
+    let second: boolean | undefined;
+    await act(async () => {
+      second = await result.current.save();
+    });
+
+    expect(second).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+
+    await act(async () => {
+      pending.resolve(okRes([{ id: 'm1' }]));
+      await first;
+    });
+  });
+
+  test('保存に成功しても送信中のまま（遷移完了まで再送信できない）', async () => {
+    const { result, fetchMock } = await renderWithPair();
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+
+    expect(ok).toBe(true);
+    expect(result.current.saving).toBe(true);
+
+    let again: boolean | undefined;
+    await act(async () => {
+      again = await result.current.save();
+    });
+    expect(again).toBe(false);
+    expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+
+  test('POST が失敗（res.ok が false）すると送信中が解除され，再送信できる', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    overridePost(fetchMock, () => Promise.resolve(ngRes({ error: '保存できません' })));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.saving).toBe(false);
+    expect(result.current.error).toBe('保存できません');
+
+    overridePost(fetchMock, () => Promise.resolve(okRes([{ id: 'm1' }])));
+    let retried: boolean | undefined;
+    await act(async () => {
+      retried = await result.current.save();
+    });
+
+    expect(retried).toBe(true);
+    expect(postBodies(fetchMock)).toHaveLength(2);
+  });
+
+  test('通信エラー（fetch が reject）でも送信中が解除され，再送信できる', async () => {
+    const { result, fetchMock } = await renderWithPair();
+    overridePost(fetchMock, () => Promise.reject(new Error('network down')));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.saving).toBe(false);
+    expect(result.current.error).toBe('network down');
+
+    overridePost(fetchMock, () => Promise.resolve(okRes([{ id: 'm1' }])));
+    let retried: boolean | undefined;
+    await act(async () => {
+      retried = await result.current.save();
+    });
+    expect(retried).toBe(true);
+  });
+
+  test('ペア未追加の入力エラーでは送信中にならず，ペア追加後に保存できる', async () => {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 1 } });
+    const { result } = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(result.current.saving).toBe(false);
+
+    act(() => result.current.addPair('p1', 'p2'));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(true);
+    expect(postBodies(fetchMock)).toHaveLength(1);
   });
 });

@@ -25,3 +25,17 @@ export async function apiFetch(
   }
   return fetch(path, { ...options, headers });
 }
+
+/**
+ * 失敗したレスポンスから画面に表示するエラーメッセージを取り出す。
+ * API が `{ error: string }` を返していればそれを、本文が JSON でない・error が無い場合は fallback を返す。
+ * @param res - `res.ok` が false のレスポンス
+ * @param fallback - API のエラー本文が無いときに表示する定型文
+ */
+export async function readApiErrorMessage(res: Response, fallback: string): Promise<string> {
+  const body: unknown = await res.json().catch(() => null);
+  if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string' && body.error) {
+    return body.error;
+  }
+  return fallback;
+}

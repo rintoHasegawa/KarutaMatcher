@@ -130,7 +130,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
                       if (e.key === 'Enter' && !editOverLimit) handleSaveEdit();
                       if (e.key === 'Escape') handleCancelEdit();
                     }}
-                    className="flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     autoFocus
                   />
                   {editOverLimit && (
@@ -146,7 +146,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder 
               ) : (
                 <>
                   <span className="text-gray-300" aria-hidden="true">⠿</span>
-                  <span className="flex-1 text-sm">{option.label}</span>
+                  <span className="min-w-0 flex-1 break-all text-sm">{option.label}</span>
                   <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => handleStartEdit(option)}>
                     編集
                   </Button>
@@ -208,7 +208,7 @@ function AddForm({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !overLimit) onAdd();
           }}
-          className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
         <Button onClick={onAdd} disabled={adding || value.trim() === '' || overLimit} className="text-sm">
           追加

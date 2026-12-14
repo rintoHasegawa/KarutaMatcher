@@ -1,7 +1,8 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { renderWithAuth } from '@/test-utils/auth';
 
 const push = vi.fn();
@@ -292,5 +293,185 @@ describe('NewPlayerPage（選手登録）', () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith(`/o/${ORG_ID}/players`));
     expect(screen.queryByRole('button', { name: '登録' })).not.toBeInTheDocument();
+  });
+
+  /**
+   * 仕様（SPEC_01「選手管理 > アクティブ設定」）:
+   * 登録フォームの「アクティブ」チェックボックスの値を isActive（boolean）として POST する．
+   */
+  describe('アクティブ設定', () => {
+    test('既定（チェックあり）のまま登録すると isActive: true を送る', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(screen.getByLabelText('アクティブ')).toBeChecked();
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(postCount()).toBe(1));
+      expect(postBody().isActive).toBe(true);
+    });
+
+    test('「アクティブ」のチェックを外して登録すると isActive: false を送る', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(screen.getByLabelText('アクティブ'));
+      expect(screen.getByLabelText('アクティブ')).not.toBeChecked();
+      await user.click(submitButton());
+
+      await waitFor(() => expect(postCount()).toBe(1));
+      expect(postBody().isActive).toBe(false);
+    });
+
+    test('チェックを外して戻すと isActive: true を送る', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(screen.getByLabelText('アクティブ'));
+      await user.click(screen.getByLabelText('アクティブ'));
+      await user.click(submitButton());
+
+      await waitFor(() => expect(postCount()).toBe(1));
+      expect(postBody().isActive).toBe(true);
+    });
+  });
+
+  /**
+   * 仕様（SPEC_01「選手管理 > 送信失敗の表示」）:
+   * 送信失敗（400 / 500 / 通信エラー）時はフォーム内にエラーメッセージを表示し，再送信できる状態に戻す．
+   * API のエラー本文（{ error }）があればそれを，無ければ PLAYER_MESSAGES（通信エラーは AUTH_MESSAGES.networkError）．
+   * メッセージは次の送信開始時に消す．
+   */
+  describe('送信失敗の表示', () => {
+    /** フォーム内の alert（Next.js のルートアナウンサーと区別するためフォーム内に絞る） */
+    function formAlert() {
+      return within(formElement()).queryByRole('alert');
+    }
+
+    function errorRes(status: number, json: () => Promise<unknown>) {
+      return { ok: false, status, json };
+    }
+
+    test('送信前はエラーメッセージを表示しない', () => {
+      setupFetch();
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(formAlert()).not.toBeInTheDocument();
+    });
+
+    test('400 でエラー本文があれば，その文言を表示し再送信できる', async () => {
+      setupFetch(errorRes(400, async () => ({ error: 'アクティブの指定が不正です' })));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent('アクティブの指定が不正です'));
+      expect(screen.getByRole('button', { name: '登録' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('500 でエラー本文があれば，その文言を表示する', async () => {
+      setupFetch(errorRes(500, async () => ({ error: 'insert fail' })));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent('insert fail'));
+    });
+
+    test('500 で本文が JSON でなければ，登録失敗の定型文を表示する', async () => {
+      setupFetch(
+        errorRes(500, async () => {
+          throw new SyntaxError('Unexpected token <');
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(PLAYER_MESSAGES.createFailed));
+      expect(screen.getByRole('button', { name: '登録' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('500 で本文に error が無ければ，登録失敗の定型文を表示する', async () => {
+      setupFetch(errorRes(500, async () => ({})));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(PLAYER_MESSAGES.createFailed));
+    });
+
+    test('通信エラーなら通信エラーの定型文を表示し，再送信できる', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(AUTH_MESSAGES.networkError));
+      expect(screen.getByRole('button', { name: '登録' })).toBeEnabled();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    test('再送信を開始するとエラーメッセージが消え，成功すれば一覧へ遷移する', async () => {
+      setupFetch(errorRes(500, async () => ({})));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+      await waitFor(() => expect(formAlert()).toBeInTheDocument());
+
+      // 2 回目は応答を保留し，送信中の状態を観察する
+      const pending = deferred<unknown>();
+      setupFetch(pending.promise);
+      await user.click(submitButton());
+
+      await waitFor(() => expect(screen.getByRole('button', { name: '保存中...' })).toBeDisabled());
+      expect(formAlert()).not.toBeInTheDocument();
+      expect(postCount()).toBe(2);
+
+      await act(async () => {
+        pending.resolve(okRes({ id: 'new-player' }));
+        await pending.promise;
+      });
+      await waitFor(() => expect(push).toHaveBeenCalledWith(`/o/${ORG_ID}/players`));
+    });
+
+    test('再送信も失敗した場合は新しい失敗のメッセージを表示する', async () => {
+      setupFetch(errorRes(400, async () => ({ error: '名前は必須です' })));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await fillForm(user);
+      await user.click(submitButton());
+      await waitFor(() => expect(formAlert()).toHaveTextContent('名前は必須です'));
+
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+      await user.click(submitButton());
+
+      await waitFor(() => expect(formAlert()).toHaveTextContent(AUTH_MESSAGES.networkError));
+      expect(within(formElement()).getAllByRole('alert')).toHaveLength(1);
+      expect(postCount()).toBe(2);
+    });
   });
 });
