@@ -30,3 +30,9 @@ export const MATCH_NO_MESSAGES = {
   fetchFailed: '試合番号の取得に失敗しました。ページを再読み込みしてください',
   notReady: '試合番号が決まっていないため保存できません',
 } as const;
+
+/** 選手（players）の登録・編集の失敗メッセージ */
+export const PLAYER_MESSAGES = {
+  createFailed: '選手の登録に失敗しました。時間をおいて再度お試しください',
+  updateFailed: '選手の更新に失敗しました。時間をおいて再度お試しください',
+} as const;

@@ -35,6 +35,8 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
   });
   const [errors, setErrors] = useState<PlayerFormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  // API 送信の失敗（400 / 500・通信エラー）を画面に表示するためのメッセージ
+  const [submitError, setSubmitError] = useState<string | null>(null);
   // submitting（state）は再レンダリングまでボタンの disabled に反映されないため、
   // 同一ティック〜次レンダリングまでの連打を弾く同期フラグを別に持つ
   const submittingRef = useRef(false);
@@ -47,6 +49,7 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     if (submittingRef.current) return false;
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmitError(null);
     return true;
   }
 
@@ -57,6 +60,15 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
   function endSubmit(): void {
     submittingRef.current = false;
     setSubmitting(false);
+  }
+
+  /**
+   * 送信失敗を記録し、再送信できる状態に戻す
+   * @param message - 画面に表示するエラーメッセージ
+   */
+  function failSubmit(message: string): void {
+    setSubmitError(message);
+    endSubmit();
   }
 
   function updateField<K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) {
@@ -87,8 +99,10 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     formData,
     errors,
     submitting,
+    submitError,
     beginSubmit,
     endSubmit,
+    failSubmit,
     updateField,
     validate,
     setFormData,
