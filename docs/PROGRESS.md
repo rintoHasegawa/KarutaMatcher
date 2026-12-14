@@ -150,6 +150,8 @@
   - 原因: Dependabot の vitest メジャー更新は `vitest` グループを設定していても 2 本の PR（#131・#135）に分かれ，互いの版を完全一致で要求する peer のせいで単独ではどちらも `npm ci` が ERESOLVE になる．手で 1 本にまとめるしかない
   - 既存の問題: vitest と stryker は `.claude/worktrees/` 配下の他セッションのワークツリーまで拾うため，ワークツリーがあると `npm run test` が main でも失敗する（今回は `--exclude '.claude/**'` で比較した）．`vitest.config.ts` の `test.exclude` と `stryker.conf.json` の `ignorePatterns` に `.claude/**` を加える対応は未実施
   - 後段: typescript 7（#89）は見送り推奨のまま．#140（next 16.5.1 ほかのグループ）は rebase 待ち
+- [x] **リポジトリの公開と MIT ライセンスの追加（2026-12-14）**: 収益化の保留を受けて GitHub リポジトリを public にし（人間が実施），`LICENSE`（MIT）を追加した．公開前に履歴の秘密情報を確認し，実鍵は無し（Supabase のローカル用デモ鍵のみ）．過去コミットの作者メールアドレスは履歴に残る前提で受け入れた
+  - 後段: Vercel Hobby は非商用条件のため，収益化を再開する場合は Pro への移行が必要
 
 **次にやること**:
 
