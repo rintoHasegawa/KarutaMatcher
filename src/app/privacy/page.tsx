@@ -1,0 +1,124 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+
+import { PRIVACY_CONTACT_EMAIL, PRIVACY_POLICY_ENACTED_DATE } from '@/constants/privacy';
+
+export const metadata: Metadata = {
+  title: 'プライバシーポリシー | KarutaMatcher',
+};
+
+/**
+ * プライバシーポリシー（未ログインでも閲覧できる公開ページ）。
+ * 記載内容は実装の事実（Supabase のテーブル・認証 Cookie・sessionStorage の利用、
+ * アクセス解析・広告を使っていないこと）に合わせている。収集するデータや外部サービスを
+ * 変えたときは本ページも見直すこと
+ */
+export default function PrivacyPolicyPage() {
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-12">
+      <h1 className="text-2xl font-bold">プライバシーポリシー</h1>
+      <p className="mt-4 text-sm leading-7 text-gray-700">
+        {'KarutaMatcher（以下「本サービス」）は、競技かるたの練習会で対戦の組み合わせを決めるための' +
+          ' Web アプリケーションです。本サービスの運営者である KarutaMatcher（以下「運営者」）は、' +
+          '利用者の情報を以下のとおり取り扱います。'}
+      </p>
+
+      <Section title="1. 取得する情報">
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            Google アカウントの情報：Google
+            でログインしたときに、メールアドレス・名前などのプロフィール情報を取得します。
+          </li>
+          <li>
+            かるた会の情報：かるた会の名前、かるた会のメンバー（ユーザー）とその権限、メンバーとして招待した相手のメールアドレス。
+          </li>
+          <li>
+            選手の情報：かるた会の利用者が登録する選手の名前・ふりがな・区分・級（ゲスト選手の場合は元の所属かるた会名）。
+          </li>
+          <li>対戦記録：対戦日・試合番号・対戦した選手・勝敗・枚数差・休みの記録。</li>
+          <li>
+            変更ログ：選手や対戦記録などを、どのユーザーがいつどのように変更したか（変更前後の内容を含む）。操作の取り消しに使います。
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="2. 利用目的">
+        <ul className="list-disc space-y-2 pl-6">
+          <li>ログイン時の本人確認</li>
+          <li>
+            かるた会ごとのデータの管理（所属するかるた会のデータだけを閲覧・操作できるようにするため）
+          </li>
+          <li>対戦の組み合わせの自動決定、対戦結果の記録、統計の表示</li>
+        </ul>
+        <p className="mt-2">取得した情報を上記以外の目的で利用することはありません。</p>
+      </Section>
+
+      <Section title="3. Cookie などの利用">
+        <ul className="list-disc space-y-2 pl-6">
+          <li>Cookie は、ログインした状態を維持するためにのみ使用します。</li>
+          <li>
+            対戦の組み合わせを決める途中の状態（参加者の選択など）を、ブラウザのセッションストレージに一時的に保存します。この情報はブラウザのタブを閉じると消えます。
+          </li>
+          <li>アクセス解析ツールや広告は使用していません。</li>
+        </ul>
+      </Section>
+
+      <Section title="4. 第三者への提供">
+        <p>法令に基づく場合を除き、取得した情報を第三者に提供することはありません。</p>
+      </Section>
+
+      <Section title="5. 外部サービスへの委託（データの保存先）">
+        <p>本サービスは、以下の外部サービスを利用して運営しています。</p>
+        <ul className="mt-2 list-disc space-y-2 pl-6">
+          <li>Supabase：データベース（上記「1. 取得する情報」の保存先）と認証</li>
+          <li>
+            Vercel：本サービスのホスティング（サービスの提供にあたり、アクセスログ（IP
+            アドレス等）が記録される場合があります）
+          </li>
+          <li>Google：ログイン（Google アカウントによる認証）</li>
+        </ul>
+      </Section>
+
+      <Section title="6. データの削除・開示の求め">
+        <p>
+          ご自身に関する情報の開示・訂正・削除を希望される場合は、下記の問い合わせ先にご連絡ください。内容を確認のうえ対応します。
+        </p>
+        <p className="mt-2">
+          選手の情報は、かるた会で編集権限を持つメンバーがアプリ上で削除できます。なお、削除した選手は一覧に表示されなくなりますが、過去の対戦記録を表示するために名前などの情報は残ります。完全な削除を希望される場合は、問い合わせ先にご連絡ください。
+        </p>
+      </Section>
+
+      <Section title="7. 問い合わせ先">
+        <p>
+          KarutaMatcher 運営者
+          <br />
+          メールアドレス：
+          <a href={`mailto:${PRIVACY_CONTACT_EMAIL}`} className="text-blue-600 underline">
+            {PRIVACY_CONTACT_EMAIL}
+          </a>
+        </p>
+      </Section>
+
+      <Section title="8. 改定">
+        <p>本ポリシーを改定する場合は、このページでお知らせします。</p>
+      </Section>
+
+      <p className="mt-10 text-sm text-gray-600">制定日：{PRIVACY_POLICY_ENACTED_DATE}</p>
+
+      <p className="mt-8 text-sm">
+        <Link href="/" className="text-blue-600 underline">
+          トップページへ戻る
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mt-8">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <div className="mt-3 text-sm leading-7 text-gray-700">{children}</div>
+    </section>
+  );
+}

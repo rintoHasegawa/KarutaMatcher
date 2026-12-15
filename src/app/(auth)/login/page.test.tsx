@@ -95,6 +95,13 @@ describe('LoginPage', () => {
     ).toBeInTheDocument();
   });
 
+  test('プライバシーポリシー（/privacy）へのリンクが表示される', () => {
+    render(<LoginPage />);
+
+    const link = screen.getByRole('link', { name: 'プライバシーポリシー' });
+    expect(link).toHaveAttribute('href', '/privacy');
+  });
+
   test('?error=auth 付きで来た場合は初期エラーメッセージを表示する', async () => {
     mockSearchParams.current = new URLSearchParams({ error: 'auth' });
     render(<LoginPage />);

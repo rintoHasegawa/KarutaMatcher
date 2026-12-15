@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
+import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { createClient } from '@/lib/supabase/client';
 
 function LoginForm() {
@@ -96,6 +98,11 @@ export default function LoginPage() {
       </Suspense>
       <p className="mt-4 text-center text-sm text-gray-600">
         はじめての方も Google でログインすると、そのまま新規登録できます
+      </p>
+      <p className="mt-6 text-center text-xs text-gray-500">
+        <Link href={PRIVACY_POLICY_PATH} className="underline hover:text-gray-700">
+          プライバシーポリシー
+        </Link>
       </p>
     </>
   );
