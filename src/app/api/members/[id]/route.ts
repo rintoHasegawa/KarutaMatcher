@@ -4,8 +4,11 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
+import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+const NOT_FOUND_MESSAGE = 'メンバーが見つかりません';
 
 /** メンバーの権限を変更する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -26,16 +29,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
   }
 
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しないメンバーとして 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
+
   const adminClient = createAdminClient();
 
-  const { error } = await adminClient
+  const { data, error } = await adminClient
     .from('memberships')
     .update({ role })
     .eq('user_id', id)
-    .eq('org_id', session.orgId);
+    .eq('org_id', session.orgId)
+    .select('user_id');
 
   if (error) {
     return serverError(error);
+  }
+
+  // 0 件（別の会のメンバー・存在しない・既に外された）は 404
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });
@@ -53,18 +67,29 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '自分自身は削除できません' }, { status: 400 });
   }
 
+  // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しないメンバーとして 404
+  if (!isUuid(id)) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+  }
+
   const adminClient = createAdminClient();
 
   // このかるた会の membership のみ削除する。
   // 他のかるた会に所属している可能性があるため auth ユーザー自体は削除しない。
-  const { error: membershipError } = await adminClient
+  const { data, error: membershipError } = await adminClient
     .from('memberships')
     .delete()
     .eq('user_id', id)
-    .eq('org_id', session.orgId);
+    .eq('org_id', session.orgId)
+    .select('user_id');
 
   if (membershipError) {
     return serverError(membershipError);
+  }
+
+  // 0 件（別の会のメンバー・存在しない・既に外された）は 404
+  if (!data || data.length === 0) {
+    return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
   return NextResponse.json({ success: true });
