@@ -59,6 +59,8 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | --- | --- | --- |
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印。ENV_04「ブラウザ検証」） | `commit`（`VERCEL_GIT_COMMIT_SHA`。無ければ `null`）と `env`（`VERCEL_ENV`。無ければ `local`）のみ。秘密情報・設定値・DB の内容は返さない |
 
+画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
+
 ## テーブル設計 (Database Schema)
 
 ### users
