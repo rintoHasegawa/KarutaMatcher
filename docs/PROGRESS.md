@@ -172,6 +172,9 @@
   - 設計判断: 本番はリリースタグでしか更新されず初回リリース `v1.0.0` が保留中のため，Google にはリポジトリの `PRIVACY.md`（GitHub の URL，承認済みドメインに `github.com`）を先に登録した（PR #186）．リリース後に `/privacy` へ差し替え，`github.com` を外す．
   - 記載は実装に合わせた: 選手の削除はソフトデリートで名前が残る旨，招待相手のメール・ゲストの所属会名・休みの記録・変更ログの前後内容も取得情報に含める．Cookie はログイン維持のみ，アクセス解析・広告なし．
   - 後段: 外部サービス（Google Cloud・Supabase・Vercel）のプロジェクト用 Gmail への移行と，個人アカウント側の切り離し．SPEC_01 の `audit_logs`「24 時間で削除する想定」は自動削除が未実装で実装と食い違う（保存期間はポリシーに書いていない）．
+- [x] **GitHub Actions の Supabase CLI の版を固定（2026-12-15）**: マイグレーション・Supabase の設定・本番リリースの 3 ワークフローが `setup-cli` の `version: latest` で，CLI の更新により `config.toml` の `[inbucket]` が受け付けられなくなり `supabase db push` が失敗していた（Supabase のアクセストークンをプロジェクト用 Gmail のものに差し替えた後の staging 手動実行で発覚．トークン自体は `supabase link` が通り問題なし）．開発環境・CI と同じ 2.117.0 に固定し，`ci.test.ts` で全ワークフローの版の一致を検査する．
+  - 設計判断: `config.toml` を新しい CLI の書き方（`local_smtp`）に直す案もあったが，開発環境の CLI（2.117.0）と食い違うため，版をそろえる方を選んだ．CLI を上げるときは devcontainer と 4 ワークフローを同時に上げる．
+  - 補足: 外部サービスの移行で，Google Cloud（同意画面の連絡先）と Supabase（本番・staging を新しい Organization へ移し，アクセストークンを差し替え）は済んだ．作業中に本番・staging の Supabase が無料プランの一時停止で止まっていたため Restore した．
 
 **次にやること**:
 

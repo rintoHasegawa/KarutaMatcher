@@ -4,9 +4,11 @@
  * フォークからの PR でシークレットが渡らない構成と，PR・main への push で
  * lint・型チェック・ユニットテスト（test ジョブ）とローカル Supabase での RLS テスト（db-test ジョブ）を
  * 実行する構成が将来崩れないことを守る．
+ * あわせて，.github/workflows/ 配下で supabase/setup-cli を使う全ワークフローの CLI の版が
+ * devcontainer（post-create.sh の SUPABASE_VERSION）と揃っていることを守る．
  * YAML パーサーは依存に無いため，コメントを除いたテキストとして検査する．
  */
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import path from 'path';
 
 const ciPath = path.resolve(__dirname, 'ci.yml');
@@ -235,4 +237,65 @@ describe('package.json: CI から呼ぶスクリプト', () => {
   test('test:db は supabase/tests だけを対象にする', () => {
     expect(scripts['test:db']).toMatch(/^vitest run (--dir[ =])?['"]?supabase\/tests\/?['"]?$/);
   });
+});
+
+describe('全ワークフロー: Supabase CLI の版', () => {
+  const workflowsDir = __dirname;
+  const devcontainerVersion = readFileSync(postCreatePath, 'utf-8').match(
+    /^SUPABASE_VERSION=["']?([^"'\s]+)["']?/m,
+  )?.[1];
+
+  /** ワークフローの全ジョブのステップを返す */
+  function allJobSteps(workflowLines: string[]): string[][] {
+    return topLevelBlock(workflowLines, 'jobs')
+      .filter((line) => /^ {2}[^\s-][^:]*:$/.test(line))
+      .map((line) => line.trim().replace(/:$/, ''))
+      .flatMap((job) => jobSteps(jobBlock(workflowLines, job)));
+  }
+
+  const setupCliWorkflows = readdirSync(workflowsDir)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .sort()
+    .map((file) => {
+      const workflowLines = stripComments(readFileSync(path.join(workflowsDir, file), 'utf-8'));
+      return { file, workflowLines };
+    })
+    .filter(({ workflowLines }) =>
+      workflowLines.some((line) => /uses:\s*['"]?supabase\/setup-cli@/.test(line)),
+    );
+
+  test('post-create.sh に SUPABASE_VERSION が定義されている', () => {
+    expect(devcontainerVersion).toBeTruthy();
+    expect(devcontainerVersion).not.toBe('latest');
+  });
+
+  test('setup-cli を使う既知のワークフローを走査で拾えている', () => {
+    const files = setupCliWorkflows.map(({ file }) => file);
+    expect(files).toEqual(
+      expect.arrayContaining([
+        'ci.yml',
+        'release.yml',
+        'supabase-config.yml',
+        'supabase-migrate.yml',
+      ]),
+    );
+  });
+
+  test.each(setupCliWorkflows.map(({ file, workflowLines }) => [file, workflowLines] as const))(
+    '%s: すべての setup-cli の version が latest でなく SUPABASE_VERSION と一致する',
+    (_file, workflowLines) => {
+      const usesLines = workflowLines.filter((line) =>
+        /uses:\s*['"]?supabase\/setup-cli@/.test(line),
+      );
+      const setupCliSteps = allJobSteps(workflowLines).filter(usesAction('supabase/setup-cli'));
+      // ステップ分割の取りこぼしが無いこと（ファイル中の setup-cli の数とステップの数が一致する）
+      expect(setupCliSteps.length).toBe(usesLines.length);
+      for (const step of setupCliSteps) {
+        const version = stepValue(step, 'version')?.replace(/^['"]|['"]$/g, '');
+        expect(version).toBeTruthy();
+        expect(version).not.toBe('latest');
+        expect(version).toBe(devcontainerVersion);
+      }
+    },
+  );
 });

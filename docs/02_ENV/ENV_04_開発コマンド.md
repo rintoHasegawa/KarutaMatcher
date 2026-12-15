@@ -63,7 +63,7 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
 ※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
-※ CI の Supabase CLI の版は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．devcontainer の版を上げるときは `ci.yml` の `version` も同時に上げる．
+※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは 4 つの `version` も同時に上げる．
 ※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npm run test:unit` と `npm run test:db` を使う．
 
 ## 依存関係の更新 (Dependency Updates)
