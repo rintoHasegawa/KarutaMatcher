@@ -15,7 +15,9 @@
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run test` | 全テストを 1 回実行する（Vitest） |
+| `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要） |
+| `npm run test:unit` | `supabase/tests/` と `.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ） |
+| `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
 | `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
@@ -47,7 +49,22 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | コマンド | 内容 |
 | --- | --- |
 | `npm run lint` | ESLint によるチェック |
+| `npm run typecheck` | 型チェック（`next typegen` で `next-env.d.ts` とルートの型を生成してから `tsc --noEmit`） |
 | `npm run format` | Prettier で `src/**/*.{ts,tsx}` を整形する |
+
+## CI (Continuous Integration)
+
+PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」）が次の 2 ジョブを並列に実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
+
+| ジョブ | 内容 |
+| --- | --- |
+| `test` | `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
+| `db-test` | `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
+
+※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
+※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
+※ CI の Supabase CLI の版は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．devcontainer の版を上げるときは `ci.yml` の `version` も同時に上げる．
+※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npm run test:unit` と `npm run test:db` を使う．
 
 ## 依存関係の更新 (Dependency Updates)
 
