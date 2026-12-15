@@ -156,6 +156,14 @@
   - 設計判断（#163）: `serverError` は詳細をサーバーログに出し，クライアントには定型文「予期しないエラーが発生しました」だけを返す（DB の制約名等が画面に出ていた）．全 API に影響する
   - 設計判断（#164）: 既存の対戦の更新（PUT）では同じ会の削除済み選手を許す．結果の再保存・入れ替えで毎回選手 ID が送られるため，弾くと削除された選手を含む過去の対戦が直せなくなる．新規作成・休みでは弾く
   - 後段: 削除済みの選手が対戦履歴の一覧・編集画面で「不明」と表示される件，members/[id] の PATCH・DELETE が 0 件でも success を返す件，grade-options/reorder が UUID の形でない ID で 500 になりうる件，match-history 以外の画面（選手一覧・ヘッダー・メンバー・かるた会一覧）で色の指定が無い線が黒く出る件は別 Issue で扱う．同じ試合内のペアの並びは id 順で固定したが作成順ではない（matches に created_at が無い）
+- [x] **テスト用 CI の追加（2026-12-14）**: PR と `main` への push で lint・型チェック・ユニットテストを実行する `test` ジョブと，ランナー上でローカル Supabase を起動して RLS テストを実行する `db-test` ジョブを GitHub Actions（`ci.yml`）に追加した．`npm run typecheck`・`test:unit`・`test:db` を新設．これで Dependabot PR の「CI 緑」がテスト結果も保証するようになる
+  - 失敗パターン: 初版は「テストは全てモックで DB 不要」として 1 ジョブにしたが，`supabase/tests/` の RLS テストが実 DB に接続しており CI で `ECONNREFUSED` になった → RLS はマルチテナントの防御線なので CI から外さず，ローカル Supabase を起動する別ジョブにした（Supabase CLI は devcontainer と同じ版に固定）
+  - 設計判断: public リポジトリのため，`pull_request`（`pull_request_target` ではなく）・シークレット参照なし・読み取り権限のみとし，この前提を `ci.test.ts` で回帰検査する．ロックファイルが npm 11 製なので CI でも npm 11 を入れてから `npm ci` する．`next-env.d.ts` は gitignore 対象なので `next typegen` で生成してから `tsc`
+  - 後段: GitHub 上での初回実行の確認．必須チェック（ブランチ保護）への登録は人間の判断．手元の `npm run test` が `.claude/worktrees/` 配下のテストを拾う問題は `test:unit` / `test:db` で回避した（`npm run test` 自体は未対応）
+- [x] **seed.sql の自動書き出しで検証データ・実データが公開されないようにする（Issue #180）（2026-12-15）**: pre-push フックの `seed.sql` 自動コミットに，`verify-` データの書き出し除外と AI（`claude -p`・haiku）による差分判定を加えた．判定 NG なら push を止め，判定できないときはコミットせずに push だけ通す．混入していた検証データ 2 行を除き，所有者本人の名前に見える選手名を架空の名前に差し替えた（手元 DB も同様に変更）
+  - 動機: リポジトリを public にしたため，手元 DB の内容が push でそのまま公開される．検証データの混入は 2 回目で，後始末の漏れで再発する構造だった
+  - 設計判断: フックの廃止や警告だけにする案もあったが，ユーザーの希望で AI 判定にした．AI は実名と架空の名前を見分けられないため，確実に止めたい `verify-`・メールアドレス・巨大差分は AI の前に機械的に弾く（差分に紛れ込んだ指示文で判定を覆されないため）．サブスクリプションの認証で動くよう `--bare` ではなく `--safe-mode`＋`--tools ""` で起動し，一時ディレクトリから呼んでプロジェクトのフック・CLAUDE.md を読ませない
+  - 後段: 既存環境は `bash scripts/setup-hooks.sh` の再実行でフックを更新する（マージ後に人間が実施）．`dump-seed.sh` の除外 SQL は本物の DB で未検証（テストは偽 docker）．過去の seed.sql の内容は git の履歴に残る
 - [x] **前回の並行対応で見つかった別件 4 件をワークツリーで並行対応（Issue #173〜#176）（2026-12-15）**: #173（削除済みの選手が対戦履歴で「不明」になっていた．`GET /api/players` に `include_deleted=1` を足し履歴系の画面だけで使う．「(削除済み)」を半角に統一し統計にも表示，「N人参加」に休みを含める）・#174（`/api/members/[id]` の PATCH・DELETE が 0 件でも success だったのを 404 に．画面の失敗表示と 390px の「削除」の折り返し）・#175（区分の並べ替え API で UUID の形でない ID を 400 に）・#176（Tailwind v4 で色の指定が無い線が currentColor で黒くなっていた．`globals.css` の base レイヤーで既定を gray-200 に）
   - 設計判断（#176）: 画面ごとに `border-gray-200` を足すのではなく，移行ガイドの互換の書き方で既定色を戻した．明示色のユーティリティは utilities レイヤーなので優先される
   - 失敗パターン: Playwright が 1.66.0 に上がった後ブラウザを入れ直していなかったため verifier がブラウザを起動できなかった（chromium-1259 が無い）．`npx playwright install --with-deps chromium` で解消．Chromium は計算後の色を `lab()` で返すので，色の判定は canvas で sRGB に変換する

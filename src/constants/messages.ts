@@ -42,3 +42,9 @@ export const PLAYER_MESSAGES = {
 export const API_MESSAGES = {
   unexpectedError: '予期しないエラーが発生しました',
 } as const;
+
+/** メンバー管理（権限変更・削除）の失敗メッセージ */
+export const MEMBER_MESSAGES = {
+  roleChangeFailed: '権限の変更に失敗しました。時間をおいて再度お試しください',
+  deleteFailed: 'メンバーの削除に失敗しました。時間をおいて再度お試しください',
+} as const;

@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/*
+  Tailwind CSS v4 では border 系の既定の色が currentColor になり，色を指定していない線が黒く出る．
+  v3 と同じく既定を薄い灰色にする（移行ガイドの互換の書き方）．色を明示した線はこれより優先される．
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentColor);
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
