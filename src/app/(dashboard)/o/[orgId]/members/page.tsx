@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import { apiFetch } from '@/lib/api/client';
+import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
 
 type Member = {
@@ -69,26 +70,37 @@ export default function MembersPage() {
     setInviting(false);
   }
 
-  async function handleRoleChange(memberId: string, newRole: string) {
-    const res = await apiFetch(`/api/members/${memberId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: newRole }),
-    });
-
-    if (res.ok) {
-      fetchMembers();
+  /**
+   * 権限変更・削除の送信と結果の反映．404 は別の端末で既に外された等で一覧が古いだけなので取り直し，
+   * それ以外の失敗は画面にエラーを表示する（以前は何も表示しなかった）
+   */
+  async function sendMemberChange(memberId: string, init: RequestInit, fallback: string) {
+    setMessage('');
+    setError('');
+    try {
+      const res = await apiFetch(`/api/members/${memberId}`, init);
+      if (res.ok || res.status === 404) {
+        fetchMembers();
+      } else {
+        setError(await readApiErrorMessage(res, fallback));
+      }
+    } catch (err) {
+      console.error('Failed to update member:', err);
+      setError(AUTH_MESSAGES.networkError);
     }
+  }
+
+  async function handleRoleChange(memberId: string, newRole: string) {
+    await sendMemberChange(
+      memberId,
+      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: newRole }) },
+      MEMBER_MESSAGES.roleChangeFailed,
+    );
   }
 
   async function handleDelete(memberId: string) {
     if (!confirm('このメンバーを削除しますか？')) return;
-
-    const res = await apiFetch(`/api/members/${memberId}`, { method: 'DELETE' });
-
-    if (res.ok) {
-      fetchMembers();
-    }
+    await sendMemberChange(memberId, { method: 'DELETE' }, MEMBER_MESSAGES.deleteFailed);
   }
 
   // master/admin 以外はアクセス不可
@@ -163,7 +175,7 @@ export default function MembersPage() {
             <tbody>
               {members.map((member) => (
                 <tr key={member.id} className="border-b">
-                  <td className="py-2">{member.email}</td>
+                  <td className="break-all py-2 pr-2">{member.email}</td>
                   <td className="py-2">
                     {member.id === session.userId || member.role === 'master' || member.role === 'admin' ? (
                       <span>{ROLE_LABELS[member.role] ?? member.role}</span>
@@ -178,13 +190,13 @@ export default function MembersPage() {
                       </select>
                     )}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 pl-3 text-right">
                     {member.id !== session.userId &&
                       member.role !== 'master' &&
                       member.role !== 'admin' && (
                         <button
                           onClick={() => handleDelete(member.id)}
-                          className="text-xs text-red-500 hover:text-red-700"
+                          className="whitespace-nowrap text-xs text-red-500 hover:text-red-700"
                         >
                           削除
                         </button>
