@@ -1,0 +1,111 @@
+name: CI
+
+# PR と main への push で lint・型チェック・テスト（Vitest）を実行する。
+#   Vercel のチェックはビルドのみのため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
+#   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
+#   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
+# ⚠ フォークからの PR でもシークレットが渡らない構成にしている。
+#    - トリガーは pull_request（pull_request_target は使わない。フォークの PR ではシークレットが渡されず、GITHUB_TOKEN は読み取り専用になる）
+#    - secrets.* を参照しない（ユニットテストは外部サービスをモックし、RLS テストはランナー上のローカル Supabase と
+#      その固定のデモ鍵だけを使うため、リモートの DB・シークレットを必要としない）
+#    - permissions は contents: read のみ
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# 同じブランチ（PR）の古い実行は、新しい push が来たら取り消す
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # ロックファイルは npm 11 で生成している（ENV_04「依存関係の更新」）。Node 22 同梱の npm 10 ではなく npm 11 で npm ci する
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # next typegen で next-env.d.ts と .next/types を生成してから tsc を走らせる（next-env.d.ts は gitignore 対象）
+      - name: Type check
+        run: npm run typecheck
+
+      # supabase/tests/（実 DB が必要な RLS テスト）は db-test ジョブで実行する
+      - name: Unit tests
+        run: npm run test:unit
+
+  db-test:
+    runs-on: ubuntu-latest
+    # Supabase のコンテナイメージの取得と起動に数分かかるため余裕を持たせる
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 版は devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える。
+      # 手元と同じ版で起動しないと、-x のサービス名や status の出力の違いで CI だけ失敗しうる
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+
+      # RLS テストが使うのは DB・Auth（gotrue）・REST（postgrest）と、それらを 54321 番で束ねる Kong のみ。
+      # それ以外のサービスは起動しない。起動時に migrations と seed（config.toml の [db.seed]）が適用される
+      - name: Start local Supabase
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # テストは SUPABASE_TEST_* が無ければローカルの既定値（127.0.0.1:54321 とデモ鍵）を使う。
+      # CLI の版で既定の鍵が変わっても追従できるよう、起動したスタックの値を渡す（ローカル専用の値で秘密情報ではない）
+      - name: Export local Supabase connection
+        run: |
+          status="$(supabase status -o env)"
+          value() { printf '%s\n' "$status" | sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" | head -n 1; }
+          api_url="$(value API_URL)"
+          anon_key="$(value ANON_KEY)"
+          service_role_key="$(value SERVICE_ROLE_KEY)"
+          [ -n "$api_url" ] && echo "SUPABASE_TEST_URL=$api_url" >> "$GITHUB_ENV"
+          [ -n "$anon_key" ] && echo "SUPABASE_TEST_ANON_KEY=$anon_key" >> "$GITHUB_ENV"
+          [ -n "$service_role_key" ] && echo "SUPABASE_TEST_SERVICE_ROLE_KEY=$service_role_key" >> "$GITHUB_ENV"
+          if [ -z "$anon_key" ] || [ -z "$service_role_key" ]; then
+            echo "::warning::supabase status に ANON_KEY / SERVICE_ROLE_KEY が無いため、テスト側の既定のデモ鍵を使います"
+          fi
+
+      - name: RLS tests (local Supabase)
+        run: npm run test:db
+
+      - name: Stop local Supabase
+        if: always()
+        run: supabase stop --no-backup
