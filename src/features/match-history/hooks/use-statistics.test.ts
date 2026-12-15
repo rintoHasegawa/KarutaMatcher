@@ -16,6 +16,7 @@ function stat(overrides: Partial<PlayerStatistics> & { playerId: string }): Play
   return {
     playerName: 'あ選手',
     playerNameKana: 'アセンシュ',
+    isDeleted: false,
     rank: 'C',
     matchesPlayed: 3,
     wins: 2,

@@ -339,6 +339,156 @@ describe('useMatchEdit', () => {
   });
 });
 
+// 仕様（SPEC_01「対戦履歴閲覧」/ Issue #173）:
+// 編集ページは削除済みを含めた選手一覧（include_deleted=1）で選手名を解決する．
+// ペア追加・選手変更・休みの候補には削除済みの選手を出さない
+describe('useMatchEdit: 削除済みの選手（Issue #173）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded(opts: { matches: MatchRow[]; players: Player[]; rests: Rest[] }) {
+    const fetchMock = setupMount(opts);
+    const view = renderHook(() => useMatchEdit({ date: DATE, matchNo: MATCH_NO }));
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return { ...view, fetchMock };
+  }
+
+  const DELETED_AT = '2026-03-01T00:00:00Z';
+
+  test('選手一覧は include_deleted=1 を付けて取得する', async () => {
+    const { fetchMock } = await renderLoaded({
+      matches: [matchRow({ id: 'm1' })],
+      players: [player('p1', 'アカ'), player('p2', 'イト')],
+      rests: [],
+    });
+
+    const playerUrls = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.startsWith('/api/players'));
+    expect(playerUrls).toHaveLength(1);
+    const params = new URL(playerUrls[0], 'http://localhost').searchParams;
+    expect(params.get('include_deleted')).toBe('1');
+  });
+
+  test('ペアにいる削除済みの選手の名前を解決でき，削除済みと判定される', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'pd' })],
+      players: [player('p1', 'アカ'), player('pd', 'ケシ', DELETED_AT)],
+      rests: [],
+    });
+
+    expect(result.current.playerName('pd')).toBe('ケシ');
+    expect(result.current.playerName('pd')).not.toBe('不明');
+    expect(result.current.isDeletedPlayer('pd')).toBe(true);
+    expect(result.current.isDeletedPlayer('p1')).toBe(false);
+    expect(result.current.matches[0].player2?.name).toBe('ケシ');
+  });
+
+  test('休みの削除済みの選手もそのまま休みとして読み込み，名前を解決できる', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: [player('p1', 'アカ'), player('p2', 'イト'), player('pd', 'ケシ', DELETED_AT)],
+      rests: [{ player_id: 'pd', date: DATE, match_no: 1 }],
+    });
+
+    expect(result.current.restPlayerId).toBe('pd');
+    expect(result.current.playerName('pd')).toBe('ケシ');
+    expect(result.current.isDeletedPlayer('pd')).toBe(true);
+  });
+
+  test('ペア追加の候補に削除済みの選手を出さない', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: [
+        player('p1', 'アカ'),
+        player('p2', 'イト'),
+        player('p3', 'ウノ'),
+        player('pd', 'ケシ', DELETED_AT),
+      ],
+      rests: [],
+    });
+
+    act(() => result.current.startAddingPair());
+    const ids = result.current.addPairSearchResults.map((p) => p.id);
+    expect(ids).toContain('p3');
+    expect(ids).not.toContain('pd');
+
+    act(() => result.current.setAddPairSearch('ケシ'));
+    expect(result.current.addPairSearchResults.map((p) => p.id)).not.toContain('pd');
+  });
+
+  test('選手変更の候補に削除済みの選手を出さない', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: [
+        player('p1', 'アカ'),
+        player('p2', 'イト'),
+        player('p3', 'ウノ'),
+        player('pd', 'ケシ', DELETED_AT),
+      ],
+      rests: [],
+    });
+
+    act(() => result.current.startReplacePlayer('m1'));
+    act(() => result.current.selectReplacePosition('m1', 'player1'));
+    const ids = result.current.replaceSearchResults.map((p) => p.id);
+    expect(ids).toContain('p3');
+    expect(ids).not.toContain('pd');
+
+    act(() => result.current.setReplaceSearch('ケシ'));
+    expect(result.current.replaceSearchResults.map((p) => p.id)).not.toContain('pd');
+  });
+
+  test('休みの候補に削除済みの選手を出さない', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: [
+        player('p1', 'アカ'),
+        player('p2', 'イト'),
+        player('p3', 'ウノ'),
+        player('pd', 'ケシ', DELETED_AT),
+      ],
+      rests: [],
+    });
+
+    act(() => result.current.startEditingRest());
+    const ids = result.current.restSearchResults.map((p) => p.id);
+    expect(ids).toContain('p3');
+    expect(ids).not.toContain('pd');
+
+    act(() => result.current.setRestSearch('ケシ'));
+    expect(result.current.restSearchResults.map((p) => p.id)).not.toContain('pd');
+  });
+
+  test('休みの削除済みの選手を解除しても，休みの候補には戻らない', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
+      players: [player('p1', 'アカ'), player('p2', 'イト'), player('pd', 'ケシ', DELETED_AT)],
+      rests: [{ player_id: 'pd', date: DATE, match_no: 1 }],
+    });
+
+    act(() => result.current.clearRest());
+
+    expect(result.current.restSearchResults.map((p) => p.id)).not.toContain('pd');
+  });
+
+  test('ペアの削除済みの選手は保存時にそのまま残せる（候補に出ないだけで既存の対戦から外れない）', async () => {
+    const { result } = await renderLoaded({
+      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'pd' })],
+      players: [player('p1', 'アカ'), player('pd', 'ケシ', DELETED_AT)],
+      rests: [],
+    });
+
+    expect(result.current.pairingEdits.get('m1')).toEqual({ player1Id: 'p1', player2Id: 'pd' });
+    expect(result.current.hasPairingChanges()).toBe(false);
+  });
+});
+
 // 仕様（SPEC_01「フォーム送信の二重送信防止」/ Issue #95）:
 // 連打で保存・削除が複数回呼ばれても API は 1 回だけ。失敗時（res.ok が false・通信エラー・
 // 入力エラー）は送信中を解除して再送信できる状態に戻す。成功して遷移する経路では解除しない

@@ -5,6 +5,7 @@ import { renderWithAuth } from '@/test-utils/auth';
 
 import { MatchHistoryTable } from './MatchHistoryTable';
 import type { MatchWithPlayers } from '../utils/types';
+import type { RestPlayerMap } from '../hooks/use-match-history-page';
 import { createMatch } from '@/test-utils/fixtures/match';
 import { createPlayer } from '@/test-utils/fixtures/player';
 
@@ -402,6 +403,163 @@ describe('MatchHistoryTable', () => {
       const [row] = getPairRows();
       const cell = within(row).getByText('削除太郎(削除済み)').closest('td')!;
       expect(within(cell).getByText('勝ち')).toBeInTheDocument();
+    });
+  });
+
+  // 仕様（SPEC_01「対戦履歴閲覧」/ Issue #173）: 削除済み選手は「山田太郎(削除済み)」（半角括弧）で表示し，
+  // 「不明」とは表示しない
+  describe('削除済みの選手の表示（Issue #173）', () => {
+    function restMap(entries: [string, { playerId: string; name: string; deleted: boolean }][]): RestPlayerMap {
+      return new Map(entries);
+    }
+
+    test('展開したペアで削除済みの選手（勝者を含む）に半角の (削除済み) が付き，「不明」は出ない', async () => {
+      const user = userEvent.setup();
+      const match: MatchWithPlayers = {
+        ...createMatch({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p-del', player2_id: 'p2', winner_id: 'p-del', card_diff: 2 }),
+        player1: deletedPlayer,
+        player2: player2,
+      };
+      renderWithAuth(<MatchHistoryTable matches={[match]} isFiltered={false} />);
+
+      await user.click(screen.getByText('2026-03-15'));
+
+      const label = screen.getByText('削除太郎(削除済み)');
+      expect(label).toBeInTheDocument();
+      expect(label.className).toContain('text-gray-400');
+      expect(screen.queryByText(/不明/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/（削除済み）/)).not.toBeInTheDocument();
+    });
+
+    test('休みの削除済みの選手は「休み: 名前(削除済み)」と半角で表示する', async () => {
+      const user = userEvent.setup();
+      const matches = [
+        createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
+      ];
+      renderWithAuth(
+        <MatchHistoryTable
+          matches={matches}
+          isFiltered={false}
+          restPlayerMap={restMap([['2026-03-15:1', { playerId: 'p-del', name: '削除太郎', deleted: true }]])}
+        />,
+      );
+
+      await user.click(screen.getByText('2026-03-15'));
+
+      const restSpan = screen.getByText('削除太郎(削除済み)');
+      expect(restSpan.parentElement?.textContent).toBe('休み: 削除太郎(削除済み)');
+      expect(restSpan.className).toContain('text-gray-400');
+      expect(screen.queryByText(/（削除済み）/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/不明/)).not.toBeInTheDocument();
+    });
+
+    test('削除されていない休みの選手には (削除済み) を付けない', async () => {
+      const user = userEvent.setup();
+      const matches = [
+        createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2' }),
+      ];
+      renderWithAuth(
+        <MatchHistoryTable
+          matches={matches}
+          isFiltered={false}
+          restPlayerMap={restMap([['2026-03-15:1', { playerId: 'p3', name: '佐藤次郎', deleted: false }]])}
+        />,
+      );
+
+      await user.click(screen.getByText('2026-03-15'));
+
+      expect(screen.getByText('佐藤次郎').parentElement?.textContent).toBe('休み: 佐藤次郎');
+      expect(screen.queryByText(/削除済み/)).not.toBeInTheDocument();
+    });
+  });
+
+  // 仕様（SPEC_01「対戦履歴閲覧」）: 参加人数はペアの選手に休みの選手を加えて数える．
+  // 日ごと表示でも休みを含め，その日のペア・休みを通して重複なしで数える
+  describe('参加人数に休みの選手を含める', () => {
+    const p3 = createPlayer({ id: 'p3', name: '佐藤次郎', rank: 'C' });
+    const p4 = createPlayer({ id: 'p4', name: '高橋美咲', rank: 'D' });
+    const p5 = createPlayer({ id: 'p5', name: '伊藤五郎', rank: 'E' });
+
+    function pair(id: string, matchNo: number, a: typeof player1, b: typeof player1, date = '2026-03-15'): MatchWithPlayers {
+      return { ...createMatch({ id, date, match_no: matchNo, player1_id: a.id, player2_id: b.id }), player1: a, player2: b };
+    }
+
+    test('休みが記録されている試合は「N人参加」が 1 人多くなる', () => {
+      const matches = [pair('m1', 1, player1, player2), pair('m2', 1, p3, p4)];
+      const rests: RestPlayerMap = new Map([['2026-03-15:1', { playerId: 'p5', name: '伊藤五郎', deleted: false }]]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+
+      expect(screen.getByText('5人参加')).toBeInTheDocument();
+    });
+
+    test('休みの無い試合の人数は変わらない（他の試合の休みを数えない）', () => {
+      const matches = [pair('m1', 1, player1, player2), pair('m2', 2, player1, player2)];
+      const rests: RestPlayerMap = new Map([['2026-03-15:1', { playerId: 'p5', name: '伊藤五郎', deleted: false }]]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+
+      expect(screen.getByText('3人参加')).toBeInTheDocument(); // 第1試合: 2 + 休み 1
+      expect(screen.getByText('2人参加')).toBeInTheDocument(); // 第2試合: 休み無し
+    });
+
+    test('休みの選手が削除済みでも参加人数に数える', () => {
+      const matches = [pair('m1', 1, player1, player2)];
+      const rests: RestPlayerMap = new Map([['2026-03-15:1', { playerId: 'p-del', name: '削除太郎', deleted: true }]]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+
+      expect(screen.getByText('3人参加')).toBeInTheDocument();
+    });
+
+    test('日ごと表示の人数は休みを含め，同じ日の別の試合のペアにいる休みの選手を重複して数えない', async () => {
+      const user = userEvent.setup();
+      // 第1試合: p1-p2, p3-p4, 休み p5 / 第2試合: p5-p1, p2-p3, 休み p4
+      // → その日の参加者は p1〜p5 の 5 人
+      const matches = [
+        pair('m1', 1, player1, player2),
+        pair('m2', 1, p3, p4),
+        pair('m3', 2, p5, player1),
+        pair('m4', 2, player2, p3),
+      ];
+      const rests: RestPlayerMap = new Map([
+        ['2026-03-15:1', { playerId: 'p5', name: '伊藤五郎', deleted: false }],
+        ['2026-03-15:2', { playerId: 'p4', name: '高橋美咲', deleted: false }],
+      ]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+      await user.click(screen.getByRole('button', { name: '日ごと' }));
+
+      const dateHeader = screen.getByText('2026-03-15').closest('button')!;
+      expect(within(dateHeader).getByText('2試合')).toBeInTheDocument();
+      expect(within(dateHeader).getByText('5人参加')).toBeInTheDocument();
+    });
+
+    test('日ごと表示で休みの選手がその日どのペアにもいなければ 1 人として加える', async () => {
+      const user = userEvent.setup();
+      const matches = [pair('m1', 1, player1, player2), pair('m2', 2, player1, player2)];
+      const rests: RestPlayerMap = new Map([
+        ['2026-03-15:1', { playerId: 'p5', name: '伊藤五郎', deleted: false }],
+        ['2026-03-15:2', { playerId: 'p5', name: '伊藤五郎', deleted: false }],
+      ]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+      await user.click(screen.getByRole('button', { name: '日ごと' }));
+
+      const dateHeader = screen.getByText('2026-03-15').closest('button')!;
+      expect(within(dateHeader).getByText('3人参加')).toBeInTheDocument();
+    });
+
+    test('日ごと表示で別の日の休みは数えない', async () => {
+      const user = userEvent.setup();
+      const matches = [pair('m1', 1, player1, player2, '2026-03-15'), pair('m2', 1, player1, player2, '2026-03-16')];
+      const rests: RestPlayerMap = new Map([['2026-03-16:1', { playerId: 'p5', name: '伊藤五郎', deleted: false }]]);
+
+      renderWithAuth(<MatchHistoryTable matches={matches} isFiltered={false} restPlayerMap={rests} />);
+      await user.click(screen.getByRole('button', { name: '日ごと' }));
+
+      expect(within(screen.getByText('2026-03-15').closest('button')!).getByText('2人参加')).toBeInTheDocument();
+      expect(within(screen.getByText('2026-03-16').closest('button')!).getByText('3人参加')).toBeInTheDocument();
     });
   });
 });

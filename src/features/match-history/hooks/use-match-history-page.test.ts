@@ -1,0 +1,138 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { useMatchHistoryPage } from './use-match-history-page';
+
+// apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
+// 目的のため、グローバル fetch へ透過するモックにする。
+vi.mock('@/lib/api/client', () => ({
+  apiFetch: (...args: Parameters<typeof fetch>) =>
+    (globalThis.fetch as typeof fetch)(...args),
+  setActiveOrgId: () => {},
+}));
+
+type PlayerRow = {
+  id: string;
+  name: string;
+  name_kana: string;
+  rank: string;
+  deleted_at: string | null;
+};
+
+function player(id: string, name: string, deletedAt: string | null = null): PlayerRow {
+  return { id, name, name_kana: name, rank: 'C', deleted_at: deletedAt };
+}
+
+function matchRow(overrides: Record<string, unknown>) {
+  return {
+    id: 'm1',
+    date: '2026-04-01',
+    match_no: 1,
+    player1_id: 'p1',
+    player2_id: 'p2',
+    player1_rank: 'C',
+    player2_rank: 'C',
+    winner_id: null,
+    card_diff: null,
+    note: '',
+    is_locked: false,
+    ...overrides,
+  };
+}
+
+function okRes(data: unknown) {
+  return { ok: true, json: async () => data } as Response;
+}
+
+function setupFetch(opts: {
+  players: PlayerRow[];
+  matches: ReturnType<typeof matchRow>[];
+  rests: { player_id: string; date: string; match_no: number }[];
+}) {
+  const fetchMock = fetch as ReturnType<typeof vi.fn>;
+  fetchMock.mockImplementation((url: string) => {
+    const path = String(url);
+    if (path.startsWith('/api/players')) return Promise.resolve(okRes(opts.players));
+    if (path.startsWith('/api/matches?')) return Promise.resolve(okRes(opts.matches));
+    if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes(opts.rests));
+    return Promise.resolve(okRes({}));
+  });
+  return fetchMock;
+}
+
+const DELETED_AT = '2026-03-01T00:00:00Z';
+
+// 仕様（SPEC_01「対戦履歴閲覧」/ Issue #173）:
+// 対戦履歴の一覧は削除済みを含めた選手一覧（include_deleted=1）で選手名を解決する
+describe('useMatchHistoryPage: 削除済みの選手（Issue #173）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded(opts: Parameters<typeof setupFetch>[0]) {
+    const fetchMock = setupFetch(opts);
+    const view = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return { ...view, fetchMock };
+  }
+
+  test('選手一覧は include_deleted=1 を付けて取得する', async () => {
+    const { fetchMock } = await renderLoaded({
+      players: [player('p1', 'アカ'), player('p2', 'イト')],
+      matches: [matchRow({})],
+      rests: [],
+    });
+
+    const playerUrls = fetchMock.mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.startsWith('/api/players'));
+    expect(playerUrls).toHaveLength(1);
+    const params = new URL(playerUrls[0], 'http://localhost').searchParams;
+    expect(params.get('include_deleted')).toBe('1');
+  });
+
+  test('ペアの削除済みの選手の名前を解決し，deleted_at を保持する', async () => {
+    const { result } = await renderLoaded({
+      players: [player('p1', 'アカ'), player('pd', 'ケシ', DELETED_AT)],
+      matches: [matchRow({ player2_id: 'pd' })],
+      rests: [],
+    });
+
+    const m = result.current.matches[0];
+    expect(m.player2?.name).toBe('ケシ');
+    expect(m.player2?.deleted_at).toBe(DELETED_AT);
+    expect(m.player1?.deleted_at).toBeNull();
+  });
+
+  test('休みの削除済みの選手は名前と削除済みの印，選手 ID を持つ', async () => {
+    const { result } = await renderLoaded({
+      players: [player('p1', 'アカ'), player('p2', 'イト'), player('pd', 'ケシ', DELETED_AT)],
+      matches: [matchRow({})],
+      rests: [{ player_id: 'pd', date: '2026-04-01', match_no: 1 }],
+    });
+
+    expect(result.current.restPlayerMap.get('2026-04-01:1')).toEqual({
+      playerId: 'pd',
+      name: 'ケシ',
+      deleted: true,
+    });
+  });
+
+  test('選手名の絞り込みで削除済みの選手の対戦も見つかる', async () => {
+    const fetchMock = setupFetch({
+      players: [player('p1', 'アカ'), player('p2', 'イト'), player('pd', 'ケシ', DELETED_AT)],
+      matches: [matchRow({ id: 'm1' }), matchRow({ id: 'm2', player1_id: 'pd' })],
+      rests: [],
+    });
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setFilter({ dateFrom: '', dateTo: '', playerName: 'ケシ' }));
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/players')).length).toBeGreaterThanOrEqual(2);
+  });
+});

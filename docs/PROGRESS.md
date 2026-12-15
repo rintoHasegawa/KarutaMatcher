@@ -156,6 +156,10 @@
   - 設計判断（#163）: `serverError` は詳細をサーバーログに出し，クライアントには定型文「予期しないエラーが発生しました」だけを返す（DB の制約名等が画面に出ていた）．全 API に影響する
   - 設計判断（#164）: 既存の対戦の更新（PUT）では同じ会の削除済み選手を許す．結果の再保存・入れ替えで毎回選手 ID が送られるため，弾くと削除された選手を含む過去の対戦が直せなくなる．新規作成・休みでは弾く
   - 後段: 削除済みの選手が対戦履歴の一覧・編集画面で「不明」と表示される件，members/[id] の PATCH・DELETE が 0 件でも success を返す件，grade-options/reorder が UUID の形でない ID で 500 になりうる件，match-history 以外の画面（選手一覧・ヘッダー・メンバー・かるた会一覧）で色の指定が無い線が黒く出る件は別 Issue で扱う．同じ試合内のペアの並びは id 順で固定したが作成順ではない（matches に created_at が無い）
+- [x] **前回の並行対応で見つかった別件 4 件をワークツリーで並行対応（Issue #173〜#176）（2026-12-15）**: #173（削除済みの選手が対戦履歴で「不明」になっていた．`GET /api/players` に `include_deleted=1` を足し履歴系の画面だけで使う．「(削除済み)」を半角に統一し統計にも表示，「N人参加」に休みを含める）・#174（`/api/members/[id]` の PATCH・DELETE が 0 件でも success だったのを 404 に．画面の失敗表示と 390px の「削除」の折り返し）・#175（区分の並べ替え API で UUID の形でない ID を 400 に）・#176（Tailwind v4 で色の指定が無い線が currentColor で黒くなっていた．`globals.css` の base レイヤーで既定を gray-200 に）
+  - 設計判断（#176）: 画面ごとに `border-gray-200` を足すのではなく，移行ガイドの互換の書き方で既定色を戻した．明示色のユーティリティは utilities レイヤーなので優先される
+  - 失敗パターン: Playwright が 1.66.0 に上がった後ブラウザを入れ直していなかったため verifier がブラウザを起動できなかった（chromium-1259 が無い）．`npx playwright install --with-deps chromium` で解消．Chromium は計算後の色を `lab()` で返すので，色の判定は canvas で sRGB に変換する
+  - 後段: 統計の `StatPlayerName` と一覧の `PlayerName` の削除済み表示の共通化，404 応答の共通ヘルパー化（members・players・matches・grade-options に同じ形が重複）は整理の候補
 
 **次にやること**:
 

@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import Link from 'next/link';
 
 import { orgPath } from '@/constants/org';
+import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
@@ -49,7 +50,7 @@ function PlayerName({
   isWinner?: boolean;
 }) {
   if (deletedAt) {
-    return <span className={`text-gray-400 ${isWinner ? 'rounded bg-green-100 px-1' : ''}`}>{name}(削除済み)</span>;
+    return <span className={`text-gray-400 ${isWinner ? 'rounded bg-green-100 px-1' : ''}`}>{name}{DELETED_PLAYER_LABEL}</span>;
   }
   if (isWinner) {
     return <span className="rounded bg-green-100 px-1 font-medium text-green-700">{name}</span>;
@@ -158,18 +159,30 @@ function PairTableHead() {
   );
 }
 
-/** 対戦配列から重複しない参加選手数を数える */
-function countDistinctPlayers(matches: MatchWithPlayers[]): number {
+/** 休み情報を引くキー（use-match-history-page の RestPlayerMap と同じ形式） */
+function restKey(date: string, matchNo: number): string {
+  return `${date}:${matchNo}`;
+}
+
+/**
+ * 試合グループの配列から重複しない参加選手数を数える．
+ * ペアの選手に加えて，その試合で休みになった選手も参加者として数える
+ */
+function countDistinctPlayers(matchGroups: MatchGroup[], restPlayerMap?: RestPlayerMap): number {
   const playerIds = new Set<string>();
-  for (const m of matches) {
-    playerIds.add(m.player1_id);
-    playerIds.add(m.player2_id);
+  for (const g of matchGroups) {
+    for (const m of g.matches) {
+      playerIds.add(m.player1_id);
+      playerIds.add(m.player2_id);
+    }
+    const rest = restPlayerMap?.get(restKey(g.date, g.matchNo));
+    if (rest) playerIds.add(rest.playerId);
   }
   return playerIds.size;
 }
 
 /** 対戦データを日付+試合番号でグループ化する */
-function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
+function groupMatches(matches: MatchWithPlayers[], restPlayerMap?: RestPlayerMap): MatchGroup[] {
   const map = new Map<string, MatchGroup>();
 
   for (const m of matches) {
@@ -177,16 +190,19 @@ function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
     const existing = map.get(key);
     if (existing) {
       existing.matches.push(m);
-      existing.participantCount = countDistinctPlayers(existing.matches);
     } else {
       map.set(key, {
         key,
         date: m.date,
         matchNo: m.match_no,
-        participantCount: 2,
+        participantCount: 0,
         matches: [m],
       });
     }
+  }
+
+  for (const g of map.values()) {
+    g.participantCount = countDistinctPlayers([g], restPlayerMap);
   }
 
   return Array.from(map.values()).sort((a, b) => {
@@ -195,8 +211,8 @@ function groupMatches(matches: MatchWithPlayers[]): MatchGroup[] {
   });
 }
 
-/** 試合グループを日ごとにまとめる */
-function groupByDate(matchGroups: MatchGroup[]): DateGroup[] {
+/** 試合グループを日ごとにまとめる（参加人数は試合単位と同じく休みの選手を含める） */
+function groupByDate(matchGroups: MatchGroup[], restPlayerMap?: RestPlayerMap): DateGroup[] {
   const map = new Map<string, DateGroup>();
 
   for (const g of matchGroups) {
@@ -204,15 +220,18 @@ function groupByDate(matchGroups: MatchGroup[]): DateGroup[] {
     if (existing) {
       existing.matchGroups.push(g);
       existing.matchCount = existing.matchGroups.length;
-      existing.participantCount = countDistinctPlayers(existing.matchGroups.flatMap((mg) => mg.matches));
     } else {
       map.set(g.date, {
         date: g.date,
         matchCount: 1,
-        participantCount: countDistinctPlayers(g.matches),
+        participantCount: 0,
         matchGroups: [g],
       });
     }
+  }
+
+  for (const dg of map.values()) {
+    dg.participantCount = countDistinctPlayers(dg.matchGroups, restPlayerMap);
   }
 
   return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
@@ -309,7 +328,7 @@ function MatchGroupRow({
             </table>
             {restInfo && (
               <div className="mt-1 px-3 pb-1 text-xs text-gray-500">
-                休み: <span className={restInfo.deleted ? 'text-gray-400' : ''}>{restInfo.name}{restInfo.deleted && '（削除済み）'}</span>
+                休み: <span className={restInfo.deleted ? 'text-gray-400' : ''}>{restInfo.name}{restInfo.deleted && DELETED_PLAYER_LABEL}</span>
               </div>
             )}
           </div>
@@ -329,8 +348,8 @@ export function MatchHistoryTable({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [groupMode, setGroupMode] = useState<GroupMode>('match');
 
-  const groups = useMemo(() => groupMatches(matches), [matches]);
-  const dateGroups = useMemo(() => groupByDate(groups), [groups]);
+  const groups = useMemo(() => groupMatches(matches, restPlayerMap), [matches, restPlayerMap]);
+  const dateGroups = useMemo(() => groupByDate(groups, restPlayerMap), [groups, restPlayerMap]);
 
   const toggleKey = (key: string) => {
     setExpandedKeys((prev) => {
@@ -401,7 +420,7 @@ export function MatchHistoryTable({
               isExpanded={expandedKeys.has(group.key)}
               onToggle={() => toggleKey(group.key)}
               onToggleLock={onToggleLock}
-              restInfo={restPlayerMap?.get(`${group.date}:${group.matchNo}`)}
+              restInfo={restPlayerMap?.get(restKey(group.date, group.matchNo))}
             />
           ))}
         </div>
@@ -449,7 +468,7 @@ export function MatchHistoryTable({
                           onToggle={() => toggleKey(group.key)}
                           onToggleLock={onToggleLock}
                           indent
-                          restInfo={restPlayerMap?.get(`${group.date}:${group.matchNo}`)}
+                          restInfo={restPlayerMap?.get(restKey(group.date, group.matchNo))}
                         />
                       ))}
                   </div>

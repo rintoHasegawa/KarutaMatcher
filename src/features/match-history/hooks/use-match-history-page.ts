@@ -8,8 +8,8 @@ import { playerMatchesKeyword } from '@/utils/player-search';
 
 import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
 
-/** 休み情報: date+matchNo → 選手名 */
-export type RestPlayerMap = Map<string, { name: string; deleted: boolean }>;
+/** 休み情報: date+matchNo → 休みの選手（参加人数に数えるため ID も持つ） */
+export type RestPlayerMap = Map<string, { playerId: string; name: string; deleted: boolean }>;
 
 type UseMatchHistoryPageReturn = {
   matches: MatchWithPlayers[];
@@ -39,7 +39,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       setError(null);
 
       try {
-        const playersRes = await apiFetch(playersApiPath());
+        // 削除済みの選手の名前も解決できるよう削除済みを含めて取得する（Issue #173）
+        const playersRes = await apiFetch(playersApiPath('all', { includeDeleted: true }));
         if (!playersRes.ok) throw new Error('選手データの取得に失敗しました');
         const playersData: Player[] = await playersRes.json();
         if (cancelled) return;
@@ -66,6 +67,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
             const player = playerMap.get(r.player_id);
             const key = `${r.date}:${r.match_no}`;
             rMap.set(key, {
+              playerId: r.player_id,
               name: player?.name ?? '不明',
               deleted: player?.deleted_at != null,
             });

@@ -153,6 +153,54 @@ describe('GET /api/players', () => {
   });
 });
 
+describe('GET /api/players の削除済み選手の扱い（include_deleted．Issue #173）', () => {
+  /** GET を実行し，players テーブルに対する呼び出し記録を返す */
+  async function callGet(query: string) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [] }] },
+    });
+    mockApiClient.current = client;
+    const res = await GET(buildRequest(`http://localhost/api/players${query}`));
+    return { res, calls: client.calls.players };
+  }
+
+  test('include_deleted が無いときは deleted_at IS NULL で絞り込み，org_id で絞る', async () => {
+    const { res, calls } = await callGet('?active=all');
+
+    expect(res.status).toBe(200);
+    expect(calls.is ?? []).toContainEqual(['deleted_at', null]);
+    expect(calls.eq).toContainEqual(['org_id', 'org-1']);
+  });
+
+  test('include_deleted=1 のときは deleted_at の絞り込みを外し，org_id では絞る', async () => {
+    const { res, calls } = await callGet('?active=all&include_deleted=1');
+
+    expect(res.status).toBe(200);
+    const deletedAtFilters = [...(calls.is ?? []), ...(calls.eq ?? []), ...(calls.not ?? [])].filter(
+      (args) => args[0] === 'deleted_at',
+    );
+    expect(deletedAtFilters).toEqual([]);
+    expect(calls.eq).toContainEqual(['org_id', 'org-1']);
+  });
+
+  test.each(['0', 'true', '', 'yes'])(
+    "include_deleted=%s（'1' 以外）のときは deleted_at の絞り込みを外さない",
+    async (value) => {
+      const { calls } = await callGet(`?active=all&include_deleted=${value}`);
+
+      expect(calls.is ?? []).toContainEqual(['deleted_at', null]);
+      expect(calls.eq).toContainEqual(['org_id', 'org-1']);
+    },
+  );
+
+  test('include_deleted=1 でも active の絞り込みは維持される', async () => {
+    const { calls } = await callGet('?active=active&include_deleted=1');
+
+    expect(calls.eq).toContainEqual(['is_active', true]);
+    expect(calls.eq).toContainEqual(['org_id', 'org-1']);
+  });
+});
+
 describe('POST /api/players', () => {
   test('viewer は権限不足で 403', async () => {
     mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
