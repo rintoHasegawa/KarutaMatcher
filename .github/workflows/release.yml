@@ -47,7 +47,7 @@ jobs:
       # ① production マイグレーション
       - uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 2.117.0
 
       - name: Link Supabase project (production)
         run: supabase link --project-ref "$SUPABASE_PRODUCTION_PROJECT_REF"
