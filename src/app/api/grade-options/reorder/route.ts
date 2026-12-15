@@ -4,6 +4,7 @@ import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { isUuid } from '@/utils/uuid';
 
 /** 区分選択肢の並び順を一括更新する */
 export async function PUT(request: NextRequest) {
@@ -14,8 +15,13 @@ export async function PUT(request: NextRequest) {
   const body = await request.json();
   const { orderedIds } = body;
 
-  // 同じ ID が重複すると sort_order が重複するため弾く
-  if (!Array.isArray(orderedIds) || orderedIds.length === 0 || new Set(orderedIds).size !== orderedIds.length) {
+  // 同じ ID が重複すると sort_order が重複するため弾く．UUID の形でない ID は DB に渡すと 500 になるため先に弾く
+  if (
+    !Array.isArray(orderedIds) ||
+    orderedIds.length === 0 ||
+    !orderedIds.every(isUuid) ||
+    new Set(orderedIds).size !== orderedIds.length
+  ) {
     return NextResponse.json({ error: '並び順データが不正です' }, { status: 400 });
   }
 

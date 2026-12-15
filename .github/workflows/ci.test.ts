@@ -1,0 +1,238 @@
+/**
+ * CI ワークフロー（.github/workflows/ci.yml）の回帰テスト
+ *
+ * フォークからの PR でシークレットが渡らない構成と，PR・main への push で
+ * lint・型チェック・ユニットテスト（test ジョブ）とローカル Supabase での RLS テスト（db-test ジョブ）を
+ * 実行する構成が将来崩れないことを守る．
+ * YAML パーサーは依存に無いため，コメントを除いたテキストとして検査する．
+ */
+import { readFileSync } from 'fs';
+import path from 'path';
+
+const ciPath = path.resolve(__dirname, 'ci.yml');
+const packageJsonPath = path.resolve(__dirname, '../../package.json');
+const postCreatePath = path.resolve(__dirname, '../../.devcontainer/post-create.sh');
+
+/** 行コメント（行頭の # と，空白に続く #）を取り除く */
+function stripComments(yaml: string): string[] {
+  return yaml.split('\n').map((line) => line.replace(/(^|\s)#.*$/, '').replace(/\s+$/, ''));
+}
+
+/** トップレベルのキー（インデント 0）の配下の行を返す */
+function topLevelBlock(lines: string[], key: string): string[] {
+  const start = lines.findIndex((line) => line === `${key}:` || line.startsWith(`${key}: `));
+  if (start === -1) return [];
+  const block: string[] = [lines[start]];
+  for (const line of lines.slice(start + 1)) {
+    if (line !== '' && !/^\s/.test(line)) break;
+    if (line.trim() !== '') block.push(line);
+  }
+  return block;
+}
+
+/** jobs 配下のジョブ（インデント 2）の行を返す */
+function jobBlock(lines: string[], job: string): string[] {
+  const jobs = topLevelBlock(lines, 'jobs');
+  const start = jobs.findIndex((line) => line === `  ${job}:`);
+  if (start === -1) return [];
+  const block: string[] = [jobs[start]];
+  for (const line of jobs.slice(start + 1)) {
+    if (/^ {0,2}\S/.test(line)) break;
+    block.push(line);
+  }
+  return block;
+}
+
+/** ジョブ内の steps を 1 ステップずつ（`- ` で始まる行から次の `- ` の前まで）に分けて返す */
+function jobSteps(job: string[]): string[][] {
+  const start = job.findIndex((line) => /^\s+steps:$/.test(line));
+  if (start === -1) return [];
+  const stepIndent = job[start + 1]?.match(/^(\s*)-\s/)?.[1];
+  if (stepIndent === undefined) return [];
+  const steps: string[][] = [];
+  for (const line of job.slice(start + 1)) {
+    if (line.startsWith(`${stepIndent}- `)) steps.push([line]);
+    else if (steps.length > 0) steps[steps.length - 1].push(line);
+  }
+  return steps;
+}
+
+/** ステップのキーの値（`- key: value` または `  key: value`）を返す */
+function stepValue(step: string[], key: string): string | undefined {
+  for (const line of step) {
+    const match = line.match(new RegExp(`^\\s+(?:-\\s+)?${key}:\\s*(.*)$`));
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+/** ジョブ内で，条件を満たす最初のステップの位置（無ければ -1） */
+function stepIndex(steps: string[][], predicate: (step: string[]) => boolean): number {
+  return steps.findIndex(predicate);
+}
+
+const runIs = (command: string) => (step: string[]) => stepValue(step, 'run') === command;
+const runStartsWith = (prefix: string) => (step: string[]) =>
+  (stepValue(step, 'run') ?? '').startsWith(prefix);
+const usesAction = (action: string) => (step: string[]) =>
+  (stepValue(step, 'uses') ?? '').startsWith(`${action}@`);
+
+/** 位置がすべて見つかり，昇順に並んでいることを検査する */
+function expectInOrder(indices: number[]): void {
+  expect(indices.every((index) => index >= 0)).toBe(true);
+  expect([...indices].sort((a, b) => a - b)).toEqual(indices);
+}
+
+const raw = readFileSync(ciPath, 'utf-8');
+const lines = stripComments(raw);
+const code = lines.join('\n');
+const testSteps = jobSteps(jobBlock(lines, 'test'));
+const dbTestSteps = jobSteps(jobBlock(lines, 'db-test'));
+const allSteps = [...testSteps, ...dbTestSteps];
+
+describe('ci.yml: トリガー', () => {
+  test('pull_request でトリガーされる', () => {
+    const on = topLevelBlock(lines, 'on');
+    expect(on.some((line) => /^\s+pull_request:/.test(line))).toBe(true);
+  });
+
+  test('main への push でトリガーされる', () => {
+    const on = topLevelBlock(lines, 'on').join('\n');
+    expect(on).toMatch(/^\s+push:\s*\n\s+branches:\s*\n\s+-\s+['"]?main['"]?\s*$/m);
+  });
+
+  test('pull_request_target を使わない（フォークの PR にシークレット・書き込み権限が渡るため）', () => {
+    expect(code).not.toMatch(/pull_request_target/);
+  });
+
+  test('workflow_run を使わない（フォーク由来の実行に特権が渡りうるため）', () => {
+    expect(code).not.toMatch(/workflow_run/);
+  });
+});
+
+describe('ci.yml: シークレット・権限', () => {
+  test('secrets を参照しない', () => {
+    expect(code).not.toMatch(/secrets\s*\./);
+    expect(code).not.toMatch(/secrets\s*\[/);
+    expect(code).not.toMatch(/secrets:\s*inherit/);
+  });
+
+  test('トップレベルの permissions は contents: read のみ', () => {
+    const permissions = topLevelBlock(lines, 'permissions');
+    expect(permissions).toEqual(['permissions:', '  contents: read']);
+  });
+
+  test('permissions の指定はトップレベルの 1 箇所だけ（ジョブ単位で権限を広げない）', () => {
+    const occurrences = lines.filter((line) => /^\s*permissions:/.test(line));
+    expect(occurrences).toEqual(['permissions:']);
+  });
+
+  test('write 権限・write-all を付与しない', () => {
+    expect(code).not.toMatch(/:\s*write\b/);
+    expect(code).not.toMatch(/write-all/);
+  });
+
+  test('ジョブは test と db-test の 2 本', () => {
+    const jobNames = topLevelBlock(lines, 'jobs')
+      .filter((line) => /^ {2}\S/.test(line))
+      .map((line) => line.trim().replace(/:$/, ''));
+    expect(jobNames).toEqual(['test', 'db-test']);
+  });
+
+  test('checkout がある（各ジョブで 1 回以上）', () => {
+    expect(testSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
+    expect(dbTestSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
+  });
+
+  test('すべての checkout が persist-credentials: false で GITHUB_TOKEN を作業ツリーに残さない', () => {
+    const checkoutLines = lines.filter((line) => /uses:\s*actions\/checkout@/.test(line));
+    const checkouts = allSteps.filter(usesAction('actions/checkout'));
+    // jobSteps の取りこぼしが無いこと（ファイル中の checkout の数とステップの数が一致する）
+    expect(checkouts.length).toBe(checkoutLines.length);
+    for (const step of checkouts) {
+      expect(stepValue(step, 'persist-credentials')).toBe('false');
+    }
+    const persistFalse = lines.filter((line) => /persist-credentials:\s*false\s*$/.test(line));
+    expect(persistFalse.length).toBe(checkoutLines.length);
+  });
+});
+
+describe('ci.yml: test ジョブ', () => {
+  test.each(['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'])(
+    '%s を実行する',
+    (command) => {
+      expect(stepIndex(testSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+    },
+  );
+
+  test('依存のインストール → lint → 型チェック → ユニットテストの順に実行する', () => {
+    expectInOrder(
+      ['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'].map((command) =>
+        stepIndex(testSteps, runIs(command)),
+      ),
+    );
+  });
+
+  test('全テスト（npm run test）ではなく test:unit を実行する（RLS テストは db-test で実行する）', () => {
+    expect(stepIndex(testSteps, runIs('npm run test'))).toBe(-1);
+  });
+});
+
+describe('ci.yml: db-test ジョブ', () => {
+  test.each(['npm ci', 'npm run test:db'])('%s を実行する', (command) => {
+    expect(stepIndex(dbTestSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('Supabase CLI を supabase/setup-cli で導入する', () => {
+    expect(stepIndex(dbTestSteps, usesAction('supabase/setup-cli'))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('supabase start を実行する', () => {
+    expect(stepIndex(dbTestSteps, runStartsWith('supabase start'))).toBeGreaterThanOrEqual(0);
+  });
+
+  test('npm ci・Supabase CLI 導入 → supabase start → RLS テストの順に実行する', () => {
+    const npmCi = stepIndex(dbTestSteps, runIs('npm ci'));
+    const setupCli = stepIndex(dbTestSteps, usesAction('supabase/setup-cli'));
+    const start = stepIndex(dbTestSteps, runStartsWith('supabase start'));
+    const testDb = stepIndex(dbTestSteps, runIs('npm run test:db'));
+    expectInOrder([npmCi, start, testDb]);
+    expectInOrder([setupCli, start, testDb]);
+  });
+
+  test('Supabase CLI の版を固定し，devcontainer（post-create.sh の SUPABASE_VERSION）と揃える', () => {
+    const setupCli = dbTestSteps.find(usesAction('supabase/setup-cli'));
+    expect(setupCli).toBeDefined();
+    const version = stepValue(setupCli ?? [], 'version')?.replace(/^['"]|['"]$/g, '');
+    expect(version).toBeTruthy();
+    expect(version).not.toBe('latest');
+    const devcontainerVersion = readFileSync(postCreatePath, 'utf-8').match(
+      /^SUPABASE_VERSION=["']?([^"'\s]+)["']?/m,
+    )?.[1];
+    expect(devcontainerVersion).toBeTruthy();
+    expect(version).toBe(devcontainerVersion);
+  });
+});
+
+describe('package.json: CI から呼ぶスクリプト', () => {
+  const scripts = (
+    JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as { scripts: Record<string, string> }
+  ).scripts;
+
+  test('typecheck は tsc --noEmit を実行する（型エラーで失敗する）', () => {
+    expect(scripts.typecheck).toMatch(/\btsc\b[^&|;]*--noEmit/);
+  });
+
+  test('lint のスクリプトが定義されている', () => {
+    expect(scripts.lint).toBeTruthy();
+  });
+
+  test('test:unit は supabase/tests（実 DB が必要な RLS テスト）を除外する', () => {
+    expect(scripts['test:unit']).toMatch(/^vitest run\b/);
+    expect(scripts['test:unit']).toMatch(/--exclude[ =]['"]?supabase\/tests(\/\*\*)?['"]?(\s|$)/);
+  });
+
+  test('test:db は supabase/tests だけを対象にする', () => {
+    expect(scripts['test:db']).toMatch(/^vitest run (--dir[ =])?['"]?supabase\/tests\/?['"]?$/);
+  });
+});

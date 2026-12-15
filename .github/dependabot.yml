@@ -21,7 +21,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    # Node のメジャーはランタイム（.devcontainer/devcontainer.json の typescript-node:22・package.json の engines.node・.github/workflows/release.yml の node-version・@types/node）で同じメジャーに揃える
+    # Node のメジャーはランタイム（.devcontainer/devcontainer.json の typescript-node:22・package.json の engines.node・.github/workflows/release.yml と ci.yml の node-version・@types/node）で同じメジャーに揃える
     # @types/node だけが先行してメジャー更新されないよう除外し，ランタイム更新時に全箇所を同時に上げる
     ignore:
       - dependency-name: "@types/node"
