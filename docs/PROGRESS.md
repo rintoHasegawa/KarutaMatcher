@@ -164,6 +164,10 @@
   - 動機: リポジトリを public にしたため，手元 DB の内容が push でそのまま公開される．検証データの混入は 2 回目で，後始末の漏れで再発する構造だった
   - 設計判断: フックの廃止や警告だけにする案もあったが，ユーザーの希望で AI 判定にした．AI は実名と架空の名前を見分けられないため，確実に止めたい `verify-`・メールアドレス・巨大差分は AI の前に機械的に弾く（差分に紛れ込んだ指示文で判定を覆されないため）．サブスクリプションの認証で動くよう `--bare` ではなく `--safe-mode`＋`--tools ""` で起動し，一時ディレクトリから呼んでプロジェクトのフック・CLAUDE.md を読ませない
   - 後段: 既存環境は `bash scripts/setup-hooks.sh` の再実行でフックを更新する（マージ後に人間が実施）．`dump-seed.sh` の除外 SQL は本物の DB で未検証（テストは偽 docker）．過去の seed.sql の内容は git の履歴に残る
+- [x] **前回の並行対応で見つかった別件 4 件をワークツリーで並行対応（Issue #173〜#176）（2026-12-15）**: #173（削除済みの選手が対戦履歴で「不明」になっていた．`GET /api/players` に `include_deleted=1` を足し履歴系の画面だけで使う．「(削除済み)」を半角に統一し統計にも表示，「N人参加」に休みを含める）・#174（`/api/members/[id]` の PATCH・DELETE が 0 件でも success だったのを 404 に．画面の失敗表示と 390px の「削除」の折り返し）・#175（区分の並べ替え API で UUID の形でない ID を 400 に）・#176（Tailwind v4 で色の指定が無い線が currentColor で黒くなっていた．`globals.css` の base レイヤーで既定を gray-200 に）
+  - 設計判断（#176）: 画面ごとに `border-gray-200` を足すのではなく，移行ガイドの互換の書き方で既定色を戻した．明示色のユーティリティは utilities レイヤーなので優先される
+  - 失敗パターン: Playwright が 1.66.0 に上がった後ブラウザを入れ直していなかったため verifier がブラウザを起動できなかった（chromium-1259 が無い）．`npx playwright install --with-deps chromium` で解消．Chromium は計算後の色を `lab()` で返すので，色の判定は canvas で sRGB に変換する
+  - 後段: 統計の `StatPlayerName` と一覧の `PlayerName` の削除済み表示の共通化，404 応答の共通ヘルパー化（members・players・matches・grade-options に同じ形が重複）は整理の候補
 
 **次にやること**:
 

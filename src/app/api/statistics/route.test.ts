@@ -81,4 +81,43 @@ describe('GET /api/statistics', () => {
       ['id', { ascending: true }],
     ]);
   });
+
+  // 仕様（SPEC_01「統計画面」）: 削除済みの選手も含めて集計し，isDeleted / opponentDeleted を返す
+  test('選手を deleted_at で絞り込まず，削除済みの選手に isDeleted・opponentDeleted を付けて返す', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [
+          {
+            data: [
+              { id: 'm1', date: '2026-04-01', match_no: 1, player1_id: 'p1', player2_id: 'pd', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1', card_diff: 3 },
+            ],
+          },
+        ],
+        players: [
+          {
+            data: [
+              { id: 'p1', name: '山田', name_kana: 'ヤマダ', rank: 'A', deleted_at: null, grade_options: null },
+              { id: 'pd', name: '削除', name_kana: 'サクジョ', rank: 'C', deleted_at: '2026-01-01T00:00:00Z', grade_options: null },
+            ],
+          },
+        ],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const deletedAtFilters = [...(client.calls.players.is ?? []), ...(client.calls.players.eq ?? [])].filter(
+      (args) => args[0] === 'deleted_at',
+    );
+    expect(deletedAtFilters).toEqual([]);
+    const byId = new Map(body.map((s: { playerId: string }) => [s.playerId, s]));
+    expect(byId.get('pd')).toMatchObject({ isDeleted: true });
+    expect(byId.get('p1')).toMatchObject({ isDeleted: false });
+    expect((byId.get('p1') as { headToHead: unknown[] }).headToHead).toContainEqual(
+      expect.objectContaining({ opponentId: 'pd', opponentDeleted: true }),
+    );
+  });
 });

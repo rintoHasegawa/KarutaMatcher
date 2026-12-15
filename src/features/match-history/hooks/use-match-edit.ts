@@ -81,9 +81,11 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     if (isStale()) return;
     setLoading(true);
     try {
+      // 削除済みの選手の名前も解決できるよう削除済みを含めて取得する（Issue #173）
+      // 入れ替え・ペア追加・休みの候補は deleted_at で現役の選手に絞る
       const [matchesRes, playersRes, restsRes] = await Promise.all([
         apiFetch(`/api/matches?date_from=${date}&date_to=${date}`),
-        apiFetch(playersApiPath()),
+        apiFetch(playersApiPath('all', { includeDeleted: true })),
         apiFetch(`/api/match-rests?date_from=${date}`),
       ]);
       if (isStale()) return;

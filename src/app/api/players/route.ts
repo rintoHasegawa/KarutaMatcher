@@ -9,7 +9,11 @@ import { WRITE_ROLES } from '@/lib/auth/session';
 import { isUuid } from '@/utils/uuid';
 
 
-/** 選手一覧を取得する */
+/**
+ * 選手一覧を取得する
+ * 既定では論理削除済みの選手を除く．`include_deleted=1` のときは削除済みも含める
+ * （過去の対戦の選手名を解決する画面用．削除済みかはレスポンスの `deleted_at` で判別する）
+ */
 export async function GET(request: NextRequest) {
   const auth = await authenticate();
   if (auth instanceof NextResponse) return auth;
@@ -21,12 +25,16 @@ export async function GET(request: NextRequest) {
   const sortField = searchParams.get('sort_field') ?? 'name';
   const sortOrder = searchParams.get('sort_order') ?? 'asc';
   const activeFilter = searchParams.get('active') ?? 'active';
+  const includeDeleted = searchParams.get('include_deleted') === '1';
 
   let query = supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
-    .eq('org_id', session.orgId)
-    .is('deleted_at', null);
+    .eq('org_id', session.orgId);
+
+  if (!includeDeleted) {
+    query = query.is('deleted_at', null);
+  }
 
   if (activeFilter === 'active') {
     query = query.eq('is_active', true);

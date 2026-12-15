@@ -64,6 +64,7 @@ export function calculateStatistics(
       playerId,
       playerName,
       playerNameKana,
+      isDeleted: player.deleted_at != null,
       rank,
       gradeLabel: player?.grade_options?.label,
       gradeSortOrder: player?.grade_options?.sort_order,
@@ -107,6 +108,7 @@ function calculateHeadToHead(
     result.push({
       opponentId,
       opponentName: opponent ? opponent.name : '不明',
+      opponentDeleted: opponent?.deleted_at != null,
       matches: data.matches,
       wins: data.wins,
       losses: data.matches - data.wins,

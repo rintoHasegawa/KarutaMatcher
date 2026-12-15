@@ -142,4 +142,45 @@ describe('calculateStatistics', () => {
     expect(stat1.unrecorded).toBe(1);
     expect(stat1.winRate).toBe(100); // 記録済み1試合中1勝 = 100%
   });
+
+  // 仕様（SPEC_01「統計画面」）: 選手ごとに isDeleted，直接対決の相手ごとに opponentDeleted を返す
+  describe('削除済みの選手の判別（isDeleted / opponentDeleted）', () => {
+    const deleted = createPlayer({ id: 'pd', name: '削除太郎', rank: 'C', deleted_at: '2026-01-01T00:00:00Z' });
+
+    test('削除済みの選手は isDeleted: true，削除されていない選手は false', () => {
+      const matches = [
+        createMatch({ player1_id: 'p1', player2_id: 'pd', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1' }),
+      ];
+      const result = calculateStatistics(matches, [player1, deleted]);
+
+      expect(result.find((s) => s.playerId === 'pd')!.isDeleted).toBe(true);
+      expect(result.find((s) => s.playerId === 'p1')!.isDeleted).toBe(false);
+    });
+
+    test('直接対決の相手が削除済みなら opponentDeleted: true，相手名は削除済み選手の名前', () => {
+      const matches = [
+        createMatch({ player1_id: 'p1', player2_id: 'pd', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1' }),
+        createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'B', winner_id: 'p2' }),
+      ];
+      const result = calculateStatistics(matches, [player1, player2, deleted]);
+
+      const h2h = result.find((s) => s.playerId === 'p1')!.headToHead;
+      expect(h2h.find((h) => h.opponentId === 'pd')).toMatchObject({ opponentName: '削除太郎', opponentDeleted: true });
+      expect(h2h.find((h) => h.opponentId === 'p2')).toMatchObject({ opponentName: '鈴木花子', opponentDeleted: false });
+
+      // 削除済み選手側から見た相手（削除されていない）は false
+      const fromDeleted = result.find((s) => s.playerId === 'pd')!.headToHead;
+      expect(fromDeleted.find((h) => h.opponentId === 'p1')!.opponentDeleted).toBe(false);
+    });
+
+    test('直接対決の相手が選手マスタに無い（不明）ときは opponentDeleted: false', () => {
+      const matches = [
+        createMatch({ player1_id: 'p1', player2_id: 'p-unknown', player1_rank: 'A', player2_rank: 'C', winner_id: 'p1' }),
+      ];
+      const result = calculateStatistics(matches, [player1]);
+
+      const h2h = result.find((s) => s.playerId === 'p1')!.headToHead;
+      expect(h2h.find((h) => h.opponentId === 'p-unknown')).toMatchObject({ opponentName: '不明', opponentDeleted: false });
+    });
+  });
 });

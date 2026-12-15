@@ -12,6 +12,7 @@ function createPlayerStat(overrides?: Partial<PlayerStatistics>): PlayerStatisti
     playerId: 'p1',
     playerName: '山田太郎',
     playerNameKana: 'ヤマダタロウ',
+    isDeleted: false,
     rank: 'A',
     matchesPlayed: 10,
     wins: 7,
@@ -19,7 +20,7 @@ function createPlayerStat(overrides?: Partial<PlayerStatistics>): PlayerStatisti
     unrecorded: 0,
     winRate: 70,
     headToHead: [
-      { opponentId: 'p2', opponentName: '鈴木花子', matches: 5, wins: 3, losses: 2 },
+      { opponentId: 'p2', opponentName: '鈴木花子', opponentDeleted: false, matches: 5, wins: 3, losses: 2 },
     ],
     gradeStats: [
       { rank: 'B', matches: 5, wins: 3, winRate: 60 },
@@ -119,7 +120,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     unrecorded: 1,
     winRate: 25,
     headToHead: [
-      { opponentId: 'p3', opponentName: '佐藤一郎', matches: 4, wins: 1, losses: 2 },
+      { opponentId: 'p3', opponentName: '佐藤一郎', opponentDeleted: false, matches: 4, wins: 1, losses: 2 },
     ],
     gradeStats: [{ rank: 'D', matches: 4, wins: 1, winRate: 25 }],
   });
@@ -310,5 +311,49 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
 
     const row = getPlayerRow('山田太郎');
     expect(within(row).getAllByRole('cell')[7]).toHaveTextContent('-');
+  });
+});
+
+// 仕様（SPEC_01「統計画面」）: 削除済み選手は統計テーブルの選手名・直接対決の相手名とも，
+// 対戦履歴画面と同じくグレーアウト+「(削除済み)」ラベルで表示する
+describe('StatisticsView: 削除済みの選手の表示', () => {
+  test('統計テーブルの削除済みの選手名に半角の (削除済み) が付き，グレーで表示される', () => {
+    const deleted = createPlayerStat({ playerId: 'pd', playerName: '削除太郎', isDeleted: true });
+    render(
+      <StatisticsView statistics={[deleted]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    const name = screen.getByText('削除太郎(削除済み)');
+    expect(name.className).toContain('text-gray-400');
+    expect(screen.queryByText(/（削除済み）/)).not.toBeInTheDocument();
+  });
+
+  test('削除されていない選手名には (削除済み) を付けない', () => {
+    render(
+      <StatisticsView statistics={[createPlayerStat()]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    expect(screen.getByText('山田太郎')).toBeInTheDocument();
+    expect(screen.queryByText(/削除済み/)).not.toBeInTheDocument();
+  });
+
+  test('直接対決の相手が削除済みなら相手名に (削除済み) が付き，削除されていない相手には付かない', async () => {
+    const user = userEvent.setup();
+    const stat = createPlayerStat({
+      headToHead: [
+        { opponentId: 'pd', opponentName: '削除太郎', opponentDeleted: true, matches: 2, wins: 1, losses: 1 },
+        { opponentId: 'p2', opponentName: '鈴木花子', opponentDeleted: false, matches: 1, wins: 1, losses: 0 },
+      ],
+    });
+    render(
+      <StatisticsView statistics={[stat]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    await user.click(screen.getByRole('button', { name: '詳細' }));
+
+    const deletedOpponent = screen.getByText('削除太郎(削除済み)');
+    expect(deletedOpponent.className).toContain('text-gray-400');
+    expect(screen.getByText('鈴木花子').textContent).toBe('鈴木花子');
+    expect(screen.queryByText('鈴木花子(削除済み)')).not.toBeInTheDocument();
   });
 });

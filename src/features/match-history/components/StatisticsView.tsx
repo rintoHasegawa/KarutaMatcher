@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
 import { RANK_VALUES } from '@/constants/match';
+import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
@@ -172,6 +173,14 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
  */
 const STICKY_NAME_CELL = 'sticky left-0 z-10 px-3 py-2 shadow-[1px_0_0_0_var(--color-gray-200)]';
 
+/** 選手名を表示する（削除済みの場合は対戦履歴の一覧と同じく表記を付けてグレーにする） */
+function StatPlayerName({ name, deleted }: { name: string; deleted: boolean }) {
+  if (deleted) {
+    return <span className="text-gray-400">{name}{DELETED_PLAYER_LABEL}</span>;
+  }
+  return <>{name}</>;
+}
+
 /** 選手統計行 */
 function PlayerStatRow({
   stat,
@@ -186,7 +195,7 @@ function PlayerStatRow({
     <>
       <tr className="group border-b border-gray-200 hover:bg-gray-50">
         <td className={`${STICKY_NAME_CELL} bg-white font-medium group-hover:bg-gray-50`}>
-          {stat.playerName}
+          <StatPlayerName name={stat.playerName} deleted={stat.isDeleted} />
         </td>
         <td className="px-3 py-2">{stat.rank}</td>
         <td className="px-3 py-2 text-gray-600">{stat.gradeLabel ?? '-'}</td>
@@ -243,7 +252,9 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
             <tbody>
               {stat.headToHead.map((h2h) => (
                 <tr key={h2h.opponentId} className="border-b border-gray-200">
-                  <td className="px-2 py-1">{h2h.opponentName}</td>
+                  <td className="px-2 py-1">
+                    <StatPlayerName name={h2h.opponentName} deleted={h2h.opponentDeleted} />
+                  </td>
                   <td className="px-2 py-1 text-right">{h2h.matches}</td>
                   <td className="px-2 py-1 text-right">{h2h.wins}</td>
                   <td className="px-2 py-1 text-right">{h2h.losses}</td>
