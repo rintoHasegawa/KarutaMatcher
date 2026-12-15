@@ -50,6 +50,10 @@ npm run dev                  # 開発サーバーを起動する（http://localh
 | [セキュリティ・アクセス設計](docs/04_SPEC/SPEC_02_セキュリティ・アクセス設計.md) | 認証・権限・データ分離 |
 | [環境とリリース運用](docs/02_ENV/ENV_05_環境とリリース運用.md) | staging・本番の環境とリリース手順 |
 
+## プライバシーポリシー (Privacy Policy)
+
+[PRIVACY.md](PRIVACY.md)
+
 ## ライセンス (License)
 
 [MIT License](LICENSE)
