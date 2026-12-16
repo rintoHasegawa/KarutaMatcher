@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
@@ -15,6 +15,8 @@ type UseNextMatchNoReturn = {
   loading: boolean;
   /** 取得失敗時のエラーメッセージ */
   error: string | null;
+  /** 同じ日付の番号を取り直す（保存で番号が進んだ後に呼ぶ） */
+  refresh: () => void;
 };
 
 /**
@@ -23,6 +25,7 @@ type UseNextMatchNoReturn = {
  * - 日付が変わったら直ちに未取得（null）へ戻し、前の日付の番号を使わせない
  * - 取得失敗は握りつぶさず `error` で返す（番号は null のまま）
  * - 日付切替前の古い応答は破棄する
+ * - 保存後など同じ日付のまま番号が進んだときは `refresh` で取り直す
  */
 export function useNextMatchNo(date: string): UseNextMatchNoReturn {
   const [result, setResult] = useState<FetchResult | null>(null);
@@ -34,6 +37,14 @@ export function useNextMatchNo(date: string): UseNextMatchNoReturn {
     setResultDate(date);
     setResult(null);
   }
+
+  // 日付が同じままでも取り直せるよう、effect の再実行のきっかけを state で持つ
+  const [reloadKey, setReloadKey] = useState(0);
+  const refresh = useCallback(() => {
+    // 取り直し中に進む前の番号を表示し続けないよう、未取得へ戻す
+    setResult(null);
+    setReloadKey((k) => k + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +61,7 @@ export function useNextMatchNo(date: string): UseNextMatchNoReturn {
     }
     fetchNextNo();
     return () => { cancelled = true; };
-  }, [date]);
+  }, [date, reloadKey]);
 
   // 日付切替直後のレンダーでは result がまだ前の日付のものなので、日付が一致する時だけ使う
   const current = resultDate === date ? result : null;
@@ -58,5 +69,6 @@ export function useNextMatchNo(date: string): UseNextMatchNoReturn {
     nextMatchNo: current?.matchNo ?? null,
     loading: current == null,
     error: current?.error ?? null,
+    refresh,
   };
 }

@@ -66,7 +66,7 @@ export function useMatchDecision(
   initialSelectedIds?: Set<string>,
 ) {
   const today = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const { nextMatchNo } = useNextMatchNo(today);
+  const { nextMatchNo, error: matchNoError, refresh: refreshNextMatchNo } = useNextMatchNo(today);
 
   const [state, setState] = useState<MatchDecisionState>(() =>
     buildInitialState(allPlayers, initialSelectedIds),
@@ -288,6 +288,8 @@ export function useMatchDecision(
         restLocked: false,
         preferences: new Map(),
       }));
+      // 同じ画面で続けて次の試合を決めるため、表示中の試合番号を保存後の番号に進める
+      refreshNextMatchNo();
       return true;
     } catch (err) {
       const message =
@@ -303,12 +305,13 @@ export function useMatchDecision(
       }));
       return false;
     }
-  }, [state]);
+  }, [state, refreshNextMatchNo]);
 
   return {
     ...state,
     today,
     nextMatchNo,
+    matchNoError,
     selectedPlayers,
     unmatchedPlayers,
     isOdd,

@@ -6,7 +6,7 @@
 ユーザー（ブラウザ / PWA）
     │
     ▼
-Vercel（Next.js）
+Netlify（Next.js）
     ├── フロントエンド（React）
     └── API Routes（サーバーレス関数）
             │

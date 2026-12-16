@@ -17,17 +17,19 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 // ランナー（run.mjs）の staging 接続まわりの挙動を検証する．
 // run.mjs はトップレベルスクリプトなので子プロセスとして起動し，
-// プリロード（__fixtures__/fake-vercel.mjs）で fetch・session.mjs・.env 読み込みを差し替える．
+// プリロード（__fixtures__/fake-netlify.mjs）で fetch・session.mjs・.env 読み込みを差し替える．
 // PATH に偽の git / gh を置くため，実ネットワーク・実 staging・実 Supabase には一切接続しない．
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RUN = path.join(HERE, 'run.mjs');
 const FIXTURES = path.join(HERE, '__fixtures__');
-const PRELOAD = pathToFileURL(path.join(FIXTURES, 'fake-vercel.mjs')).href;
+const PRELOAD = pathToFileURL(path.join(FIXTURES, 'fake-netlify.mjs')).href;
 
-const STAGING_APP = 'https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app';
+const STAGING_APP = 'https://staging--karuta-matcher.netlify.app';
+const PROD_APP = 'https://karuta-matcher.netlify.app';
 const STAGING_SUPABASE = 'https://iyqxjjopmjjnbgpsuiby.supabase.co';
-const SECRET = 'test-bypass-secret';
+const SECRET = 'test-bypass-secret-7f3a9c';
+const WRONG_SECRET = 'wrong-secret-b81e04';
 const DEPLOYED_SHA = '1111111111111111111111111111111111111111';
 const MAIN_SHA = '2222222222222222222222222222222222222222';
 
@@ -103,7 +105,7 @@ function stagingEnv(ws, overrides = {}) {
     VERIFY_ENV: 'staging',
     VERIFY_BASE_URL: STAGING_APP,
     NEXT_PUBLIC_SUPABASE_URL: STAGING_SUPABASE,
-    VERCEL_AUTOMATION_BYPASS_SECRET: SECRET,
+    STAGING_BYPASS_SECRET: SECRET,
     FAKE_EXPECTED_SECRET: SECRET,
     FAKE_FETCH_LOG: ws.fetchLog,
     FAKE_GIT_LOG: ws.gitLog,
@@ -114,19 +116,59 @@ function stagingEnv(ws, overrides = {}) {
 
 const occurrences = (text, pattern) => text.match(pattern)?.length ?? 0;
 
-describe('run.mjs: Deployment Protection のヘッダ', () => {
-  test('staging では x-vercel-protection-bypass だけを付ける（cookie 発行ヘッダは付けない）', () => {
+describe('偽の staging（fake-netlify.mjs）の前提', () => {
+  /** プリロードを効かせた子プロセスで fetch を 1 回呼び，ステータスを返す */
+  function fetchStatus(headers) {
+    const script =
+      `const res = await fetch(${JSON.stringify(`${STAGING_APP}/api/health`)}, ` +
+      `{ headers: ${JSON.stringify(headers)} }); console.log(res.status);`;
+    const result = spawnSync(
+      process.execPath,
+      ['--import', PRELOAD, '--input-type=module', '-e', script],
+      { cwd: HERE, env: { FAKE_EXPECTED_SECRET: SECRET }, encoding: 'utf8', timeout: 30_000 },
+    );
+    return Number(result.stdout.trim());
+  }
+
+  test('正しい x-staging-bypass なら 200，誤り・無しなら 401 を返す', () => {
+    expect(fetchStatus({ 'x-staging-bypass': SECRET })).toBe(200);
+    expect(fetchStatus({ 'x-staging-bypass': WRONG_SECRET })).toBe(401);
+    expect(fetchStatus({})).toBe(401);
+    // 旧 Vercel のヘッダーでは通れない
+    expect(fetchStatus({ 'x-vercel-protection-bypass': SECRET })).toBe(401);
+  }, 45_000);
+});
+
+describe('run.mjs: staging の保護を通り抜けるヘッダ', () => {
+  test('staging では全リクエストに x-staging-bypass を付ける', () => {
     const ws = createWorkspace();
 
     const { code, requests } = runRunner(ws, stagingEnv(ws));
 
     expect(requests.length).toBeGreaterThan(0);
     for (const req of requests) {
-      expect(req.headers['x-vercel-protection-bypass']).toBe(SECRET);
-      // cookie を保持しない素の fetch に付けると 307 ループになるため付けてはいけない
+      expect(req.headers['x-staging-bypass']).toBe(SECRET);
+      expect(req.headers).not.toHaveProperty('x-vercel-protection-bypass');
       expect(req.headers).not.toHaveProperty('x-vercel-set-bypass-cookie');
     }
     expect(code).toBe(0);
+  }, 45_000);
+
+  test('旧 VERCEL_AUTOMATION_BYPASS_SECRET だけでは通り抜けのヘッダを付けない', () => {
+    const ws = createWorkspace();
+
+    const { code, requests, stderr } = runRunner(
+      ws,
+      stagingEnv(ws, { STAGING_BYPASS_SECRET: undefined, VERCEL_AUTOMATION_BYPASS_SECRET: SECRET }),
+    );
+
+    expect(requests.length).toBeGreaterThan(0);
+    for (const req of requests) {
+      expect(req.headers).not.toHaveProperty('x-staging-bypass');
+      expect(req.headers).not.toHaveProperty('x-vercel-protection-bypass');
+    }
+    expect(stderr).toContain('/api/health が 401');
+    expect(code).toBe(2);
   }, 45_000);
 
   test('シークレット未設定（local）では bypass ヘッダを一切付けない', () => {
@@ -143,27 +185,102 @@ describe('run.mjs: Deployment Protection のヘッダ', () => {
 
     expect(requests.length).toBeGreaterThan(0);
     for (const req of requests) {
+      expect(req.headers).not.toHaveProperty('x-staging-bypass');
       expect(req.headers).not.toHaveProperty('x-vercel-protection-bypass');
-      expect(req.headers).not.toHaveProperty('x-vercel-set-bypass-cookie');
     }
     expect(code).toBe(0);
   }, 45_000);
 });
 
-describe('run.mjs: staging の前提チェック（/api/health）', () => {
-  test('SSO ログイン画面（HTML 200）なら理由付きで失敗し，シナリオは実行されない', () => {
+describe('run.mjs: 接続先ガード', () => {
+  test('staging で本番（karuta-matcher.netlify.app）を指定すると接続せずに終了コード 2', () => {
     const ws = createWorkspace();
 
-    // シークレットが違うと Vercel はログイン画面を HTTP 200 で返す
-    const { code, stderr, stdout } = runRunner(
+    const { code, stderr, stdout, requests } = runRunner(
       ws,
-      stagingEnv(ws, { VERCEL_AUTOMATION_BYPASS_SECRET: 'wrong-secret' }),
+      stagingEnv(ws, { VERIFY_BASE_URL: PROD_APP }),
     );
 
-    expect(stderr).toContain('⚠ /api/health を取得できません');
-    expect(stderr).toContain(`対象 URL に接続できません: ${STAGING_APP}`);
-    expect(stderr).toContain('VERCEL_AUTOMATION_BYPASS_SECRET');
+    expect(stderr).toContain('本番環境への接続は禁止');
+    expect(requests).toHaveLength(0);
     expect(stdout).not.toContain('dummy scenario finished');
+    expect(code).toBe(2);
+  }, 45_000);
+
+  test('移行前の本番（karuta-matcher.vercel.app）も接続せずに終了コード 2', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, requests } = runRunner(
+      ws,
+      stagingEnv(ws, { VERIFY_BASE_URL: 'https://karuta-matcher.vercel.app' }),
+    );
+
+    expect(stderr).toContain('本番環境への接続は禁止');
+    expect(requests).toHaveLength(0);
+    expect(code).toBe(2);
+  }, 45_000);
+
+  test('下書きデプロイの URL は staging でも許可外で終了コード 2', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, requests } = runRunner(
+      ws,
+      stagingEnv(ws, { VERIFY_BASE_URL: 'https://abc123def456--karuta-matcher.netlify.app' }),
+    );
+
+    expect(stderr).toContain('VERIFY_ENV=staging で許可されていない接続先');
+    expect(requests).toHaveLength(0);
+    expect(code).toBe(2);
+  }, 45_000);
+
+  test('local で staging（Netlify）の URL を指定すると終了コード 2', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, requests } = runRunner(ws, {
+      PATH: `${ws.binDir}:${process.env.PATH}`,
+      HOME: process.env.HOME,
+      VERIFY_ENV: 'local',
+      VERIFY_BASE_URL: STAGING_APP,
+      NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+      FAKE_FETCH_LOG: ws.fetchLog,
+    });
+
+    expect(stderr).toContain('VERIFY_ENV=local で許可されていない接続先');
+    expect(requests).toHaveLength(0);
+    expect(code).toBe(2);
+  }, 45_000);
+});
+
+describe('run.mjs: staging の前提チェック（/api/health）', () => {
+  test('シークレットが誤っていると 401 を理由に失敗し，シナリオは実行されない', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, stdout } = runRunner(
+      ws,
+      stagingEnv(ws, { STAGING_BYPASS_SECRET: WRONG_SECRET }),
+    );
+
+    expect(stderr).toContain('⚠ /api/health が 401 を返しました');
+    expect(stderr).toContain(`対象 URL に接続できません: ${STAGING_APP}`);
+    expect(stderr).toContain('STAGING_BYPASS_SECRET');
+    expect(stderr).not.toContain('VERCEL_AUTOMATION_BYPASS_SECRET');
+    expect(stdout).not.toContain('dummy scenario finished');
+    expect(code).toBe(2);
+  }, 45_000);
+
+  test('シークレット未設定でも 401 を理由に失敗し，STAGING_BYPASS_SECRET を案内する', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, requests } = runRunner(
+      ws,
+      stagingEnv(ws, { STAGING_BYPASS_SECRET: undefined }),
+    );
+
+    for (const req of requests) {
+      expect(req.headers).not.toHaveProperty('x-staging-bypass');
+    }
+    expect(stderr).toContain('⚠ /api/health が 401 を返しました');
+    expect(stderr).toContain('STAGING_BYPASS_SECRET');
     expect(code).toBe(2);
   }, 45_000);
 
@@ -249,7 +366,7 @@ describe('run.mjs: staging のデプロイ反映待ち', () => {
       ws,
       stagingEnv(ws, {
         // 2 回失敗してから反映される（待ち時間はプリロードで短縮する）
-        FAKE_HEALTH_SEQUENCE: `html,html,json:${MAIN_SHA}`,
+        FAKE_HEALTH_SEQUENCE: `401,401,json:${MAIN_SHA}`,
         FAKE_FAST_TIMERS: '1',
       }),
       [],
@@ -257,7 +374,7 @@ describe('run.mjs: staging のデプロイ反映待ち', () => {
 
     const healthCalls = requests.filter((r) => r.url.endsWith('/api/health')).length;
     expect(healthCalls).toBeGreaterThanOrEqual(3);
-    expect(occurrences(stderr, /⚠ \/api\/health を取得できません/g)).toBe(1);
+    expect(occurrences(stderr, /⚠ \/api\/health が 401 を返しました/g)).toBe(1);
     expect(stderr).toContain('staging への反映を確認しました');
     expect(code).toBe(0);
   }, 45_000);
@@ -274,4 +391,38 @@ describe('run.mjs: --dry-run', () => {
     expect(stderr).toContain(`"baseUrl": "${STAGING_APP}"`);
     expect(code).toBe(0);
   }, 45_000);
+
+  test('シークレット未設定なら protectionBypass は false', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr } = runRunner(ws, stagingEnv(ws, { STAGING_BYPASS_SECRET: undefined }), [
+      '--dry-run',
+    ]);
+
+    expect(stderr).toContain('"protectionBypass": false');
+    expect(code).toBe(0);
+  }, 45_000);
+});
+
+describe('run.mjs: シークレットの値を出力しない', () => {
+  test.each([
+    ['正常終了', {}, ['--no-wait-deploy']],
+    ['--dry-run', {}, ['--dry-run']],
+    ['デプロイ待ち', { FAKE_HEALTH_SEQUENCE: `json:${MAIN_SHA}` }, []],
+    ['シークレット誤り', { STAGING_BYPASS_SECRET: WRONG_SECRET }, ['--no-wait-deploy']],
+    ['接続失敗', { FAKE_HEALTH_SEQUENCE: 'neterr' }, ['--no-wait-deploy']],
+    ['本番の指定', { VERIFY_BASE_URL: PROD_APP }, ['--no-wait-deploy']],
+  ])(
+    '%s のとき stdout・stderr にシークレットが含まれない',
+    (_label, overrides, args) => {
+      const ws = createWorkspace();
+
+      const { stdout, stderr } = runRunner(ws, stagingEnv(ws, overrides), args);
+      const secret = overrides.STAGING_BYPASS_SECRET ?? SECRET;
+
+      expect(stdout).not.toContain(secret);
+      expect(stderr).not.toContain(secret);
+    },
+    45_000,
+  );
 });

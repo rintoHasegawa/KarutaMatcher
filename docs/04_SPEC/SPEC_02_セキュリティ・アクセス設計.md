@@ -57,9 +57,21 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 
 | エンドポイント | 用途 | 返す情報 |
 | --- | --- | --- |
-| `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印。ENV_04「ブラウザ検証」） | `commit`（`VERCEL_GIT_COMMIT_SHA`。無ければ `null`）と `env`（`VERCEL_ENV`。無ければ `local`）のみ。秘密情報・設定値・DB の内容は返さない |
+| `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印、リリースのワークフローが本番への反映を確かめる目印。ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`。無ければ `null`）と `env`（`APP_ENV`。無ければ `local`）のみ。どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）。秘密情報・設定値・DB の内容は返さない |
 
 画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
+
+使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。いずれも `isPublicRoute` で完全一致で判定し、`/help/xxx` 等のサブパスはログイン画面へリダイレクトする。本文は `src/features/help/content/guide.md` の 1 か所で、両方ともこの Markdown からビルド時に静的生成する。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
+
+### staging 環境のアクセス制限
+
+staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の Basic 認証で全ルート（`/api` と上記の公開ページ・公開エンドポイントを含む。`src/proxy.ts` の `matcher` が除外する静的アセットは対象外）を保護する。ホスティング（Netlify の無料プラン）に自動ツール向けの通り抜けが無く、パスワード保護が有料のため。実装は `src/lib/auth/staging-protection.ts`、Proxy のログイン判定より前に行う。
+
+- 有効になる条件: 環境変数 `STAGING_BASIC_AUTH_PASSWORD`（ブラウザ用の Basic 認証のパスワード。ユーザー名は問わない）または `STAGING_BYPASS_SECRET`（自動検証ツール用の通り抜けシークレット）の少なくとも一方が空でないとき。本番には置かないため本番では動かない。片方だけが消えても保護は外れない
+- 通れるリクエスト: ヘッダー `x-staging-bypass` が `STAGING_BYPASS_SECRET` と一致する、または `Authorization: Basic` のパスワードが `STAGING_BASIC_AUTH_PASSWORD` と一致するもの。比較は SHA-256 で長さを揃えてから全バイトを比べる（タイミング攻撃対策。Web Crypto のみを使い Node.js・Edge のどちらでも動く）
+- 通れないとき: 401 と `WWW-Authenticate: Basic realm="KarutaMatcher staging"`（`Cache-Control: no-store`）を返す。Supabase には問い合わせない
+- Google ログインの戻り（`/auth/callback`）は、ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
+- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
 
 ## テーブル設計 (Database Schema)
 

@@ -1,7 +1,7 @@
 name: CI
 
 # PR と main への push で lint・型チェック・テスト（Vitest）を実行する。
-#   Vercel のチェックはビルドのみのため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
+#   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
 #   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
 # ⚠ フォークからの PR でもシークレットが渡らない構成にしている。

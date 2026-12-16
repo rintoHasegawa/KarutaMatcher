@@ -343,6 +343,56 @@ describe('Header', () => {
     });
   });
 
+  describe('ヘルプへのリンク（Issue #189）', () => {
+    test('デスクトップ表示に /help を指す「ヘルプ」リンクがある', () => {
+      renderWithAuth(<Header />);
+
+      // パネルが閉じていれば hidden のため，ロールで取れるのはデスクトップ側のみ
+      const links = screen.getAllByRole('link', { name: 'ヘルプ' });
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute('href', '/help');
+    });
+
+    test('モバイルメニューのパネル内に /help を指す「ヘルプ」リンクがある', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />);
+
+      await openMenu(user);
+
+      expect(within(getPanel()).getByRole('link', { name: 'ヘルプ' })).toHaveAttribute(
+        'href',
+        '/help',
+      );
+    });
+
+    test('「ヘルプ」はメインナビゲーションの項目には含まれない', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />, { session: { role: 'admin' } });
+
+      await openMenu(user);
+
+      expect(within(getDesktopNav()).queryByRole('link', { name: 'ヘルプ' })).toBeNull();
+      const mobileNav = within(getPanel()).getByRole('navigation', {
+        name: 'メインナビゲーション（モバイル）',
+      });
+      expect(within(mobileNav).queryByRole('link', { name: 'ヘルプ' })).toBeNull();
+    });
+
+    test('モバイルメニューの「ヘルプ」を押すとパネルが閉じる', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />);
+
+      await openMenu(user);
+      await user.click(within(getPanel()).getByRole('link', { name: 'ヘルプ' }));
+
+      expect(getPanel()).not.toBeVisible();
+      expect(screen.getByRole('button', { name: 'メニューを開く' })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    });
+  });
+
   describe('デスクトップ表示', () => {
     test('デスクトップ側の「ログアウト」でもサインアウトして /login へ遷移する', async () => {
       const user = userEvent.setup();

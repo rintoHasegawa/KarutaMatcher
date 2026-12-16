@@ -1,10 +1,17 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { HELP_PATH, LLMS_TXT_PATH } from '@/constants/help';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
+import { guardStagingAccess } from '@/lib/auth/staging-protection';
 
 export async function proxy(request: NextRequest) {
+  // staging の保護は公開ルート・API を含む全ルートに先にかける（本番・ローカルでは何もしない）．
+  // 未認証のリクエストで Supabase に問い合わせないよう，ログイン判定より前に行う
+  const stagingDenied = await guardStagingAccess(request);
+  if (stagingDenied) return stagingDenied;
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -32,12 +39,15 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  // 認証不要なルート（プライバシーポリシーは OAuth 同意画面から未ログインで参照されるため公開する）
+  // 認証不要なルート（プライバシーポリシーは OAuth 同意画面から未ログインで参照されるため公開する。
+  // 使い方ガイドと AI 向けテキストは Cookie を持たない AI クライアントからも取得されるため公開する）
   const isPublicRoute =
     pathname === '/' ||
     pathname === '/login' ||
     pathname === '/signup' ||
     pathname === PRIVACY_POLICY_PATH ||
+    pathname === HELP_PATH ||
+    pathname === LLMS_TXT_PATH ||
     pathname.startsWith('/auth/');
 
   // API ルートは各ハンドラー内で認証チェックする

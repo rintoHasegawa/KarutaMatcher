@@ -41,8 +41,8 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 ※ `--all` はディレクトリ指定と同義（ディレクトリを渡せば付けなくても配下の `*.mjs` を一括実行する）．ディレクトリ指定では配下の本数に関わらず出力先が `<出力ベース>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれ，シナリオごとに `PASS` / `FAIL` / `ERROR`（結果不明: `result.json` が無い・異常終了）を表示する（1 件だけの実行でも状態行を 1 行出す）．
 ※ verifier が読むプロジェクト固有の情報（環境・ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
 ※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` が対象環境の Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
-※ staging 実行には `.env.verify.staging`（Vercel の Protection Bypass シークレットと staging Supabase のキー）が必要．作り方は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」．接続先は `main` の Preview と staging Supabase のみ許可され，本番は `VERIFY_ENV` に何を指定しても拒否される（`scripts/browser-verify/guard.mjs`）．
-※ staging のデプロイ反映は `GET /api/health`（`{ commit, env }` を返す認証不要のエンドポイント）で判定する．マイグレーションを含む場合は Actions「Supabase Migration」の成功も待つため `gh` の認証が必要．
+※ staging 実行には `.env.verify.staging`（staging の保護を通り抜けるシークレット `STAGING_BYPASS_SECRET` と staging Supabase のキー）が必要．作り方は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」．接続先は staging（`https://staging--karuta-matcher.netlify.app`）と staging Supabase のみ許可され，本番は `VERIFY_ENV` に何を指定しても拒否される（`scripts/browser-verify/guard.mjs`）．
+※ staging のデプロイ反映は `GET /api/health`（`{ commit, env }` を返すログイン不要のエンドポイント．staging では通り抜けのヘッダーで到達する）で判定する．マイグレーションを含む場合は Actions「Supabase Migration」の成功も待つため `gh` の認証が必要．
 
 ## リント・フォーマット (Lint & Format)
 
@@ -85,7 +85,7 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 
 | コマンド | 内容 |
 | --- | --- |
-| `gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes` | リリースタグを打ち，本番マイグレーション → Vercel 本番デプロイ（`.github/workflows/release.yml`）を起動する．手順は `.claude/skills/commit/reference.md`「リリース」 |
+| `gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes` | リリースタグを打ち，本番マイグレーション → Netlify 本番デプロイ（`.github/workflows/release.yml`）を起動する．手順は `.claude/skills/commit/reference.md`「リリース」 |
 | `gh run watch` | 直近のワークフロー実行（リリース等）の完了を待つ |
 
 ## ローカル Supabase (Local Supabase)
