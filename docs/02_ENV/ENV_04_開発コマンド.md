@@ -62,13 +62,25 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 
 ## CI (Continuous Integration)
 
-PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」）が次の 2 ジョブを並列に実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
+PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」）が次のジョブを実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
+まず `changes` が PR の変更ファイルを調べ，`test`・`db-test` のうち必要なものだけを並列に実行する（Issue #205）．
 
 | ジョブ | 内容 |
 | --- | --- |
+| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない） |
 | `test` | `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
 | `db-test` | `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
 
+※ 実行するかの決め方（判定の本体は `scripts/ci-changes.mjs`）:
+
+| 変更の中身 | `test` | `db-test` |
+| --- | --- | --- |
+| ドキュメントだけ（`docs/**`・ルートの `*.md`・`.claude/**/*.md`・`LICENSE`） | スキップ | スキップ |
+| 上記以外（`src/` 配下の `.md` も含む） | 実行 | 変更が下の行に当たるときだけ |
+| `supabase/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml`・`scripts/ci-changes.mjs`・`.devcontainer/post-create.sh` | 実行 | 実行 |
+| `main` への push・差分が取れない・`changes` が失敗した | 実行 | 実行 |
+
+※ `test`・`db-test` はルールセット `protect-main` の必須チェックである．ワークフローの `on.*.paths` で絞るとチェックが「待ち」のままになりマージできなくなるため，ジョブ単位の `if:` でスキップしている（スキップされたジョブは成功扱い）．ジョブ名を変えない．`db-test` の結果に影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
 ※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
 ※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは 4 つの `version` も同時に上げる．
