@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
@@ -86,14 +87,14 @@ export default function MatchesPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       {players.length === 0 ? (
         <p className="text-gray-500">
           選手が登録されていません。先に選手を登録してください。

@@ -8,6 +8,8 @@ vi.mock('@supabase/ssr', () => ({
   createServerClient: () => ({ auth: { getUser: mockGetUser } }),
 }));
 
+import { HELP_SECTIONS } from '@/constants/help';
+
 import { proxy } from './proxy';
 
 const BASE = 'http://localhost:3000';
@@ -96,10 +98,33 @@ describe('proxy: 未ログイン', () => {
     '/llms.txtx',
     '/llms',
     '/llms-full.txt',
-  ])('使い方ガイドの公開パスは完全一致のため %s はログイン画面へリダイレクトされる', async (path) => {
-    const res = await proxy(buildRequest(path));
-    expectRedirectToLogin(res, new URL(path, BASE).pathname);
+  ])(
+    '使い方ガイドの公開パスは完全一致のため %s はログイン画面へリダイレクトされる',
+    async (path) => {
+      const res = await proxy(buildRequest(path));
+      expectRedirectToLogin(res, new URL(path, BASE).pathname);
+    },
+  );
+
+  // Issue #195: 実在する節のページ（/help/<slug>）だけを公開する
+  test.each(HELP_SECTIONS.map((s) => `/help/${s.slug}`))(
+    '使い方ガイドの節のページ %s はリダイレクトされない（Issue #195）',
+    async (path) => {
+      expectPassThrough(await proxy(buildRequest(path)));
+    },
+  );
+
+  test('節のページにクエリが付いていても閲覧できる', async () => {
+    expectPassThrough(await proxy(buildRequest('/help/faq?from=toc')));
   });
+
+  test.each(['/help/nope', '/help/faq/x', '/help/FAQ', '/help/getting-started/extra', '/helpfaq'])(
+    '存在しない節のパス %s はログイン画面へリダイレクトされる（Issue #195）',
+    async (path) => {
+      const res = await proxy(buildRequest(path));
+      expectRedirectToLogin(res, new URL(path, BASE).pathname);
+    },
+  );
 
   test('保護されたパス（/organizations）はログイン画面へリダイレクトされる', async () => {
     expectRedirectToLogin(await proxy(buildRequest('/organizations')), '/organizations');
@@ -119,6 +144,17 @@ describe('proxy: ログイン済み', () => {
 
   test.each(['/help', '/llms.txt'])('%s はリダイレクトされず閲覧できる', async (path) => {
     expectPassThrough(await proxy(buildRequest(path)));
+  });
+
+  test.each(HELP_SECTIONS.map((s) => `/help/${s.slug}`))(
+    '節のページ %s はリダイレクトされず閲覧できる',
+    async (path) => {
+      expectPassThrough(await proxy(buildRequest(path)));
+    },
+  );
+
+  test('存在しない節のパスも proxy はそのまま通す（404 はページ側が返す）', async () => {
+    expectPassThrough(await proxy(buildRequest('/help/nope')));
   });
 
   test('/login はかるた会一覧（/organizations）へリダイレクトされる', async () => {

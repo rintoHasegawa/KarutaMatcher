@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
 
@@ -106,14 +107,14 @@ export default function MembersPage() {
   // master/admin 以外はアクセス不可
   if (session.role !== 'admin' && session.role !== 'master') {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">この機能にアクセスする権限がありません。</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <h1 className="text-xl font-bold">メンバー管理</h1>
 
       {/* 招待フォーム */}
