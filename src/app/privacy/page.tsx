@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 
-import { PRIVACY_CONTACT_EMAIL, PRIVACY_POLICY_ENACTED_DATE } from '@/constants/privacy';
+import {
+  PRIVACY_CONTACT_EMAIL,
+  PRIVACY_POLICY_ENACTED_DATE,
+  PRIVACY_POLICY_REVISED_DATE,
+} from '@/constants/privacy';
 
 export const metadata: Metadata = {
   title: 'プライバシーポリシー | KarutaMatcher',
@@ -37,7 +41,8 @@ export default function PrivacyPolicyPage() {
           </li>
           <li>対戦記録：対戦日・試合番号・対戦した選手・勝敗・枚数差・休みの記録。</li>
           <li>
-            変更ログ：選手や対戦記録などを、どのユーザーがいつどのように変更したか（変更前後の内容を含む）。操作の取り消しに使います。
+            変更ログ：選手や対戦記録などを、どのユーザーがいつどのように変更したか（変更前後の内容を含む）。そのかるた会のメンバー全員が閲覧できます。1
+            年間保存し、それより古いものは自動で削除します。
           </li>
         </ul>
       </Section>
@@ -49,6 +54,9 @@ export default function PrivacyPolicyPage() {
             かるた会ごとのデータの管理（所属するかるた会のデータだけを閲覧・操作できるようにするため）
           </li>
           <li>対戦の組み合わせの自動決定、対戦結果の記録、統計の表示</li>
+          <li>
+            かるた会のデータの変更履歴の表示（誤操作や意図しない変更に気づくため）と、変更を元に戻すこと
+          </li>
         </ul>
         <p className="mt-2">取得した情報を上記以外の目的で利用することはありません。</p>
       </Section>
@@ -84,7 +92,7 @@ export default function PrivacyPolicyPage() {
           ご自身に関する情報の開示・訂正・削除を希望される場合は、下記の問い合わせ先にご連絡ください。内容を確認のうえ対応します。
         </p>
         <p className="mt-2">
-          選手の情報は、かるた会で編集権限を持つメンバーがアプリ上で削除できます。なお、削除した選手は一覧に表示されなくなりますが、過去の対戦記録を表示するために名前などの情報は残ります。完全な削除を希望される場合は、問い合わせ先にご連絡ください。
+          選手の情報は、かるた会で編集権限を持つメンバーがアプリ上で削除できます。なお、削除した選手は一覧に表示されなくなりますが、過去の対戦記録を表示するために名前などの情報は残ります。また、変更ログには削除した選手の情報も最長 1 年間残ります。完全な削除を希望される場合は、問い合わせ先にご連絡ください。
         </p>
       </Section>
 
@@ -104,6 +112,7 @@ export default function PrivacyPolicyPage() {
       </Section>
 
       <p className="mt-10 text-sm text-gray-600">制定日：{PRIVACY_POLICY_ENACTED_DATE}</p>
+      <p className="text-sm text-gray-600">改定日：{PRIVACY_POLICY_REVISED_DATE}</p>
 
       <p className="mt-8 text-sm">
         <Link href="/" className="text-blue-600 underline">

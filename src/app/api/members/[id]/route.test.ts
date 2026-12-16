@@ -18,6 +18,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => mockAdminClient.current),
 }));
 
+import { createAdminClient } from '@/lib/supabase/admin';
 import { PATCH, DELETE } from './route';
 
 const USER = createAuthUser({ role: 'master' });
@@ -307,5 +308,26 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
 
     expect(res.status).toBe(404);
     expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('/api/members/[id] の変更履歴の操作者', () => {
+  test.each(['PATCH', 'DELETE'] as const)('%s は service role のクライアントに操作者（自分）と操作 ID を渡す', async (method) => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    mockAdminClient.current = createMockSupabaseClient({
+      tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
+    });
+    const res =
+      method === 'PATCH'
+        ? await PATCH(
+            buildRequest(MEMBER_ID, { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
+            makeParams(MEMBER_ID),
+          )
+        : await DELETE(buildRequest(MEMBER_ID, { method: 'DELETE' }), makeParams(MEMBER_ID));
+    expect(res.status).toBe(200);
+    expect(createAdminClient).toHaveBeenCalledWith({
+      actorId: USER.id,
+      operationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+    });
   });
 });

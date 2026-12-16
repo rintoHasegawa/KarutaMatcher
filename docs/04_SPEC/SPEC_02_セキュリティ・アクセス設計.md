@@ -25,13 +25,13 @@
 | メンバーの招待・権限管理 | o | o | - | - |
 | かるた会の設定変更（ソート順・区分テンプレートの選択・変更・削除） | o | o | - | - |
 | 区分の追加・編集・削除・並べ替え | o | o | o | - |
-| 変更ログの閲覧 | o | o | - | - |
+| 変更履歴の閲覧 | o | o | o | o |
+| 変更履歴からの復元（操作を選んで戻す・日時を指定して戻す） | o | o | - | - |
 | 選手の登録・編集・削除 | o | o | o | - |
 | 対戦の決定・記録 | o | o | o | - |
-| 直近の変更の取り消し（Undo） | o | o | o | - |
 | 選手一覧・対戦履歴・統計の閲覧 | o | o | o | o |
 
-> API はハンドラー内で上表と同じ範囲にロールを絞り，範囲外のロールには 403 を返す（`src/lib/auth/roles.ts` の定数で指定する．メンバー管理は `MANAGE_ROLES`，かるた会の設定変更は `ORG_SETTINGS_ROLES`，選手・対戦・区分の変更は `WRITE_ROLES`）．かるた会の設定変更（`PATCH /api/sort-settings`・`POST /api/grade-templates/apply`・`DELETE /api/grade-templates`）は `organizations` の更新を伴い，その RLS（`org_update`）が admin / master に限られるため，API も master 以上に揃える（editor を通すと RLS で 0 行更新になり，反映されないまま成功を返していた．Issue #163）．`organizations` の更新が 0 行だった場合も成功を返さず 500 とする．
+> API はハンドラー内で上表と同じ範囲にロールを絞り，範囲外のロールには 403 を返す（`src/lib/auth/roles.ts` の定数で指定する．メンバー管理は `MANAGE_ROLES`，かるた会の設定変更と変更履歴からの復元は `ORG_SETTINGS_ROLES`，選手・対戦・区分の変更は `WRITE_ROLES`）．かるた会の設定変更（`PATCH /api/sort-settings`・`POST /api/grade-templates/apply`・`DELETE /api/grade-templates`）は `organizations` の更新を伴い，その RLS（`org_update`）が admin / master に限られるため，API も master 以上に揃える（editor を通すと RLS で 0 行更新になり，反映されないまま成功を返していた．Issue #163）．`organizations` の更新が 0 行だった場合も成功を返さず 500 とする．
 >
 > 設定画面は同じ範囲で操作を出し分ける．editor には区分の追加・編集・削除・並べ替えのみを出し，テンプレートの選択・変更・削除とソート順の並べ替えは出さない．editor は自分では設定できないため，テンプレート未設定の会では「区分が設定されていません。」に続けて「区分のテンプレートはマスターが設定できます。」を，ソート順設定では「ソート順はマスターが変更できます。」を表示する（viewer には案内文を出さない）．
 
@@ -89,17 +89,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ### audit_logs
 
-| カラム | 型 | 説明 |
-| --- | --- | --- |
-| `id` | UUID (PK) | ログ ID |
-| `org_id` | UUID (FK) | かるた会 ID |
-| `user_id` | UUID (FK) | 操作したユーザーの ID |
-| `action` | TEXT | 操作種別（`INSERT` / `UPDATE` / `DELETE`） |
-| `table_name` | TEXT | 対象テーブル名 |
-| `record_id` | UUID | 対象レコードの ID |
-| `old_data` | JSONB (NULL) | 変更前のデータ（INSERT 時は NULL） |
-| `new_data` | JSONB (NULL) | 変更後のデータ（DELETE 時は NULL） |
-| `created_at` | TIMESTAMPTZ | 操作日時 |
+列の定義は [SPEC_01](SPEC_01_アーキテクチャ設計.md)「audit_logs」を参照．権限・公開範囲は本書「変更履歴 (Audit Log)」を参照．
 
 ## 個人アプリの権限モデル（実装予定）
 
@@ -129,19 +119,45 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ※ 具体的な料金プラン・認証方式は今後検討する．
 
-## 変更ログ (Audit Log)
+## 変更履歴 (Audit Log)
 
-- すべてのデータ変更について「誰が」「いつ」「何を変更したか」を記録する
-- 変更ログはかるた会マスターおよびサービス管理者が閲覧できる
+- 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
+- 閲覧はそのかるた会の**全メンバー**（viewer を含む）．`GET /api/audit-logs`・`GET /api/audit-logs/attention`・`POST /api/audit-logs/latest`（いずれも `authenticate` + `x-org-id`．利用者の JWT で `audit_logs` を読む）と RLS（`audit_logs_select`: `is_org_member(org_id)`）で同じ範囲に限る
+  - ※ viewer も PostgREST を直接叩けば `audit_logs` の生の JSON（`old_data` / `new_data`）を読める．閲覧を全メンバーに認める決定のうえで許容している（画面で見られる内容と同じ）
+  - ※ 画面の操作者名は auth のユーザー情報（Google の表示名，無ければメールアドレス）から引くため，同じかるた会のメンバー間で表示名（またはメールアドレス）が見える
+- 保存期間は 1 年．pg_cron で毎日それより古いログを削除する（掃除用の関数 `purge_expired_audit_logs` は anon / authenticated / service_role から実行できない）
+
+### 書き込みの保護
+
+- `audit_logs` への INSERT / UPDATE / DELETE / TRUNCATE は anon / authenticated から権限ごと取り上げている（TRUNCATE は RLS の対象外のため GRANT 側で塞ぐ）．書き込むのはトリガー関数（SECURITY DEFINER）だけである
+- 経緯: 以前はクライアント向けの INSERT ポリシーがあり，偽のログを service role の Undo（`POST /api/audit-logs/undo`）に食わせて他のかるた会を改ざんできた（`20260805010000_drop_audit_logs_client_insert_policy.sql`）．Undo はログを消費（削除）する作りで履歴の改ざんにもなるため，変更履歴の導入とあわせて廃止した
+
+### 操作者の決め方（service role ヘッダーの信用条件）
+
+- 操作者は `auth.uid()`（利用者の JWT）とする
+- service role（RLS バイパス）の API ルートは JWT に利用者が載らないため，**`auth.role() = 'service_role'` のときに限り**リクエストヘッダー `x-audit-actor` を操作者として信用する．service role の鍵はサーバー専用であり，利用者が自分の JWT で同じヘッダーを送っても無視される．service role で書き込むルートは `createAdminClient(auth.audit)` で付ける（`src/lib/supabase/admin.ts`）
+- ヘッダーの無い経路（マイグレーション・seed・pg_cron・Supabase Auth）は操作者なし（「システム」）として記録する．ヘッダーが UUID の形でない・存在しないユーザーを指す場合も操作者なしとし，本体の書き込みは失敗させない
+- 操作 ID（`x-audit-operation`）は利用者も付けられるため，表示上のまとまりのヒントにすぎない．操作のまとまりは `(org_id, user_id, operation_id)` で扱い，認可と復元対象の範囲は必ず行ごとの `org_id` で判定する
 
 ## データ復元 (Data Recovery)
 
-- **軽微な変更の取り消し**: 各かるた会の画面から直近の変更を元に戻せる（Undo）
-  - editor 以上の操作が対象（選手の登録・編集・削除，対戦の決定・記録）
-  - 自分が行った直近 1 件の変更のみ取り消し可能（5 分以内）
-  - 操作後にトースト通知で「元に戻す」ボタンを表示
-- **重大な復元**: Undo では戻せない変更（大量削除等）はサービス管理者に連絡して復元する
-- `audit_logs` の `old_data` を保持することで，サービス管理者による復元が可能
+- master / admin が変更履歴画面から復元できる（`ORG_SETTINGS_ROLES`．API は `POST /api/audit-logs/restore/preview`・`POST /api/audit-logs/restore`）．復元の単位は 2 つ:
+  - **操作を選んで戻す**: その操作で変わった各行を操作の直前の状態に戻す．行の現在の値がその操作の直後の値と違う（後から別の変更があった）行は「競合」として既定でスキップし，確認画面で上書きを選んだときだけ戻す
+  - **日時を指定して戻す**: 指定した日時以降に触られた各行を，その日時の時点の状態に戻す（指定日時以降で最初のログの変更前の値．作成された行は削除する）．保存期間（1 年）より前は指定できない
+- どちらも実行前に確認画面（変わる行・競合・スキップ・戻せない行）を出す．確認画面と実行は同じ DB 関数（`restore_audit_changes` の `p_dry_run`）で判定する
+- 復元は 1 トランザクションで行い，戻せない行（制約違反等）が 1 つでもあれば何も変更しない．確認画面の後に対象へ新しい変更があった場合も中止して確認し直してもらう（`pg_advisory_xact_lock` と対象行のロックの後に，確認時の最大 `seq` と比べる）
+- 復元も 1 つの操作として記録する（`restore_of` 付き）．その操作を戻せば復元を取り消せる
+- **メンバー（`memberships`）は記録・閲覧のみで復元しない**（一括復元で外したメンバーが戻る・復元した人自身の権限が変わる等の危険があるため）
+- かるた会の設定（`organizations`）は**使用する区分テンプレート（`grade_template_id`）だけ**を戻す．区分テンプレートの適用は「旧テンプレートの削除・新テンプレートと区分の作成・参照の付け替え」で構成され，参照を戻さないと適用時に作られたテンプレートを削除できない（参照中のため外部キー違反になる）ためである．名前・ソート順は戻さない（確認画面に「戻せない変更」と表示する）．競合判定も `grade_template_id` だけで行う
+- 適用順は「子テーブル（対戦・休み）の削除 → 作成・更新（テンプレート → かるた会のテンプレート参照 → 区分 → 選手 → 対戦・休み）→ 親テーブルの削除（区分 → テンプレート）」とする（元のテンプレートを作り直してから参照を付け替え，付け替えた後で適用時のテンプレートを消す）
+- 他のかるた会の行には触れない．現在の行と戻す先の値の両方で `org_id` が対象のかるた会であることを行ごとに確かめる
+
+### 変更履歴の DB 関数の権限
+
+- `public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon / authenticated から `/rest/v1/rpc` で呼べてしまうため，変更履歴の関数はすべて `PUBLIC`・anon・authenticated・service_role から EXECUTE を取り上げ，画面から使う 2 つだけを authenticated に付ける
+  - `list_audit_operations`（一覧）: 関数内で `is_org_member` を確かめる
+  - `restore_audit_changes`（復元）: 関数内で `auth.uid()` と `current_user_role_in(org)` が admin / master であることを確かめる．API は利用者の JWT（`createApiClient`）で呼ぶ
+- トリガー関数・内部用の関数（`audit_log_row_change`・`audit_restore_apply_row`・`purge_expired_audit_logs` 等）は外部から呼べない
 
 ## 認証方式
 
@@ -164,4 +180,3 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 | パスキー（指紋・顔認証） | 最も安全，UX も良い | 対応端末が必要，普及途上 |
 
 - マジックリンクは一度実装済みで，必要になれば再導入できる（git 履歴に残る）
-- `audit_logs` は短期保持（24 時間）でストレージコストを最小化

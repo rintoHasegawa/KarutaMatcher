@@ -69,7 +69,7 @@ Vercel（Next.js）
 | `match_rests` | 休み選手の記録 |
 | `users` | ユーザー（Supabase Auth との橋渡しプロフィール） |
 | `memberships` | ユーザーとかるた会の多対多（かるた会ごとのロール） |
-| `audit_logs` | 変更ログ（Undo 用） |
+| `audit_logs` | 変更履歴（閲覧・復元用．DB トリガーで自動記録） |
 | `invitations` | メンバー招待 |
 
 ### organizations
@@ -96,6 +96,9 @@ Vercel（Next.js）
 | `template_id` | UUID (FK) | 所属するテンプレートの ID |
 | `label` | TEXT | 表示名（例: 高3，社会人） |
 | `sort_order` | INTEGER | 表示順 |
+| `org_id` | UUID (FK, NULL) | テンプレートのかるた会 ID（非正規化．共有テンプレートの区分は NULL） |
+
+※ `org_id` はトリガー（`grade_options_set_org_id`）が常に親テンプレートから設定する（クライアントの指定は無視する）．テンプレート削除の CASCADE で区分が消えるときにも変更履歴をかるた会に紐づけるために持つ．
 
 ### 区分テンプレートの運用ルール
 
@@ -196,16 +199,24 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | カラム | 型 | 説明 |
 | --- | --- | --- |
 | `id` | UUID (PK) | ログ ID |
-| `org_id` | UUID (FK) | かるた会 ID |
-| `user_id` | UUID (FK) | 操作したユーザーの ID |
+| `seq` | BIGINT (UNIQUE) | 記録順の通し番号（自動採番）．同一トランザクションの行は `created_at` が同時刻になるため，順序・競合判定はこれで行う |
+| `org_id` | UUID (FK) | かるた会 ID（かるた会の削除で一緒に消える） |
+| `user_id` | UUID (FK, NULL) | 操作したユーザーの ID（退会でユーザーが消えると NULL） |
+| `actor_type` | TEXT | `user`（利用者の操作）/ `system`（マイグレーション等，操作者なし） |
+| `operation_id` | UUID | 操作 ID（1 回の API リクエストの書き込みをまとめる） |
 | `action` | TEXT | 操作種別（`INSERT` / `UPDATE` / `DELETE`） |
 | `table_name` | TEXT | 対象テーブル名 |
 | `record_id` | UUID | 対象レコードの ID |
-| `old_data` | JSONB (NULL) | 変更前のデータ（INSERT 時は NULL） |
-| `new_data` | JSONB (NULL) | 変更後のデータ（DELETE 時は NULL） |
+| `old_data` | JSONB (NULL) | 変更前の行全体（INSERT 時は NULL） |
+| `new_data` | JSONB (NULL) | 変更後の行全体（DELETE 時は NULL） |
+| `restore_of` | JSONB (NULL) | 復元操作で書かれた行に，何を戻したか（`{"mode": "operation", "operation_id", "user_id"}` または `{"mode": "since", "since"}`） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
-※ Undo 用に最小限の変更履歴を記録する．短期間（24 時間）で削除する想定．
+- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
+- 操作 ID は API ルートがリクエストごとに発行してヘッダー `x-audit-operation` で渡す（`authenticate` が `createApiClient` に付ける）．無ければトランザクション ID から決める．復元関数は GUC `app.audit_operation` で付ける
+- 保存期間は 1 年．pg_cron のジョブ `purge-expired-audit-logs` が毎日それより古いログを削除する
+- 復元できるのは `players`・`matches`・`match_rests`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships` と `organizations` の他の列は記録・閲覧のみ）
+- 書き込みはトリガーだけが行う（anon / authenticated から INSERT・UPDATE・DELETE・TRUNCATE の権限を取り上げている）．権限と公開範囲は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「変更履歴 (Audit Log)」を参照
 
 ### invitations
 
@@ -404,6 +415,43 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - 招待フォーム（メールアドレス + 権限を入力して招待メール送信）
 - 権限変更（editor / viewer の切り替え）
 - メンバー削除
+
+### 変更履歴画面（`/o/[orgId]/change-history`）
+
+普段の利用者（技術に詳しくない人を含む）が読めるよう，文字の一覧ではなく日ごとのカードで見せる．
+
+- かるた会の全メンバーが開ける（ヘッダーの「変更履歴」）．操作（1 回の API リクエスト）を 1 枚のカードにし，日本時間の日付ごとの見出し（「今日 12月16日（水）」「昨日 …」）の下に新しい順に並べる．「もっと見る」で続きを読み込む
+- カードには種類のアイコンと色（対戦・休み・選手・区分・メンバー・設定・元に戻す），操作者名（太字．Google の表示名，無ければメールアドレス．ユーザーが消えていれば「退会済みユーザー」，操作者なしは「システム」），相対時刻（「3 分前」「今日 14:20」「昨日 14:20」「12/16 14:20」．ホバーで正確な日時），短い要約（「対戦を 20 件作成」「山田さんの級を B級→A級 に変更」「区分テンプレートを『かるた会用』に変更」「並び順を『名前・級・区分』から『級・名前・区分』に変更」）を出す．1〜3 件は名前で，多ければ件数で書く．操作 ID・テーブル名などの技術的な語は出さない
+- 「詳細を見る」で行ごとの変更前→変更後を開く．選手・区分・テンプレートは ID でなく名前で表示する（削除された行も変更履歴の過去の値から名前を引く）
+- 絞り込み（いつから・いつまで・だれが・何を）は「絞り込み」ボタンで開く（普段は閉じている）
+- master / admin には各カードに控えめな「元に戻す…」を出す．画面下部の折りたたみ「詳細な復元（日時を指定して戻す）」から日時指定の復元もできる
+- 確認画面は行ごとの一覧ではなく，種類ごとに集計した数行の要約（「対戦が 2 件消えます」「山田さんの級が A級→B級 に戻ります」「区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）」「2 件は後から変更されているため戻しません」）を出し，後から変更された行の上書きはチェックで選ぶ．行ごとの詳細は「詳しく見る」で開く．メンバーの変更と，かるた会の名前・並び順の変更は戻せない旨を要約に含める（区分テンプレートの選択は戻せる）
+
+#### 確認が必要な変更
+
+画面上部に，直近 30 日の次の変更を「確認が必要な変更」としてまとめて出す（最初の 3 件．残りは「もっと見る」）．一覧のカードにも警告色の目印と理由を付ける．判定は `src/utils/audit-attention.ts`（純粋関数．API の `GET /api/audit-logs/attention` と画面で共有）で行う．
+
+| 理由 | 条件 |
+| --- | --- |
+| 過去の対戦結果を書き換え | 対戦の更新で，記録済みの勝者（`winner_id`）または枚数差（`card_diff`）が変わった（値→別の値，値→未記録）．かつ変更日（日本時間）が対戦日（`date`）より後．未記録→記録の初回入力は対象外 |
+| 対戦を削除 | 対戦の削除（物理削除） |
+| 選手を削除 | 選手を削除済みにした（`deleted_at` が未設定→設定），または物理削除 |
+| 元に戻す操作 | 変更履歴からの復元（`restore_of` 付きの操作） |
+
+#### 対戦履歴・選手一覧からの入口
+
+- 対戦履歴で開いた各ペア（備考の下）と選手一覧の各選手（名前の下）に「最終変更: 山田さん 12/16」を小さく表示し，押すとその対戦・選手だけの変更履歴（`/o/[orgId]/change-history?table=matches&record=<ID>`）を開く．変更履歴が無い行（記録を始める前のデータ）には出さない
+- 最終変更は各行から要求された ID をまとめて `POST /api/audit-logs/latest` に 1 回で問い合わせる（`src/hooks/use-last-change.ts`．行ごとに問い合わせない）
+
+#### 変更履歴の API
+
+| API | 権限 | 内容 |
+| --- | --- | --- |
+| `GET /api/audit-logs` | 全メンバー | 操作単位の一覧（`before`・`from`・`to`・`user`・`table` で絞り込み）．`table` と `record` を指定するとその行だけの履歴 |
+| `GET /api/audit-logs/attention` | 全メンバー | 直近 30 日の確認が必要な変更を含む操作 |
+| `POST /api/audit-logs/latest` | 全メンバー | 選手・対戦の複数の行の最終変更（だれが・いつ） |
+| `POST /api/audit-logs/restore/preview` | master / admin | 復元の確認（何も書き込まない） |
+| `POST /api/audit-logs/restore` | master / admin | 復元の実行 |
 
 ## データ取得・更新の設計方針（クライアント）
 

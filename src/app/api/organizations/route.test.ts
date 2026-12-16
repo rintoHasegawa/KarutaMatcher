@@ -15,6 +15,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => mockAdminClient.current),
 }));
 
+import { createAdminClient } from '@/lib/supabase/admin';
 import { GET, POST } from './route';
 
 /** getUser が指定ユーザー（null で未認証）を返す API クライアントを作る */
@@ -176,7 +177,7 @@ describe('POST /api/organizations', () => {
     mockAdminClient.current = createMockSupabaseClient({
       tables: { organizations: [{ data: null, error: { message: 'insert fail' } }] },
     });
-    const res = await POST(postBody('会'));
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
     expect(res.status).toBe(500);
   });
 
@@ -191,11 +192,32 @@ describe('POST /api/organizations', () => {
     });
     mockAdminClient.current = admin;
 
-    const res = await POST(postBody('会'));
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
 
     expect(res.status).toBe(500);
     // 作成済みの org を削除してロールバックする
     expect(admin.calls.organizations.delete).toBeDefined();
     expect(admin.calls.organizations.eq).toContainEqual(['id', 'org-new']);
+  });
+});
+
+describe('POST /api/organizations の変更履歴の操作者', () => {
+  test('作成者を操作者として service role のクライアントに渡す', async () => {
+    mockApiClient.current = apiClientFor('user-1');
+    mockAdminClient.current = createMockSupabaseClient({
+      tables: {
+        organizations: [{ data: { id: 'org-new' } }],
+        users: [{ data: null, error: null }],
+        memberships: [{ data: null, error: null }],
+      },
+    });
+
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
+
+    expect(res.status).toBe(201);
+    expect(createAdminClient).toHaveBeenCalledWith({
+      actorId: 'user-1',
+      operationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+    });
   });
 });
