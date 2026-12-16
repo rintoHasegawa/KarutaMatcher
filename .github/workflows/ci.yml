@@ -4,6 +4,14 @@ name: CI
 #   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
 #   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
+#   - changes: PR の変更ファイルから test・db-test を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）
+#       test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
+#       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
+#                src/test-utils/**）・ci.yml と判定スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
+#                変わったときだけ実行
+#       main への push、差分が取れない・判定に失敗したときは全ジョブを実行する（安全側）
+#   ⚠ test・db-test はルールセット protect-main の必須チェック。ワークフローの on.*.paths で絞るとチェックが
+#      待ちのままになるため、ジョブ単位の if でスキップする（スキップされたジョブは成功扱い）。ジョブ名は変えない
 # ⚠ フォークからの PR でもシークレットが渡らない構成にしている。
 #    - トリガーは pull_request（pull_request_target は使わない。フォークの PR ではシークレットが渡されず、GITHUB_TOKEN は読み取り専用になる）
 #    - secrets.* を参照しない（ユニットテストは外部サービスをモックし、RLS テストはランナー上のローカル Supabase と
@@ -25,7 +33,39 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      test: ${{ steps.filter.outputs.test }}
+      db_test: ${{ steps.filter.outputs.db_test }}
+    steps:
+      # PR では refs/pull/N/merge（PR 先のブランチへのマージ結果）を取得する。
+      # 第 1 親（HEAD^1 = PR 先のブランチ）との差分を取るため、親まで含めて 2 コミット分を取得する
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # npm ci は不要（ランナーに入っている node だけで動く）。
+      # --no-renames: 移動したファイルの移動元のパスも判定に含める（例: supabase/ からの移動を見落とさない）
+      - name: Detect changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+            printf '%s\n' "$files" | node scripts/ci-changes.mjs
+          else
+            # main への push 等、または差分が取れない（HEAD^1 が無い等）ときは全ジョブを実行する
+            node scripts/ci-changes.mjs --all
+          fi
+
   test:
+    needs: changes
+    # changes が成功しなかった（失敗した等）ときも実行する（判定できないときにスキップ＝成功扱いにしない）。
+    # always() ではなく !cancelled() にして、新しい push による取り消し時は走らせない
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.test == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -57,6 +97,9 @@ jobs:
         run: npm run test:unit
 
   db-test:
+    needs: changes
+    # test と同じく、changes が成功しなかったときは実行する
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.db_test == 'true') }}
     runs-on: ubuntu-latest
     # Supabase のコンテナイメージの取得と起動に数分かかるため余裕を持たせる
     timeout-minutes: 30

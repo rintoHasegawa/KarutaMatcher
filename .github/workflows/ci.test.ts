@@ -88,9 +88,10 @@ function expectInOrder(indices: number[]): void {
 const raw = readFileSync(ciPath, 'utf-8');
 const lines = stripComments(raw);
 const code = lines.join('\n');
+const changesSteps = jobSteps(jobBlock(lines, 'changes'));
 const testSteps = jobSteps(jobBlock(lines, 'test'));
 const dbTestSteps = jobSteps(jobBlock(lines, 'db-test'));
-const allSteps = [...testSteps, ...dbTestSteps];
+const allSteps = [...changesSteps, ...testSteps, ...dbTestSteps];
 
 describe('ci.yml: トリガー', () => {
   test('pull_request でトリガーされる', () => {
@@ -134,14 +135,15 @@ describe('ci.yml: シークレット・権限', () => {
     expect(code).not.toMatch(/write-all/);
   });
 
-  test('ジョブは test と db-test の 2 本', () => {
+  test('ジョブは changes・test・db-test の 3 本', () => {
     const jobNames = topLevelBlock(lines, 'jobs')
       .filter((line) => /^ {2}\S/.test(line))
       .map((line) => line.trim().replace(/:$/, ''));
-    expect(jobNames).toEqual(['test', 'db-test']);
+    expect(jobNames).toEqual(['changes', 'test', 'db-test']);
   });
 
   test('checkout がある（各ジョブで 1 回以上）', () => {
+    expect(changesSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
     expect(testSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
     expect(dbTestSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
   });
@@ -214,6 +216,95 @@ describe('ci.yml: db-test ジョブ', () => {
     expect(devcontainerVersion).toBeTruthy();
     expect(version).toBe(devcontainerVersion);
   });
+});
+
+/** ジョブ直下（インデント 4）のキーの値を返す */
+function jobValue(job: string[], key: string): string | undefined {
+  for (const line of job) {
+    const match = line.match(new RegExp(`^ {4}${key}:\\s*(.*)$`));
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．Issue #205）', () => {
+  const changesJob = jobBlock(lines, 'changes');
+  const changesCode = changesJob.join('\n');
+
+  test('on に paths / paths-ignore を使わない（必須チェックが待ちのままになるため，ジョブ単位の if で絞る）', () => {
+    const on = topLevelBlock(lines, 'on').join('\n');
+    expect(on).not.toMatch(/paths(-ignore)?\s*:/);
+  });
+
+  test('changes の checkout は fetch-depth: 2（HEAD^1 との差分を取るため）・persist-credentials: false', () => {
+    const checkouts = changesSteps.filter(usesAction('actions/checkout'));
+    expect(checkouts.length).toBe(1);
+    expect(stepValue(checkouts[0], 'fetch-depth')?.replace(/^['"]|['"]$/g, '')).toBe('2');
+    expect(stepValue(checkouts[0], 'persist-credentials')).toBe('false');
+  });
+
+  test('changes で使う Action は actions/checkout だけ（サードパーティ製 Action を使わない）', () => {
+    const uses = changesSteps
+      .map((step) => stepValue(step, 'uses'))
+      .filter((value): value is string => value !== undefined)
+      .map((value) => value.replace(/@.*$/, ''));
+    expect(uses).toEqual(['actions/checkout']);
+  });
+
+  test('changes は npm ci しない（ランナーの node だけで判定する）', () => {
+    expect(changesCode).not.toMatch(/npm (ci|install)/);
+  });
+
+  test('PR では HEAD^1 と HEAD の差分を判定スクリプトに渡す', () => {
+    expect(changesCode).toMatch(/pull_request/);
+    expect(changesCode).toMatch(/git diff --name-only[^\n]*HEAD\^1 HEAD/);
+    expect(changesCode).toMatch(/\|\s*node scripts\/ci-changes\.mjs\s*$/m);
+  });
+
+  test('pull_request 以外・差分が取れないときは --all で全ジョブを実行する', () => {
+    expect(changesCode).toMatch(/node scripts\/ci-changes\.mjs --all/);
+  });
+
+  test('outputs に test と db_test を判定ステップの出力から出す', () => {
+    const id = changesSteps
+      .map((step) => stepValue(step, 'id'))
+      .find((value) => value !== undefined);
+    expect(id).toBeTruthy();
+    expect(changesCode).toMatch(
+      new RegExp(`^ {6}test: \\$\\{\\{ steps\\.${id}\\.outputs\\.test \\}\\}$`, 'm'),
+    );
+    expect(changesCode).toMatch(
+      new RegExp(`^ {6}db_test: \\$\\{\\{ steps\\.${id}\\.outputs\\.db_test \\}\\}$`, 'm'),
+    );
+  });
+
+  test('changes は secrets を参照しない', () => {
+    expect(changesCode).not.toMatch(/secrets/);
+  });
+
+  test.each([
+    ['test', 'test'],
+    ['db-test', 'db_test'],
+  ])('%s は needs: changes で，判定結果が true のときだけ実行する', (job, output) => {
+    const block = jobBlock(lines, job);
+    expect(jobValue(block, 'needs')?.replace(/[[\]\s]/g, '')).toBe('changes');
+    const condition = jobValue(block, 'if') ?? '';
+    expect(condition).toContain(`needs.changes.outputs.${output} == 'true'`);
+  });
+
+  test.each(['test', 'db-test'])(
+    '%s は changes が成功しなかったときも実行する（スキップ＝成功扱いにしない）．取り消し時は走らせない',
+    (job) => {
+      const condition = jobValue(jobBlock(lines, job), 'if') ?? '';
+      expect(condition).toContain('!cancelled()');
+      expect(condition).not.toMatch(/\balways\(\)/);
+      expect(condition).toContain("needs.changes.result != 'success'");
+      // 「changes が成功しなかった」と「判定結果が true」は OR で結ばれ，全体が !cancelled() と AND になる
+      expect(condition.replace(/\s+/g, ' ')).toMatch(
+        /^\$\{\{ !cancelled\(\) && \(needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.\w+ == 'true'\) \}\}$/,
+      );
+    },
+  );
 });
 
 describe('package.json: CI から呼ぶスクリプト', () => {

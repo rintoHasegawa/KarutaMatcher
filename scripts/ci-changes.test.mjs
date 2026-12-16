@@ -1,0 +1,268 @@
+// @vitest-environment node
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+import {
+  affectsDbTest,
+  decideJobs,
+  formatOutputs,
+  isDocOnly,
+  parseFileList,
+} from './ci-changes.mjs';
+
+// CI の変更ファイル判定（Issue #205）を仕様に沿って検証する．
+//   test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
+//   db-test: supabase/**・package.json・package-lock.json・vitest.config.ts・tsconfig.json・
+//            src/test-utils/**・.github/workflows/ci.yml・判定スクリプト・.devcontainer/post-create.sh
+//            が変わったときだけ実行
+//   判定できない（差分が空・--all）ときは全ジョブを実行する
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SCRIPT = path.join(HERE, 'ci-changes.mjs');
+
+describe('isDocOnly: ドキュメントだけの変更か', () => {
+  test.each([
+    'docs/04_SPEC/SPEC_01_アーキテクチャ設計.md',
+    'docs/PROGRESS.md',
+    'docs/images/diagram.png',
+    'README.md',
+    'CLAUDE.md',
+    'PRIVACY.md',
+    '.claude/rules/testing.md',
+    '.claude/skills/implement/SKILL.md',
+    '.claude/agents/tester.md',
+    'LICENSE',
+  ])('%s はドキュメント', (file) => {
+    expect(isDocOnly(file)).toBe(true);
+  });
+
+  test.each([
+    // アプリが読む .md はドキュメント扱いしない
+    'src/features/help/content/guide.md',
+    'src/app/page.tsx',
+    'supabase/migrations/20260101000000_init.sql',
+    'supabase/README.md',
+    'scripts/README.md',
+    // .claude/ 配下の .md 以外（hooks 等）は lint・テストの対象
+    '.claude/hooks/guard.mjs',
+    '.claude/hooks/guard.test.mjs',
+    '.claude/settings.json',
+    '.claude/repo-access.json',
+    'package.json',
+    '.github/workflows/ci.yml',
+    'LICENSE.txt',
+    'README.mdx',
+    'notes.txt',
+  ])('%s はドキュメントではない', (file) => {
+    expect(isDocOnly(file)).toBe(false);
+  });
+});
+
+describe('affectsDbTest: db-test に影響する変更か', () => {
+  test.each([
+    'supabase/migrations/20260101000000_init.sql',
+    'supabase/seed.sql',
+    'supabase/config.toml',
+    'supabase/tests/rls.test.ts',
+    'package.json',
+    'package-lock.json',
+    'vitest.config.ts',
+    'tsconfig.json',
+    'src/test-utils/setup.ts',
+    'src/test-utils/nested/helper.ts',
+    '.github/workflows/ci.yml',
+    'scripts/ci-changes.mjs',
+    '.devcontainer/post-create.sh',
+  ])('%s は db-test に影響する', (file) => {
+    expect(affectsDbTest(file)).toBe(true);
+  });
+
+  test.each([
+    'src/app/page.tsx',
+    'src/features/help/content/guide.md',
+    'docs/PROGRESS.md',
+    'README.md',
+    '.claude/hooks/guard.mjs',
+    '.github/workflows/release.yml',
+    '.github/workflows/ci.test.ts',
+    'scripts/check-seed-diff.mjs',
+    '.devcontainer/devcontainer.json',
+    // 前方一致の取り違え（似た名前のファイル・ディレクトリ）
+    'src/package.json',
+    'packages/package.json',
+    'tsconfig.build.json',
+    'src/test-utils-extra/foo.ts',
+    'supabase-old/seed.sql',
+  ])('%s は db-test に影響しない', (file) => {
+    expect(affectsDbTest(file)).toBe(false);
+  });
+});
+
+describe('parseFileList: ファイル一覧の読み取り', () => {
+  test('1 行 1 件で読み取る', () => {
+    expect(parseFileList('a.ts\nb/c.md\n')).toEqual(['a.ts', 'b/c.md']);
+  });
+
+  test('空行・前後の空白・CR を除く', () => {
+    expect(parseFileList('\n  a.ts  \r\n\r\nb.md\r\n\n')).toEqual(['a.ts', 'b.md']);
+  });
+
+  test('空文字列・空白だけなら空配列', () => {
+    expect(parseFileList('')).toEqual([]);
+    expect(parseFileList('\n \n\r\n')).toEqual([]);
+  });
+});
+
+describe('decideJobs: 実行するジョブの判定', () => {
+  test('ドキュメントだけの変更なら test も db-test もスキップ', () => {
+    expect(decideJobs(['docs/PROGRESS.md', 'README.md', '.claude/rules/testing.md', 'LICENSE'])).toEqual(
+      { test: false, dbTest: false },
+    );
+  });
+
+  test('アプリが読む .md（src/ 配下）の変更では test を実行する', () => {
+    expect(decideJobs(['src/features/help/content/guide.md'])).toEqual({
+      test: true,
+      dbTest: false,
+    });
+  });
+
+  test('.claude/ の hooks の変更では test を実行する', () => {
+    expect(decideJobs(['.claude/hooks/guard.mjs']).test).toBe(true);
+  });
+
+  test('アプリのコードだけの変更では test のみ実行する', () => {
+    expect(decideJobs(['src/app/page.tsx', 'docs/PROGRESS.md'])).toEqual({
+      test: true,
+      dbTest: false,
+    });
+  });
+
+  test('supabase/ の変更では両方を実行する', () => {
+    expect(decideJobs(['supabase/migrations/20260101000000_init.sql'])).toEqual({
+      test: true,
+      dbTest: true,
+    });
+  });
+
+  test('ドキュメントと DB の変更が混ざっていれば両方を実行する', () => {
+    expect(decideJobs(['docs/PROGRESS.md', 'supabase/seed.sql'])).toEqual({
+      test: true,
+      dbTest: true,
+    });
+  });
+
+  test.each([
+    'package.json',
+    'package-lock.json',
+    'vitest.config.ts',
+    'tsconfig.json',
+    'src/test-utils/setup.ts',
+    '.github/workflows/ci.yml',
+    'scripts/ci-changes.mjs',
+    '.devcontainer/post-create.sh',
+  ])('%s の変更では db-test を実行する', (file) => {
+    expect(decideJobs([file]).dbTest).toBe(true);
+  });
+
+  test('変更ファイルが空（差分が取れなかった可能性）なら全ジョブを実行する', () => {
+    expect(decideJobs([])).toEqual({ test: true, dbTest: true });
+  });
+});
+
+describe('formatOutputs: GITHUB_OUTPUT 形式', () => {
+  test('test と db_test を 1 行ずつ書く', () => {
+    expect(formatOutputs({ test: true, dbTest: false })).toBe('test=true\ndb_test=false\n');
+    expect(formatOutputs({ test: false, dbTest: true })).toBe('test=false\ndb_test=true\n');
+  });
+});
+
+describe('CLI', () => {
+  let tmp;
+
+  beforeEach(() => {
+    tmp = mkdtempSync(path.join(os.tmpdir(), 'ci-changes-'));
+  });
+
+  afterEach(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  /** スクリプトを実行する．githubOutput を渡すと GITHUB_OUTPUT を設定する */
+  function run({ args = [], input = '', githubOutput } = {}) {
+    const env = { ...process.env };
+    delete env.GITHUB_OUTPUT;
+    if (githubOutput) env.GITHUB_OUTPUT = githubOutput;
+    return spawnSync(process.execPath, [SCRIPT, ...args], { input, env, encoding: 'utf8' });
+  }
+
+  /** GITHUB_OUTPUT の内容を key=value の対応にする */
+  function readOutputs(file) {
+    return Object.fromEntries(
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '')
+        .map((line) => line.split('=')),
+    );
+  }
+
+  test('標準入力の変更ファイルから判定し GITHUB_OUTPUT に書く（ドキュメントだけ → 両方 false）', () => {
+    const out = path.join(tmp, 'output');
+    writeFileSync(out, '');
+    const result = run({ input: 'docs/PROGRESS.md\nREADME.md\n', githubOutput: out });
+    expect(result.status).toBe(0);
+    expect(readOutputs(out)).toEqual({ test: 'false', db_test: 'false' });
+  });
+
+  test('GITHUB_OUTPUT の既存の内容を消さずに追記する', () => {
+    const out = path.join(tmp, 'output');
+    writeFileSync(out, 'other=1\n');
+    const result = run({ input: 'supabase/seed.sql\n', githubOutput: out });
+    expect(result.status).toBe(0);
+    expect(readOutputs(out)).toEqual({ other: '1', test: 'true', db_test: 'true' });
+  });
+
+  test('GITHUB_OUTPUT が無ければ標準出力に書く', () => {
+    const result = run({ input: 'src/app/page.tsx\n' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('test=true\ndb_test=false\n');
+  });
+
+  test('--all なら標準入力に関係なく全ジョブを実行する', () => {
+    const out = path.join(tmp, 'output');
+    writeFileSync(out, '');
+    const result = run({ args: ['--all'], input: 'docs/PROGRESS.md\n', githubOutput: out });
+    expect(result.status).toBe(0);
+    expect(readOutputs(out)).toEqual({ test: 'true', db_test: 'true' });
+  });
+
+  test('標準入力が空なら全ジョブを実行する（安全側）', () => {
+    const result = run({ input: '' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('test=true\ndb_test=true\n');
+  });
+
+  test('GITHUB_OUTPUT に書けないときは終了コード 0 以外で失敗する（ジョブを失敗させる）', () => {
+    const result = run({
+      input: 'docs/PROGRESS.md\n',
+      githubOutput: path.join(tmp, 'no-such-dir', 'output'),
+    });
+    expect(result.status).not.toBe(0);
+  });
+
+  test('import しただけでは実行されない（標準入力を待たない）', () => {
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `await import(${JSON.stringify(SCRIPT)}); console.log('ok');`],
+      { input: '', encoding: 'utf8', timeout: 10000 },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('ok\n');
+  });
+});
