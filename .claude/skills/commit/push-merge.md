@@ -39,8 +39,11 @@ gh pr create --title "[add] 新機能を実装" --body "概要"
   - 「Squash and merge」「Rebase and merge」は使用しない．
 - **先に `main` へ移ってから**マージする．PR ブランチ上で `--delete-branch` を実行すると gh が暗黙に `main` への切替と pull を行い，ブランチ削除より前に pull が走る（post-merge hook 等の後処理が削除前の状態を見てしまう）．手順を明示的にして順序を固定する．
 - ブランチ保護・必須レビュー・必須チェック未完了でマージが拒否された場合も，`gh pr merge --admin` で迂回しない（状況を報告して停止する）．
+- **マージの前に CI の完了を待つ**．`main` はルールセットで CI（`test`・`db-test`）の成功を必須にしているため，完了前の `gh pr merge` は拒否される．`gh pr checks --watch` で完了まで待ち，失敗したチェックがあればマージせずに報告して停止する（ふだんは 2〜3 分で終わる．Bash のタイムアウトは長め（10 分）に指定する）
+  - PR を作った直後はチェックがまだ登録されておらず「no checks reported」で終わることがある．その場合は 10 秒ほど待ってからもう一度実行する
 
 ```bash
+gh pr checks feature/new-function --watch --fail-fast --interval 15   # 全チェック成功で終了コード 0
 git checkout main
 gh pr merge feature/new-function --merge --delete-branch   # リモート・ローカルのブランチも削除される
 ```
@@ -63,6 +66,7 @@ git branch -d feature/new-function   # gh が削除済みなら不要（残っ�
 - `--delete-branch` は付けない（ワークツリーで使用中のブランチはローカルで削除できない）．リモートのブランチは別に削除する
 
 ```bash
+gh pr checks feature/new-function --watch --fail-fast --interval 15   # 「マージの実行」と同じく CI の完了を待つ
 gh pr merge feature/new-function --merge
 git push origin --delete feature/new-function   # 「remote ref does not exist」は削除済みなので無視してよい
 ```

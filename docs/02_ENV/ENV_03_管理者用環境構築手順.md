@@ -43,10 +43,32 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
 
 ### ブランチ保護ルール
 
-- Settings > Branches で `main` ブランチに以下を設定する:
-  - Require a pull request before merging: 有効
-  - Require approvals: 1 以上（チーム規模に応じて調整）
-  - Require status checks to pass before merging: 有効（CI 設定後）
+- `main`（デフォルトブランチ）はルールセット `protect-main`（Settings > Rules > Rulesets）で保護する．現在の設定（solo モード）:
+  - Restrict deletions: 有効（ブランチの削除を禁止）
+  - Block force pushes: 有効
+  - Require a pull request before merging: 有効．承認は 0 人（1 人で開発しているため．1 人以上にすると自分の PR をマージできない）
+  - Require status checks to pass: 有効．必須チェックは CI（`.github/workflows/ci.yml`）の `test` と `db-test`．「ブランチを最新にしてから」（strict）は無効
+  - 迂回できる人（bypass）: なし
+- CI を必須にしているため，`/commit merge` は `gh pr checks --watch` で CI の完了を待ってからマージする（`.claude/skills/commit/push-merge.md`「マージの実行」）．`/deps-update` は CI 緑をゲートにしているため変更不要
+- team モードに切り替えるときは，承認を 1 人以上にする
+- CI のジョブ名を変えたときは，必須チェックの名前も合わせて変える（古い名前のままだと，そのチェックが来ないため全ての PR がマージできなくなる）
+- 作り直すときは以下を実行する（`gh api repos/{owner}/{repo}/rulesets` で一覧，既存のものは `-X PUT .../rulesets/<id>` で更新）:
+
+  ```bash
+  gh api -X POST repos/{owner}/{repo}/rulesets --input - <<'EOF'
+  {"name":"protect-main","target":"branch","enforcement":"active",
+   "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
+   "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
+    {"type":"pull_request","parameters":{"required_approving_review_count":0,
+     "dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,
+     "require_last_push_approval":false,"required_review_thread_resolution":false}},
+    {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
+     "required_status_checks":[{"context":"test","integration_id":15368},
+                               {"context":"db-test","integration_id":15368}]}}]}
+  EOF
+  ```
+
+  - `integration_id: 15368` は GitHub Actions（他のアプリが同じ名前のチェックを出しても通らないようにする）
 
 ### セキュリティ設定（Dependabot）
 
