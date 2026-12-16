@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
 ## 開発進捗
 
-最新: 初回リリース `v1.0.0`（2026-12-16．本番は Netlify の `karuta-matcher.netlify.app`）．ホスティングの Vercel から Netlify への切り替えと，外部サービス（Google Cloud・Supabase・Netlify）のプロジェクト用 Gmail への移行が完了（GitHub は個人のまま）．直前は対戦を決める画面の試合番号の修正（#192），AI 連携 段階 1（`/help`・`/llms.txt`．#189）．未対応: 「今日」の日付が UTC で決まる（#196）．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: pre-push フックが関係のないブランチに seed.sql のコミットを作らないようにした（#200．2026-12-16）．直前は初回リリース `v1.0.0`（2026-12-16．本番は Netlify の `karuta-matcher.netlify.app`）．ホスティングの Vercel から Netlify への切り替えと，外部サービス（Google Cloud・Supabase・Netlify）のプロジェクト用 Gmail への移行が完了（GitHub は個人のまま）．直前は対戦を決める画面の試合番号の修正（#192），AI 連携 段階 1（`/help`・`/llms.txt`．#189）．未対応: 「今日」の日付が UTC で決まる（#196）．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）
