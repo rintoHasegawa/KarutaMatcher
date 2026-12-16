@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import {
   toMatchPlayer,
@@ -89,7 +90,7 @@ export default function MatchDecidePage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
       </div>
     );
@@ -97,7 +98,7 @@ export default function MatchDecidePage() {
 
   if (selectedPlayers.length < 2) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">有効な参加者が不足しています。</p>
         <Link href={orgPath(orgId, '/matches')} className="mt-2 inline-block text-sm text-blue-600 hover:underline">
           ← 参加者選択に戻る
@@ -107,7 +108,7 @@ export default function MatchDecidePage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6">
         <Link href={orgPath(orgId, '/matches')} className="text-sm text-blue-600 hover:underline">
           ← 参加者選択に戻る

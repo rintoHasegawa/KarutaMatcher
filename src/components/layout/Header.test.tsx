@@ -2,6 +2,7 @@ import { screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { renderWithAuth } from '@/test-utils/auth';
 
 const { navigation, signOutMock } = vi.hoisted(() => ({
@@ -63,6 +64,18 @@ function getDesktopNav() {
 
 async function openMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'メニューを開く' }));
+}
+
+/** PC 幅のアカウントメニューの開閉ボタン（メールアドレス＋▼．Issue #195） */
+function getAccountButton() {
+  const button = document.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]');
+  if (!button) throw new Error('アカウントメニューのボタンが見つからない');
+  return button;
+}
+
+async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(getAccountButton());
+  return within(screen.getByRole('menu'));
 }
 
 describe('Header', () => {
@@ -169,11 +182,35 @@ describe('Header', () => {
       expect(within(getPanel()).queryByText('someone@example.com')).not.toBeInTheDocument();
     });
 
-    test('メールアドレスはデスクトップ表示側には表示される（従来どおり）', () => {
+    test('メールアドレスは PC 幅のアカウントメニューのボタンに表示される（パネルの外）', () => {
       renderWithAuth(<Header />, { session: { email: 'someone@example.com' } });
 
-      const email = screen.getByText('someone@example.com');
-      expect(getPanel()).not.toContainElement(email);
+      const button = getAccountButton();
+      expect(button).toHaveTextContent('someone@example.com');
+      expect(getPanel()).not.toContainElement(button);
+    });
+
+    test('パネルの項目は 主メニュー → ヘルプ → かるた会を切り替える → ログアウト の順（Issue #195）', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />, { session: { role: 'admin' } });
+
+      await openMenu(user);
+
+      const labels = Array.from(getPanel().querySelectorAll('a, button')).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(labels).toEqual([
+        '対戦決定',
+        '対戦履歴',
+        '統計',
+        '選手管理',
+        '設定',
+        '変更履歴',
+        'メンバー',
+        'ヘルプ',
+        'かるた会を切り替える',
+        'ログアウト',
+      ]);
     });
   });
 
@@ -344,13 +381,21 @@ describe('Header', () => {
   });
 
   describe('ヘルプへのリンク（Issue #189）', () => {
-    test('デスクトップ表示に /help を指す「ヘルプ」リンクがある', () => {
+    test('PC 幅ではアカウントメニューを開くと /help を指す「ヘルプ」がある', async () => {
+      const user = userEvent.setup();
       renderWithAuth(<Header />);
 
-      // パネルが閉じていれば hidden のため，ロールで取れるのはデスクトップ側のみ
-      const links = screen.getAllByRole('link', { name: 'ヘルプ' });
-      expect(links).toHaveLength(1);
-      expect(links[0]).toHaveAttribute('href', '/help');
+      const menu = await openAccountMenu(user);
+
+      expect(menu.getByRole('menuitem', { name: 'ヘルプ' })).toHaveAttribute('href', '/help');
+    });
+
+    test('PC 幅でもアカウントメニューを開くまで「ヘルプ」は見えない（Issue #195）', () => {
+      renderWithAuth(<Header />);
+
+      // パネルもアカウントメニューも閉じていれば hidden のため，ロールでは取れない
+      expect(screen.queryByRole('link', { name: 'ヘルプ' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: 'ヘルプ' })).toBeNull();
     });
 
     test('モバイルメニューのパネル内に /help を指す「ヘルプ」リンクがある', async () => {
@@ -393,16 +438,80 @@ describe('Header', () => {
     });
   });
 
-  describe('デスクトップ表示', () => {
-    test('デスクトップ側の「ログアウト」でもサインアウトして /login へ遷移する', async () => {
+  describe('デスクトップ表示（アカウントメニュー．Issue #195）', () => {
+    test('閉じた状態では「ヘルプ」「かるた会を切り替える」「ログアウト」は見えない', () => {
+      renderWithAuth(<Header />);
+
+      expect(getAccountButton()).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('link', { name: 'かるた会を切り替える' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'ログアウト' })).toBeNull();
+    });
+
+    test('アカウントメニューに「ヘルプ」「かるた会を切り替える」「ログアウト」が順に並ぶ', async () => {
       const user = userEvent.setup();
       renderWithAuth(<Header />);
 
-      // パネルが閉じていれば hidden のため、ロールで取れるのはデスクトップ側のみ
-      await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+      const menu = await openAccountMenu(user);
+
+      expect(menu.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+        'ヘルプ',
+        'かるた会を切り替える',
+        'ログアウト',
+      ]);
+      expect(menu.getByRole('menuitem', { name: 'かるた会を切り替える' })).toHaveAttribute(
+        'href',
+        '/organizations',
+      );
+    });
+
+    test('アカウントメニューを開くとメールアドレスの全文がメニュー内（role="menu" の外）に出る', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />, { session: { email: 'someone@example.com' } });
+
+      await openAccountMenu(user);
+
+      const shown = screen
+        .getAllByText('someone@example.com')
+        .filter((el) => !getAccountButton().contains(el));
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toBeVisible();
+      expect(screen.getByRole('menu')).not.toContainElement(shown[0]);
+    });
+
+    test('主メニューはアカウントメニューに入らず並んだまま', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />, { session: { role: 'admin' } });
+
+      const menu = await openAccountMenu(user);
+
+      expect(within(getDesktopNav()).getAllByRole('link')).toHaveLength(7);
+      expect(menu.queryByRole('menuitem', { name: '対戦履歴' })).toBeNull();
+    });
+
+    test('アカウントメニューの「ログアウト」でサインアウトして /login へ遷移する', async () => {
+      const user = userEvent.setup();
+      renderWithAuth(<Header />);
+
+      const menu = await openAccountMenu(user);
+      await user.click(menu.getByRole('menuitem', { name: 'ログアウト' }));
 
       await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'));
       expect(signOutMock).toHaveBeenCalledTimes(1);
+      expect(navigation.refresh).toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+  });
+
+  describe('外枠（Issue #195: ヘッダーと本文の左右の端をそろえる）', () => {
+    test('ヘッダーの内側は本文と同じ PAGE_CONTAINER_CLASS の外枠を使う', () => {
+      const { container } = renderWithAuth(<Header />);
+
+      const header = container.querySelector('header')!;
+      const inner = header.firstElementChild as HTMLElement;
+      for (const cls of PAGE_CONTAINER_CLASS.split(/\s+/)) {
+        expect(inner).toHaveClass(cls);
+      }
     });
   });
 });

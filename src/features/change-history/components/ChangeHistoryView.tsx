@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
 import { AUDIT_RETENTION_DAYS, AUDIT_TABLE_LABELS, AUDIT_TABLES, type AuditTable } from '@/constants/audit';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { useOrgId } from '@/contexts/org-context';
@@ -90,7 +91,7 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
   const minSince = history.restorableSince ? toLocalInputValue(new Date(history.restorableSince)) : undefined;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       {record ? (
         <>
           <Link href={orgPath(orgId, '/change-history')} className="text-sm text-blue-600 hover:underline">

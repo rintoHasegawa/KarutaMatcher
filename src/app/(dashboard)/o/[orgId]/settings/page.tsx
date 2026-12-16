@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useSession } from '@/contexts/auth-context';
@@ -53,7 +54,7 @@ export default function SettingsPage() {
 
   if (templateLoading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
       </div>
     );
@@ -62,7 +63,7 @@ export default function SettingsPage() {
   const error = templateError || optionsError || sortError;
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <h1 className="mb-6 text-2xl font-bold">設定</h1>
 
       {!canEditOptions && (

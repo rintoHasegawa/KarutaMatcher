@@ -7,6 +7,7 @@ import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import type { Rank } from '@/constants/rank';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
@@ -116,7 +117,7 @@ export default function EditPlayerPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-center text-gray-500">読み込み中...</p>
       </div>
     );
@@ -124,26 +125,29 @@ export default function EditPlayerPage() {
 
   if (notFound) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-center text-red-600">選手が見つかりません</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-lg px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <h1 className="mb-6 text-2xl font-bold">選手編集</h1>
-      <PlayerForm
-        formData={formData}
-        errors={errors}
-        gradeOptions={gradeOptions}
-        submitting={submitting}
-        submitError={submitError}
-        submitLabel="更新"
-        onSubmit={handleSubmit}
-        onCancel={() => router.push(orgPath(orgId, '/players'))}
-        onFieldChange={updateField}
-      />
+      {/* フォームは入力欄が横に伸びすぎないよう狭い幅に止める（左端はヘッダーにそろえる） */}
+      <div className="max-w-lg">
+        <PlayerForm
+          formData={formData}
+          errors={errors}
+          gradeOptions={gradeOptions}
+          submitting={submitting}
+          submitError={submitError}
+          submitLabel="更新"
+          onSubmit={handleSubmit}
+          onCancel={() => router.push(orgPath(orgId, '/players'))}
+          onFieldChange={updateField}
+        />
+      </div>
     </div>
   );
 }
