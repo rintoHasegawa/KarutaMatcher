@@ -1,0 +1,85 @@
+name: Deploy Staging
+
+# main への push で staging（Netlify の固定 URL https://staging--karuta-matcher.netlify.app）へデプロイする（trunk-based）。
+#   Netlify の GitHub 連携は使わず、ランナー上でビルドして Netlify CLI でアップロードする。
+#   - --alias staging: 下書きデプロイ（本番 URL には出ない）を固定 URL で公開する
+#   - --context deploy-preview: Netlify 側の deploy-preview コンテキストの環境変数（staging の Supabase・
+#     staging 保護用の STAGING_BASIC_AUTH_PASSWORD / STAGING_BYPASS_SECRET）でビルド・実行する
+#   - --env APP_COMMIT_SHA / APP_ENV: /api/health が返すデプロイの版（ブラウザ検証のデプロイ待ちに使う）
+# 本番への反映はリリースタグ起動の release.yml が行う。DB のマイグレーションは supabase-migrate.yml が並行して行う。
+# ⚠ フォークの PR からは起動しない（トリガーは main への push と手動実行のみ。pull_request / pull_request_target は使わない）。
+#    Netlify CLI の版は固定する（latest にしない。release.yml と揃える）。
+#    手順・必要な Secrets は docs/02_ENV/ENV_03「リリース」を参照。
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# 新しい push が来ても実行中のデプロイは取り消さず、順に処理する（古いコミットが後から staging を上書きしないよう順序を保つ）
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  STAGING_URL: https://staging--karuta-matcher.netlify.app
+
+jobs:
+  deploy:
+    # 手動実行でも main 以外の ref を staging に出さない
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # ロックファイルは npm 11 で生成している（ENV_04「依存関係の更新」）
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy to Netlify (staging)
+        run: >-
+          npx --yes netlify-cli@27.29.0 deploy
+          --build
+          --context deploy-preview
+          --alias staging
+          --env "APP_COMMIT_SHA=${GITHUB_SHA}"
+          --env "APP_ENV=staging"
+          --message "staging ${GITHUB_SHA}"
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+      # staging の保護（src/proxy.ts の Basic 認証）が外れていないことを確認する。
+      # Netlify の deploy-preview コンテキストに STAGING_BASIC_AUTH_PASSWORD / STAGING_BYPASS_SECRET が
+      # 無い（または Functions のスコープが外れている）と、保護されないまま公開されるため失敗させる
+      - name: Verify staging protection
+        run: |
+          headers=$(curl -sS -o /dev/null -D - --max-time 30 "${STAGING_URL}/api/health")
+          status=$(printf '%s' "$headers" | head -n 1 | awk '{print $2}')
+          if [ "$status" != "401" ] || ! printf '%s' "$headers" | grep -qi '^www-authenticate: Basic realm="KarutaMatcher staging"'; then
+            echo "::error::staging が認証なしで応答しました（HTTP ${status}）。Netlify の deploy-preview コンテキストの STAGING_BASIC_AUTH_PASSWORD / STAGING_BYPASS_SECRET を確認してください（docs/02_ENV/ENV_03「staging の保護」）"
+            exit 1
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo "## Staging deploy"
+            echo "- commit: ${GITHUB_SHA}"
+            echo "- url: ${STAGING_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -7,7 +7,7 @@
 
 Web アプリケーション（Next.js App Router）．ヘッドレスブラウザ（Playwright ＋ Chromium）で対象環境を操作する．API の確認はブラウザのリクエスト機能（`page.request`．ログイン cookie が乗る）で行う．
 ヘルパーとランナーは `scripts/browser-verify/`（`guard.mjs`・`session.mjs`・`run.mjs`・`smoke-helpers.mjs`）．
-対象環境は環境変数 `VERIFY_ENV` で切り替える（`local`（既定）= ローカルの開発サーバー，`staging` = `main` の Vercel Preview）．
+対象環境は環境変数 `VERIFY_ENV` で切り替える（`local`（既定）= ローカルの開発サーバー，`staging` = `main` の Netlify staging デプロイ）．
 
 ## 仕様の参照先 (Where to Find Expected Behavior)
 
@@ -23,19 +23,19 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 | 環境 | `VERIFY_ENV` | アプリ | Supabase | いつ使うか |
 | --- | --- | --- | --- | --- |
 | ローカル（既定） | `local` | `http://localhost:3000`（開発サーバー） | `http://127.0.0.1:54321`（ローカル Supabase） | L1．`/implement` の Phase 1b・引数なしの `/verify` |
-| staging（許可） | `staging` | `https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`（`main` の Vercel Preview） | `iyqxjjopmjjnbgpsuiby.supabase.co` | L3．`/verify staging`（`main` マージ後・リリースタグ前） |
+| staging（許可） | `staging` | `https://staging--karuta-matcher.netlify.app`（`main` の Netlify staging デプロイ．アプリ側の Basic 認証つき） | `iyqxjjopmjjnbgpsuiby.supabase.co` | L3．`/verify staging`（`main` マージ後・リリースタグ前） |
 
-- **staging を許可する根拠**: 本番とは別の Supabase プロジェクト（本番データに触れない）・URL は非公開（Vercel の Deployment Protection つき）・実ユーザーがいない・メール送信や課金等の外部副作用がない．検証データが残っても実害がないため，書き込み（選手・かるた会・対戦の作成）も許可する
-- **接続を禁止する環境（拒否リスト）**: 本番（`karuta-matcher.vercel.app`・Supabase `fbgoamakfiijmcjhozzu`．MCP 経由を含む）．`VERIFY_ENV` に何を指定してもアクセスしない
-- feature ブランチの Vercel Preview も対象外（許可リストは `main` の Preview のみ）
+- **staging を許可する根拠**: 本番とは別の Supabase プロジェクト（本番データに触れない）・アプリ側の Basic 認証つき（`src/proxy.ts`．検証は通り抜けのヘッダーで通る）・実ユーザーがいない・メール送信や課金等の外部副作用がない．検証データが残っても実害がないため，書き込み（選手・かるた会・対戦の作成）も許可する
+- **接続を禁止する環境（拒否リスト）**: 本番（`karuta-matcher.netlify.app`・移行前の `karuta-matcher.vercel.app`・Supabase `fbgoamakfiijmcjhozzu`．MCP 経由を含む）．`VERIFY_ENV` に何を指定してもアクセスしない
+- 手元から `netlify deploy` で作った下書きデプロイ（`<ID>--karuta-matcher.netlify.app`）も対象外（許可リストは `staging--karuta-matcher.netlify.app` のみ）
 
 ※ ガードは `scripts/browser-verify/guard.mjs` の `assertAllowed`．拒否リストを先に評価し，次に `VERIFY_ENV` ごとの許可リストで判定する．ランナー起動時とヘルパー読み込み時の両方で走るため，許可されていない接続先はシナリオが始まる前に終了コード 2 で止まる．
 
 ### staging 固有の事情 (Staging Specifics)
 
 - **資格情報**: `.env.verify.staging`（gitignore 済み．人間が用意する．雛形 `.env.verify.staging.example`）から読む．無ければ**検証不能**とし，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を人間に案内する
-- **Deployment Protection**: Playwright（ヘルパー）は `x-vercel-protection-bypass` ＋ `x-vercel-set-bypass-cookie` を全リクエストに付ける．ランナーの素の `fetch`（到達確認・デプロイ待ち）は `x-vercel-protection-bypass` **だけ**を付ける（`x-vercel-set-bypass-cookie` を付けると Vercel が cookie 発行のため同一 URL へ 307 を返し，cookie を保持しない `fetch` は無限リダイレクトで落ちる．Issue #103 で実証）．シークレットが無い・誤っていると Vercel の SSO 画面が **HTTP 200** で返るため，到達判定はステータスではなく `GET /api/health` が JSON を返すかで行う
-- **接続失敗の切り分け**: ランナーが「対象 URL に接続できません」「staging への反映を N 分待ちましたが完了しませんでした」で止まったら，まず直前の `⚠` 行（`/api/health` の失敗理由）を読む．`Unexpected token '<'` なら SSO 画面＝Bypass シークレット不備，`redirect count exceeded` ならヘッダの組み合わせ，`ENOTFOUND` なら URL・ネットワーク．デプロイ側の問題かは `x-vercel-protection-bypass` だけを付けた素の `fetch` で `/api/health` の `commit` を直接見れば 1 分で判る
+- **staging の保護**: staging はアプリ側の Basic 認証（`src/proxy.ts`）で守られている．ランナーの素の `fetch`（到達確認・デプロイ待ち）と Playwright（ヘルパー）は，`.env.verify.staging` の `STAGING_BYPASS_SECRET` をヘッダー `x-staging-bypass` に入れて全リクエストに付ける（`scripts/browser-verify/guard.mjs` の `bypassHeaders`）．シークレットが無い・誤っていると `/api/health` を含む全ルートが **401** になる．到達判定は `GET /api/health` が JSON を返すかで行う
+- **接続失敗の切り分け**: ランナーが「対象 URL に接続できません」「staging への反映を N 分待ちましたが完了しませんでした」で止まったら，まず直前の `⚠` 行（`/api/health` の失敗理由）を読む．`/api/health が 401` なら通り抜けのシークレット不備（Netlify 側の `STAGING_BYPASS_SECRET` と違う），`ENOTFOUND` なら URL・ネットワーク．デプロイ側の問題かは `x-staging-bypass` を付けた素の `fetch` で `/api/health` の `commit` を直接見れば 1 分で判る．デプロイ自体は Actions「Deploy Staging」で確認する
 - **固定データ（フィクスチャ）**: staging にはシードも `dev_autojoin` トリガーも無い．`TEST_ORG_ID` はヘルパーが読み込み時に解決し，かるた会 `verify-fixture` と選手 `verify-fixture-1`〜`6`（級・区分はばらす）を**無ければ作り・不足分を補う**．フィクスチャは後始末の削除対象から除外される（毎回作り直さない）
 - **デプロイ待ち**: ランナーは `GET /api/health` の `commit` が `origin/main` と一致するまで（マイグレーションを含む場合は Actions「Supabase Migration」の success まで）最大 15 分待つ．待ちたくない場合のみ `--no-wait-deploy` を付ける．タイムアウトは終了コード 2（検証不能）．反映済みなら数秒で「反映を確認しました」になる．**未反映のコミットを実際に待つ経路と，マイグレーションを含むデプロイの Actions 待ちは 2026-09-19 時点で未観測**（初回実走時は `main` が反映済みだった）．次にその経路を通ったら所要時間をここに記録する
 - **所要時間の目安**: スモークスイート全体で約 3 分半（01-auth 12 秒・02 30 秒・03 45〜50 秒・04 40 秒・05 90 秒）．フィクスチャは空の staging DB からの初回作成でも数秒，2 回目以降は補充確認のみで 1〜2 秒
@@ -106,13 +106,13 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - 入力エラーをメッセージではなく**送信ボタンの `disabled`** で表現している画面がある（選手の登録・編集）．対象画面の実装を見て検証方法を選ぶ（`await button.isDisabled()` を assert する）
 - API を直接叩くときは `x-org-id` ヘッダ（`TEST_ORG_ID`）を自分で付ける．無いと 401 になる
 - 未ログインのリダイレクト先は `/login?redirectTo=<元のパス>`（クエリ付き）．`waitForURL(/\/login$/)` は一致しないので `waitForURL('**/login**')` か `new URL(page.url()).pathname === '/login'` で判定する
-- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする（スモークスイートは `smoke-helpers.mjs` の `TIMEOUT` = 30 秒で統一している）．**staging では 30 秒側を採る**: 初回の `page.goto('/login')` は 5〜6 秒（Deployment Protection の cookie 取得＋コールドスタート），ログイン済みの画面遷移も 5〜6 秒かかるものがあり，15 秒では足りない場面がある
+- 初回アクセス時は dev サーバーのコンパイルで数秒かかる．タイムアウトは 15〜30 秒を目安にする（スモークスイートは `smoke-helpers.mjs` の `TIMEOUT` = 30 秒で統一している）．**staging では 30 秒側を採る**: 初回の `page.goto('/login')` は 5〜6 秒（Vercel 時代の実測．コールドスタートを含む．Netlify 移行後は未計測），ログイン済みの画面遷移も 5〜6 秒かかるものがあり，15 秒では足りない場面がある
 
 ## 既知のノイズ (Known Noise)
 
 - 意図したエラー応答（バリデーションの 400，権限の 403 等）は `problems` に載るが正常
 - Next.js のロゴ（画面左下の「N」ボタン）は dev ツールであり，スクリーンショットに写っていても崩れではない
-- `staging` では上の dev ツールは表示されない（本番ビルドのため．2026-09-18 の初回実走で確認済み）．代わりに，初回アクセスで Vercel の Deployment Protection の cookie を受け取るまで数秒余分にかかる（上記「待ち方」）
+- `staging` では上の dev ツールは表示されない（本番ビルドのため．2026-09-18 の初回実走で確認済み）．（Netlify へ移行後の待ち時間は未観測．次に実走したらここに記録する）
 - `staging` のランナー起動時に stderr へ `fatal: No names found, cannot describe anything.` が出るのは，リリースタグ未作成で `git describe --tags` が失敗しているだけ（マイグレーション判定はデプロイ済みコミットとの差分で行われるため動作に影響なし）．初回リリースタグを打てば消える
 - `staging` の `problems` に載る意図したエラーは，スモークでは 02-organizations の `http 400: POST /api/organizations`（空白のみのかるた会名）とそのコンソールエラー 1 組のみ．それ以外の 4xx/5xx が出たら不具合として扱う
 
@@ -120,12 +120,12 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 - `supabase db reset`（人間のローカルデータ・ログイン状態が消える）
 - マイグレーションの適用（`supabase db push` / `supabase migration up` 等．適用は人間に依頼する）
-- Supabase MCP・Vercel MCP 経由のリモート操作（`execute_sql`・`apply_migration`・デプロイ等）
+- Supabase MCP 経由のリモート操作（`execute_sql`・`apply_migration` 等）・Netlify CLI によるデプロイ等のリモート操作
 - `supabase/seed.sql`・`supabase/seeds/` の編集
 - 自分が起動していないプロセスの停止（人間が起動済みの dev サーバーには触らない．`pkill` 等のパターン指定の停止は禁止）
 - `.browser-verify/` 以外へのファイル書き込み（`scripts/browser-verify/` のヘルパー・スモークスイートも検証中は書き換えない．修正が必要なら報告し `/implement` に回す）
-- 本番環境（`karuta-matcher.vercel.app`・Supabase `fbgoamakfiijmcjhozzu`）への接続（`VERIFY_ENV` に何を指定しても禁止）
-- `.env.verify.staging` の内容を報告・ログに書き出すこと（Bypass シークレット・service role key が含まれる）
+- 本番環境（`karuta-matcher.netlify.app`・Supabase `fbgoamakfiijmcjhozzu`）への接続（`VERIFY_ENV` に何を指定しても禁止）
+- `.env.verify.staging` の内容を報告・ログに書き出すこと（staging の通り抜けシークレット・service role key が含まれる）
 
 ## シナリオのテンプレート (Scenario Template)
 

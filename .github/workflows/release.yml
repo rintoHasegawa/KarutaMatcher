@@ -3,10 +3,12 @@ name: Release
 # 本番リリース（trunk-based）。
 #   main 上のコミットに vX.Y.Z タグを打つ（gh release create）と起動し、
 #   ① production Supabase へマイグレーション適用（supabase db push）
-#   ② Vercel 本番デプロイ（vercel deploy --prod）
+#   ② Netlify 本番デプロイ（ランナー上でビルドし netlify deploy --prod）
+#   ③ 本番の /api/health がタグのコミットを返すことの確認
 #   の順で本番へ反映する（DB を先に進め、旧コードでも動く追加的な変更を前提にする）。
 # ⚠ main への push は staging 環境にしか出ない。本番に出るのはこのワークフローだけ。
-#    Vercel 側は Production Branch を凍結ブランチ production（誰も push しない・ルールセットでロック）に向けておくこと。
+#    Netlify の GitHub 連携は使わない（Git 連携による本番デプロイが起きない）。
+#    Netlify CLI の版は固定する（latest にしない。deploy-staging.yml と揃える）。
 #    手順・必要な Secrets は docs/02_ENV/ENV_03「リリース」を参照。
 
 on:
@@ -24,8 +26,7 @@ permissions:
 
 env:
   SUPABASE_PRODUCTION_PROJECT_REF: fbgoamakfiijmcjhozzu
-  VERCEL_ORG_ID: team_Wgayotgd0BaIXtJPOa69BkJJ
-  VERCEL_PROJECT_ID: prj_wBIxhNhqWrjMr4w4looTp36pP5CH
+  PRODUCTION_URL: https://karuta-matcher.netlify.app
 
 jobs:
   release:
@@ -60,18 +61,53 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
 
-      # ② Vercel 本番デプロイ（ソースをアップロードし Vercel 側でビルド。Production スコープの環境変数が使われる）
+      # ② Netlify 本番デプロイ（ランナー上でビルドしてアップロードする）
+      #   --context production: Netlify 側の production コンテキストの環境変数（本番 Supabase）でビルドする
+      #     （省略すると dev コンテキストになるため必ず指定する）。staging 保護用の変数は production に置かない
+      #   --env APP_COMMIT_SHA / APP_ENV: /api/health が返すデプロイの版
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+          cache: npm
 
-      - name: Deploy to Vercel (production)
-        run: npx vercel@latest deploy --prod --yes --token="${{ secrets.VERCEL_TOKEN }}" | tee deploy-url.txt
+      # ロックファイルは npm 11 で生成している（ENV_04「依存関係の更新」）
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy to Netlify (production)
+        run: >-
+          npx --yes netlify-cli@27.29.0 deploy
+          --build
+          --prod
+          --context production
+          --env "APP_COMMIT_SHA=${GITHUB_SHA}"
+          --env "APP_ENV=production"
+          --message "release ${GITHUB_REF_NAME}"
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+      # ③ 本番に今回のコミットが出たこと・誤って staging の保護（Basic 認証）が有効になっていないことを確認する
+      - name: Verify production deployment
+        run: |
+          for i in 1 2 3 4 5 6; do
+            commit=$(curl -sS --max-time 30 "${PRODUCTION_URL}/api/health" | jq -r '.commit // empty' 2>/dev/null || true)
+            if [ "$commit" = "$GITHUB_SHA" ]; then
+              echo "本番の /api/health が ${GITHUB_SHA} を返しました"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::本番の /api/health がタグのコミット（${GITHUB_SHA}）を返しません（取得値: ${commit:-なし}）。401 なら Netlify の production コンテキストに STAGING_BASIC_AUTH_PASSWORD / STAGING_BYPASS_SECRET が入っていないか確認してください"
+          exit 1
 
       - name: Summary
         run: |
           {
             echo "## Release ${GITHUB_REF_NAME}"
             echo "- commit: ${GITHUB_SHA}"
-            echo "- production deployment: $(tail -n 1 deploy-url.txt)"
+            echo "- production: ${PRODUCTION_URL}"
           } >> "$GITHUB_STEP_SUMMARY"

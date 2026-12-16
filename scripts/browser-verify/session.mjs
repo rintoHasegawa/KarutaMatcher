@@ -7,7 +7,7 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright';
 
-import { VERIFY_ENV, assertAllowed, loadVerifyEnv } from './guard.mjs';
+import { VERIFY_ENV, assertAllowed, bypassHeaders, loadVerifyEnv } from './guard.mjs';
 
 // 単体実行（ランナーを介さない `node scripts/browser-verify/smoke/xx.mjs <出力先>`）でも
 // 同じ環境変数で動くよう，ここでも環境変数ファイルを読む．
@@ -59,18 +59,10 @@ const FIXTURE_PLAYERS = [
 ];
 
 /**
- * Vercel の Deployment Protection（SSO）をヘッドレスから通すためのヘッダ．
+ * staging の保護（アプリ側の Basic 認証）をヘッドレスから通すためのヘッダ．
  * シークレットが無い環境（ローカル）では空オブジェクトになる．
- * 初回リクエストで cookie を発行させるため x-vercel-set-bypass-cookie も付ける．
- * run.mjs の bypassHeaders（素の fetch 用）とは別物なので共通化しないこと
- * （cookie を保持しない fetch では 307 が繰り返され redirect count exceeded で落ちる）．
  */
-export const BYPASS_HEADERS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
-  ? {
-      'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET,
-      'x-vercel-set-bypass-cookie': 'true',
-    }
-  : {};
+export const BYPASS_HEADERS = bypassHeaders();
 
 function adminClient() {
   assertAllowed(SUPABASE_URL, 'supabase');
@@ -241,7 +233,7 @@ async function createSessionCookies(role) {
 export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.desktop } = {}) {
   const cookies = role ? await createSessionCookies(role) : [];
   const browser = await chromium.launch();
-  // Vercel の Deployment Protection を通すため，ページ・page.request の両方にヘッダを効かせる
+  // staging の保護を通すため，ページ・page.request の両方にヘッダを効かせる
   const context = await browser.newContext({
     viewport,
     locale: 'ja-JP',

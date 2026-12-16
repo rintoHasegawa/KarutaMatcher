@@ -38,9 +38,12 @@
 
 ## ホスティング
 
-- **サービス**: Vercel（無料枠）
-- **機能**: 静的配信，SSR，サーバーレス関数を一括提供
-- **ドメイン**: `xxxxx.vercel.app`（無料）
+- **サービス**: Netlify（無料プラン．プロジェクト用 Gmail のアカウント）
+  - ※ 当初は Vercel を使っていたが，外部サービスをプロジェクト用 Gmail に移す際に Vercel は電話番号 1 つにアカウント 1 つの制約があり，個人用と別のアカウントを作れなかったため移した
+- **機能**: 静的配信，SSR，サーバーレス関数・Edge Functions を一括提供（Next.js は OpenNext ベースのアダプタで自動変換される）
+- **デプロイ**: GitHub 連携は使わず，GitHub Actions から Netlify CLI（版は固定）で行う（`main` → staging，リリースタグ → 本番．[ENV_03](ENV_03_管理者用環境構築手順.md)「リリース」）
+- **staging の保護**: アプリ側の Basic 認証（`src/proxy.ts`．無料プランに自動ツール向けの通り抜けが無く，パスワード保護は有料のため）
+- **ドメイン**: `karuta-matcher.netlify.app`（無料．staging は `staging--karuta-matcher.netlify.app`）
   - 独自ドメインは必要に応じて別途取得（年 1,000〜2,000 円程度）
 
 ## 開発環境
@@ -58,8 +61,8 @@
   - VSCode 拡張版: Dev Container に自動インストール
 - **役割**: コード生成・レビュー・リファクタリング支援
 - **プロジェクト規約**: `CLAUDE.md` をリポジトリルートに配置し，規約を自動で読み込ませる
-- **MCP 連携**: Supabase / Vercel の MCP サーバを `.mcp.json` で登録
-  - Claude Code から DB スキーマ確認・マイグレーション適用，デプロイ状況・ログ確認等を直接実行できる
+- **MCP 連携**: Supabase の MCP サーバを `.mcp.json` で登録
+  - Claude Code から DB スキーマ確認・マイグレーション適用等を直接実行できる
 - **ブラウザ検証**: Playwright（ヘッドレス Chromium．`postCreateCommand` で自動導入）
   - verifier エージェントがローカルのアプリを操作し，エッジケース等を確認する（`/verify`・`/implement` の Phase 1b）．対象はローカル環境のみ．コマンドは [ENV_04_開発コマンド](ENV_04_開発コマンド.md)「ブラウザ検証」
   - 接続は HTTP 型．初回のみ OAuth 認証が必要（ENV_02 参照）

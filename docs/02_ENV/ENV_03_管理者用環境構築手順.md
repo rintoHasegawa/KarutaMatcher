@@ -13,7 +13,7 @@
 - 以下のアカウントを所有していること:
   - GitHub アカウント（Organization の Owner 権限）
   - Supabase アカウント
-  - Vercel アカウント
+  - Netlify アカウント（プロジェクト用 Gmail で作成したチーム）
 
 ## 環境分離 (Environments)
 
@@ -23,14 +23,13 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
 | 項目 | staging | production |
 | --- | --- | --- |
 | git | `main` への push | リリースタグ `vX.Y.Z`（`gh release create`） |
-| Vercel | Preview デプロイ（`main` の固定 URL: `https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`） | Production デプロイ（`https://karuta-matcher.vercel.app`．`release.yml` が Vercel CLI で実行） |
+| Netlify | 下書きデプロイ＋エイリアス `staging`（固定 URL: `https://staging--karuta-matcher.netlify.app`．`deploy-staging.yml` が Netlify CLI で実行．アプリ側の Basic 認証で保護） | 本番デプロイ（`https://karuta-matcher.netlify.app`．`release.yml` が Netlify CLI で実行） |
 | Supabase プロジェクト | `iyqxjjopmjjnbgpsuiby` | `fbgoamakfiijmcjhozzu` |
 | マイグレーション | `main` への push で自動適用（`supabase-migrate.yml`） | リリースタグで自動適用（`release.yml`） |
 | Auth 設定 | `config.toml` の `[remotes.staging]` | `config.toml` の `[remotes.production]` |
 
 - 開発フロー: 作業ブランチ → PR → `main`（staging 環境で動作確認）→ タグ `vX.Y.Z`（本番リリース）．規約は `.claude/rules/git-conventions.md`，リリース手順は本書「リリース」と `.claude/skills/commit/reference.md`「リリース」を参照．
-- feature ブランチの Vercel Preview も staging の Supabase を向く（Preview スコープの環境変数を共有するため）．
-- Vercel の Git 連携による本番デプロイは使わない（Production Branch を凍結ブランチ `production` に向けておく．後述「リリース」）．本番デプロイは `release.yml` だけが行うため，`main` への push は本番に出ない．
+- Netlify の GitHub 連携は使わない．デプロイは GitHub Actions（`deploy-staging.yml` / `release.yml`）から Netlify CLI で行うため，`main` への push は本番に出ず，feature ブランチのプレビューも作られない（後述「リリース」）．
 
 ## GitHub リポジトリの作成 (GitHub Repository)
 
@@ -168,10 +167,11 @@ CREATE POLICY "Users can view own org"
     - 取得した Client ID / Client Secret を Supabase の Google プロバイダに設定する
   - **Email**: ログインには使わない．将来マジックリンクやメンバー招待を導入する場合のみ有効化する
 - Authentication > URL Configuration:
-  - Site URL: `https://<app-name>.vercel.app`（Vercel デプロイ後に必ず変更すること）
-    - staging プロジェクトは `main` ブランチの Preview 固定 URL（`https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`）を設定する
+  - Site URL: `https://karuta-matcher.netlify.app`（本番）
+    - staging プロジェクトは staging の固定 URL（`https://staging--karuta-matcher.netlify.app`）を設定する
   - Redirect URLs: 以下を追加する
-    - `https://<app-name>.vercel.app/**`（本番用）
+    - `https://karuta-matcher.netlify.app/**`（本番用）
+    - staging プロジェクトは `https://staging--karuta-matcher.netlify.app/**` と `https://*--karuta-matcher.netlify.app/**`（手元から作った下書きデプロイ用）
     - `http://localhost:3000/**` と `http://127.0.0.1:3000/**`（開発用）
   - ※ Site URL / Redirect URLs が正しくないと，OAuth のコールバック（`/auth/callback`）が失敗し，ログイン画面に戻される
   - ※ これらの URL 設定は config push（後述「認証設定のコード管理」）で `[remotes.staging]` / `[remotes.production]` から反映するのが正．ダッシュボード手動設定は初期セットアップ・緊急時のみとする
@@ -215,19 +215,18 @@ CREATE POLICY "Users can view own org"
 
 - Settings > Organization > Members でチームメンバーを招待する．
 
-## Vercel プロジェクトの作成 (Vercel Project)
+## Netlify プロジェクトの作成 (Netlify Project)
 
-### プロジェクトのインポート
+### プロジェクトの作成
 
-- Vercel Dashboard（https://vercel.com/dashboard）で「Import Project」を選択する．
-- GitHub リポジトリを連携してインポートする:
-  - Framework Preset: Next.js（自動検出）
-  - Root Directory: `./`（デフォルト）
-- インポート後，Settings > Environments > Production > Branch Tracking で **Production Branch を凍結ブランチ `production` に変更する**（後述「リリース」．既定の `main` のままだと `main` への push が本番に出てしまう）．
+- プロジェクト用 Gmail で作成した Netlify のチームに，プロジェクト `karuta-matcher` を作成する（本番 URL: `https://karuta-matcher.netlify.app`）．
+- **GitHub 連携はしない**（Import from Git を使わない）．デプロイは GitHub Actions から Netlify CLI で行う（後述「リリース」）．Git 連携を付けると `main` への push が本番に出てしまうため，付けないこと．
+- Next.js は Netlify が自動認識し，OpenNext ベースのアダプタでサーバー関数・Edge Functions に変換される（`netlify.toml` は置いていない）．
+- Project configuration > Access & security > **Visitor access** は **Public** にする．staging の保護はアプリ側で行う（後述「staging の保護」．Netlify の無料プランには自動ツール向けの通り抜けが無く，パスワード保護は有料のため）．
 
 ### 環境変数の設定
 
-- Settings > Environment Variables に以下の 3 つを**環境スコープを分けて**設定する:
+- Project configuration > Environment variables に以下を**デプロイコンテキストを分けて**設定する（Scopes は Builds と Functions の両方を含める）:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
@@ -235,29 +234,44 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 ```
 
-- スコープの割り当て:
+- コンテキストの割り当て:
   - **Production**: production プロジェクト（`fbgoamakfiijmcjhozzu`）の値
-  - **Preview**: staging プロジェクトの値（`main` と feature ブランチの Preview が staging DB を向く）
-  - **Development**: 設定しない（ローカルは `.env.local` を使用）
-- 既存の変数が全スコープ共通になっている場合は，Production のみに付け直してから Preview 用を追加する．
+  - **Deploy Previews** と **Branch deploys**: staging プロジェクト（`iyqxjjopmjjnbgpsuiby`）の値（staging のデプロイは `--context deploy-preview` でビルドする）
+  - **Local development**: 設定しない（ローカルは `.env.local` を使用）
+- staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
 
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
+### staging の保護
+
+staging はアプリ側の Basic 認証（`src/proxy.ts` → `src/lib/auth/staging-protection.ts`）で守る．以下の環境変数が設定されているときだけ有効になり，本番（Production コンテキスト）には置かないので本番では動かない．
+
+| 変数 | 用途 |
+| --- | --- |
+| `STAGING_BASIC_AUTH_PASSWORD` | ブラウザで staging を開くときの Basic 認証のパスワード（ユーザー名は任意） |
+| `STAGING_BYPASS_SECRET` | 自動検証（`scripts/browser-verify/`）がヘッダー `x-staging-bypass` に入れて認証を通り抜けるためのシークレット．`.env.verify.staging` にも同じ値を入れる（[ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」） |
+
+- 値は十分に長いランダム文字列にする（例: `openssl rand -base64 32`）．Netlify では「Contains secret values」を有効にしてよい．
+- 対象は `/api` を含む全ルート（静的アセット `/_next/...` と画像・フォントを除く）．Google ログインの戻り（`/auth/callback`）は，ブラウザが入力済みの Basic 認証の資格情報を自動で付けるため通れる．
+- どちらか一方だけが設定されていても保護は有効のまま（設定されている側の手段でしか通れなくなる）．両方が無いと保護が外れるため，`deploy-staging.yml` はデプロイ後に staging が認証なしで 401（realm `KarutaMatcher staging`）を返すことを確認し，返さなければ失敗する．
+- 値を変えたら staging を再デプロイする（Actions「Deploy Staging」を手動実行）．
+
 ### デプロイの確認
 
-- `main` ブランチへの push で staging（Preview，固定 URL `https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`）に自動デプロイされ，**本番（Production）には出ない**ことを確認する．
-- 本番デプロイはリリースタグで行う（後述「リリース」）．本番 URL（`https://<app-name>.vercel.app`）にアクセスして動作確認する．
+- `main` ブランチへの push で staging（固定 URL `https://staging--karuta-matcher.netlify.app`）にデプロイされ，**本番には出ない**ことを確認する（Actions「Deploy Staging」）．
+- 本番デプロイはリリースタグで行う（後述「リリース」）．本番 URL（`https://karuta-matcher.netlify.app`）にアクセスして動作確認する．
 
 ### ドメイン設定（任意）
 
 - 独自ドメインを使用する場合:
-  - Settings > Domains でドメインを追加する
-  - DNS レコードを設定する（Vercel の指示に従う）
+  - Domain management でドメインを追加する
+  - DNS レコードを設定する（Netlify の指示に従う）
+  - Supabase の Site URL / Redirect URLs（`supabase/config.toml` の `[remotes.*]`）と Google の OAuth 同意画面の承認済みドメインも合わせて変える
 
 ## リリース (Release)
 
 本番への反映はリリースタグで行う．`main` にマージ済みで staging 環境で動作確認が済んだ内容を対象にする．
-本節はセットアップ（Secrets・Vercel 設定）が主眼．リリース手順・失敗時の復旧・ロールバック判断は [ENV_05_環境とリリース運用](ENV_05_環境とリリース運用.md) を参照．
+本節はセットアップ（Secrets・Netlify 設定）が主眼．リリース手順・失敗時の復旧・ロールバック判断は [ENV_05_環境とリリース運用](ENV_05_環境とリリース運用.md) を参照．
 
 ### 必要な GitHub Secrets
 
@@ -265,17 +279,35 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 | --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | CLI 認証（マイグレーション・config push と共用，既存） |
 | `SUPABASE_DB_PASSWORD` | production プロジェクトの DB パスワード（既存） |
-| `VERCEL_TOKEN` | Vercel CLI の認証トークン．Vercel Dashboard > Account Settings > Tokens で作成する（Scope: チーム `rintohasegawas-projects`．Expiration は運用に応じて設定し，失効したら再発行して差し替える） |
+| `NETLIFY_AUTH_TOKEN` | Netlify CLI の認証トークン（staging・本番のデプロイで共用）．プロジェクト用 Gmail の Netlify アカウントの User settings > Applications > **Personal access tokens** で作成する（Expiration は運用に応じて設定し，失効したら再発行して差し替える） |
+| `NETLIFY_SITE_ID` | デプロイ先のプロジェクト ID．Project configuration > General に表示される **Project ID** |
 
-- Vercel のチーム ID / プロジェクト ID は秘密情報ではないため，ワークフロー内の `env`（`VERCEL_ORG_ID` / `VERCEL_PROJECT_ID`）に直書きしている．`.vercel/project.json`（`vercel link` で生成される）の値と一致させる．
+- 登録は `gh secret set NETLIFY_AUTH_TOKEN` / `gh secret set NETLIFY_SITE_ID`（値はプロンプトで貼り付け，コマンドラインに直接書かない）．
+- フォークからの PR にシークレットを渡さないため，デプロイのワークフローは `main` への push・手動実行（`deploy-staging.yml`）とタグの push（`release.yml`）でしか起動しない（`pull_request_target` は使わない）．
 
-### Vercel 側の設定
+### デプロイの仕組み
 
-- **凍結ブランチ `production`** を用意し，Settings > Environments > Production > Branch Tracking の Production Branch をそれにする（Vercel は存在しないブランチ名を受け付けない）．これにより `main` への push は Preview デプロイ（staging 環境）になり，本番は `release.yml` の CLI デプロイだけになる．
-  - `production` ブランチは `main` の任意のコミットを指すだけのダミーで，**誰も push しない**．GitHub のルールセット `lock-production-branch`（update / deletion / non_fast_forward を禁止，bypass なし）でロックしてある．作り直す場合: `git push origin origin/main:refs/heads/production` → ルールセットを再作成．
-  - ⚠ このブランチに push すると Vercel が本番デプロイを作る．ルールセットを外して push しないこと．
-- 本番ドメイン（`karuta-matcher.vercel.app`）は `--prod` デプロイに自動で割り当てられる．
-- CLI デプロイは Production スコープの環境変数でビルドされる（「環境変数の設定」のスコープ分けが前提）．
+- **staging**（`.github/workflows/deploy-staging.yml`）: `main` への push で，ランナー上で `netlify deploy --build --context deploy-preview --alias staging` を実行する．下書きデプロイにエイリアス `staging` を付けるため，URL は常に `https://staging--karuta-matcher.netlify.app` になる．
+- **本番**（`.github/workflows/release.yml`）: リリースタグで，本番 Supabase へのマイグレーションの後に `netlify deploy --build --prod --context production` を実行し，本番の `/api/health` がタグのコミットを返すことを確認する．
+  - `--context production` は省略しない（省略すると Netlify CLI は dev コンテキストの環境変数でビルドする）．
+- 両方とも `--env APP_COMMIT_SHA=<コミット> --env APP_ENV=<staging|production>` を渡し，`/api/health` がデプロイの版を返す（Netlify の実行時の環境変数はジョブの env ではないため，デプロイごとに渡す）．
+- Netlify CLI の版はワークフローに固定で書く（`npx --yes netlify-cli@<版>`．latest にしない）．上げるときは `deploy-staging.yml` と `release.yml` の両方を同じ版にする．
+
+### Vercel からの切り替え手順 (Migration from Vercel)
+
+ホスティングを Vercel から Netlify へ移したときの外部サービスの操作の順番（管理者が行う）．利用者がいない前提で，本番 URL は `karuta-matcher.vercel.app` から `karuta-matcher.netlify.app` に変わる．
+
+1. Netlify の環境変数を設定する（「環境変数の設定」）．
+   - Production に本番 Supabase の 3 つ
+   - Deploy Previews・Branch deploys に staging 保護用の `STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`（staging Supabase の 3 つは設定済み）
+2. Netlify の Visitor access を **Public** にする．
+3. GitHub Secrets に `NETLIFY_AUTH_TOKEN` / `NETLIFY_SITE_ID` を登録する．
+4. 切り替えの PR を `main` にマージする．
+5. Actions「Deploy Staging」が成功し（保護の確認ステップを含む），`https://staging--karuta-matcher.netlify.app` がブラウザで Basic 認証を求めることを確認する．`.env.verify.staging` の `VERIFY_BASE_URL` / `STAGING_BYPASS_SECRET` を書き換えて `/verify staging` を流す．
+6. Supabase（staging → production の順）の Site URL / Redirect URLs を Netlify の URL にする（`supabase/config.toml` の `[remotes.*]` は更新済み．Actions「Supabase Config Push」を「認証設定のコード管理」の手順で実行する）．staging で Google ログインが通ることを確認する．
+7. Google Cloud の OAuth 同意画面（ブランディング）のアプリのホームページ・プライバシーポリシーの URL を `https://karuta-matcher.netlify.app/...` に，承認済みドメインを `karuta-matcher.netlify.app` にする（承認済みリダイレクト URI は Supabase の URL のため変更不要）．
+8. リリースタグで本番にデプロイする（[ENV_05](ENV_05_環境とリリース運用.md)「リリース手順」）．本番で Google ログイン〜主要画面を確認する．
+9. Vercel のプロジェクトを削除し，GitHub Secrets の `VERCEL_TOKEN` を削除する（`gh secret delete VERCEL_TOKEN`）．Vercel 用に作った凍結ブランチ `production` とルールセット `lock-production-branch` も不要になる．
 
 ## 環境変数テンプレートの作成 (Environment Template)
 
@@ -326,8 +358,9 @@ supabase db seed
   - [ ] Supabase プロジェクト（production / staging）が作成されている
   - [ ] テーブルと RLS ポリシーが設定されている
   - [ ] Auth の認証方法が設定されている
-  - [ ] Vercel プロジェクトが作成され，Production Branch が凍結ブランチ `production`（ルールセットでロック済み）に変更され，`main` push で staging（Preview）に自動デプロイされる
-  - [ ] Vercel の環境変数が Production（本番 Supabase）/ Preview（staging Supabase）に分かれている
-  - [ ] `VERCEL_TOKEN` が GitHub Secrets に登録され，リリースタグで本番（マイグレーション・デプロイ）が動作する
+  - [ ] Netlify プロジェクトが作成され（GitHub 連携なし・Visitor access は Public），`main` push で staging（`https://staging--karuta-matcher.netlify.app`）にデプロイされる
+  - [ ] Netlify の環境変数が Production（本番 Supabase）/ Deploy Previews・Branch deploys（staging Supabase と staging 保護用の変数）に分かれている
+  - [ ] staging が認証なしで 401 を返し，Basic 認証で開ける
+  - [ ] `NETLIFY_AUTH_TOKEN` / `NETLIFY_SITE_ID` が GitHub Secrets に登録され，リリースタグで本番（マイグレーション・デプロイ）が動作する
   - [ ] 環境変数がチームメンバーに共有されている
   - [ ] `.env.example` がリポジトリにコミットされている

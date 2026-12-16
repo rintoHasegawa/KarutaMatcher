@@ -175,6 +175,11 @@
 - [x] **GitHub Actions の Supabase CLI の版を固定（2026-12-15）**: マイグレーション・Supabase の設定・本番リリースの 3 ワークフローが `setup-cli` の `version: latest` で，CLI の更新により `config.toml` の `[inbucket]` が受け付けられなくなり `supabase db push` が失敗していた（Supabase のアクセストークンをプロジェクト用 Gmail のものに差し替えた後の staging 手動実行で発覚．トークン自体は `supabase link` が通り問題なし）．開発環境・CI と同じ 2.117.0 に固定し，`ci.test.ts` で全ワークフローの版の一致を検査する．
   - 設計判断: `config.toml` を新しい CLI の書き方（`local_smtp`）に直す案もあったが，開発環境の CLI（2.117.0）と食い違うため，版をそろえる方を選んだ．CLI を上げるときは devcontainer と 4 ワークフローを同時に上げる．
   - 補足: 外部サービスの移行で，Google Cloud（同意画面の連絡先）と Supabase（本番・staging を新しい Organization へ移し，アクセストークンを差し替え）は済んだ．作業中に本番・staging の Supabase が無料プランの一時停止で止まっていたため Restore した．
+- [x] **ホスティングを Vercel から Netlify に移す（コード・ワークフロー・ドキュメント側）（2026-12-16）**: デプロイを GitHub Actions + Netlify CLI（版は固定）に置き換えた．`main` への push で staging（`staging--karuta-matcher.netlify.app`），リリースタグで本番（`karuta-matcher.netlify.app`）．staging の保護はアプリ側の Basic 認証（`proxy.ts`）と自動検証用の通り抜けヘッダー `x-staging-bypass` で行う．`/api/health` は `APP_COMMIT_SHA`/`APP_ENV` を返す．外部サービスの切り替えは ENV_03「Vercel からの切り替え手順」に従って人間が行う（未実施）．
+  - 動機: 外部サービスをプロジェクト用 Gmail に移す中で，Vercel は電話番号 1 つにアカウント 1 つで，個人用 Vercel を残したまま KarutaMatcher 用アカウントを作れなかった（途中まで作ったアカウントも削除できず，サポート窓口は registration@vercel.com）．利用者がまだいないので本番 URL の変更も許容できた．Netlify は無料プランでも商用利用可．
+  - 設計判断: Netlify の Visitor access（チームログイン）には自動ツール向けの通り抜けが無く，合言葉保護は有料のため，staging の保護をアプリ側で自作した．保護は 2 変数のどちらか一方でも設定されていれば有効（片方が消えても外れない）で，本番には変数を置かないことで無効にする（`APP_ENV` で切り替えると staging を本番扱いしたとき保護が外れるため不採用）．デプロイは GitHub 連携を使わず Actions から行い，Netlify アカウントを個人の GitHub と結び付けない．
+  - 失敗パターン: Netlify CLI の `--prod` だけではビルドに dev コンテキストの環境変数が使われる（`--context production` が必須）．Netlify CLI のログイン情報は Dev Container のキーチェーン（メモリ上）にあり，セッションの再起動で消える．
+  - 後段: 切り替え手順の実施（Netlify の本番環境変数・Visitor access を Public・GitHub シークレット・Supabase と Google の URL・`supabase-config` の実行・リリースタグ・Vercel の削除）．PR ごとのビルド確認が無くなったので CI に `next build` を足すか検討．`release.yml` 等の checkout に `persist-credentials: false` を揃えるか検討．`vitest.config.ts` の除外に `.claude/**` を足すか検討．
 
 **次にやること**:
 

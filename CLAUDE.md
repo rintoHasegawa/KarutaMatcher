@@ -1,11 +1,11 @@
 # KarutaMatcher
 
 競技かるたの練習会で対戦の組み合わせを自動決定する Web アプリケーション．
-Next.js (App Router) + TypeScript + Supabase + Vercel で構成．
+Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
 ## 開発進捗
 
-最新: GitHub Actions の Supabase CLI の版を 2.117.0 に固定（2026-12-15．latest でマイグレーション・リリースが失敗していた）．外部サービスをプロジェクト用 Gmail へ移行中（Google Cloud・Supabase 済み）．直前はプライバシーポリシー（`/privacy`）の追加，別件 4 件（#173〜#176）の並行対応，pre-push フックの seed.sql 自動コミットに検証データの除外と AI 判定を追加（#180），テスト用 CI を追加．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: ホスティングを Vercel から Netlify に移す実装（2026-12-16．staging はアプリ側の Basic 認証で保護．外部サービスの切り替えは ENV_03 の手順で未実施）．外部サービスをプロジェクト用 Gmail へ移行中（Google Cloud・Supabase 済み）．直前は Supabase CLI の版の固定，プライバシーポリシー（`/privacy`）の追加，別件 4 件（#173〜#176）の並行対応，pre-push フックの seed.sql 自動コミットに検証データの除外と AI 判定を追加（#180），テスト用 CI を追加．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

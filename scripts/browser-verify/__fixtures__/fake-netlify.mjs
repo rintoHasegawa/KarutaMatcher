@@ -1,13 +1,13 @@
 // run.test.mjs 用のプリロード（node --import で run.mjs より先に読み込む）．
 // 実ネットワーク・実 Supabase に一切触れずに run.mjs を通しで動かすための差し替えをまとめる．
-//   - globalThis.fetch を Vercel（Deployment Protection）の模倣に差し替える
+//   - globalThis.fetch を staging（Netlify 上のアプリ．src/proxy.ts の Basic 認証で保護）の模倣に差し替える
 //   - .env ファイルの読み込みを無効化する（CI には .env.verify.staging が無いため）
 //   - ./session.mjs（Supabase へ接続する）をスタブに差し替える
 //   - FAKE_FAST_TIMERS=1 のときはポーリングの待ち時間を詰める
 //
 // 動作は環境変数で指定する．
 //   FAKE_FETCH_LOG        … 受け取ったリクエスト（URL・ヘッダ）を 1 行 1 JSON で追記するファイル
-//   FAKE_EXPECTED_SECRET  … 正しい Bypass シークレット（不一致なら SSO ログイン画面を HTTP 200 で返す）
+//   FAKE_EXPECTED_SECRET  … 正しい通り抜けシークレット（x-staging-bypass が不一致・無しなら全ルートで 401）
 //   FAKE_HEALTH_SEQUENCE  … /api/health の応答を , 区切りで指定（最後の要素は以降ずっと繰り返す）
 //                           json:<sha> / html / <ステータス番号> / neterr
 import { appendFileSync } from 'node:fs';
@@ -43,10 +43,12 @@ const LOG = process.env.FAKE_FETCH_LOG;
 const EXPECTED_SECRET = process.env.FAKE_EXPECTED_SECRET ?? '';
 const SEQUENCE = (process.env.FAKE_HEALTH_SEQUENCE ?? `json:${'0'.repeat(40)}`).split(',');
 
-/** Vercel の Deployment Protection が未認証時に HTTP 200 で返すログイン画面 */
-const SSO_HTML =
-  '<!DOCTYPE html><html><head><title>Authentication Required</title></head>' +
-  '<body>Vercel Authentication</body></html>';
+/** staging の保護（アプリ側の Basic 認証）を通れなかったときの応答 */
+const unauthorized = () =>
+  new Response('Authentication required', {
+    status: 401,
+    headers: { 'www-authenticate': 'Basic realm="KarutaMatcher staging"' },
+  });
 
 const htmlResponse = (body, status = 200) =>
   new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
@@ -66,21 +68,15 @@ globalThis.fetch = async (input, init) => {
   const headers = plainHeaders(init);
   if (LOG) appendFileSync(LOG, `${JSON.stringify({ url, headers })}\n`);
 
-  // 実際の Vercel は cookie 発行のため同じ URL へ 307 を返す．cookie を保持しない素の fetch は
-  // 同じヘッダで再送し続けるため，リダイレクト上限で失敗する（この挙動を再現する）
-  if ('x-vercel-set-bypass-cookie' in headers) {
-    throw networkError('redirect count exceeded');
-  }
-
-  // シークレットが違えば，どの URL でも SSO ログイン画面が HTTP 200 で返る
-  if (EXPECTED_SECRET && headers['x-vercel-protection-bypass'] !== EXPECTED_SECRET) {
-    return htmlResponse(SSO_HTML);
+  // シークレットが違う・無ければ，/api/health を含むどの URL でも 401 が返る
+  if (EXPECTED_SECRET && headers['x-staging-bypass'] !== EXPECTED_SECRET) {
+    return unauthorized();
   }
 
   if (!url.endsWith('/api/health')) return htmlResponse('<!DOCTYPE html><html></html>');
 
   const token = SEQUENCE[Math.min(healthCalls++, SEQUENCE.length - 1)];
-  if (token === 'html') return htmlResponse(SSO_HTML);
+  if (token === 'html') return htmlResponse('<!DOCTYPE html><html></html>');
   if (token === 'neterr') throw networkError('getaddrinfo ENOTFOUND example.invalid');
   if (token.startsWith('json:')) {
     return new Response(JSON.stringify({ commit: token.slice('json:'.length), env: 'staging' }), {
