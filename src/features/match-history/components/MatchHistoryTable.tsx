@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { orgPath } from '@/constants/org';
 import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
+import { LastChangeLink } from '@/components/ui/LastChangeLink';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
 
@@ -139,7 +140,12 @@ function MatchRow({ match, showMatchInfo = false }: { match: MatchWithPlayers; s
       {/* 表では列幅に収めるため省略表示にするが，カードでは全文を折り返して出す */}
       <td className={`${CARD_ITEM_CLASS} text-gray-500 max-sm:order-5 sm:max-w-[120px] sm:truncate sm:px-3 sm:py-2`}>
         <CardLabel>備考</CardLabel>
-        <span className={`${CARD_VALUE_CLASS} max-sm:whitespace-pre-wrap`}>{match.note || '-'}</span>
+        {/* カードでは最終変更の省略表示が備考の幅に縮まないよう，値の側を残りの幅いっぱいに広げる */}
+        <div className={`${CARD_VALUE_CLASS} max-sm:flex-1`}>
+          <span className="max-sm:whitespace-pre-wrap">{match.note || '-'}</span>
+          {/* だれがいつ変えたかを辿れるよう，その対戦だけの変更履歴への入口を小さく添える */}
+          <LastChangeLink table="matches" recordId={match.id} />
+        </div>
       </td>
     </tr>
   );

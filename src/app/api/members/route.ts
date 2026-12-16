@@ -42,7 +42,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const auth = await authenticate(MANAGE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { supabase, session } = auth;
+  const { supabase, session, audit } = auth;
 
   const body = await request.json();
   const { email, role } = body;
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(audit);
 
   // 招待メールを送信（Supabase Auth の invite 機能を使用）
   const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(

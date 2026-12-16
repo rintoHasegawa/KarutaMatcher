@@ -15,7 +15,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(MANAGE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { session } = auth;
+  const { session, audit } = auth;
 
   // 自分自身の権限は変更不可
   if (id === session.userId) {
@@ -34,7 +34,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(audit);
 
   const { data, error } = await adminClient
     .from('memberships')
@@ -60,7 +60,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(MANAGE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { session } = auth;
+  const { session, audit } = auth;
 
   // 自分自身は削除不可
   if (id === session.userId) {
@@ -72,7 +72,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  const adminClient = createAdminClient();
+  const adminClient = createAdminClient(audit);
 
   // このかるた会の membership のみ削除する。
   // 他のかるた会に所属している可能性があるため auth ユーザー自体は削除しない。
