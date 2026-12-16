@@ -8,13 +8,13 @@ SET session_replication_role = 'replica';
 INSERT INTO public.grade_templates VALUES ('09a73053-b366-453e-9c08-6f8a64e2cb56', '中高生用', 'c0000000-0000-0000-0000-000000000001');
 
 -- grade_options
-INSERT INTO public.grade_options VALUES ('c3e217e4-4568-4a1e-ab24-b28862288028', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高3', 1);
-INSERT INTO public.grade_options VALUES ('72014538-4307-4a66-9f2f-74275a48fb40', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高2', 2);
-INSERT INTO public.grade_options VALUES ('9e0fe612-a317-4689-975e-d4dda746c089', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高1', 3);
-INSERT INTO public.grade_options VALUES ('b6ad46d1-8e83-46c5-bdb1-0a56a8b0bb90', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中3', 4);
-INSERT INTO public.grade_options VALUES ('7ca7a53a-17ee-4a9a-aed5-f895d77daecc', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中2', 5);
-INSERT INTO public.grade_options VALUES ('35343506-2b82-4894-b9e0-900e2b92d421', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中1', 6);
-INSERT INTO public.grade_options VALUES ('ebeadcdd-cb2e-484d-8c10-db289cfad780', '09a73053-b366-453e-9c08-6f8a64e2cb56', 'OBOG', 7);
+INSERT INTO public.grade_options VALUES ('c3e217e4-4568-4a1e-ab24-b28862288028', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高3', 1, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('72014538-4307-4a66-9f2f-74275a48fb40', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高2', 2, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('9e0fe612-a317-4689-975e-d4dda746c089', '09a73053-b366-453e-9c08-6f8a64e2cb56', '高1', 3, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('b6ad46d1-8e83-46c5-bdb1-0a56a8b0bb90', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中3', 4, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('7ca7a53a-17ee-4a9a-aed5-f895d77daecc', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中2', 5, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('35343506-2b82-4894-b9e0-900e2b92d421', '09a73053-b366-453e-9c08-6f8a64e2cb56', '中1', 6, 'c0000000-0000-0000-0000-000000000001');
+INSERT INTO public.grade_options VALUES ('ebeadcdd-cb2e-484d-8c10-db289cfad780', '09a73053-b366-453e-9c08-6f8a64e2cb56', 'OBOG', 7, 'c0000000-0000-0000-0000-000000000001');
 
 -- organizations
 INSERT INTO public.organizations VALUES ('c0000000-0000-0000-0000-000000000001', 'テストかるた会', '09a73053-b366-453e-9c08-6f8a64e2cb56', '["rank", "grade", "name"]');
