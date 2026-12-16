@@ -52,6 +52,15 @@ describe('useLastChange', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ table: 'players', ids });
   });
 
+  test('想定外の形の応答（latest が無い JSON）でも例外にせず null', async () => {
+    const id = newId();
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify({ players: [] }), { status: 200 }));
+    const h = renderHook(() => useLastChange('players', id));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.result.current).toBeNull();
+  });
+
   test('変更履歴が無い行は null', async () => {
     const id = newId();
     responder = () => ({ latest: {} });

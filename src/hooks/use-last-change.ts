@@ -28,6 +28,12 @@ function actorName(userId: string | null, actorType: string, users: Record<strin
   return actorType === 'user' ? '退会済みユーザー' : 'システム';
 }
 
+function isLatestResponse(value: unknown): value is LatestResponse {
+  if (!value || typeof value !== 'object') return false;
+  const { latest, users } = value as Record<string, unknown>;
+  return !!latest && typeof latest === 'object' && !!users && typeof users === 'object';
+}
+
 async function flush(table: string) {
   const batch = pending.get(table);
   pending.delete(table);
@@ -40,14 +46,20 @@ async function flush(table: string) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ table, ids }),
     });
-    if (res.ok) result = await res.json();
+    if (res.ok) {
+      const body: unknown = await res.json();
+      // 想定外の応答（形が違う JSON）で一覧の描画を巻き込んで例外にしない
+      if (isLatestResponse(body)) result = body;
+    }
   } catch (err) {
     console.error('Failed to fetch last changes:', err);
   }
   for (const id of ids) {
     const latest = result?.latest[id];
     batch.resolvers.get(id)?.(
-      latest ? { userName: actorName(latest.userId, latest.actorType, result!.users), createdAt: latest.createdAt } : null,
+      latest && result
+        ? { userName: actorName(latest.userId, latest.actorType, result.users), createdAt: latest.createdAt }
+        : null,
     );
     // 失敗した ID は次の表示で取り直せるようキャッシュから外す
     if (!result) cache.delete(`${table}:${id}`);
