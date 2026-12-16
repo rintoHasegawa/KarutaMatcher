@@ -72,7 +72,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const admin = createAdminClient();
+  // 作成者を変更履歴の操作者として残す（service role の書き込みには利用者が載らないため）
+  const admin = createAdminClient({ actorId: user.id, operationId: crypto.randomUUID() });
 
   // 1. かるた会を作成
   const { data: org, error: orgError } = await admin

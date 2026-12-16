@@ -3,7 +3,6 @@ import type { RenderOptions } from '@testing-library/react';
 
 import { AuthProvider, type AuthSession } from '@/contexts/auth-context';
 import { OrgProvider } from '@/contexts/org-context';
-import { UndoProvider } from '@/contexts/undo-context';
 
 const DEFAULT_SESSION: AuthSession = {
   userId: 'test-user-id',
@@ -12,7 +11,7 @@ const DEFAULT_SESSION: AuthSession = {
   email: 'test@example.com',
 };
 
-/** AuthProvider + UndoProvider 付きで render する */
+/** AuthProvider + OrgProvider 付きで render する */
 export function renderWithAuth(
   ui: React.ReactElement,
   options?: { session?: Partial<AuthSession> } & Omit<RenderOptions, 'wrapper'>,
@@ -24,7 +23,7 @@ export function renderWithAuth(
     wrapper: ({ children }) => (
       <AuthProvider session={session}>
         <OrgProvider orgId={session.orgId}>
-          <UndoProvider>{children}</UndoProvider>
+          {children}
         </OrgProvider>
       </AuthProvider>
     ),

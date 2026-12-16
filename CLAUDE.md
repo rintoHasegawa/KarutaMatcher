@@ -5,7 +5,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
 ## 開発進捗
 
-最新: ブラウザのタブのアイコンを独自のものに（#197．緑の縁の取り札に「か」．Vercel の三角を廃止）．直前は対戦を決める画面の試合番号の修正（#192），AI 連携 段階 1（使い方ガイド `/help`・`/llms.txt`．#189．MCP サーバーはフェーズ 2 の後），ホスティングを Vercel から Netlify に移す実装（staging はアプリ側の Basic 認証で保護．外部サービスの切り替えは ENV_03 の手順で未実施）．外部サービスをプロジェクト用 Gmail へ移行中（Google Cloud・Supabase 済み）．その前は Supabase CLI の版の固定，プライバシーポリシー（`/privacy`）の追加，別件 4 件（#173〜#176）の並行対応，pre-push フックの seed.sql 自動コミットに検証データの除外と AI 判定を追加（#180），テスト用 CI を追加．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．初回リリースタグ `v1.0.0` は保留中．次はフェーズ 2（団体戦対応・出欠管理）．
+最新: ブラウザのタブのアイコンを独自のものに（#197．緑の縁の取り札に「か」．Vercel の三角を廃止）．直前は変更履歴（監査ログ）の閲覧と復元（2026-12-16．DB トリガーで記録，全メンバーが閲覧，master 以上が操作単位・日時指定で復元，1 年保存．pg_cron の staging・本番での有効化は未確認）．直前は初回リリース `v1.0.0`（2026-12-16．本番は Netlify の `karuta-matcher.netlify.app`）．ホスティングの Vercel から Netlify への切り替えと，外部サービス（Google Cloud・Supabase・Netlify）のプロジェクト用 Gmail への移行が完了（GitHub は個人のまま）．直前は対戦を決める画面の試合番号の修正（#192），AI 連携 段階 1（`/help`・`/llms.txt`．#189）．未対応: 「今日」の日付が UTC で決まる（#196）．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．次はフェーズ 2（団体戦対応・出欠管理）．
 ※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
 
 ## 必須ルール（コード実装時）

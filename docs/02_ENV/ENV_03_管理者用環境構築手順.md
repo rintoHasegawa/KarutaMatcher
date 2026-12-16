@@ -295,7 +295,7 @@ staging はアプリ側の Basic 認証（`src/proxy.ts` → `src/lib/auth/stagi
 
 ### Vercel からの切り替え手順 (Migration from Vercel)
 
-ホスティングを Vercel から Netlify へ移したときの外部サービスの操作の順番（管理者が行う）．利用者がいない前提で，本番 URL は `karuta-matcher.vercel.app` から `karuta-matcher.netlify.app` に変わる．
+ホスティングを Vercel から Netlify へ移したときの外部サービスの操作の順番（管理者が行う）．※ 2026-12-16 に 1〜9 をすべて実施済み．利用者がいない前提で，本番 URL は `karuta-matcher.vercel.app` から `karuta-matcher.netlify.app` に変わる．
 
 1. Netlify の環境変数を設定する（「環境変数の設定」）．
    - Production に本番 Supabase の 3 つ
