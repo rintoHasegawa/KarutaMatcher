@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
+import { HELP_PATH } from '@/constants/help';
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
@@ -100,14 +102,19 @@ export function OrganizationsHub() {
     <div className="mx-auto max-w-2xl px-4 py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold">かるた会</h1>
-        <button
-          type="button"
-          onClick={handleSignOut}
-          disabled={signingOut}
-          className="text-xs text-gray-500 hover:text-gray-700 disabled:opacity-50"
-        >
-          {signingOut ? 'ログアウト中...' : 'ログアウト'}
-        </button>
+        <div className="flex items-center gap-4">
+          <Link href={HELP_PATH} className="text-xs text-gray-500 hover:text-gray-700">
+            ヘルプ
+          </Link>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            disabled={signingOut}
+            className="text-xs text-gray-500 hover:text-gray-700 disabled:opacity-50"
+          >
+            {signingOut ? 'ログアウト中...' : 'ログアウト'}
+          </button>
+        </div>
       </div>
 
       <div className="mt-6">

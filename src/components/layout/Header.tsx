@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { MenuIcon } from '@/components/icons/MenuIcon';
+import { HELP_PATH } from '@/constants/help';
 import { ORGANIZATIONS_PATH, orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { useOrgId } from '@/contexts/org-context';
@@ -107,6 +108,12 @@ export function Header() {
         </nav>
         <div className="hidden min-w-0 items-center gap-3 lg:flex">
           <Link
+            href={HELP_PATH}
+            className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-700"
+          >
+            ヘルプ
+          </Link>
+          <Link
             href={ORGANIZATIONS_PATH}
             className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-700"
           >
@@ -153,6 +160,13 @@ export function Header() {
           })}
         </nav>
         <div className="mt-2 flex flex-col border-t pt-2">
+          <Link
+            href={HELP_PATH}
+            onClick={closeMenu}
+            className="py-2 text-sm text-gray-500 hover:text-gray-700"
+          >
+            ヘルプ
+          </Link>
           <Link
             href={ORGANIZATIONS_PATH}
             onClick={closeMenu}

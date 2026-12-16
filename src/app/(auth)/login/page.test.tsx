@@ -102,6 +102,23 @@ describe('LoginPage', () => {
     expect(link).toHaveAttribute('href', '/privacy');
   });
 
+  test('使い方ガイド（/help）へのリンクが表示される（Issue #189）', () => {
+    render(<LoginPage />);
+
+    const link = screen.getByRole('link', { name: '使い方ガイド' });
+    expect(link).toHaveAttribute('href', '/help');
+  });
+
+  test('「使い方ガイド」はプライバシーポリシーより前に並ぶ', () => {
+    render(<LoginPage />);
+
+    const help = screen.getByRole('link', { name: '使い方ガイド' });
+    const privacy = screen.getByRole('link', { name: 'プライバシーポリシー' });
+    expect(
+      help.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   test('?error=auth 付きで来た場合は初期エラーメッセージを表示する', async () => {
     mockSearchParams.current = new URLSearchParams({ error: 'auth' });
     render(<LoginPage />);

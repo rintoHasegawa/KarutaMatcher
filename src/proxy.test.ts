@@ -67,6 +67,33 @@ describe('proxy: 未ログイン', () => {
     },
   );
 
+  test.each(['/help', '/llms.txt'])(
+    '使い方ガイドの公開パス %s はリダイレクトされない（Issue #189）',
+    async (path) => {
+      expectPassThrough(await proxy(buildRequest(path)));
+    },
+  );
+
+  test.each(['/help?q=1', '/llms.txt?v=1'])(
+    '%s のようにクエリが付いていても閲覧できる',
+    async (path) => {
+      expectPassThrough(await proxy(buildRequest(path)));
+    },
+  );
+
+  test.each([
+    '/help/xxx',
+    '/help/a/b',
+    '/helpx',
+    '/llms.txt/xxx',
+    '/llms.txtx',
+    '/llms',
+    '/llms-full.txt',
+  ])('使い方ガイドの公開パスは完全一致のため %s はログイン画面へリダイレクトされる', async (path) => {
+    const res = await proxy(buildRequest(path));
+    expectRedirectToLogin(res, new URL(path, BASE).pathname);
+  });
+
   test('保護されたパス（/organizations）はログイン画面へリダイレクトされる', async () => {
     expectRedirectToLogin(await proxy(buildRequest('/organizations')), '/organizations');
   });
@@ -81,6 +108,10 @@ describe('proxy: ログイン済み', () => {
 
   test('/privacy はリダイレクトされず閲覧できる', async () => {
     expectPassThrough(await proxy(buildRequest('/privacy')));
+  });
+
+  test.each(['/help', '/llms.txt'])('%s はリダイレクトされず閲覧できる', async (path) => {
+    expectPassThrough(await proxy(buildRequest(path)));
   });
 
   test('/login はかるた会一覧（/organizations）へリダイレクトされる', async () => {

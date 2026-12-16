@@ -28,6 +28,7 @@
 - **言語**: TypeScript
 - **役割**: UI の描画と API エンドポイントの提供を 1 プロジェクトで担う
   - API Routes がサーバーレス関数として動作する
+- **Markdown 描画**: react-markdown + remark-gfm（使い方ガイド `/help` の表示に使う．HTML を直接埋め込まず React の要素として描画する）
 
 ## データベース + 認証
 

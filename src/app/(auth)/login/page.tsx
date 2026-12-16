@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 
+import { HELP_PATH } from '@/constants/help';
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
@@ -100,6 +101,12 @@ export default function LoginPage() {
         はじめての方も Google でログインすると、そのまま新規登録できます
       </p>
       <p className="mt-6 text-center text-xs text-gray-500">
+        <Link href={HELP_PATH} className="underline hover:text-gray-700">
+          使い方ガイド
+        </Link>
+        <span className="mx-2" aria-hidden="true">
+          |
+        </span>
         <Link href={PRIVACY_POLICY_PATH} className="underline hover:text-gray-700">
           プライバシーポリシー
         </Link>
