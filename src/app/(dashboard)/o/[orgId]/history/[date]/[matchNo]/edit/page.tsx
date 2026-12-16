@@ -4,6 +4,7 @@ import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useOrgId } from '@/contexts/org-context';
@@ -130,7 +131,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
       </div>
     );
@@ -147,7 +148,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
 
   return (
     <div className="min-h-screen" onClick={handleBackgroundClick}>
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       {/* ヘッダー */}
       <div className="mb-6">
         <button type="button" onClick={handleBack} className="text-sm text-blue-600 hover:underline">

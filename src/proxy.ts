@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { HELP_PATH, LLMS_TXT_PATH } from '@/constants/help';
+import { HELP_PATH, isHelpSectionPath, LLMS_TXT_PATH } from '@/constants/help';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { guardStagingAccess } from '@/lib/auth/staging-protection';
@@ -40,13 +40,15 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // 認証不要なルート（プライバシーポリシーは OAuth 同意画面から未ログインで参照されるため公開する。
-  // 使い方ガイドと AI 向けテキストは Cookie を持たない AI クライアントからも取得されるため公開する）
+  // 使い方ガイドと AI 向けテキストは Cookie を持たない AI クライアントからも取得されるため公開する。
+  // ガイドの節のページは実在する節のパスだけを公開し、それ以外の /help/* は未ログインならログインへ送る）
   const isPublicRoute =
     pathname === '/' ||
     pathname === '/login' ||
     pathname === '/signup' ||
     pathname === PRIVACY_POLICY_PATH ||
     pathname === HELP_PATH ||
+    isHelpSectionPath(pathname) ||
     pathname === LLMS_TXT_PATH ||
     pathname.startsWith('/auth/');
 
