@@ -19,10 +19,16 @@ import { createWriteStream, mkdirSync, readFileSync, readdirSync, statSync } fro
 import path from 'node:path';
 import process from 'node:process';
 
-import { ENV_FILE, REPO_ROOT, VERIFY_ENV, assertAllowed } from './guard.mjs';
+import {
+  ENV_FILE,
+  REPO_ROOT,
+  VERIFY_ENV,
+  assertAllowed,
+  bypassHeaders as stagingBypassHeaders,
+} from './guard.mjs';
 
 const SMOKE_DIR = path.join(REPO_ROOT, 'scripts/browser-verify/smoke');
-/** staging のデプロイ待ちの上限（Vercel のビルド + マイグレーション） */
+/** staging のデプロイ待ちの上限（Actions 上のビルド・Netlify へのデプロイ + マイグレーション） */
 const DEPLOY_WAIT_MS = 15 * 60_000;
 
 const args = process.argv.slice(2);
@@ -64,14 +70,9 @@ try {
   fail(err.message);
 }
 
-// Vercel の Deployment Protection（SSO）を通すためのヘッダ（ローカルでは空）．
-// ここは素の fetch 用なので x-vercel-set-bypass-cookie は付けない
-// （cookie を発行するため Vercel が同じ URL へ 307 を返すが，fetch は cookie を保持せず
-//  同じヘッダで再送するため 307 が無限に続き redirect count exceeded で落ちる）．
-// cookie を保持する Playwright 側は session.mjs の BYPASS_HEADERS を使う．
-const bypassHeaders = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
-  ? { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET }
-  : {};
+// staging の保護（アプリ側の Basic 認証）を通り抜けるためのヘッダ（ローカルでは空）．
+// 環境変数ファイルを読み込んだ後に作る
+const bypassHeaders = stagingBypassHeaders();
 
 /**
  * 実行対象のシナリオ（ファイル指定なら 1 件，ディレクトリ指定なら配下の *.mjs を名前順）．
@@ -267,7 +268,7 @@ async function waitForDeploy() {
         `staging への反映を ${DEPLOY_WAIT_MS / 60_000} 分待ちましたが完了しませんでした` +
           `（デプロイ済み=${current ?? '不明'} / 期待=${sha}` +
           `${migrationDone ? '' : '，マイグレーション未完了'}）．` +
-          'Vercel のデプロイと Actions「Supabase Migration」を確認してください',
+          'Actions「Deploy Staging」「Supabase Migration」を確認してください',
       );
     }
     await new Promise((r) => setTimeout(r, 15_000));
@@ -359,12 +360,12 @@ console.error(`出力先: ${plan.map(({ outDir }) => path.relative(REPO_ROOT, ou
 
 if (VERIFY_ENV === 'staging') {
   if (waitDeploy) await waitForDeploy();
-  // 到達確認は /api/health の JSON で行う（Deployment Protection の SSO ログイン画面は HTTP 200 で
-  // 返るため，ページが引けるだけではアプリ本体に届いたか判定できない）
+  // 到達確認は /api/health の JSON で行う（保護を通れないと 401 が返るため，
+  // 応答があるだけではアプリ本体に届いたか判定できない）
   if ((await deployedCommit()) === null) {
     fail(
       `対象 URL に接続できません: ${BASE_URL}` +
-        '（原因の例: Deployment Protection の Bypass シークレット VERCEL_AUTOMATION_BYPASS_SECRET 不備・' +
+        '（原因の例: staging 保護の通り抜けシークレット STAGING_BYPASS_SECRET 不備（401）・' +
         'URL 誤り・ネットワーク．実際の理由は上の ⚠ 行を参照）',
     );
   }

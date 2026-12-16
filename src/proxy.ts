@@ -4,8 +4,14 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { HELP_PATH, LLMS_TXT_PATH } from '@/constants/help';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
+import { guardStagingAccess } from '@/lib/auth/staging-protection';
 
 export async function proxy(request: NextRequest) {
+  // staging の保護は公開ルート・API を含む全ルートに先にかける（本番・ローカルでは何もしない）．
+  // 未認証のリクエストで Supabase に問い合わせないよう，ログイン判定より前に行う
+  const stagingDenied = await guardStagingAccess(request);
+  if (stagingDenied) return stagingDenied;
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(

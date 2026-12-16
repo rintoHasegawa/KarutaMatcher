@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 // Supabase のサーバークライアントを差し替え、getUser の戻り値（ログイン状態）を制御する
 const mockGetUser = vi.hoisted(() => vi.fn());
@@ -12,8 +12,8 @@ import { proxy } from './proxy';
 
 const BASE = 'http://localhost:3000';
 
-function buildRequest(path: string): NextRequest {
-  return new NextRequest(new URL(path, BASE));
+function buildRequest(path: string, headers: Record<string, string> = {}): NextRequest {
+  return new NextRequest(new URL(path, BASE), { headers });
 }
 
 function loggedOut() {
@@ -40,6 +40,13 @@ function expectRedirectToLogin(res: Response, originalPath: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // staging 保護の環境変数は既定で未設定（本番・ローカル相当）に揃える
+  vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', undefined as unknown as string);
+  vi.stubEnv('STAGING_BYPASS_SECRET', undefined as unknown as string);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('proxy: 未ログイン', () => {
@@ -122,5 +129,122 @@ describe('proxy: ログイン済み', () => {
 
   test('保護されたパスはそのまま通る', async () => {
     expectPassThrough(await proxy(buildRequest('/organizations')));
+  });
+});
+
+// SPEC_02「staging 環境のアクセス制限」
+describe('proxy: staging の保護', () => {
+  const PASSWORD = 'staging-password';
+  const BYPASS = 'staging-bypass-secret';
+
+  function basic(password: string): string {
+    return `Basic ${Buffer.from(`anyone:${password}`, 'utf8').toString('base64')}`;
+  }
+
+  function expectStagingUnauthorized(res: Response) {
+    expect(res.status).toBe(401);
+    expect(res.headers.get('www-authenticate')).toContain('Basic realm="KarutaMatcher staging"');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(res.headers.get('location')).toBeNull();
+  }
+
+  beforeEach(() => {
+    loggedIn();
+  });
+
+  const ALL_PATHS = [
+    '/',
+    '/login',
+    '/signup',
+    '/auth/callback',
+    '/privacy',
+    '/organizations',
+    '/api/health',
+    '/api/players',
+  ];
+
+  describe.each([
+    ['両方設定', PASSWORD, BYPASS],
+    ['パスワードだけ設定', PASSWORD, ''],
+    ['通り抜けだけ設定', '', BYPASS],
+  ])('保護が有効（%s）', (_label, password, bypass) => {
+    beforeEach(() => {
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', password);
+      vi.stubEnv('STAGING_BYPASS_SECRET', bypass);
+    });
+
+    test.each(ALL_PATHS)('未認証なら %s は 401 を返し Supabase に問い合わせない', async (path) => {
+      const res = await proxy(buildRequest(path));
+
+      expectStagingUnauthorized(res);
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+
+    test('誤った資格情報なら 401 を返し Supabase に問い合わせない', async () => {
+      const res = await proxy(
+        buildRequest('/api/health', {
+          'x-staging-bypass': 'wrong',
+          authorization: basic('wrong'),
+        }),
+      );
+
+      expectStagingUnauthorized(res);
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('保護が有効（両方設定）で認証済み', () => {
+    beforeEach(() => {
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', PASSWORD);
+      vi.stubEnv('STAGING_BYPASS_SECRET', BYPASS);
+    });
+
+    test('正しい Basic 認証なら従来のログイン判定に進む（ログイン済みは保護パスを通る）', async () => {
+      const res = await proxy(buildRequest('/organizations', { authorization: basic(PASSWORD) }));
+
+      expectPassThrough(res);
+      expect(mockGetUser).toHaveBeenCalled();
+    });
+
+    test('正しい通り抜けヘッダーなら /api/health に到達できる', async () => {
+      const res = await proxy(buildRequest('/api/health', { 'x-staging-bypass': BYPASS }));
+
+      expectPassThrough(res);
+    });
+
+    test('正しい Basic 認証なら /auth/callback（Google ログインの戻り）を通る', async () => {
+      loggedOut();
+      const res = await proxy(buildRequest('/auth/callback', { authorization: basic(PASSWORD) }));
+
+      expectPassThrough(res);
+    });
+
+    test('通過後も未ログインの保護パスはログイン画面へリダイレクトされる', async () => {
+      loggedOut();
+      const res = await proxy(buildRequest('/organizations', { authorization: basic(PASSWORD) }));
+
+      expectRedirectToLogin(res, '/organizations');
+    });
+
+    test('通過後もログイン済みの /login はかるた会一覧へリダイレクトされる', async () => {
+      const res = await proxy(buildRequest('/login', { 'x-staging-bypass': BYPASS }));
+
+      expect(new URL(res.headers.get('location')!).pathname).toBe('/organizations');
+    });
+  });
+
+  describe('保護が無効', () => {
+    test.each([
+      ['どちらも未設定', undefined, undefined],
+      ['どちらも空文字', '', ''],
+    ])('%s なら資格情報なしでも 401 にならず従来どおり処理される', async (_l, pw, bp) => {
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', pw as unknown as string);
+      vi.stubEnv('STAGING_BYPASS_SECRET', bp as unknown as string);
+
+      const res = await proxy(buildRequest('/organizations'));
+
+      expectPassThrough(res);
+      expect(mockGetUser).toHaveBeenCalled();
+    });
   });
 });

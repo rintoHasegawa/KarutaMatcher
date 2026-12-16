@@ -72,7 +72,7 @@ export default function PrivacyPolicyPage() {
         <ul className="mt-2 list-disc space-y-2 pl-6">
           <li>Supabase：データベース（上記「1. 取得する情報」の保存先）と認証</li>
           <li>
-            Vercel：本サービスのホスティング（サービスの提供にあたり、アクセスログ（IP
+            Netlify：本サービスのホスティング（サービスの提供にあたり、アクセスログ（IP
             アドレス等）が記録される場合があります）
           </li>
           <li>Google：ログイン（Google アカウントによる認証）</li>

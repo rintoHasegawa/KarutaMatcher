@@ -1,7 +1,7 @@
 # 環境とリリース運用 (Environments & Release Operations)
 
 staging / production 2 環境の日常運用・リリース・障害対応の手順をまとめる．
-初期セットアップ（プロジェクト作成・Secrets 登録・Vercel 設定）は [ENV_03_管理者用環境構築手順](ENV_03_管理者用環境構築手順.md) を参照．
+初期セットアップ（プロジェクト作成・Secrets 登録・Netlify 設定）は [ENV_03_管理者用環境構築手順](ENV_03_管理者用環境構築手順.md) を参照．
 
 ## 環境の全体像 (Overview)
 
@@ -16,21 +16,22 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 | 項目 | staging（検証） | production（本番） |
 | --- | --- | --- |
 | 反映トリガー | `main` への push | リリースタグ `vX.Y.Z` |
-| アプリ URL | <https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app> | <https://karuta-matcher.vercel.app> |
-| Vercel デプロイ | Preview（Git 連携で自動） | Production（`release.yml` が `vercel deploy --prod`） |
+| アプリ URL | <https://staging--karuta-matcher.netlify.app> | <https://karuta-matcher.netlify.app> |
+| Netlify デプロイ | 下書きデプロイ＋固定エイリアス `staging`（`deploy-staging.yml` が `netlify deploy --alias staging`） | 本番デプロイ（`release.yml` が `netlify deploy --prod`） |
+| アクセス制限 | アプリ側の Basic 認証（`src/proxy.ts`．ENV_03「staging の保護」） | なし（公開） |
 | Supabase プロジェクト | `iyqxjjopmjjnbgpsuiby` | `fbgoamakfiijmcjhozzu` |
 | マイグレーション | `main` push で自動（`supabase-migrate.yml`） | タグで自動（`release.yml`） |
 | Auth 設定 | config push（`[remotes.staging]`） | config push（`[remotes.production]`） |
 
-- feature ブランチの Vercel Preview（`karuta-matcher-git-<ブランチ名>-...`）も staging の Supabase を向く．
-- Vercel の Production Branch は凍結ブランチ `production` に向けてあり，Git 連携から本番には出ない（ルールセット `lock-production-branch` で push 禁止．ENV_03「リリース」参照）．
+- Netlify の GitHub 連携は使わない．デプロイは GitHub Actions から Netlify CLI で行うため，feature ブランチ・PR のプレビューは作られない（PR の確認はローカルで行い，`main` にマージしてから staging で確認する）．
+- 本番には `release.yml` からしか出ない（Git 連携による本番デプロイが存在しない）．
 - ⚠ `main` にマージしたものは staging に即時反映される．`main` は常にリリース可能な状態を保つ（作りかけは PR 内で完成させる）．
 
 ## 日常フロー (Daily Flow)
 
 1. 作業ブランチで実装 → PR → レビュー → `main` へマージ（`/commit merge`）
 2. staging 環境で動作確認する（Claude の自動検証 → 人間の確認の順）:
-   - `/verify staging` を実行する（`/commit merge` の完了時にも案内される）．差分から「staging でしか確認できないこと」（本番ビルドの挙動・マイグレーションと RLS・Vercel ランタイム）に絞って verifier が確認し，「人間が確認すべき残り項目」を報告する．事前準備は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」
+   - `/verify staging` を実行する（`/commit merge` の完了時にも案内される）．差分から「staging でしか確認できないこと」（本番ビルドの挙動・マイグレーションと RLS・Netlify ランタイム）に絞って verifier が確認し，「人間が確認すべき残り項目」を報告する．事前準備は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」
    - 人間は verifier の「残り項目」だけを見る．目安は次の 4 つ．① Google ログインの実経路（`supabase/config.toml` の Auth 設定や Google Cloud の設定を変えたときだけ）② 実機での操作感・タップ・IME（画面に触る変更のときだけ）③ デザイン・文言・仕様判断（verifier が「気になった点」に挙げたもの）④ マイグレーションを含む場合の staging Supabase ダッシュボードでのスキーマ確認
 3. 確認が済んだらリリース（次節）．リリースしない変更は `main` に溜めてよい（次のタグでまとめて本番に出る）
 
@@ -48,7 +49,7 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
    ```
 
    - 版番号は semver（機能追加 = minor，修正のみ = patch，互換性を壊す変更 = major．`.claude/rules/git-conventions.md`「リリースタグ」）
-3. Actions の「Release」ワークフローを見届ける: `gh run watch`（① production マイグレーション → ② Vercel 本番デプロイの順．タグのコミットが `main` 上に無い場合はガードで失敗する）
+3. Actions の「Release」ワークフローを見届ける: `gh run watch`（① production マイグレーション → ② Netlify 本番デプロイ → ③ 本番の `/api/health` がタグのコミットを返すことの確認，の順．タグのコミットが `main` 上に無い場合はガードで失敗する）
 4. 本番 URL で動作確認する（ログイン〜主要画面）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する．**本番の確認は人間が行う**（verifier は本番にアクセスしない）
 
 ## 失敗時の対応 (Failure Recovery)
@@ -58,13 +59,14 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 | 失敗箇所 | 状態 | 対応 |
 | --- | --- | --- |
 | ① production マイグレーション失敗 | 本番は何も変わっていない（デプロイ前に停止） | マイグレーションを修正して `main` にマージ → staging で確認 → 新しい patch タグ |
-| ② Vercel デプロイ失敗（マイグレーションは成功） | DB だけ先に進んだ状態．マイグレーションが追加的なら旧アプリはそのまま動く | Actions で失敗ジョブを Re-run（`supabase db push` は適用済みをスキップするので再実行して安全）．直らなければ修正して新しい patch タグ |
-| ③ `VERCEL_TOKEN` 失効・権限不足 | ②と同じ | Vercel でトークン再発行 → `gh secret set VERCEL_TOKEN` → 失敗ジョブを Re-run |
+| ② Netlify デプロイ失敗（マイグレーションは成功） | DB だけ先に進んだ状態．マイグレーションが追加的なら旧アプリはそのまま動く | Actions で失敗ジョブを Re-run（`supabase db push` は適用済みをスキップするので再実行して安全）．直らなければ修正して新しい patch タグ |
+| ③ `NETLIFY_AUTH_TOKEN` 失効・権限不足 | ②と同じ | Netlify でトークン再発行（ENV_03「リリース」）→ `gh secret set NETLIFY_AUTH_TOKEN` → 失敗ジョブを Re-run |
+| ③' 本番の確認ステップの失敗（`/api/health` がタグのコミットを返さない） | デプロイは済んでいる可能性がある | 401 なら production コンテキストに staging 保護用の変数が入っていないか確認して外し，Re-run．それ以外は Netlify の Deploys で本番デプロイの状態を確認する |
 | ④ リリース後に本番で不具合発覚 | アプリ・DB とも新版 | 下記「ロールバックの判断」 |
 
 ### ロールバックの判断 (Rollback Policy)
 
-- **アプリだけの問題**: Vercel ダッシュボード → Deployments → 直前の Production デプロイを「Instant Rollback」で即時に戻せる．戻した上で，修正を `main` に入れて新しい patch タグで復帰する
+- **アプリだけの問題**: Netlify ダッシュボード → プロジェクト → Deploys → 直前の本番デプロイを開き「Publish deploy」で即時に戻せる．戻した上で，修正を `main` に入れて新しい patch タグで復帰する
 - **DB（マイグレーション）が絡む問題**: `supabase db push` に自動ロールバックは無い．**逆方向のマイグレーションを書いて前方修正する**のが基本（データを壊す DROP 等は安易に書かない）．アプリのロールバックだけで凌げるか（新スキーマ + 旧アプリで動くか）をまず検討する
 - このリスクを小さくするため，マイグレーションは**追加的（additive）**に書く: カラム削除・リネームは「新カラム追加 → アプリ移行 → 後日削除」の 2 段階に分ける
 
@@ -77,7 +79,7 @@ Actions の「Supabase Migration」を手動実行する（Run workflow で ref 
 | 変更対象 | 反映方法 |
 | --- | --- |
 | Auth 設定（Site URL・Redirect URLs・プロバイダ） | `supabase/config.toml` を編集して `main` へマージ → Actions「Supabase Config Push」を**手動実行**（staging で確認してから production）．丸ごと上書きなので ENV_03「認証設定のコード管理」の目視確認手順に従う |
-| アプリの環境変数 | Vercel の Environment Variables（Production = 本番 Supabase / Preview = staging Supabase のスコープ分けを崩さない．ENV_03 参照）．変更後は再デプロイで反映（staging は `main` に空コミットせず Vercel の Redeploy を使う） |
+| アプリの環境変数 | Netlify の Environment variables（Production = 本番 Supabase / Deploy Previews・Branch deploys = staging Supabase と staging 保護用の変数，のコンテキスト分けを崩さない．ENV_03 参照）．変更後は再デプロイで反映（staging は `main` に空コミットせず Actions「Deploy Staging」を手動実行する．本番は新しい patch タグ，または失敗した Release の Re-run） |
 | GitHub Secrets | `gh secret set <NAME>`（一覧と用途は ENV_03「リリース」「テーブルの作成」）．値はプロンプトで貼り付け，コマンドラインに直接書かない |
 
 ## 依存更新 (Dependency Updates)
@@ -90,11 +92,11 @@ Actions の「Supabase Migration」を手動実行する（Run workflow で ref 
 
 | 対象 | URL |
 | --- | --- |
-| 本番アプリ | <https://karuta-matcher.vercel.app> |
-| staging アプリ | <https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app> |
-| GitHub Actions（Release / Migration / Config Push） | <https://github.com/rintoHasegawa/KarutaMatcher/actions> |
+| 本番アプリ | <https://karuta-matcher.netlify.app> |
+| staging アプリ | <https://staging--karuta-matcher.netlify.app>（Basic 認証つき） |
+| GitHub Actions（Release / Deploy Staging / Migration / Config Push） | <https://github.com/rintoHasegawa/KarutaMatcher/actions> |
 | リリース一覧 | <https://github.com/rintoHasegawa/KarutaMatcher/releases> |
 | Dependabot alerts | <https://github.com/rintoHasegawa/KarutaMatcher/security/dependabot> |
-| Vercel プロジェクト | <https://vercel.com/rintohasegawas-projects/karuta-matcher> |
+| Netlify プロジェクト | <https://app.netlify.com/projects/karuta-matcher> |
 | Supabase（production） | <https://supabase.com/dashboard/project/fbgoamakfiijmcjhozzu> |
 | Supabase（staging） | <https://supabase.com/dashboard/project/iyqxjjopmjjnbgpsuiby> |

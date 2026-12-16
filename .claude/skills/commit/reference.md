@@ -59,6 +59,6 @@ gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
 ```
 
 - タグは `vX.Y.Z`（semver．`.claude/rules/git-conventions.md`「リリースタグ」）．直前のタグは `gh release list --limit 1` で確認する．
-- タグ push で `.github/workflows/release.yml` が起動し，**production Supabase へのマイグレーション → Vercel 本番デプロイ**の順に実行される．`gh run watch` または Actions タブで完了を確認し，本番 URL で動作確認する．
+- タグ push で `.github/workflows/release.yml` が起動し，**production Supabase へのマイグレーション → Netlify 本番デプロイ**の順に実行される．`gh run watch` または Actions タブで完了を確認し，本番 URL で動作確認する．
 - `main` の未リリース分が全て本番に出る．リリースに含めたくない変更が `main` にある場合はタグを切らない．
 - 失敗時（マイグレーション失敗等）は Actions のログを確認し，修正を `main` に入れてから新しい patch タグで再リリースする．タグの付け直し・削除・force push はしない．

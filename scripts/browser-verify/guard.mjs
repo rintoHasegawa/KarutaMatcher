@@ -1,13 +1,20 @@
 // ブラウザ検証の接続先ガードと環境切り替え．
 // VERIFY_ENV（local（既定）/ staging）で「読み込む .env ファイル」と「接続してよいホスト」を決める．
-// 本番（karuta-matcher.vercel.app / fbgoamakfiijmcjhozzu.supabase.co）は環境に関わらず拒否する．
+// 本番（karuta-matcher.netlify.app / fbgoamakfiijmcjhozzu.supabase.co）は環境に関わらず拒否する．
 // ランナー（run.mjs）と ヘルパー（session.mjs）の両方から呼び，どちらの経路でも必ず判定が走るようにする．
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-/** どの環境でも接続を禁止するホスト（本番）．許可リストより先に評価する */
-const DENY_HOSTS = ['karuta-matcher.vercel.app', 'fbgoamakfiijmcjhozzu.supabase.co'];
+/**
+ * どの環境でも接続を禁止するホスト（本番）．許可リストより先に評価する．
+ * karuta-matcher.vercel.app は Netlify へ移す前の本番（移行後も誤接続を防ぐため残す）
+ */
+const DENY_HOSTS = [
+  'karuta-matcher.netlify.app',
+  'karuta-matcher.vercel.app',
+  'fbgoamakfiijmcjhozzu.supabase.co',
+];
 
 /** 環境ごとの許可ホスト．kind は 'app'（対象 URL）/ 'supabase'（Supabase の URL） */
 const ALLOW_HOSTS = {
@@ -16,7 +23,7 @@ const ALLOW_HOSTS = {
     supabase: ['localhost', '127.0.0.1'],
   },
   staging: {
-    app: ['karuta-matcher-git-main-rintohasegawas-projects.vercel.app'],
+    app: ['staging--karuta-matcher.netlify.app'],
     supabase: ['iyqxjjopmjjnbgpsuiby.supabase.co'],
   },
 };
@@ -85,4 +92,20 @@ export function loadVerifyEnv() {
   }
   process.loadEnvFile(path.join(REPO_ROOT, ENV_FILE));
   return true;
+}
+
+/**
+ * staging の保護（src/proxy.ts の Basic 認証）を自動検証から通り抜けるためのヘッダー名．
+ * src/constants/staging.ts の STAGING_BYPASS_HEADER と同じ値（.mjs から TypeScript を import できないため写している）
+ */
+const STAGING_BYPASS_HEADER = 'x-staging-bypass';
+
+/**
+ * staging の保護を通り抜けるためのヘッダー（STAGING_BYPASS_SECRET が無い環境（ローカル）では空オブジェクト）．
+ * 環境変数ファイルを読み込んだ後に呼ぶこと（読み込み前に評価すると空になる）．
+ * ランナーの素の fetch と Playwright のコンテキストの両方で同じものを使う．
+ */
+export function bypassHeaders() {
+  const secret = process.env.STAGING_BYPASS_SECRET;
+  return secret ? { [STAGING_BYPASS_HEADER]: secret } : {};
 }

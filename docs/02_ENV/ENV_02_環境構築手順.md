@@ -100,7 +100,7 @@ git clone git@github.com:<org>/<repo>.git
 ### 自動的にセットアップされるもの
 
 - Node.js 22（LTS．22.22.2 以上が必要．テスト環境の jsdom 30 の要件）
-  - ※ Node のメジャーは devcontainer のイメージ（`typescript-node:22`）・`package.json` の `engines.node`・`.github/workflows/release.yml` の `node-version`・`@types/node` の 4 か所で揃え，ランタイムを上げるときは同時に上げる（`.github/dependabot.yml` で `@types/node` のメジャー更新は除外している）．Vercel のビルド・実行も `engines.node` により 22.x に固定される
+  - ※ Node のメジャーは devcontainer のイメージ（`typescript-node:22`）・`package.json` の `engines.node`・`.github/workflows/`（`ci.yml`・`deploy-staging.yml`・`release.yml`）の `node-version`・`@types/node` の 4 か所で揃え，ランタイムを上げるときは同時に上げる（`.github/dependabot.yml` で `@types/node` のメジャー更新は除外している）．Netlify へのデプロイは GitHub Actions のランナー（Node 22）でビルドする
 - npm
 - Supabase CLI
 - GitHub CLI（`gh`）
@@ -122,9 +122,9 @@ claude
 
 ※ VSCode 拡張版も同様に初回認証が必要．
 
-### MCP サーバの認証（Supabase / Vercel）
+### MCP サーバの認証（Supabase）
 
-`.mcp.json` に Supabase / Vercel の MCP サーバが登録されている．Claude Code から各サービスを直接操作するには，初回のみ OAuth 認証が必要．
+`.mcp.json` に Supabase の MCP サーバが登録されている．Claude Code から各サービスを直接操作するには，初回のみ OAuth 認証が必要．
 
 1. Claude Code 内で各サーバの認証を実行すると認証 URL が表示される
 2. ブラウザで URL を開き，対象アカウントで承認する
@@ -184,13 +184,13 @@ cp .env.verify.staging.example .env.verify.staging
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase（staging）ダッシュボード → Project Settings → Data API の Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上 → API Keys の anon / publishable key |
 | `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーとフィクスチャの作成に使う） |
-| `VERIFY_BASE_URL` | staging アプリの URL（`https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app`．[ENV_05](ENV_05_環境とリリース運用.md)） |
-| `VERCEL_AUTOMATION_BYPASS_SECRET` | Vercel → プロジェクト → Settings → Deployment Protection → **Protection Bypass for Automation** でシークレットを生成してコピーする |
+| `VERIFY_BASE_URL` | staging アプリの URL（`https://staging--karuta-matcher.netlify.app`．[ENV_05](ENV_05_環境とリリース運用.md)） |
+| `STAGING_BYPASS_SECRET` | Netlify の環境変数（Deploy Previews / Branch deploys）の `STAGING_BYPASS_SECRET` と同じ値（[ENV_03](ENV_03_管理者用環境構築手順.md)「staging の保護」．管理者から受け取る） |
 
 - staging の Supabase プロジェクトは `iyqxjjopmjjnbgpsuiby`（本番 `fbgoamakfiijmcjhozzu` と混同しないこと．本番の値を入れてもガードが接続を拒否する）
-- Deployment Protection（SSO）が有効なため，Bypass シークレットが無いとヘッドレスブラウザは SSO 画面しか開けない
+- staging はアプリ側の Basic 認証で保護されているため，シークレットが無いとヘッドレスブラウザも `/api/health` も 401 になる．ランナーとヘルパーはシークレットをヘッダー `x-staging-bypass` に入れて通り抜ける
 - 設定できたかの確認: `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --dry-run --all scripts/browser-verify/smoke`（接続はせず，読み取った接続先と `protectionBypass: true` を表示する）．実際に接続するには `--dry-run` を外して 1 件流す（`… run.mjs scripts/browser-verify/smoke/01-auth.mjs`．約 20 秒）
-- 「対象 URL に接続できません」で止まったときは，直前に出る `⚠ /api/health を取得できません: …` の理由を見る．`Unexpected token '<'` なら Vercel の SSO 画面が返っている（Bypass シークレットの値が誤っているか，Vercel 側で削除されている）．Supabase の鍵は Legacy（`eyJ…`）と新形式（`sb_publishable_…` / `sb_secret_…`）のどちらでも動く
+- 「対象 URL に接続できません」で止まったときは，直前に出る `⚠ /api/health を取得できません: …` の理由を見る．`⚠ /api/health が 401 を返しました` なら staging の保護を通れていない（`STAGING_BYPASS_SECRET` の値が Netlify 側と違うか，Netlify 側で変更・削除されている）．Supabase の鍵は Legacy（`eyJ…`）と新形式（`sb_publishable_…` / `sb_secret_…`）のどちらでも動く
 - マイグレーション適用の確認に GitHub Actions を参照するため `gh auth status` が通っていること
 
 ## ローカル開発環境の起動 (Start Local Environment)
