@@ -19,7 +19,7 @@
 | ファイル | 方針 | 理由 | 記録日 |
 | --- | --- | --- | --- |
 | `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨と「リリースタグ」節を追記している | 2026-08-22 |
-| `.claude/skills/commit/reference.md` | merge | 本番リリースの手順（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Vercel 本番デプロイ）を「リリース（タグ → 本番）」節として追加している | 2026-08-22 |
+| `.claude/skills/commit/reference.md` | merge | 本番リリースの手順（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Netlify 本番デプロイ）を「リリース（タグ → 本番）」節として追加している | 2026-08-22 |
 | `.claude/skills/verify/SKILL.md` | merge | 検証の層（L1 ローカル / L3 staging）を定義し，引数 `staging` / `staging full` と staging 検証（対象コミットの決め方・差分からの絞り込みルール・委譲・結果の中継）の節を追加している | 2026-09-18 |
 | `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする） | 2026-09-18 |
 | `.claude/skills/commit/SKILL.md` | merge | `merge` 完了時の報告に「staging 検証（`/verify staging`）を今走らせますか？」の 1 行を追加している（自動では走らせない） | 2026-09-18 |

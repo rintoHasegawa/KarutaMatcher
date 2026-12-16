@@ -68,7 +68,7 @@ verifier の「後始末」にローカル以外の環境（staging 等）へ残
 
 ### 前提の確認
 
-`.env.verify.staging` が無い場合は verifier を起動せず「検証不能」として終了し，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を案内する．値は人間しか知らない（Vercel の Protection Bypass シークレット・staging Supabase のキー）．
+`.env.verify.staging` が無い場合は verifier を起動せず「検証不能」として終了し，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を案内する．値は人間しか知らない（staging の保護を通り抜けるシークレット `STAGING_BYPASS_SECRET`・staging Supabase のキー）．
 
 ### 対象の確認
 
@@ -100,5 +100,5 @@ verifier に，L1 と同じ自己完結のブリーフに加えて次を明記�
 ステップ 4 と同じ．加えて次を守る:
 
 - staging は共有環境なので，「後始末」に残存データが挙がっていたら省略せずそのまま伝える
-- デプロイ待ちのタイムアウトや Bypass シークレット不備で実行できなかった場合は「検証不能」として，Vercel のデプロイ状況・Actions「Supabase Migration」の確認を人間に依頼する
+- デプロイ待ちのタイムアウトや通り抜けシークレット不備で実行できなかった場合は「検証不能」として，Actions「Deploy Staging」「Supabase Migration」の確認を人間に依頼する
 

@@ -421,9 +421,9 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 project_id = "fbgoamakfiijmcjhozzu"
 
 [remotes.production.auth]
-# 本番ドメイン（Vercel）。ローカルは 127.0.0.1
-site_url = "https://karuta-matcher.vercel.app"
-additional_redirect_urls = ["https://karuta-matcher.vercel.app/**"]
+# 本番ドメイン（Netlify）。ローカルは 127.0.0.1
+site_url = "https://karuta-matcher.netlify.app"
+additional_redirect_urls = ["https://karuta-matcher.netlify.app/**"]
 
 [remotes.production.auth.external.google]
 # 本番は nonce 検証を有効化する（skip はローカル Google サインインの回避策のみ）。
@@ -440,12 +440,12 @@ skip_nonce_check = false
 project_id = "iyqxjjopmjjnbgpsuiby"
 
 [remotes.staging.auth]
-# staging ドメイン（Vercel の main ブランチ固定 URL．main は staging 環境へ自動デプロイされる）
-site_url = "https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app"
+# staging ドメイン（Netlify の固定 URL．main は deploy-staging.yml で staging 環境へ自動デプロイされる）
+site_url = "https://staging--karuta-matcher.netlify.app"
 additional_redirect_urls = [
-  "https://karuta-matcher-git-main-rintohasegawas-projects.vercel.app/**",
-  # feature ブランチの Vercel Preview デプロイからもログインできるようにする
-  "https://karuta-matcher-*-rintohasegawas-projects.vercel.app/**",
+  "https://staging--karuta-matcher.netlify.app/**",
+  # 手元から netlify deploy で作った下書きデプロイ（<ID>--karuta-matcher.netlify.app）からもログインできるようにする
+  "https://*--karuta-matcher.netlify.app/**",
 ]
 
 [remotes.staging.auth.external.google]

@@ -22,7 +22,7 @@
 | --- | --- |
 | フロントエンド + API | Next.js (App Router)，TypeScript，Tailwind CSS |
 | データベース・認証 | Supabase（PostgreSQL，Supabase Auth，Row Level Security） |
-| ホスティング | Vercel |
+| ホスティング | Netlify |
 | テスト | Vitest，Stryker（ミューテーションテスト），Playwright（ブラウザ検証） |
 | 開発環境 | Dev Containers |
 
