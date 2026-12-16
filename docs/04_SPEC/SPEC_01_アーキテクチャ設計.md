@@ -236,6 +236,10 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 `players`，`matches`，`match_rests` テーブルに `updated_by UUID REFERENCES auth.users(id)` カラムを追加．最終編集者を記録する．
 
+### keepalive（運用用の関数）
+
+`public.keepalive()` は DB の現在時刻（`timestamptz`）を返すだけの関数で，テーブルは読み書きしない．Supabase の無料プランの一時停止を防ぐため，GitHub Actions（`supabase-keepalive.yml`）が 3 日ごとに本番と staging の Data API から呼ぶ（Issue #211）．アプリからは使わない．権限は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「認証不要な公開エンドポイント」，運用は [ENV_05](../02_ENV/ENV_05_環境とリリース運用.md)「無料プランの一時停止」を参照．
+
 ## 機能仕様 (Feature Specification)
 
 ### 選手管理

@@ -458,6 +458,7 @@ export type Database = {
     Functions: {
       current_user_role_in: { Args: { target: string }; Returns: string }
       is_org_member: { Args: { target: string }; Returns: boolean }
+      keepalive: { Args: never; Returns: string }
       list_audit_operations: {
         Args: {
           p_before_seq?: number

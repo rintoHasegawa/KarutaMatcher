@@ -1,0 +1,87 @@
+name: Supabase Keepalive
+
+# Supabase の無料プランの一時停止（利用の少ない状態が 7 日程度続くと停止）を防ぐため、
+# 3 日ごとに本番と staging の Data API（POST /rest/v1/rpc/keepalive）を publishable key で呼ぶ（Issue #211）。
+#   - keepalive() は何も読み書きせず DB の現在時刻を返すだけの関数（supabase/migrations/20261217000000_add_keepalive_function.sql）
+#   - 成功は HTTP 200 で判定する。片方が失敗してももう片方も試し、どちらかが失敗したらワークフローを失敗させる（停止中等に気づくため）
+#   - 本番の keepalive() はリリースタグで適用される。リリース前は本番が 404 になり失敗する（ENV_05「無料プランの一時停止」）
+# ⚠ 定期アクセスは Supabase が公式に案内する方法ではない（公式は Pro プランを案内している）。
+#    公開リポジトリで 60 日間動きが無いと GitHub が schedule を自動で無効にする（通知が来たら Actions で有効にし直す）。
+#    フォークの PR からは起動しない（pull_request / pull_request_target は使わない）。checkout もしない（curl だけで足りる）。
+#    必要な Secrets / Variables は docs/02_ENV/ENV_05「無料プランの一時停止」を参照。
+
+on:
+  schedule:
+    # 3 日ごと（毎月 1・4・7…日）の 03:17 UTC（12:17 JST）。月末をまたぐ間隔は最大 3 日
+    - cron: '17 3 */3 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call keepalive (production / staging)
+        env:
+          PRODUCTION_URL: ${{ vars.SUPABASE_URL }}
+          PRODUCTION_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          STAGING_URL: ${{ vars.SUPABASE_URL_STAGING }}
+          STAGING_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY_STAGING }}
+        run: |
+          # 鍵をログに出さないため set -x は使わない（secrets はマスクされるが、念のため表示もしない）
+          failed=0
+          {
+            echo "## Supabase keepalive"
+            echo ""
+            echo "| 環境 | 結果 | HTTP |"
+            echo "| --- | --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          call_keepalive() {
+            local name="$1" url="$2" key="$3" status body result
+            if [ -z "$url" ] || [ -z "$key" ]; then
+              echo "::error::${name}: Variables / Secrets が未登録です（docs/02_ENV/ENV_05「無料プランの一時停止」）"
+              echo "| ${name} | 失敗（未登録） | - |" >> "$GITHUB_STEP_SUMMARY"
+              failed=1
+              return
+            fi
+            body=$(mktemp)
+            # 鍵は apikey ヘッダーだけで渡す（publishable key は JWT ではないため Authorization に入れない）
+            status=$(curl -sS -o "$body" -w '%{http_code}' --max-time 30 \
+              -X POST "${url%/}/rest/v1/rpc/keepalive" \
+              -H "apikey: ${key}" \
+              -H 'Content-Type: application/json' \
+              -d '{}') || status="000"
+            if [ "$status" = "200" ]; then
+              result="成功"
+              echo "${name}: HTTP ${status} $(head -c 200 "$body")"
+            else
+              failed=1
+              case "$status" in
+                404) result="失敗（keepalive 関数が無い。本番はリリース前の可能性）" ;;
+                000) result="失敗（接続できない）" ;;
+                *) result="失敗（一時停止中・鍵の誤り等）" ;;
+              esac
+              echo "::error::${name}: HTTP ${status} ${result} $(head -c 300 "$body" | tr '\n' ' ')"
+            fi
+            echo "| ${name} | ${result} | ${status} |" >> "$GITHUB_STEP_SUMMARY"
+            rm -f "$body"
+          }
+
+          call_keepalive production "$PRODUCTION_URL" "$PRODUCTION_KEY"
+          call_keepalive staging "$STAGING_URL" "$STAGING_KEY"
+
+          if [ "$failed" -ne 0 ]; then
+            {
+              echo ""
+              echo "一時停止している場合は Supabase のダッシュボードで Restore する（docs/02_ENV/ENV_05「無料プランの一時停止」）"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

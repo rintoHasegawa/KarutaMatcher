@@ -59,6 +59,12 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | --- | --- | --- |
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印、リリースのワークフローが本番への反映を確かめる目印。ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`。無ければ `null`）と `env`（`APP_ENV`。無ければ `local`）のみ。どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）。秘密情報・設定値・DB の内容は返さない |
 
+Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」も参照）．
+
+| RPC | 用途 | 返す情報 |
+| --- | --- | --- |
+| `POST /rest/v1/rpc/keepalive` | 無料プランの一時停止を防ぐ定期アクセス（GitHub Actions の `supabase-keepalive.yml` が 3 日ごとに呼ぶ．ENV_05「無料プランの一時停止」） | DB の現在時刻のみ．テーブルは読み書きしない．`SECURITY INVOKER`・`search_path` は空に固定．EXECUTE は anon だけに付ける（authenticated・service_role・`PUBLIC` からは取り上げる） |
+
 画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
 
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。

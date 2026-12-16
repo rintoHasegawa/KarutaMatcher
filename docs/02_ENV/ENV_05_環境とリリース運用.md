@@ -88,13 +88,55 @@ Actions の「Supabase Migration」を手動実行する（Run workflow で ref 
 2. ユーザーが `/deps-update` を起動 → ゲート（メジャーでない・競合なし・検証緑）を満たす PR は自動で `main` にマージされ **staging に出る**．メジャー更新等は分析付きで報告される
 3. staging で確認後，次のリリースタグで本番へ反映する．alert はデフォルトブランチ（`main`）基準なので，`main` に修正が入った時点でクローズされる（本番反映前でも消える点に注意）
 
+## 無料プランの一時停止 (Free Plan Pausing)
+
+### 仕組み
+
+- Supabase の無料プランは，利用の少ない状態が 7 日程度続くとプロジェクトを一時停止する．停止中は Data API・Auth が使えず，**アプリにログインできない**（2026-12-16 に本番・staging の両方が停止し，Restore した）
+- 練習会の間が 1〜2 週間空くと止まりうるため，GitHub Actions の「Supabase Keepalive」（`.github/workflows/supabase-keepalive.yml`）が **3 日ごと**（毎月 1・4・7…日の 12:17 JST）に本番と staging の Data API（`POST /rest/v1/rpc/keepalive`）を publishable key で呼ぶ（Issue #211）．手動実行（Run workflow）もできる
+  - `keepalive()` は何も読み書きせず DB の現在時刻を返すだけの関数で，anon ロールにだけ実行権限を付けている（`supabase/migrations/20261217000000_add_keepalive_function.sql`．SPEC_02「認証不要な公開エンドポイント」）
+  - 成功は HTTP 200 で判定する．本番・staging の両方を毎回試し，どちらかが失敗するとワークフローが失敗する（GitHub から失敗の通知が届く）．各環境の結果は実行の Summary に表で残る
+- ⚠ **定期アクセスは Supabase が公式に案内している方法ではない**（公式は停止させたくない場合 Pro プランを案内している）．規約上グレーであることを理解したうえで採用している．Supabase の判定基準が変わると防げなくなる可能性があるため，停止の通知メールが来たら本方式の見直し（Pro プランへの移行等）を検討する
+- ⚠ GitHub は，公開リポジトリで **60 日間リポジトリに動き（コミット等）が無いと schedule のワークフローを自動で無効にする**（事前にメールで通知が来る）．通知が来たら Actions →「Supabase Keepalive」→「Enable workflow」で有効にし直す（または `gh workflow enable supabase-keepalive.yml`）
+- GitHub の schedule は混雑時に遅れたり飛ばされたりすることがある．3 日ごとにしているのは，1〜2 回飛ばされても 7 日を超えないようにするため
+
+### 必要な Variables / Secrets
+
+Settings > Secrets and variables > Actions に登録する．値は Supabase ダッシュボードの Project Settings > API Keys（publishable key）と Data API（Project URL）で確認する．
+
+| 種類 | 名前 | 値 |
+| --- | --- | --- |
+| Variable | `SUPABASE_URL` | 本番の Project URL（`https://fbgoamakfiijmcjhozzu.supabase.co`） |
+| Variable | `SUPABASE_URL_STAGING` | staging の Project URL（`https://iyqxjjopmjjnbgpsuiby.supabase.co`） |
+| Secret | `SUPABASE_PUBLISHABLE_KEY` | 本番の publishable key（`sb_publishable_...`．無ければ legacy の anon key） |
+| Secret | `SUPABASE_PUBLISHABLE_KEY_STAGING` | staging の publishable key |
+
+- 登録は `gh variable set SUPABASE_URL` / `gh variable set SUPABASE_URL_STAGING` / `gh secret set SUPABASE_PUBLISHABLE_KEY` / `gh secret set SUPABASE_PUBLISHABLE_KEY_STAGING`（値はプロンプトで貼り付け，コマンドラインに直接書かない）
+- publishable key はブラウザにも配る公開してよい値だが，ログに出さないため Secret に置く（Secret はログでマスクされる）．鍵は `apikey` ヘッダーだけで送る（publishable key は JWT ではないため `Authorization` に入れると拒否される）
+- 未登録の場合はワークフローが「Variables / Secrets が未登録です」で失敗する
+
+### 導入時の注意（本番はリリース後に成功する）
+
+`keepalive()` を追加するマイグレーションは，`main` へのマージで staging に，リリースタグで本番に適用される．**リリースまでは本番の呼び出しが 404（関数が無い）になり，ワークフローが毎回失敗する**（Summary に「keepalive 関数が無い」と出る）．staging の呼び出しは成功するので，失敗の原因が本番の 404 だけであることを確認し，早めにリリースする（追加だけのマイグレーションで既存のアプリに影響しない）．
+
+- 404 を成功扱いにしないのは，リリース後に関数が消えた・URL を誤った等の異常も同じ 404 になり，見逃すため
+- なお，404 の応答でも本番の Data API へのアクセス自体は発生している
+
+### 一時停止したときの対応（Restore）
+
+1. ワークフローの失敗通知・Supabase からの停止通知メール・アプリでログインできない，のいずれかで気づく（Summary の HTTP が 200 以外で，Supabase ダッシュボードに「Project is paused」と出ていれば停止）
+2. Supabase ダッシュボード（プロジェクト用 Gmail でログイン）で対象プロジェクト（本番 `fbgoamakfiijmcjhozzu` / staging `iyqxjjopmjjnbgpsuiby`）を開き，「Restore project」を押す．復帰まで数分かかる
+3. 復帰後，Actions の「Supabase Keepalive」を手動実行（Run workflow）して両方成功することを確かめる．本番はアプリにログインできることも確かめる
+
+無料プランでは停止から一定期間（90 日程度）を過ぎるとダッシュボードから Restore できなくなるため，停止の通知には早めに対応する
+
 ## よく見る場所 (Quick Links)
 
 | 対象 | URL |
 | --- | --- |
 | 本番アプリ | <https://karuta-matcher.netlify.app> |
 | staging アプリ | <https://staging--karuta-matcher.netlify.app>（Basic 認証つき） |
-| GitHub Actions（Release / Deploy Staging / Migration / Config Push） | <https://github.com/rintoHasegawa/KarutaMatcher/actions> |
+| GitHub Actions（Release / Deploy Staging / Migration / Config Push / Keepalive） | <https://github.com/rintoHasegawa/KarutaMatcher/actions> |
 | リリース一覧 | <https://github.com/rintoHasegawa/KarutaMatcher/releases> |
 | Dependabot alerts | <https://github.com/rintoHasegawa/KarutaMatcher/security/dependabot> |
 | Netlify プロジェクト | <https://app.netlify.com/projects/karuta-matcher> |
