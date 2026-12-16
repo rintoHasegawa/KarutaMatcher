@@ -6,13 +6,15 @@ import { usePathname, useRouter } from 'next/navigation';
 
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { MenuIcon } from '@/components/icons/MenuIcon';
-import { HELP_PATH } from '@/constants/help';
-import { ORGANIZATIONS_PATH, orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
+import { orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { useOrgId } from '@/contexts/org-context';
 import { MANAGE_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import type { UserRole } from '@/lib/auth/roles';
 import { createClient } from '@/lib/supabase/client';
+
+import { AccountMenu, ACCOUNT_LINK_ITEMS } from './AccountMenu';
 
 // roles を指定した項目は、そのロールを持つメンバーにのみ表示する（未指定なら全員）
 const NAV_ITEMS: { path: string; label: string; roles?: UserRole[] }[] = [
@@ -28,8 +30,10 @@ const MOBILE_MENU_ID = 'header-mobile-menu';
 
 /**
  * アプリ共通ヘッダー（かるた会スコープのナビゲーション付き）。
- * lg 未満ではナビ・かるた会切り替え・ログアウトをメニューボタンで開閉するパネルにまとめる。
- * lg を境にするのは、max-w-4xl のコンテナ内でナビと右側ブロックを 1 行に収められる最小幅のため。
+ * lg 以上ではナビを並べ、ヘルプ・かるた会切り替え・ログアウトはアカウントメニューにまとめる。
+ * lg 未満ではそれらをすべてメニューボタンで開閉するパネルにまとめる。
+ * lg を境にするのは、ナビ項目が 7 つに増えてもロゴ・ナビ・アカウントメニューを 1 行に収められる幅のため。
+ * 内側の幅・左右余白は本文と同じ PAGE_CONTAINER_CLASS にし、左右の端を本文とそろえる。
  */
 export function Header() {
   const pathname = usePathname();
@@ -83,7 +87,7 @@ export function Header() {
 
   return (
     <header className="border-b bg-white">
-      <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3">
+      <div className={`${PAGE_CONTAINER_CLASS} flex items-center gap-6 py-3`}>
         <Link
           href={orgPath(orgId, '/matches')}
           onClick={closeMenu}
@@ -91,7 +95,7 @@ export function Header() {
         >
           KarutaMatcher
         </Link>
-        <nav aria-label="メインナビゲーション" className="hidden items-center gap-3 lg:flex">
+        <nav aria-label="メインナビゲーション" className="hidden flex-1 items-center gap-5 lg:flex">
           {visibleNavItems.map((item) => {
             const href = orgPath(orgId, item.path);
             return (
@@ -106,29 +110,8 @@ export function Header() {
             );
           })}
         </nav>
-        <div className="hidden min-w-0 items-center gap-3 lg:flex">
-          <Link
-            href={HELP_PATH}
-            className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-700"
-          >
-            ヘルプ
-          </Link>
-          <Link
-            href={ORGANIZATIONS_PATH}
-            className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-700"
-          >
-            かるた会を切り替える
-          </Link>
-          {/* 長いアドレスでナビが折り返さないよう幅を制限し、全文は title で確認できるようにする */}
-          <span className="max-w-32 truncate text-xs text-gray-500" title={session.email}>
-            {session.email}
-          </span>
-          <button
-            onClick={handleLogout}
-            className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-700"
-          >
-            ログアウト
-          </button>
+        <div className="hidden shrink-0 lg:block">
+          <AccountMenu email={session.email} onLogout={handleLogout} />
         </div>
         <button
           ref={menuButtonRef}
@@ -137,12 +120,16 @@ export function Header() {
           aria-expanded={isMenuOpen}
           aria-controls={MOBILE_MENU_ID}
           aria-label={isMenuOpen ? 'メニューを閉じる' : 'メニューを開く'}
-          className="rounded p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900 lg:hidden"
+          className="ml-auto rounded p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900 lg:hidden"
         >
           {isMenuOpen ? <CloseIcon className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
         </button>
       </div>
-      <div id={MOBILE_MENU_ID} hidden={!isMenuOpen} className="border-t px-4 py-2 lg:hidden">
+      <div
+        id={MOBILE_MENU_ID}
+        hidden={!isMenuOpen}
+        className={`${PAGE_CONTAINER_CLASS} border-t py-2 lg:hidden`}
+      >
         <nav aria-label="メインナビゲーション（モバイル）" className="flex flex-col">
           {visibleNavItems.map((item) => {
             const href = orgPath(orgId, item.path);
@@ -160,20 +147,16 @@ export function Header() {
           })}
         </nav>
         <div className="mt-2 flex flex-col border-t pt-2">
-          <Link
-            href={HELP_PATH}
-            onClick={closeMenu}
-            className="py-2 text-sm text-gray-500 hover:text-gray-700"
-          >
-            ヘルプ
-          </Link>
-          <Link
-            href={ORGANIZATIONS_PATH}
-            onClick={closeMenu}
-            className="py-2 text-sm text-gray-500 hover:text-gray-700"
-          >
-            かるた会を切り替える
-          </Link>
+          {ACCOUNT_LINK_ITEMS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={closeMenu}
+              className="py-2 text-sm text-gray-500 hover:text-gray-700"
+            >
+              {item.label}
+            </Link>
+          ))}
           <button
             onClick={handleLogout}
             className="py-2 text-left text-sm text-gray-500 hover:text-gray-700"

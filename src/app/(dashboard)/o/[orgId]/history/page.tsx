@@ -3,6 +3,7 @@
 import Link from 'next/link';
 
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
@@ -16,7 +17,7 @@ export default function HistoryPage() {
     useMatchHistoryPage();
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-900">対戦履歴</h1>
         <RoleGuard roles={['admin', 'master', 'editor']}>

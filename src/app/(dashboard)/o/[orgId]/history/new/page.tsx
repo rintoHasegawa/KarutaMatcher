@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import { useMatchAdd } from '@/features/match-history/hooks/use-match-add';
 import { MatchAddForm } from '@/features/match-history/components/MatchAddForm';
@@ -43,14 +44,14 @@ export default function MatchAddPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-8">
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6">
         <Link href={orgPath(orgId, '/history')} className="text-sm text-blue-600 hover:underline">
           &larr; 対戦履歴に戻る

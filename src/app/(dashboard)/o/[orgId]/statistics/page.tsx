@@ -1,5 +1,6 @@
 'use client';
 
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
 import { StatisticsView } from '@/features/match-history/components/StatisticsView';
 import { useStatistics } from '@/features/match-history/hooks/use-statistics';
@@ -10,7 +11,7 @@ export default function StatisticsPage() {
   const { sortOrder } = useSortSettings();
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-900">統計</h1>
         <div className="w-36">

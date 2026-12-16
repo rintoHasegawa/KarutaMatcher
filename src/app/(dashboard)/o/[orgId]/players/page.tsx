@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
+import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { Button } from '@/components/ui/Button';
@@ -52,7 +53,7 @@ export default function PlayersPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
+    <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold">選手一覧</h1>
         <RoleGuard roles={['admin', 'master', 'editor']}>
