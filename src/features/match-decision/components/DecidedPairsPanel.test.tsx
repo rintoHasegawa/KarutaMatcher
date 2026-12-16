@@ -1,6 +1,8 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
 import type { MatchPair, MatchPlayer } from '../utils/types';
 
@@ -103,5 +105,47 @@ describe('DecidedPairsPanel', () => {
     render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} restPlayer={p1} isOdd={true} />);
 
     expect(screen.getByText(/休み/)).toBeInTheDocument();
+  });
+  // Issue #192: 「対戦を決める」画面の上部に日付と次に保存される試合番号を表示する
+  describe('日付・試合番号バナー', () => {
+    test('日付と「第N試合」が表示される', () => {
+      render(<DecidedPairsPanel {...defaultProps} today="2026-04-01" nextMatchNo={3} />);
+
+      expect(screen.getByText('2026-04-01')).toBeInTheDocument();
+      expect(screen.getByText('第3試合')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('番号が未取得（null）のときは日付だけを表示する', () => {
+      render(<DecidedPairsPanel {...defaultProps} today="2026-04-01" nextMatchNo={null} />);
+
+      expect(screen.getByText('2026-04-01')).toBeInTheDocument();
+      expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();
+    });
+
+    test('番号の取得に失敗したら日付バナー内に alert でエラーを表示し，番号は出さない', () => {
+      render(
+        <DecidedPairsPanel
+          {...defaultProps}
+          today="2026-04-01"
+          nextMatchNo={null}
+          matchNoError={MATCH_NO_MESSAGES.fetchFailed}
+        />,
+      );
+
+      const alert = screen.getByRole('alert');
+      expect(alert).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
+      const banner = screen.getByText('2026-04-01').parentElement as HTMLElement;
+      expect(within(banner).getByRole('alert')).toBe(alert);
+      expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();
+    });
+
+    test('matchNoError が null なら alert を出さない', () => {
+      render(
+        <DecidedPairsPanel {...defaultProps} today="2026-04-01" nextMatchNo={2} matchNoError={null} />,
+      );
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
   });
 });
