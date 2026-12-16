@@ -61,6 +61,8 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 
 画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
 
+使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。いずれも `isPublicRoute` で完全一致で判定し、`/help/xxx` 等のサブパスはログイン画面へリダイレクトする。本文は `src/features/help/content/guide.md` の 1 か所で、両方ともこの Markdown からビルド時に静的生成する。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
+
 ### staging 環境のアクセス制限
 
 staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の Basic 認証で全ルート（`/api` と上記の公開ページ・公開エンドポイントを含む。`src/proxy.ts` の `matcher` が除外する静的アセットは対象外）を保護する。ホスティング（Netlify の無料プラン）に自動ツール向けの通り抜けが無く、パスワード保護が有料のため。実装は `src/lib/auth/staging-protection.ts`、Proxy のログイン判定より前に行う。

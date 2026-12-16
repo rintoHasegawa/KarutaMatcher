@@ -180,6 +180,10 @@
   - 設計判断: Netlify の Visitor access（チームログイン）には自動ツール向けの通り抜けが無く，合言葉保護は有料のため，staging の保護をアプリ側で自作した．保護は 2 変数のどちらか一方でも設定されていれば有効（片方が消えても外れない）で，本番には変数を置かないことで無効にする（`APP_ENV` で切り替えると staging を本番扱いしたとき保護が外れるため不採用）．デプロイは GitHub 連携を使わず Actions から行い，Netlify アカウントを個人の GitHub と結び付けない．
   - 失敗パターン: Netlify CLI の `--prod` だけではビルドに dev コンテキストの環境変数が使われる（`--context production` が必須）．Netlify CLI のログイン情報は Dev Container のキーチェーン（メモリ上）にあり，セッションの再起動で消える．
   - 後段: 切り替え手順の実施（Netlify の本番環境変数・Visitor access を Public・GitHub シークレット・Supabase と Google の URL・`supabase-config` の実行・リリースタグ・Vercel の削除）．PR ごとのビルド確認が無くなったので CI に `next build` を足すか検討．`release.yml` 等の checkout に `persist-credentials: false` を揃えるか検討．`vitest.config.ts` の除外に `.claude/**` を足すか検討．
+- [x] **AI 連携 段階 1: 使い方ガイド `/help` と `/llms.txt`（Issue #189）（2026-12-16）**: UI を覚えずに AI に使い方を聞けるよう，使い方を 1 つの Markdown（`src/features/help/content/guide.md`）にまとめ，人向けの `/help` と AI 向けの `/llms.txt` を静的生成して未ログインで公開した（完全一致．サブパスはログインへ）．ヘッダー・かるた会一覧・ログイン画面から導線を置いた．PLAN_02・PLAN_03 に段階 1〜3 の計画を追記
+  - 設計判断: 段階 2・3（リモート MCP サーバー）は OAuth と RLS の設計が重く，団体戦・出欠もツールの対象にしたいため，フェーズ 2 の後に回した．ガイドは内容を実装（画面の文言）に合わせ，実装に無い機能は書かない
+  - 確認方法: verifier にガイドと実際の画面を照合させ（食い違い 5 か所を修正），haiku にガイドだけを渡して利用者の質問 12 問に答えさせた（全問正答．「記載なし」の 2 点を追記）
+  - 後段: Undo のトーストが表示されない（`setUndoable` の呼び出し元が無い．SPEC_02・PLAN_02・選手削除の確認文と食い違う），対戦を決める画面に試合番号が出ない，の 2 件は別件．`/help` にヘッダーが無くアプリへ戻る導線が弱い．画面の文言を変えたときにガイドがずれる（見直しの仕組みは未整備）
 
 **次にやること**:
 

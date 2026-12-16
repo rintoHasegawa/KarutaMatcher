@@ -240,3 +240,26 @@ describe('OrganizationsHub: かるた会作成の二重送信防止', () => {
     expect(postCount()).toBe(2);
   });
 });
+
+describe('OrganizationsHub: ヘルプへのリンク（Issue #189）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    setupFetch();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('/help を指す「ヘルプ」リンクがあり，「ログアウト」の左（前）に並ぶ', async () => {
+    render(<OrganizationsHub />);
+    await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
+
+    const help = screen.getByRole('link', { name: 'ヘルプ' });
+    expect(help).toHaveAttribute('href', '/help');
+    const logout = screen.getByRole('button', { name: 'ログアウト' });
+    expect(
+      help.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+});
