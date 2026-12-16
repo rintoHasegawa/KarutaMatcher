@@ -44,6 +44,8 @@ type DecidedPairsPanelProps = {
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
   today?: string;
   nextMatchNo?: number | null;
+  /** 次の試合番号の取得失敗メッセージ（保存エラーの `error` とは別に表示する） */
+  matchNoError?: string | null;
 };
 
 export function DecidedPairsPanel({
@@ -78,6 +80,7 @@ export function DecidedPairsPanel({
   onSetPreference,
   today,
   nextMatchNo,
+  matchNoError,
 }: DecidedPairsPanelProps) {
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -91,6 +94,7 @@ export function DecidedPairsPanel({
           {nextMatchNo != null && (
             <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
           )}
+          {matchNoError && <p role="alert" className="mt-1 text-sm text-red-600">{matchNoError}</p>}
         </div>
       )}
 

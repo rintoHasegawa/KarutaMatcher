@@ -34,6 +34,7 @@ export function MatchDecisionLayout({
     searchTimeLimit,
     today,
     nextMatchNo,
+    matchNoError,
     saving,
     error,
     isOdd,
@@ -121,6 +122,7 @@ export function MatchDecisionLayout({
           onSetPreference={setPreference}
           today={today}
           nextMatchNo={nextMatchNo}
+          matchNoError={matchNoError}
         />
       </main>
     </div>
