@@ -18,14 +18,16 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-// scripts/setup-hooks.sh と，それが生成する pre-push フック（Issue #180・#200）を検証する．
-// 一時ディレクトリに Git リポジトリと bare リモートを作り，そこでフックを配置して push する
+// scripts/setup-hooks.sh が置く pre-push の入り口と，フックの本体 scripts/hooks/pre-push
+// （Issue #180・#200・#206）を検証する．
+// 一時ディレクトリに Git リポジトリと bare リモートを作り，本体をコミットした上で入り口を配置して push する
 // （実リポジトリの .git/hooks には配置しない）．
 // - docker: 偽物（ps でコンテナ名を返し，exec で schema_migrations の一覧を返す）．本物の docker / DB には触れない
 // - scripts/dump-seed.sh: 一時リポジトリでは差し替え（FAKE_NEW_SEED の内容を seed.sql に書くだけ）
 // - scripts/check-seed-diff.mjs: 本物をコピーし，claude は SEED_CHECK_CLAUDE_BIN で偽物を使う
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BODY_REL = path.join('scripts', 'hooks', 'pre-push');
 const CONTAINER = 'supabase_db_KarutaMatcher';
 
 // - ps: FAKE_DOCKER_NAMES を出す
@@ -146,6 +148,9 @@ beforeEach(() => {
     path.join(HERE, 'check-seed-diff.mjs'),
     path.join(repo, 'scripts', 'check-seed-diff.mjs'),
   );
+  // フックの本体（git で管理するファイル）もコミットしておく
+  mkdirSync(path.join(repo, 'scripts', 'hooks'));
+  writeExec(path.join(repo, BODY_REL), readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8'));
   writeExec(path.join(repo, 'scripts', 'dump-seed.sh'), STUB_DUMP);
   writeFileSync(path.join(repo, 'supabase', 'seed.sql'), INITIAL_SEED);
   writeFileSync(path.join(repo, 'README.md'), 'readme\n');
@@ -768,5 +773,227 @@ describe('pre-push: マイグレーションの照合（Issue #200）', { timeou
     expect(dockerExecCalled()).toBe(false);
     expect(r2.output).not.toContain('一致しない');
     expect(seedIn()).toBe(INITIAL_SEED + '-- 手編集\n');
+  });
+});
+
+describe('入り口と本体（Issue #206）', { timeout: 30000 }, () => {
+  const entry = () => path.join(repo, '.git', 'hooks', 'pre-push');
+
+  /** 本体の先頭（shebang の次）に目印の echo を足す（引数も表示する） */
+  function markBody(cwd, mark) {
+    const file = path.join(cwd, BODY_REL);
+    const lines = readFileSync(file, 'utf8').split('\n');
+    lines.splice(1, 0, `echo "${mark} args=$*"`);
+    writeFileSync(file, lines.join('\n'));
+  }
+
+  function commitAll(cwd, msg) {
+    gitOk(cwd, ['add', '-A']);
+    gitOk(cwd, ['commit', '-q', '-m', msg]);
+  }
+
+  /** 入り口を直接呼ぶ（標準入力に input を渡す） */
+  function runEntry(input, cwd = repo, extraEnv = {}) {
+    return spawnSync(entry(), ['origin', remote], {
+      cwd,
+      env: { ...baseEnv, ...extraEnv },
+      input,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+  }
+
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+  });
+
+  test('.git/hooks/pre-push は本体を呼ぶだけの入り口で，seed の処理を自分では持たない', () => {
+    const content = readFileSync(entry(), 'utf8');
+    expect(content.startsWith('#!/bin/bash\n')).toBe(true);
+    expect(content).toContain('scripts/hooks/pre-push');
+    expect(content).toMatch(/exec bash "\$BODY" "\$@"/);
+    for (const word of ['dump-seed', 'check-seed-diff', 'seed.sql', 'docker', 'schema_migrations', 'git commit']) {
+      expect(content).not.toContain(word);
+    }
+    expect(content.trim().split('\n').length).toBeLessThan(20);
+    // 本体と同じ内容を写していない
+    expect(content).not.toBe(readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8'));
+  });
+
+  test('setup-hooks.sh を再実行せずに本体を変えてコミットすると，次の push で新しい本体が動く', () => {
+    const hookBefore = readFileSync(entry(), 'utf8');
+    markBody(repo, 'BODY-V2-MARKER');
+    commitAll(repo, 'update hook body');
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('BODY-V2-MARKER');
+    // 引数（リモート名・URL）もそのまま本体に渡る
+    expect(r.output).toContain(`args=origin ${remote}`);
+    // 入り口は変わっていない
+    expect(readFileSync(entry(), 'utf8')).toBe(hookBefore);
+    // 本体の処理（seed のコミット）も従来どおり動く
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('本体を削除したコミットでは何もせず push を通す（seed.sql に触れず，コミットも作らない）', () => {
+    gitOk(repo, ['rm', '-q', BODY_REL]);
+    gitOk(repo, ['commit', '-q', '-m', 'remove body']);
+    const before = head();
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(dockerExecCalled()).toBe(false);
+  });
+
+  test('本体が無いとき，入り口は標準入力を読み捨てて 0 で終わる（送り手が SIGPIPE で落ちない）', () => {
+    rmSync(path.join(repo, BODY_REL));
+    const big = path.join(work, 'big-input');
+    const line = `refs/heads/main ${'a'.repeat(40)} refs/heads/main ${'0'.repeat(40)}\n`;
+    writeFileSync(big, line.repeat(40000)); // パイプのバッファ（64KB）より十分大きい
+    const r = spawnSync(
+      'bash',
+      ['-c', 'cat "$1" | "$2" origin x; echo "rc=${PIPESTATUS[0]},${PIPESTATUS[1]}"', '_', big, entry()],
+      { cwd: repo, env: baseEnv, encoding: 'utf8', timeout: 30000 },
+    );
+
+    expect(r.stdout).toContain('rc=0,0');
+    expect(seedIn()).toBe(INITIAL_SEED);
+    expect(dumpCalled()).toBe(false);
+  });
+
+  test('Git の作業ツリーの外で入り口を呼んでも，標準入力を読み捨てて 0 で終わる', () => {
+    const outside = path.join(work, 'outside');
+    mkdirSync(outside);
+    const big = path.join(work, 'big-input');
+    writeFileSync(big, 'x\n'.repeat(200000));
+    const r = spawnSync(
+      'bash',
+      ['-c', 'cat "$1" | "$2" origin x; echo "rc=${PIPESTATUS[0]},${PIPESTATUS[1]}"', '_', big, entry()],
+      { cwd: outside, env: { ...baseEnv, GIT_CEILING_DIRECTORIES: work }, encoding: 'utf8', timeout: 30000 },
+    );
+    expect(r.stdout).toContain('rc=0,0');
+  });
+
+  test('ワークツリーから push すると，そのワークツリーの本体が動く', () => {
+    const wt = path.join(work, 'wt');
+    gitOk(repo, ['worktree', 'add', '-q', '-b', 'feature/x', wt]);
+    markBody(wt, 'WT-BODY-MARKER');
+    commitAll(wt, 'update hook body in wt');
+
+    const rWt = push(wt, { FAKE_CLAUDE_MODE: 'ok' }, 'feature/x');
+    expect(rWt.status).toBe(0);
+    expect(rWt.output).toContain('WT-BODY-MARKER');
+    expect(seedAtHead(wt)).toBe(NEW_SEED_NORMAL);
+
+    // 元の作業ディレクトリ（main）の本体は変えていないので目印は出ない
+    const rMain = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+    expect(rMain.status).toBe(0);
+    expect(rMain.output).not.toContain('WT-BODY-MARKER');
+  });
+
+  test('ワークツリーで本体を変えても，未コミットのままでもそのワークツリーの本体が動く（作業ツリーのファイルを使う）', () => {
+    const wt = path.join(work, 'wt');
+    gitOk(repo, ['worktree', 'add', '-q', '-b', 'feature/x', wt]);
+    markBody(wt, 'WT-UNCOMMITTED-MARKER');
+
+    const r = push(wt, { FAKE_CLAUDE_MODE: 'ok' }, 'feature/x');
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('WT-UNCOMMITTED-MARKER');
+  });
+
+  test('本体の実行権限を外しても動く', () => {
+    chmodSync(path.join(repo, BODY_REL), 0o644);
+    gitOk(repo, ['update-index', '--chmod=-x', BODY_REL]);
+    gitOk(repo, ['commit', '-q', '-m', 'drop exec bit']);
+    expect(statSync(path.join(repo, BODY_REL)).mode & 0o111).toBe(0);
+    const before = head();
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('入り口は標準入力を本体に渡す: 今いるブランチの行ならコミットし，別ブランチの行なら何もしない', () => {
+    const before = head();
+    const other = runEntry(`refs/heads/other ${before} refs/heads/other ${'0'.repeat(40)}\n`, repo, {
+      FAKE_CLAUDE_MODE: 'ok',
+    });
+    expect(other.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(other.stdout + other.stderr).toContain('push の対象に今いるブランチ（main）の更新が含まれないため');
+
+    const cur = runEntry(`refs/heads/main ${before} refs/heads/main ${'0'.repeat(40)}\n`, repo, {
+      FAKE_CLAUDE_MODE: 'ok',
+    });
+    expect(cur.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('入り口は本体の終了コードを返す（NG なら非 0）', () => {
+    const before = head();
+    const r = runEntry(`refs/heads/main ${before} refs/heads/main ${'0'.repeat(40)}\n`, repo, {
+      FAKE_CLAUDE_MODE: 'ng',
+    });
+    expect(r.status).not.toBe(0);
+    expect(head()).toBe(before);
+  });
+
+  test('サブディレクトリから push しても本体が動く', () => {
+    markBody(repo, 'SUBDIR-MARKER');
+    commitAll(repo, 'mark');
+    const before = head();
+    const r = push(path.join(repo, 'scripts'), { FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('SUBDIR-MARKER');
+    expect(head()).not.toBe(before);
+  });
+});
+
+describe('setup-hooks.sh: 旧来のフックからの置き換え（Issue #206）', { timeout: 30000 }, () => {
+  test('本体の全文が写された旧来の pre-push を，再実行で入り口に置き換える', () => {
+    const hook = path.join(repo, '.git', 'hooks', 'pre-push');
+    mkdirSync(path.dirname(hook), { recursive: true });
+    // 旧来: 本体の全文が .git/hooks/pre-push に書かれている（目印付き）
+    const legacy = readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8').replace(
+      '#!/bin/bash\n',
+      '#!/bin/bash\necho LEGACY-FULL-HOOK\n',
+    );
+    writeExec(hook, legacy);
+
+    expect(setupHooks().status).toBe(0);
+    const content = readFileSync(hook, 'utf8');
+    expect(content).not.toContain('LEGACY-FULL-HOOK');
+    expect(content).not.toContain('dump-seed');
+    expect(content).toContain('scripts/hooks/pre-push');
+    expect(statSync(hook).mode & 0o111).not.toBe(0);
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain('LEGACY-FULL-HOOK');
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+});
+
+describe('実リポジトリの本体（読み取りのみ）', () => {
+  test('git が記録している scripts/hooks/pre-push のモードは 100755 である', () => {
+    const r = spawnSync('git', ['ls-files', '-s', '--', 'scripts/hooks/pre-push'], {
+      cwd: path.join(HERE, '..'),
+      env: Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toMatch(/^100755 [0-9a-f]+ 0\tscripts\/hooks\/pre-push\n$/);
+  });
+
+  test('本体は bash の shebang で始まる', () => {
+    expect(readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8').startsWith('#!/bin/bash\n')).toBe(true);
   });
 });
