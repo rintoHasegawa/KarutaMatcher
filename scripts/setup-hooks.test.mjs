@@ -18,18 +18,26 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
-// scripts/setup-hooks.sh と，それが生成する pre-push フック（Issue #180）を検証する．
+// scripts/setup-hooks.sh と，それが生成する pre-push フック（Issue #180・#200）を検証する．
 // 一時ディレクトリに Git リポジトリと bare リモートを作り，そこでフックを配置して push する
 // （実リポジトリの .git/hooks には配置しない）．
-// - docker: 偽物（ps でコンテナ名を返すだけ）．本物の docker / DB には触れない
+// - docker: 偽物（ps でコンテナ名を返し，exec で schema_migrations の一覧を返す）．本物の docker / DB には触れない
 // - scripts/dump-seed.sh: 一時リポジトリでは差し替え（FAKE_NEW_SEED の内容を seed.sql に書くだけ）
 // - scripts/check-seed-diff.mjs: 本物をコピーし，claude は SEED_CHECK_CLAUDE_BIN で偽物を使う
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONTAINER = 'supabase_db_KarutaMatcher';
 
+// - ps: FAKE_DOCKER_NAMES を出す
+// - exec: 引数を FAKE_DOCKER_EXEC_LOG に記録し，FAKE_MIGRATIONS（schema_migrations の version 一覧．
+//   1 行 1 version）を出す．FAKE_DOCKER_EXEC_FAIL があれば何も出さず非 0 で終わる
 const FAKE_DOCKER = `#!/bin/bash
 if [ "$1" = ps ]; then printf '%s\\n' "\${FAKE_DOCKER_NAMES:-}"; fi
+if [ "$1" = exec ]; then
+  if [ -n "\${FAKE_DOCKER_EXEC_LOG:-}" ]; then printf '%s\\n' "$*" >> "$FAKE_DOCKER_EXEC_LOG"; fi
+  if [ -n "\${FAKE_DOCKER_EXEC_FAIL:-}" ]; then echo 'psql: error' >&2; exit 2; fi
+  if [ -n "\${FAKE_MIGRATIONS:-}" ]; then printf '%s\\n' "$FAKE_MIGRATIONS"; fi
+fi
 `;
 
 // 呼ばれたことを FAKE_DUMP_LOG に記録し，FAKE_NEW_SEED を seed.sql に書く
@@ -121,6 +129,7 @@ beforeEach(() => {
     FAKE_DUMP_LOG: path.join(work, 'dump.log'),
     FAKE_NEW_SEED: path.join(work, 'new-seed.sql'),
     FAKE_CLAUDE_LOG: path.join(work, 'claude.log'),
+    FAKE_DOCKER_EXEC_LOG: path.join(work, 'docker-exec.log'),
     SEED_CHECK_CLAUDE_BIN: path.join(work, 'fake-claude'),
     SEED_CHECK_TIMEOUT_MS: '5000',
   });
@@ -173,6 +182,35 @@ const seedAtHead = (cwd = repo) => gitOk(cwd, ['show', 'HEAD:supabase/seed.sql']
 const dumpCalled = () => existsSync(path.join(work, 'dump.log'));
 const claudeCalled = () => existsSync(path.join(work, 'claude.log'));
 const seedDirty = (cwd = repo) => git(cwd, ['diff', '--quiet', 'HEAD', '--', 'supabase/seed.sql']).status !== 0;
+const dockerExecCalled = () => existsSync(path.join(work, 'docker-exec.log'));
+
+/** 任意の引数で git push する（フックは通す） */
+function pushArgs(args, cwd = repo, extraEnv = {}) {
+  const r = git(cwd, ['push', '-q', 'origin', ...args], extraEnv);
+  return { ...r, output: r.stdout + r.stderr };
+}
+
+/** supabase/migrations/ にファイルを置く（commit が真ならコミットまでする） */
+function addMigrations(names, { commit = true, cwd = repo } = {}) {
+  mkdirSync(path.join(cwd, 'supabase', 'migrations'), { recursive: true });
+  for (const name of names) {
+    writeFileSync(path.join(cwd, 'supabase', 'migrations', name), `-- ${name}\n`);
+  }
+  if (commit) {
+    gitOk(cwd, ['add', 'supabase/migrations']);
+    gitOk(cwd, ['commit', '-q', '-m', 'add migrations']);
+  }
+}
+
+/** seed のコミットが作られず，seed.sql も書き出されていないことを確かめる */
+function expectSeedUntouched(before, cwd = repo) {
+  expect(head(cwd)).toBe(before);
+  expect(gitOk(cwd, ['log', '-1', '--format=%s'])).not.toBe(SEED_COMMIT_MSG);
+  expect(seedIn(cwd)).toBe(INITIAL_SEED);
+  expect(seedDirty(cwd)).toBe(false);
+  expect(dumpCalled()).toBe(false);
+  expect(claudeCalled()).toBe(false);
+}
 
 describe('setup-hooks.sh: フックの配置', { timeout: 30000 }, () => {
   test('リポジトリの hooks に実行可能な pre-push を配置する', () => {
@@ -394,5 +432,341 @@ describe('pre-push: ワークツリーからの push', { timeout: 30000 }, () =>
     expect(seedIn(wt)).toBe(INITIAL_SEED);
     expect(seedDirty(wt)).toBe(false);
     expect(remoteHead('feature/x')).toBeNull();
+  });
+});
+
+describe('pre-push: 今いるブランチの更新を含まない push は何もしない（Issue #200）', { timeout: 30000 }, () => {
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+  });
+
+  test('ブランチの削除だけの push: seed のコミットを作らず，削除は成功する', () => {
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'HEAD:refs/heads/x']);
+    expect(remoteHead('x')).not.toBeNull();
+    const before = head();
+
+    const r = pushArgs(['--delete', 'x'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('x')).toBeNull();
+    expectSeedUntouched(before);
+    expect(dockerExecCalled()).toBe(false);
+    expect(r.output).toContain('push の対象に今いるブランチ（main）の更新が含まれないため');
+  });
+
+  test('別ブランチの push: 今いるブランチにも push したブランチにも seed のコミットを作らない', () => {
+    gitOk(repo, ['branch', 'other']);
+    const before = head();
+    const otherBefore = gitOk(repo, ['rev-parse', 'other']);
+
+    const r = pushArgs(['other'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('other')).toBe(otherBefore);
+    expect(gitOk(repo, ['rev-parse', 'other'])).toBe(otherBefore);
+    expectSeedUntouched(before);
+    expect(dockerExecCalled()).toBe(false);
+    expect(r.output).toContain('seed.sql の更新をスキップします');
+  });
+
+  test('ワークツリーから別のワークツリーのブランチ（main）を push しても，どちらにもコミットを作らない', () => {
+    const wt = path.join(work, 'wt');
+    gitOk(repo, ['worktree', 'add', '-q', '-b', 'feature/x', wt]);
+    const mainBefore = head(repo);
+    const wtBefore = head(wt);
+
+    const r = pushArgs(['main'], wt, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('main')).toBe(mainBefore);
+    expect(head(repo)).toBe(mainBefore);
+    expectSeedUntouched(wtBefore, wt);
+    expect(seedIn(repo)).toBe(INITIAL_SEED);
+  });
+
+  test('タグだけの push: seed のコミットを作らない', () => {
+    gitOk(repo, ['tag', 'v1.0.0']);
+    const before = head();
+
+    const r = pushArgs(['v1.0.0'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(git(remote, ['rev-parse', '--verify', '-q', 'refs/tags/v1.0.0']).status).toBe(0);
+    expectSeedUntouched(before);
+  });
+
+  test('HEAD が detached: HEAD を push しても seed のコミットを作らない', () => {
+    gitOk(repo, ['switch', '-q', '--detach']);
+    const before = head();
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' }, 'y');
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('y')).toBe(before);
+    expectSeedUntouched(before);
+    expect(dockerExecCalled()).toBe(false);
+    expect(r.output).toContain('HEAD がブランチを指していないため seed.sql の更新をスキップします');
+  });
+
+  test('送るものが無い push（リモートが最新）: seed のコミットを作らない', () => {
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'HEAD:refs/heads/main']);
+    const before = head();
+
+    const r = push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(dockerExecCalled()).toBe(false);
+  });
+
+  test('標準入力が空（ref 行が 0 行）でフックを直接呼んでも何もせず 0 で終わる', () => {
+    const before = head();
+    const r = spawnSync(path.join(repo, '.git', 'hooks', 'pre-push'), ['origin', remote], {
+      cwd: repo,
+      env: { ...baseEnv, FAKE_CLAUDE_MODE: 'ok' },
+      input: '',
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+  });
+
+  test('local sha が 0（削除）の行は，local ref が今いるブランチでも数えない（フックを直接呼ぶ）', () => {
+    const before = head();
+    const zero = '0'.repeat(40);
+    const r = spawnSync(path.join(repo, '.git', 'hooks', 'pre-push'), ['origin', remote], {
+      cwd: repo,
+      env: { ...baseEnv, FAKE_CLAUDE_MODE: 'ok' },
+      input: `refs/heads/main ${zero} refs/heads/main ${before}\nHEAD ${zero} refs/heads/y ${before}\n`,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.stdout + r.stderr).toContain('push の対象に今いるブランチ（main）の更新が含まれないため');
+  });
+
+  test('今いるブランチを含む複数 ref の push: 従来どおり seed.sql をコミットする', () => {
+    gitOk(repo, ['branch', 'other']);
+    const before = head();
+    const otherBefore = gitOk(repo, ['rev-parse', 'other']);
+
+    const r = pushArgs(['other', 'main'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    expect(seedAtHead()).toBe(NEW_SEED_NORMAL);
+    // seed のコミットは今いるブランチにだけ作られる
+    expect(gitOk(repo, ['rev-parse', 'other'])).toBe(otherBefore);
+    expect(remoteHead('other')).toBe(otherBefore);
+    expect(remoteHead('main')).toBe(before);
+  });
+
+  test('今いるブランチを refs/heads/<名前> で push しても従来どおりコミットする', () => {
+    const before = head();
+    const r = pushArgs(['refs/heads/main:refs/heads/main'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('今いるブランチの更新と別ブランチの削除を同時に push: 従来どおりコミットする', () => {
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'HEAD:refs/heads/x']);
+    const before = head();
+
+    const r = pushArgs(['main', ':x'], repo, { FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('x')).toBeNull();
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+});
+
+describe('pre-push: マイグレーションの照合（Issue #200）', { timeout: 30000 }, () => {
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+  });
+
+  test('DB にだけ当たっている version がある: 警告してスキップし，seed.sql は変えない', () => {
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('手元 DB のマイグレーションがこのブランチ（main）と一致しない');
+    expect(r.output).toMatch(/DB にだけ当たっている: *20240101000000/);
+    expect(r.output).not.toContain('DB に当たっていない:');
+    expect(r.output).toContain('supabase db reset');
+  });
+
+  test('ブランチにだけ version がある: 警告してスキップし，seed.sql は変えない', () => {
+    addMigrations(['20240101000000_init.sql']);
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('手元 DB のマイグレーションがこのブランチ（main）と一致しない');
+    expect(r.output).toMatch(/DB に当たっていない: *20240101000000/);
+    expect(r.output).not.toContain('DB にだけ当たっている:');
+    expect(r.output).toContain('supabase db reset');
+  });
+
+  test('両方に食い違いがある: 両方の version を表示してスキップする', () => {
+    addMigrations(['20240101000000_init.sql', '20240301000000_add_players.sql']);
+    const before = head();
+    const r = push(repo, {
+      FAKE_MIGRATIONS: '20240101000000\n20240201000000',
+      FAKE_CLAUDE_MODE: 'ok',
+    });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.output).toMatch(/DB にだけ当たっている: *20240201000000/);
+    expect(r.output).toMatch(/DB に当たっていない: *20240301000000/);
+    // 共通の version は食い違いとして出さない
+    expect(r.output).not.toMatch(/(当たっている|当たっていない):[^\n]*20240101000000/);
+  });
+
+  test('一致する（同じ version が両方にある）: 従来どおり書き出し・判定・コミットする', () => {
+    addMigrations(['20240101000000_init.sql', '20240301000000_add_players_table.sql']);
+    const before = head();
+    const r = push(repo, {
+      FAKE_MIGRATIONS: '20240101000000\n20240301000000',
+      FAKE_CLAUDE_MODE: 'ok',
+    });
+
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain('一致しない');
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    expect(seedAtHead()).toBe(NEW_SEED_NORMAL);
+    expect(dumpCalled()).toBe(true);
+    expect(claudeCalled()).toBe(true);
+  });
+
+  test('照合は手元 DB の supabase_migrations.schema_migrations を DB コンテナで問い合わせる', () => {
+    push(repo, { FAKE_CLAUDE_MODE: 'ok' });
+    const log = readFileSync(path.join(work, 'docker-exec.log'), 'utf8');
+    expect(log).toContain(CONTAINER);
+    expect(log).toContain('supabase_migrations.schema_migrations');
+  });
+
+  test('一致していても NG の判定なら従来どおり push を中止する', () => {
+    addMigrations(['20240101000000_init.sql']);
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ng' });
+
+    expect(r.status).not.toBe(0);
+    expect(head()).toBe(before);
+    expect(seedIn()).toBe(INITIAL_SEED);
+  });
+
+  test('psql が失敗: 確認できない旨を警告してスキップし，push は通す', () => {
+    const before = head();
+    const r = push(repo, { FAKE_DOCKER_EXEC_FAIL: '1', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('手元 DB のマイグレーションを確認できない');
+  });
+
+  test('未コミット（未追跡）のマイグレーションは数えない: DB とコミット済みが一致していれば進む', () => {
+    addMigrations(['20240101000000_init.sql']);
+    addMigrations(['20240401000000_wip.sql'], { commit: false });
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    // 自動コミットに未コミットのマイグレーションは入らない
+    expect(gitOk(repo, ['show', '--name-only', '--format=', 'HEAD'])).toBe('supabase/seed.sql');
+  });
+
+  test('ステージ済み（未コミット）のマイグレーションも数えない', () => {
+    addMigrations(['20240101000000_init.sql']);
+    addMigrations(['20240401000000_wip.sql'], { commit: false });
+    gitOk(repo, ['add', 'supabase/migrations']);
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    expect(gitOk(repo, ['diff', '--cached', '--name-only'])).toBe(
+      'supabase/migrations/20240401000000_wip.sql',
+    );
+  });
+
+  test('未コミットのファイルが DB にだけある version に当たっていても不一致として扱う', () => {
+    addMigrations(['20240101000000_init.sql']);
+    addMigrations(['20240401000000_wip.sql'], { commit: false });
+    const before = head();
+    const r = push(repo, {
+      FAKE_MIGRATIONS: '20240101000000\n20240401000000',
+      FAKE_CLAUDE_MODE: 'ok',
+    });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.output).toMatch(/DB にだけ当たっている: *20240401000000/);
+  });
+
+  test('作業ツリーで消したがコミット済みのマイグレーションは数える（HEAD を基準にする）', () => {
+    addMigrations(['20240101000000_init.sql']);
+    rmSync(path.join(repo, 'supabase', 'migrations', '20240101000000_init.sql'));
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('.sql 以外のファイルは version として数えない', () => {
+    addMigrations(['20240101000000_init.sql', '.gitkeep', 'README.md']);
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain('一致しない');
+    expect(head()).not.toBe(before);
+  });
+
+  test('ワークツリーでは，そのワークツリーの HEAD のマイグレーションと照合する', () => {
+    const wt = path.join(work, 'wt');
+    gitOk(repo, ['worktree', 'add', '-q', '-b', 'feature/x', wt]);
+    // feature/x にだけマイグレーションがある．DB は main 相当（空）
+    addMigrations(['20240501000000_feature.sql'], { cwd: wt });
+    const wtBefore = head(wt);
+    const r = push(wt, { FAKE_MIGRATIONS: '', FAKE_CLAUDE_MODE: 'ok' }, 'feature/x');
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(wtBefore, wt);
+    expect(r.output).toContain('このブランチ（feature/x）と一致しない');
+    expect(r.output).toMatch(/DB に当たっていない: *20240501000000/);
+  });
+
+  test('DB 未起動・手編集中なら照合の前に止まる（DB に問い合わせない）', () => {
+    const r1 = push(repo, { FAKE_DOCKER_NAMES: 'other', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r1.status).toBe(0);
+    expect(dockerExecCalled()).toBe(false);
+
+    writeFileSync(path.join(repo, 'supabase', 'seed.sql'), INITIAL_SEED + '-- 手編集\n');
+    const r2 = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r2.status).toBe(0);
+    expect(dockerExecCalled()).toBe(false);
+    expect(r2.output).not.toContain('一致しない');
+    expect(seedIn()).toBe(INITIAL_SEED + '-- 手編集\n');
   });
 });
