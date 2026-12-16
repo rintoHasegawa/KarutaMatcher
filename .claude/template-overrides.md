@@ -23,6 +23,7 @@
 | `.claude/skills/verify/SKILL.md` | merge | 検証の層（L1 ローカル / L3 staging）を定義し，引数 `staging` / `staging full` と staging 検証（対象コミットの決め方・差分からの絞り込みルール・委譲・結果の中継）の節を追加している | 2026-09-18 |
 | `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする） | 2026-09-18 |
 | `.claude/skills/commit/SKILL.md` | merge | `merge` 完了時の報告に「staging 検証（`/verify staging`）を今走らせますか？」の 1 行を追加している（自動では走らせない） | 2026-09-18 |
+| `.claude/skills/commit/push-merge.md` | merge | `main` のルールセットで CI を必須にしたため，マージの前に `gh pr checks --watch` で CI の完了を待つ手順を追加している | 2026-12-16 |
 
 ## 記入例 (Example)
 
