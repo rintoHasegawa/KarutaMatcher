@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+  <!-- favicon.ico の 16px 用の図案（Issue #197）．src/app/icon.svg と同じ札と「か」を，
+       16px でつぶれないよう 1px 単位のドット絵で描き直したもの．色は icon.svg と揃える．
+       作り直し: node scripts/app-icon/generate.mjs -->
+  <path d="M3 0h10v1h1v14h-1v1h-10v-1h-1v-14h1z" fill="#1f7a43"/>
+  <path d="M4 2h8v12h-8z" fill="#f3ead2"/>
+  <!-- 「か」: icon.svg の字形（Noto Sans JP Bold）を 8×8 の点で写したもの．3 画目の点は右上から右下へ斜めに下ろす -->
+  <path d="M6 4h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM6 5h1v1h-1zM7 5h1v1h-1zM8 5h1v1h-1zM10 5h1v1h-1zM6 6h1v1h-1zM8 6h1v1h-1zM10 6h1v1h-1zM6 7h1v1h-1zM8 7h1v1h-1zM11 7h1v1h-1zM5 8h1v1h-1zM8 8h1v1h-1zM5 9h1v1h-1zM8 9h1v1h-1zM4 10h1v1h-1zM8 10h1v1h-1zM4 11h1v1h-1zM6 11h1v1h-1zM7 11h1v1h-1z" fill="#1a1a1a"/>
+</svg>
