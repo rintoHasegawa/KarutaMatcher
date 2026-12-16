@@ -52,6 +52,14 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | `npm run typecheck` | 型チェック（`next typegen` で `next-env.d.ts` とルートの型を生成してから `tsc --noEmit`） |
 | `npm run format` | Prettier で `src/**/*.{ts,tsx}` を整形する |
 
+## アプリのアイコン (App Icons)
+
+| コマンド | 内容 |
+| --- | --- |
+| `node scripts/app-icon/generate.mjs` | 素材の `src/app/icon.svg`・`scripts/app-icon/favicon-16.svg` から `src/app/favicon.ico`（16/32/48px）と `src/app/apple-icon.png`（180px）を作り直す |
+
+※ `favicon.ico` と `apple-icon.png` は生成物なので手で編集しない．素材を直したら必ず作り直す（作り直し忘れは `scripts/app-icon/generate.test.mjs` で検出される）．
+
 ## CI (Continuous Integration)
 
 PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」）が次の 2 ジョブを並列に実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
