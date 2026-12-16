@@ -15,11 +15,12 @@
 
 | コマンド | 内容 |
 | --- | --- |
-| `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要） |
-| `npm run test:unit` | `supabase/tests/` と `.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ） |
+| `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要）．最後に `npm run test:tz` も実行する |
+| `npm run test:unit` | `supabase/tests/` と `.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ）．最後に `npm run test:tz` も実行する |
+| `npm run test:tz` | 日本時間（`TZ=Asia/Tokyo`）に固定して動かすテスト（`*.tokyo.test.ts(x)`）だけを実行する（`vitest.tz-tokyo.config.ts`）．通常の `vitest run` からは除外されている |
 | `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
-| `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする |
+| `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする（`*.tokyo.test.ts(x)` は `npx vitest run -c vitest.tz-tokyo.config.ts <パス>`）．`npm run test:unit -- <パス>` は引数が最後の `test:tz` にしか渡らないので使わない |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
 
 ## ブラウザ検証 (Browser Verification)
@@ -72,6 +73,7 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
 ※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
 ※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは 4 つの `version` も同時に上げる．
+※ 日付・時刻の境界（日本時間 0:00〜8:59 等）を確かめるテストは，ファイル名を `*.tokyo.test.ts(x)` にする．vitest のワーカーの中で `process.env.TZ` を変えても反映されないため，`vitest.tz-tokyo.config.ts` が子プロセス（`pool: 'forks'`）に `TZ=Asia/Tokyo` を渡して動かす．時刻は `vi.useFakeTimers()` と `vi.setSystemTime()` で固定する（#196）．
 ※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npm run test:unit` と `npm run test:db` を使う．
 
 ## 依存関係の更新 (Dependency Updates)
