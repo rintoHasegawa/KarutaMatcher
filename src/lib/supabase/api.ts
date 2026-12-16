@@ -1,10 +1,15 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
+import { AUDIT_OPERATION_HEADER } from '@/constants/audit';
 import type { Database } from '@/types/database';
 
-/** API Route 用の Supabase クライアント（Cookie 対応、認証セッションあり） */
-export async function createApiClient() {
+/**
+ * API Route 用の Supabase クライアント（Cookie 対応、認証セッションあり）
+ * @param operationId - 変更履歴で 1 つの操作にまとめるための ID（1 リクエストに 1 つ）。
+ *   同じリクエスト内の複数の書き込みが同じ操作として表示される。
+ */
+export async function createApiClient(operationId?: string) {
   const cookieStore = await cookies();
 
   return createServerClient<Database>(
@@ -21,6 +26,7 @@ export async function createApiClient() {
           }
         },
       },
+      ...(operationId ? { global: { headers: { [AUDIT_OPERATION_HEADER]: operationId } } } : {}),
     },
   );
 }
