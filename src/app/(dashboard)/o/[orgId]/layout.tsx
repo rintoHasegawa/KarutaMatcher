@@ -1,11 +1,9 @@
 import { redirect } from 'next/navigation';
 
 import { Header } from '@/components/layout/Header';
-import { UndoToast } from '@/components/ui/UndoToast';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { AuthProvider } from '@/contexts/auth-context';
 import { OrgProvider } from '@/contexts/org-context';
-import { UndoProvider } from '@/contexts/undo-context';
 import { fetchMembershipRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 
@@ -50,11 +48,8 @@ export default async function OrgLayout({
   return (
     <AuthProvider session={session}>
       <OrgProvider orgId={orgId}>
-        <UndoProvider>
-          <Header />
-          <main className="flex-1">{children}</main>
-          <UndoToast />
-        </UndoProvider>
+        <Header />
+        <main className="flex-1">{children}</main>
       </OrgProvider>
     </AuthProvider>
   );

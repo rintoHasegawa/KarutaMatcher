@@ -37,36 +37,48 @@ export type Database = {
       audit_logs: {
         Row: {
           action: string
+          actor_type: string
           created_at: string
           id: string
           new_data: Json | null
           old_data: Json | null
+          operation_id: string
           org_id: string
           record_id: string
+          restore_of: Json | null
+          seq: number
           table_name: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
           action: string
+          actor_type?: string
           created_at?: string
           id?: string
           new_data?: Json | null
           old_data?: Json | null
+          operation_id: string
           org_id: string
           record_id: string
+          restore_of?: Json | null
+          seq?: never
           table_name: string
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           action?: string
+          actor_type?: string
           created_at?: string
           id?: string
           new_data?: Json | null
           old_data?: Json | null
+          operation_id?: string
           org_id?: string
           record_id?: string
+          restore_of?: Json | null
+          seq?: never
           table_name?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -82,22 +94,32 @@ export type Database = {
         Row: {
           id: string
           label: string
+          org_id: string | null
           sort_order: number
           template_id: string
         }
         Insert: {
           id?: string
           label: string
+          org_id?: string | null
           sort_order?: number
           template_id: string
         }
         Update: {
           id?: string
           label?: string
+          org_id?: string | null
           sort_order?: number
           template_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "grade_options_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "grade_options_template_id_fkey"
             columns: ["template_id"]
@@ -436,6 +458,43 @@ export type Database = {
     Functions: {
       current_user_role_in: { Args: { target: string }; Returns: string }
       is_org_member: { Args: { target: string }; Returns: boolean }
+      list_audit_operations: {
+        Args: {
+          p_before_seq?: number
+          p_change_limit?: number
+          p_from?: string
+          p_limit?: number
+          p_org_id: string
+          p_table?: string
+          p_to?: string
+          p_user_id?: string
+        }
+        Returns: {
+          actor_type: string
+          change_count: number
+          changes: Json
+          first_seq: number
+          last_seq: number
+          operation_id: string
+          restore_of: Json | null
+          started_at: string
+          tables: string[]
+          user_id: string | null
+        }[]
+      }
+      restore_audit_changes: {
+        Args: {
+          p_dry_run?: boolean
+          p_expected_max_seq?: number
+          p_force?: boolean
+          p_mode: string
+          p_operation_id?: string
+          p_operation_user_id?: string | null
+          p_org_id: string
+          p_since?: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

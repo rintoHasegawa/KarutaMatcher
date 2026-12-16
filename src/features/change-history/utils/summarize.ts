@@ -1,0 +1,335 @@
+import {
+  actorLabel,
+  diffFields,
+  formatValue,
+  matchSlot,
+  playerName,
+  sameValue,
+} from './describe-change';
+import { formatJstDateTime } from '@/utils/jst-time';
+import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
+
+type DataRecord = Record<string, unknown>;
+
+/** 人の名前に「さん」を付ける（メールアドレスや「システム」等には付けない） */
+function withHonorific(name: string): string {
+  if (name.includes('@') || name === 'システム' || name === '退会済みユーザー') return `${name} `;
+  // 表示名に既に「さん」が含まれる利用者で「○○さんさん」にしない
+  return name.endsWith('さん') ? name : `${name}さん`;
+}
+
+/** 操作の種類（カードのアイコン・色に使う） */
+export type OperationCategory = 'match' | 'rest' | 'player' | 'grade' | 'member' | 'settings' | 'restore';
+
+/** 種類ごとのアイコン（絵文字）と色（Tailwind クラス） */
+export const CATEGORY_STYLES: Record<OperationCategory, { icon: string; label: string; className: string }> = {
+  match: { icon: '🎴', label: '対戦', className: 'bg-blue-100 text-blue-700' },
+  rest: { icon: '💤', label: '休み', className: 'bg-sky-100 text-sky-700' },
+  player: { icon: '👤', label: '選手', className: 'bg-green-100 text-green-700' },
+  grade: { icon: '🏷️', label: '区分', className: 'bg-purple-100 text-purple-700' },
+  member: { icon: '👥', label: 'メンバー', className: 'bg-orange-100 text-orange-700' },
+  settings: { icon: '⚙️', label: '設定', className: 'bg-gray-100 text-gray-700' },
+  restore: { icon: '↩️', label: '元に戻す', className: 'bg-amber-100 text-amber-800' },
+};
+
+/** 名前を挙げて書く件数の上限（これより多いと件数でまとめる） */
+const MAX_NAMED = 3;
+
+function nameOf(data: DataRecord | null, key: string): string {
+  const value = data?.[key];
+  return typeof value === 'string' && value ? value : '（不明）';
+}
+
+function personName(data: DataRecord | null): string {
+  return `${nameOf(data, 'name')}さん`;
+}
+
+function matchLabel(data: DataRecord | null, names: AuditNames): string {
+  if (!data) return '対戦';
+  return `${matchSlot(data)} ${playerName(names, data.player1_id)} vs ${playerName(names, data.player2_id)}`;
+}
+
+/** 名前の一覧を「山田さん・佐藤さん」または「選手 5 人」の形にする */
+function namedOrCount(labels: string[], counter: string): string {
+  return labels.length <= MAX_NAMED ? labels.join('・') : `${counter.replace('{n}', String(labels.length))}`;
+}
+
+/** テンプレート参照（organizations.grade_template_id）の変更 */
+function templateChange(change: AuditChange): { before: unknown; after: unknown } | null {
+  if (change.tableName !== 'organizations' || change.action !== 'UPDATE') return null;
+  if (sameValue(change.oldData?.grade_template_id, change.newData?.grade_template_id)) return null;
+  return { before: change.oldData?.grade_template_id, after: change.newData?.grade_template_id };
+}
+
+/** 操作の主な種類 */
+export function operationCategory(operation: Pick<AuditOperation, 'changes' | 'tables' | 'restoreOf'>): OperationCategory {
+  if (operation.restoreOf) return 'restore';
+  const tables = new Set(operation.tables);
+  if (operation.changes.some((c) => templateChange(c)) || tables.has('grade_templates') || tables.has('grade_options')) {
+    return 'grade';
+  }
+  if (tables.has('matches')) return 'match';
+  if (tables.has('match_rests')) return 'rest';
+  if (tables.has('players')) return 'player';
+  if (tables.has('memberships')) return 'member';
+  return 'settings';
+}
+
+/** 選手の更新の動詞（削除・削除の取り消し・編集） */
+function playerUpdateKind(change: AuditChange): 'delete' | 'undelete' | 'edit' {
+  const before = change.oldData?.deleted_at ?? null;
+  const after = change.newData?.deleted_at ?? null;
+  if (!before && after) return 'delete';
+  if (before && !after) return 'undelete';
+  return 'edit';
+}
+
+/** 対戦の更新の動詞（結果の記録・結果の修正・その他の変更） */
+function matchUpdateKind(change: AuditChange): 'record' | 'fix' | 'edit' {
+  const before = change.oldData ?? {};
+  const after = change.newData ?? {};
+  const resultChanged = !sameValue(before.winner_id, after.winner_id) || !sameValue(before.card_diff, after.card_diff);
+  if (!resultChanged) return 'edit';
+  return before.winner_id == null && before.card_diff == null ? 'record' : 'fix';
+}
+
+/** 1 件だけの選手の編集を「山田さんの級を B級→A級 に変更」の形にする */
+function describePlayerEdit(change: AuditChange, names: AuditNames): string {
+  const diffs = diffFields('players', change.oldData, change.newData, names);
+  const name = personName(change.newData);
+  if (diffs.length === 1) return `${name}の${diffs[0].label}を ${diffs[0].before}→${diffs[0].after} に変更`;
+  return `${name}の情報（${diffs.map((d) => d.label).join('・')}）を変更`;
+}
+
+/**
+ * 操作の要約（カードの 1 行）．
+ * 種類ごとに数え，1〜3 件なら名前で，それより多ければ件数で書く．多い順に 2 種類まで出し，残りは「ほか」とする．
+ * 例: 「対戦を 20 件作成」「山田さんの級を B級→A級 に変更」「区分テンプレートを『かるた会用』に変更」
+ */
+export function summarizeOperation(operation: AuditOperation, names: AuditNames): string {
+  const restore = operation.restoreOf;
+  if (restore) {
+    const since = restore.mode === 'since' && typeof restore.since === 'string' ? restore.since : null;
+    if (since) return `${formatJstDateTime(since)} 以降の変更を元に戻しました（${operation.changeCount} 件）`;
+    const original = operation.restoredOperation;
+    if (original) {
+      return `${withHonorific(actorLabel(original, names))}の「${summarizeOperation(original, names)}」を元に戻しました`;
+    }
+    // 元の操作のログが引けない（保存期間切れ等）ときは，この操作で変わった内容で示す
+    return `元に戻しました（${summarizeOperation({ ...operation, restoreOf: null }, names)}）`;
+  }
+
+  // テンプレートの付け替えを含む操作は，区分の作り直し等をまとめて 1 文にする
+  const template = operation.changes.map(templateChange).find((t) => t !== null);
+  if (template) {
+    const after = formatValue('organizations', 'grade_template_id', template.after, names);
+    return template.after ? `区分テンプレートを『${after}』に変更` : '区分テンプレートを「なし」に変更';
+  }
+
+  const groups = new Map<string, AuditChange[]>();
+  const add = (key: string, change: AuditChange) => groups.set(key, [...(groups.get(key) ?? []), change]);
+  for (const c of operation.changes) {
+    if (c.tableName === 'players' && c.action === 'UPDATE') add(`players:${playerUpdateKind(c)}`, c);
+    else if (c.tableName === 'matches' && c.action === 'UPDATE') add(`matches:${matchUpdateKind(c)}`, c);
+    else add(`${c.tableName}:${c.action}`, c);
+  }
+
+  const total = operation.changeCount;
+  const scale = (n: number) => (operation.changes.length < total && groups.size === 1 ? total : n);
+
+  const sentences = [...groups.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .map(([key, changes]) => {
+      const n = scale(changes.length);
+      const first = changes[0];
+      const data = first.newData ?? first.oldData;
+      const people = changes.map((c) => personName(c.newData ?? c.oldData));
+      switch (key) {
+        case 'players:INSERT':
+          return `${namedOrCount(people, '選手 {n} 人')}を登録`;
+        case 'players:delete':
+          return `${namedOrCount(people, '選手 {n} 人')}を削除`;
+        case 'players:undelete':
+          return `${namedOrCount(people, '選手 {n} 人')}の削除を取り消し`;
+        case 'players:edit':
+          return n === 1 ? describePlayerEdit(first, names) : `選手 ${n} 人の情報を変更`;
+        case 'players:DELETE':
+          return `${namedOrCount(people, '選手 {n} 人')}を完全に削除`;
+        case 'matches:INSERT':
+          return n === 1 ? `${matchLabel(data, names)} を作成` : `対戦を ${n} 件作成`;
+        case 'matches:record':
+          return n === 1 ? `${matchLabel(data, names)} の結果を記録` : `対戦結果を ${n} 件記録`;
+        case 'matches:fix':
+          return n === 1 ? `${matchLabel(data, names)} の結果を修正` : `対戦結果を ${n} 件修正`;
+        case 'matches:edit':
+          return n === 1 ? `${matchLabel(data, names)} を変更` : `対戦を ${n} 件変更`;
+        case 'matches:DELETE':
+          return n === 1 ? `${matchLabel(data, names)} を削除` : `対戦を ${n} 件削除`;
+        case 'match_rests:INSERT':
+          return n === 1 ? `${matchSlot(data ?? {})} の休みに ${playerName(names, data?.player_id)} を設定` : `休みを ${n} 件設定`;
+        case 'match_rests:UPDATE':
+          return n === 1
+            ? `${matchSlot(data ?? {})} の休みを ${playerName(names, first.oldData?.player_id)}→${playerName(names, first.newData?.player_id)} に変更`
+            : `休みを ${n} 件変更`;
+        case 'match_rests:DELETE':
+          return n === 1 ? `${matchSlot(data ?? {})} の休みを解除` : `休みを ${n} 件解除`;
+        case 'grade_options:INSERT':
+          return n === 1 ? `区分「${nameOf(data, 'label')}」を追加` : `区分を ${n} 件追加`;
+        case 'grade_options:UPDATE':
+          return n === 1 ? `区分「${nameOf(data, 'label')}」を変更` : `区分を ${n} 件変更（並べ替え等）`;
+        case 'grade_options:DELETE':
+          return n === 1 ? `区分「${nameOf(data, 'label')}」を削除` : `区分を ${n} 件削除`;
+        case 'grade_templates:INSERT':
+          return `区分テンプレート「${nameOf(data, 'name')}」を作成`;
+        case 'grade_templates:DELETE':
+          return `区分テンプレート「${nameOf(data, 'name')}」を削除`;
+        case 'memberships:INSERT':
+          return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーに追加`;
+        case 'memberships:UPDATE':
+          return `${formatValue('memberships', 'user_id', data?.user_id, names)} の権限を ${formatValue('memberships', 'role', first.oldData?.role, names)}→${formatValue('memberships', 'role', first.newData?.role, names)} に変更`;
+        case 'memberships:DELETE':
+          return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーから外す`;
+        case 'organizations:UPDATE': {
+          const diffs = diffFields('organizations', first.oldData, first.newData, names);
+          const sort = diffs.find((d) => d.field === 'sort_order');
+          if (sort && diffs.length === 1) return `並び順を${sort.before}から${sort.after}に変更`;
+          return `かるた会の設定（${diffs.map((d) => d.label).join('・')}）を変更`;
+        }
+        default:
+          return `${n} 件を変更`;
+      }
+    });
+
+  if (sentences.length === 0) return `${total} 件の変更`;
+  const shown = sentences.slice(0, 2).join('、');
+  return sentences.length > 2 ? `${shown} ほか` : shown;
+}
+
+/** 確認画面の要約の 1 行 */
+export type RestoreSummaryLine = {
+  /** change: 戻る内容 / warn: 戻さない・戻せないもの / muted: 補足 */
+  tone: 'change' | 'warn' | 'muted';
+  text: string;
+};
+
+/** 確認画面の要約（種類ごとに集計した平易な文） */
+export type RestoreSummary = {
+  lines: RestoreSummaryLine[];
+  conflictCount: number;
+  errorCount: number;
+  applicableCount: number;
+};
+
+const ERROR_REASON_TEXT: Record<string, string> = {
+  unique_violation: '同じ枠に別のデータがあるため',
+  foreign_key_violation: '参照している選手・区分が無い、または他のデータから使われているため',
+};
+
+/**
+ * 復元のプレビューを種類ごとに集計した要約にする．
+ * 例: 「対戦が 2 件消えます」「山田さんの級が A級→B級 に戻ります」「区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）」
+ * @param force - 競合した行も戻す指定か（戻る件数に含める）
+ */
+export function summarizeRestore(items: RestoreItem[], names: AuditNames, force: boolean): RestoreSummary {
+  const lines: RestoreSummaryLine[] = [];
+  const applied = items.filter((i) => i.status === 'ok' || (force && i.status === 'conflict'));
+  const by = (table: string, kind?: RestoreItem['kind']) =>
+    applied.filter((i) => i.tableName === table && (kind === undefined || i.kind === kind));
+
+  // 区分テンプレート: 会の参照の付け替えを主語にし，区分の作り直し・削除は括弧で添える
+  const org = by('organizations')[0];
+  const optionsCreated = by('grade_options', 'insert').length;
+  const optionsDeleted = by('grade_options', 'delete').length;
+  const optionsNote = [
+    optionsCreated > 0 ? `区分 ${optionsCreated} 件を作り直し` : '',
+    optionsDeleted > 0 ? `区分 ${optionsDeleted} 件を削除` : '',
+  ].filter(Boolean).join('、');
+  if (org) {
+    const target = org.target?.grade_template_id;
+    const label = target ? `『${formatValue('organizations', 'grade_template_id', target, names)}』` : '「なし」';
+    lines.push({ tone: 'change', text: `区分テンプレートが${label}に戻ります${optionsNote ? `（${optionsNote}）` : ''}` });
+  } else if (optionsNote) {
+    lines.push({ tone: 'change', text: `${optionsNote}します` });
+  }
+  const optionsUpdated = by('grade_options', 'update').length;
+  if (optionsUpdated > 0) lines.push({ tone: 'change', text: `区分 ${optionsUpdated} 件の名前・並びが戻ります` });
+
+  // 選手
+  const playerLine = (list: RestoreItem[], suffix: string, counter: string) => {
+    if (list.length === 0) return;
+    const labels = list.map((i) => personName(i.target ?? i.current));
+    lines.push({ tone: 'change', text: `${namedOrCount(labels, counter)}${suffix}` });
+  };
+  playerLine(by('players', 'insert'), 'が戻ります', '選手 {n} 人');
+  playerLine(by('players', 'delete'), 'が消えます', '選手 {n} 人');
+  const playerUpdates = by('players', 'update');
+  const undeleted = playerUpdates.filter((i) => i.current?.deleted_at && !i.target?.deleted_at);
+  const redeleted = playerUpdates.filter((i) => !i.current?.deleted_at && i.target?.deleted_at);
+  const edited = playerUpdates.filter((i) => !undeleted.includes(i) && !redeleted.includes(i));
+  playerLine(undeleted, 'の削除が取り消されます', '選手 {n} 人');
+  playerLine(redeleted, 'が削除済みに戻ります', '選手 {n} 人');
+  if (edited.length > 0 && edited.length <= MAX_NAMED) {
+    for (const item of edited) {
+      const diffs = diffFields('players', item.current, item.target, names);
+      const text =
+        diffs.length === 1
+          ? `${personName(item.target)}の${diffs[0].label}が ${diffs[0].before}→${diffs[0].after} に戻ります`
+          : `${personName(item.target)}の情報（${diffs.map((d) => d.label).join('・')}）が戻ります`;
+      lines.push({ tone: 'change', text });
+    }
+  } else if (edited.length > 0) {
+    lines.push({ tone: 'change', text: `選手 ${edited.length} 人の情報（級・区分など）が戻ります` });
+  }
+
+  // 対戦・休み
+  const countLine = (list: RestoreItem[], one: (i: RestoreItem) => string, many: string) => {
+    if (list.length === 0) return;
+    lines.push({ tone: 'change', text: list.length === 1 ? one(list[0]) : many.replace('{n}', String(list.length)) });
+  };
+  countLine(by('matches', 'insert'), (i) => `${matchLabel(i.target, names)} が戻ります`, '対戦が {n} 件戻ります');
+  countLine(by('matches', 'delete'), (i) => `${matchLabel(i.current, names)} が消えます`, '対戦が {n} 件消えます');
+  countLine(
+    by('matches', 'update'),
+    (i) => `${matchLabel(i.target, names)} の結果などが元に戻ります`,
+    '対戦 {n} 件の結果などが元に戻ります',
+  );
+  countLine(by('match_rests', 'insert'), (i) => `${matchSlot(i.target ?? {})} の休みが戻ります`, '休みの設定が {n} 件戻ります');
+  countLine(by('match_rests', 'delete'), (i) => `${matchSlot(i.current ?? {})} の休みが解除されます`, '休みの設定が {n} 件消えます');
+  countLine(by('match_rests', 'update'), (i) => `${matchSlot(i.target ?? {})} の休みの選手が戻ります`, '休みの設定が {n} 件変わります');
+
+  const templatesOnly = applied.filter((i) => i.tableName === 'grade_templates').length;
+  if (lines.length === 0 && templatesOnly > 0) {
+    lines.push({ tone: 'change', text: `区分テンプレート ${templatesOnly} 件が戻ります` });
+  }
+
+  // 戻さない・戻せないもの
+  const conflicts = items.filter((i) => i.status === 'conflict');
+  if (conflicts.length > 0 && !force) {
+    lines.push({ tone: 'warn', text: `${conflicts.length} 件は後から変更されているため戻しません` });
+  }
+  const errors = items.filter((i) => i.status === 'error');
+  const errorReasons = new Map<string, number>();
+  errors.forEach((i) => errorReasons.set(i.reason ?? 'failed', (errorReasons.get(i.reason ?? 'failed') ?? 0) + 1));
+  for (const [reason, count] of errorReasons) {
+    lines.push({ tone: 'warn', text: `${count} 件は${ERROR_REASON_TEXT[reason] ?? ''}戻せません` });
+  }
+  const members = items.filter((i) => i.status === 'excluded' && i.tableName === 'memberships').length;
+  if (members > 0) lines.push({ tone: 'muted', text: `メンバーの変更 ${members} 件は戻せません` });
+  const orgSettings = items.some(
+    (i) =>
+      i.tableName === 'organizations' &&
+      (i.reason === 'org_settings_not_restorable' || i.reason === 'org_other_settings_kept'),
+  );
+  if (orgSettings) lines.push({ tone: 'muted', text: '並び順などのかるた会の設定は今のまま残ります' });
+  const noops = items.filter((i) => i.status === 'noop').length;
+  if (noops > 0) lines.push({ tone: 'muted', text: `${noops} 件はすでに元の状態です` });
+  const forbidden = items.filter((i) => i.status === 'forbidden').length;
+  if (forbidden > 0) lines.push({ tone: 'muted', text: `${forbidden} 件は対象外です` });
+
+  return {
+    lines,
+    conflictCount: conflicts.length,
+    errorCount: errors.length,
+    applicableCount: applied.length,
+  };
+}

@@ -1,0 +1,429 @@
+import { describe, expect, test } from 'vitest';
+
+import { operationCategory, summarizeOperation, summarizeRestore } from './summarize';
+import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
+
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const P3 = '33333333-3333-4333-8333-333333333333';
+const T0 = 'aaaaaaaa-0000-4000-8000-000000000000';
+const T1 = 'aaaaaaaa-1111-4111-8111-111111111111';
+const U1 = 'bbbbbbbb-1111-4111-8111-111111111111';
+const U2 = 'bbbbbbbb-2222-4222-8222-222222222222';
+const OP = 'cccccccc-1111-4111-8111-111111111111';
+
+const NAMES: AuditNames = {
+  players: { [P1]: '山田', [P2]: '佐藤', [P3]: '鈴木' },
+  gradeOptions: {},
+  gradeTemplates: { [T0]: '標準', [T1]: 'かるた会用' },
+  users: { [U1]: '山田太郎', [U2]: 'taro@example.com' },
+};
+
+let seq = 0;
+function change(overrides: Partial<AuditChange>): AuditChange {
+  seq += 1;
+  return {
+    seq,
+    action: 'INSERT',
+    tableName: 'matches',
+    recordId: `r${seq}`,
+    oldData: null,
+    newData: null,
+    createdAt: '2026-12-16T05:20:00Z',
+    ...overrides,
+  };
+}
+
+function operation(changes: AuditChange[], overrides: Partial<AuditOperation> = {}): AuditOperation {
+  return {
+    operationId: OP,
+    userId: U1,
+    actorType: 'user',
+    lastSeq: Math.max(0, ...changes.map((c) => c.seq)),
+    startedAt: '2026-12-16T05:20:00Z',
+    changeCount: changes.length,
+    tables: [...new Set(changes.map((c) => c.tableName))],
+    restoreOf: null,
+    changes,
+    ...overrides,
+  };
+}
+
+function matchData(overrides: Record<string, unknown> = {}) {
+  return { date: '2026-12-16', match_no: 3, player1_id: P1, player2_id: P2, winner_id: null, card_diff: null, ...overrides };
+}
+
+function matchInserts(n: number): AuditChange[] {
+  return Array.from({ length: n }, (_, i) => change({ newData: matchData({ match_no: i + 1 }) }));
+}
+
+function playerInsert(name: string): AuditChange {
+  return change({ tableName: 'players', newData: { id: crypto.randomUUID(), name, deleted_at: null } });
+}
+
+describe('summarizeOperation: 仕様の例', () => {
+  test('対戦 20 件の作成は「対戦を 20 件作成」', () => {
+    expect(summarizeOperation(operation(matchInserts(20)), NAMES)).toBe('対戦を 20 件作成');
+  });
+
+  test('選手 1 人の級の変更は「山田さんの級を B級→A級 に変更」', () => {
+    const op = operation([
+      change({
+        tableName: 'players',
+        action: 'UPDATE',
+        oldData: { id: P1, name: '山田', rank: 'B', deleted_at: null },
+        newData: { id: P1, name: '山田', rank: 'A', deleted_at: null },
+      }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe('山田さんの級を B級→A級 に変更');
+  });
+
+  test('区分テンプレートの適用（区分の作り直しを含む）は「区分テンプレートを『かるた会用』に変更」の 1 文', () => {
+    const op = operation([
+      change({ tableName: 'grade_templates', newData: { id: T1, name: 'かるた会用' } }),
+      change({ tableName: 'grade_options', newData: { label: '一般', template_id: T1 } }),
+      change({ tableName: 'grade_options', newData: { label: '学生', template_id: T1 } }),
+      change({
+        tableName: 'organizations',
+        action: 'UPDATE',
+        oldData: { name: '会', grade_template_id: T0 },
+        newData: { name: '会', grade_template_id: T1 },
+      }),
+      change({ tableName: 'grade_templates', action: 'DELETE', oldData: { id: T0, name: '標準' } }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe('区分テンプレートを『かるた会用』に変更');
+  });
+
+  test('並び順の変更は「並び順を『名前・級・区分』から『級・名前・区分』に変更」', () => {
+    const op = operation([
+      change({
+        tableName: 'organizations',
+        action: 'UPDATE',
+        oldData: { name: '会', sort_order: ['name', 'rank', 'grade'] },
+        newData: { name: '会', sort_order: ['rank', 'name', 'grade'] },
+      }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe('並び順を『名前・級・区分』から『級・名前・区分』に変更');
+  });
+});
+
+describe('summarizeOperation: 名前と件数', () => {
+  test('1〜3 件は名前で書く（選手はさん付け）', () => {
+    const op = operation([playerInsert('山田'), playerInsert('佐藤'), playerInsert('鈴木')]);
+    expect(summarizeOperation(op, NAMES)).toBe('山田さん・佐藤さん・鈴木さんを登録');
+  });
+
+  test('4 件以上は件数で書く', () => {
+    const op = operation([playerInsert('a'), playerInsert('b'), playerInsert('c'), playerInsert('d')]);
+    expect(summarizeOperation(op, NAMES)).toBe('選手 4 人を登録');
+  });
+
+  test('対戦 1 件は日付・試合番号・対戦者で書く', () => {
+    const op = operation([change({ action: 'DELETE', oldData: matchData() })]);
+    expect(summarizeOperation(op, NAMES)).toBe('2026/12/16 第3試合 山田 vs 佐藤 を削除');
+  });
+
+  test('changes が一部だけでも件数は changeCount（操作全体の件数）で書く', () => {
+    const op = operation(matchInserts(20), { changeCount: 50 });
+    expect(summarizeOperation(op, NAMES)).toBe('対戦を 50 件作成');
+  });
+
+  test('種類は多い順に 2 つまで書き，残りは「ほか」', () => {
+    const op = operation([
+      playerInsert('山田'),
+      ...matchInserts(3),
+      change({ action: 'DELETE', oldData: matchData() }),
+      change({ action: 'DELETE', oldData: matchData({ match_no: 4 }) }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe('対戦を 3 件作成、対戦を 2 件削除 ほか');
+  });
+
+  test('2 種類だけなら「ほか」を付けない', () => {
+    const op = operation([...matchInserts(2), playerInsert('山田')]);
+    expect(summarizeOperation(op, NAMES)).toBe('対戦を 2 件作成、山田さんを登録');
+  });
+});
+
+describe('summarizeOperation: 対戦結果・選手削除・休み', () => {
+  test('未記録 → 記録は「結果を記録」，記録済みの書き換えは「結果を修正」', () => {
+    const record = operation([
+      change({ action: 'UPDATE', oldData: matchData(), newData: matchData({ winner_id: P1, card_diff: 3 }) }),
+    ]);
+    const fix = operation([
+      change({
+        action: 'UPDATE',
+        oldData: matchData({ winner_id: P1, card_diff: 3 }),
+        newData: matchData({ winner_id: P2, card_diff: 3 }),
+      }),
+    ]);
+    expect(summarizeOperation(record, NAMES)).toBe('2026/12/16 第3試合 山田 vs 佐藤 の結果を記録');
+    expect(summarizeOperation(fix, NAMES)).toBe('2026/12/16 第3試合 山田 vs 佐藤 の結果を修正');
+  });
+
+  test('選手を削除済みにする・取り消す', () => {
+    const del = operation([
+      change({
+        tableName: 'players',
+        action: 'UPDATE',
+        oldData: { id: P1, name: '山田', deleted_at: null },
+        newData: { id: P1, name: '山田', deleted_at: '2026-12-16T05:00:00Z' },
+      }),
+    ]);
+    const undel = operation([
+      change({
+        tableName: 'players',
+        action: 'UPDATE',
+        oldData: { id: P1, name: '山田', deleted_at: '2026-12-16T05:00:00Z' },
+        newData: { id: P1, name: '山田', deleted_at: null },
+      }),
+    ]);
+    expect(summarizeOperation(del, NAMES)).toBe('山田さんを削除');
+    expect(summarizeOperation(undel, NAMES)).toBe('山田さんの削除を取り消し');
+  });
+
+  test('休みの選手の変更は「… の休みを 山田→佐藤 に変更」', () => {
+    const op = operation([
+      change({
+        tableName: 'match_rests',
+        action: 'UPDATE',
+        oldData: { date: '2026-12-16', match_no: 3, player_id: P1 },
+        newData: { date: '2026-12-16', match_no: 3, player_id: P2 },
+      }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe('2026/12/16 第3試合 の休みを 山田→佐藤 に変更');
+  });
+});
+
+describe('summarizeOperation: 元に戻す操作', () => {
+  const original = operation(matchInserts(2), { operationId: 'dddddddd-1111-4111-8111-111111111111' });
+
+  test('元の操作が分かれば「山田太郎さんの「対戦を 2 件作成」を元に戻しました」', () => {
+    const op = operation([change({ action: 'DELETE', oldData: matchData() })], {
+      userId: U2,
+      restoreOf: { mode: 'operation', operation_id: original.operationId, user_id: U1 },
+      restoredOperation: original,
+    });
+    expect(summarizeOperation(op, NAMES)).toMatch(/^山田太郎さんの[「『]対戦を 2 件作成[」』]を元に戻しました$/);
+  });
+
+  test('メールアドレス・システムの操作者にはさんを付けない', () => {
+    const byEmail = operation([], {
+      restoreOf: { mode: 'operation', operation_id: OP, user_id: U2 },
+      restoredOperation: { ...original, userId: U2 },
+    });
+    const bySystem = operation([], {
+      restoreOf: { mode: 'operation', operation_id: OP, user_id: null },
+      restoredOperation: { ...original, userId: null, actorType: 'system' },
+    });
+    const emailText = summarizeOperation(byEmail, NAMES);
+    const systemText = summarizeOperation(bySystem, NAMES);
+    expect(emailText).toContain('taro@example.com');
+    expect(emailText).not.toContain('taro@example.comさん');
+    expect(systemText).toContain('システム');
+    expect(systemText).not.toContain('システムさん');
+    expect(emailText).toMatch(/を元に戻しました$/);
+  });
+
+  test('表示名が「さん」で終わる操作者に「さん」を重ねない', () => {
+    const op = operation([], {
+      restoreOf: { mode: 'operation', operation_id: OP, user_id: U1 },
+      restoredOperation: original,
+    });
+    const names: AuditNames = { ...NAMES, users: { ...NAMES.users, [U1]: '山田さん' } };
+    const text = summarizeOperation(op, names);
+    expect(text).toMatch(/^山田さんの[「『]/);
+    expect(text).not.toContain('さんさん');
+  });
+
+  test('日時を指定して戻した操作は日時（日本時間）と件数', () => {
+    const op = operation(matchInserts(2), {
+      changeCount: 7,
+      restoreOf: { mode: 'since', since: '2026-12-16T05:20:00Z' },
+    });
+    expect(summarizeOperation(op, NAMES)).toBe('2026/12/16 14:20 以降の変更を元に戻しました（7 件）');
+  });
+
+  test('元の操作が引けないときは，この操作で変わった内容で示す（テンプレートの復元）', () => {
+    const op = operation(
+      [
+        change({
+          tableName: 'organizations',
+          action: 'UPDATE',
+          oldData: { grade_template_id: T1 },
+          newData: { grade_template_id: T0 },
+        }),
+      ],
+      { restoreOf: { mode: 'operation', operation_id: OP, user_id: U1 }, restoredOperation: null },
+    );
+    const text = summarizeOperation(op, NAMES);
+    expect(text).toContain('元に戻しました');
+    expect(text).toContain('区分テンプレートを『標準』に変更');
+  });
+});
+
+describe('operationCategory', () => {
+  test('元に戻す操作は restore（他のテーブルより優先）', () => {
+    expect(operationCategory(operation(matchInserts(1), { restoreOf: { mode: 'since', since: 'x' } }))).toBe(
+      'restore',
+    );
+  });
+
+  test('テーブルごとの種類', () => {
+    expect(operationCategory(operation(matchInserts(1)))).toBe('match');
+    expect(operationCategory(operation([playerInsert('山田')]))).toBe('player');
+    expect(operationCategory(operation([change({ tableName: 'match_rests', newData: {} })]))).toBe('rest');
+    expect(operationCategory(operation([change({ tableName: 'grade_options', newData: {} })]))).toBe('grade');
+    expect(operationCategory(operation([change({ tableName: 'memberships', newData: {} })]))).toBe('member');
+    expect(
+      operationCategory(
+        operation([
+          change({ tableName: 'organizations', action: 'UPDATE', oldData: { name: 'a' }, newData: { name: 'b' } }),
+        ]),
+      ),
+    ).toBe('settings');
+  });
+
+  test('テンプレートの付け替えは区分', () => {
+    const op = operation([
+      change({
+        tableName: 'organizations',
+        action: 'UPDATE',
+        oldData: { grade_template_id: T0 },
+        newData: { grade_template_id: T1 },
+      }),
+    ]);
+    expect(operationCategory(op)).toBe('grade');
+  });
+});
+
+function item(overrides: Partial<RestoreItem>): RestoreItem {
+  return {
+    tableName: 'matches',
+    recordId: crypto.randomUUID(),
+    kind: 'update',
+    status: 'ok',
+    reason: null,
+    current: null,
+    target: null,
+    ...overrides,
+  };
+}
+
+describe('summarizeRestore', () => {
+  test('対戦 2 件の削除は「対戦が 2 件消えます」', () => {
+    const s = summarizeRestore(
+      [
+        item({ kind: 'delete', current: matchData() }),
+        item({ kind: 'delete', current: matchData({ match_no: 4 }) }),
+      ],
+      NAMES,
+      false,
+    );
+    expect(s.lines).toEqual([{ tone: 'change', text: '対戦が 2 件消えます' }]);
+    expect(s.applicableCount).toBe(2);
+  });
+
+  test('対戦 1 件は名前で書く', () => {
+    const s = summarizeRestore([item({ kind: 'delete', current: matchData() })], NAMES, false);
+    expect(s.lines[0].text).toBe('2026/12/16 第3試合 山田 vs 佐藤 が消えます');
+  });
+
+  test('選手の級の変更は「山田さんの級が A級→B級 に戻ります」', () => {
+    const s = summarizeRestore(
+      [
+        item({
+          tableName: 'players',
+          kind: 'update',
+          current: { id: P1, name: '山田', rank: 'A', deleted_at: null },
+          target: { id: P1, name: '山田', rank: 'B', deleted_at: null },
+        }),
+      ],
+      NAMES,
+      false,
+    );
+    expect(s.lines).toEqual([{ tone: 'change', text: '山田さんの級が A級→B級 に戻ります' }]);
+  });
+
+  test('選手の再作成は 1〜3 人なら名前，4 人以上なら件数', () => {
+    const players = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        item({ tableName: 'players', kind: 'insert', target: { name: `選手${i + 1}` } }),
+      );
+    expect(summarizeRestore(players(2), NAMES, false).lines[0].text).toBe('選手1さん・選手2さんが戻ります');
+    expect(summarizeRestore(players(4), NAMES, false).lines[0].text).toBe('選手 4 人が戻ります');
+  });
+
+  test('区分テンプレートの復元は「区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）」', () => {
+    const items = [
+      item({
+        tableName: 'organizations',
+        kind: 'update',
+        current: { grade_template_id: T0 },
+        target: { grade_template_id: T1 },
+      }),
+      item({ tableName: 'grade_templates', kind: 'insert', target: { id: T1, name: 'かるた会用' } }),
+      ...Array.from({ length: 5 }, () => item({ tableName: 'grade_options', kind: 'insert', target: { label: 'x' } })),
+    ];
+    const s = summarizeRestore(items, NAMES, false);
+    expect(s.lines[0]).toEqual({ tone: 'change', text: '区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）' });
+  });
+
+  test('競合は既定で戻さない旨を出し，戻す件数に含めない', () => {
+    const items = [
+      item({ kind: 'delete', current: matchData() }),
+      item({ status: 'conflict', kind: 'delete', current: matchData() }),
+      item({ status: 'conflict', kind: 'delete', current: matchData() }),
+    ];
+    const s = summarizeRestore(items, NAMES, false);
+    expect(s.lines).toContainEqual({ tone: 'warn', text: '2 件は後から変更されているため戻しません' });
+    expect(s.conflictCount).toBe(2);
+    expect(s.applicableCount).toBe(1);
+  });
+
+  test('上書き（force）を選ぶと競合も戻す件数に含め，「戻しません」を出さない', () => {
+    const items = [
+      item({ kind: 'delete', current: matchData() }),
+      item({ status: 'conflict', kind: 'delete', current: matchData() }),
+    ];
+    const s = summarizeRestore(items, NAMES, true);
+    expect(s.lines.some((l) => l.text.includes('戻しません'))).toBe(false);
+    expect(s.applicableCount).toBe(2);
+    expect(s.lines[0].text).toBe('対戦が 2 件消えます');
+  });
+
+  test('戻せない行は警告とエラー件数に数える', () => {
+    const s = summarizeRestore(
+      [item({ tableName: 'match_rests', kind: 'insert', status: 'error', reason: 'unique_violation', target: {} })],
+      NAMES,
+      false,
+    );
+    expect(s.errorCount).toBe(1);
+    expect(s.lines).toEqual([{ tone: 'warn', text: expect.stringMatching(/^1 件は.*戻せません$/) }]);
+  });
+
+  test('メンバーの変更・かるた会の名前や並び順は戻せない旨を要約に含める', () => {
+    const s = summarizeRestore(
+      [
+        item({ tableName: 'memberships', status: 'excluded', reason: 'not_restorable_table' }),
+        item({ tableName: 'organizations', status: 'excluded', reason: 'org_settings_not_restorable' }),
+      ],
+      NAMES,
+      false,
+    );
+    expect(s.lines).toContainEqual({ tone: 'muted', text: 'メンバーの変更 1 件は戻せません' });
+    expect(s.lines.some((l) => l.tone === 'muted' && l.text.includes('並び順'))).toBe(true);
+    expect(s.applicableCount).toBe(0);
+  });
+
+  test('すでに元の状態・対象外の件数を補足に出す', () => {
+    const s = summarizeRestore(
+      [item({ status: 'noop' }), item({ status: 'noop' }), item({ status: 'forbidden' })],
+      NAMES,
+      false,
+    );
+    expect(s.lines).toEqual([
+      { tone: 'muted', text: '2 件はすでに元の状態です' },
+      { tone: 'muted', text: '1 件は対象外です' },
+    ]);
+  });
+});

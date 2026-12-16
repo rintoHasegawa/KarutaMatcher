@@ -18,11 +18,12 @@ const EXPECTED_SLUGS = [
   'match-decision',
   'history',
   'statistics',
+  'change-history',
   'faq',
 ];
 
 describe('HELP_SECTIONS', () => {
-  test('Issue #195 の 10 節が順に並ぶ', () => {
+  test('11 節（Issue #195 の 10 節＋変更履歴）が順に並ぶ', () => {
     expect(HELP_SECTIONS.map((s) => s.slug)).toEqual(EXPECTED_SLUGS);
   });
 

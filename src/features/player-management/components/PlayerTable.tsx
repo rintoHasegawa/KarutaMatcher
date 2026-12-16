@@ -1,5 +1,6 @@
 'use client';
 
+import { LastChangeLink } from '@/components/ui/LastChangeLink';
 import { RankBadge } from '@/components/ui/RankBadge';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import type { ActiveFilter } from '@/constants/player';
@@ -36,7 +37,11 @@ export function PlayerTable({ players, activeFilter, onEdit, onDelete }: PlayerT
         <tbody>
           {players.map((player) => (
             <tr key={player.id} className={`border-b hover:bg-gray-50 ${activeFilter === 'all' && !player.is_active ? 'opacity-50' : ''}`}>
-              <td className="px-4 py-3">{player.name}</td>
+              <td className="px-4 py-3">
+                <div>{player.name}</div>
+                {/* だれがいつ変えたかを辿れるよう，その選手だけの変更履歴への入口を小さく添える */}
+                <LastChangeLink table="players" recordId={player.id} />
+              </td>
               <td className="px-4 py-3 text-gray-600">{player.grade_options?.label ?? '未設定'}</td>
               <td className="px-4 py-3">
                 <RankBadge rank={player.rank} />

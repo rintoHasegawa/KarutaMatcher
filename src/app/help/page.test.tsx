@@ -34,12 +34,12 @@ describe('HelpPage（/help）', () => {
   });
 
   // Issue #195: /help は目次のページになり，節の本文（H2）は /help/<slug> の各ページに分かれる
-  test('目次に 10 節へのリンクが HELP_SECTIONS の順に並ぶ', async () => {
+  test('目次に 11 節へのリンクが HELP_SECTIONS の順に並ぶ', async () => {
     await renderHelpPage();
 
     const toc = screen.getByRole('navigation', { name: '使い方ガイドの目次' });
     const links = within(toc).getAllByRole('link');
-    expect(links).toHaveLength(10);
+    expect(links).toHaveLength(11);
     expect(links.map((a) => a.getAttribute('href'))).toEqual(
       HELP_SECTIONS.map((s) => `/help/${s.slug}`),
     );

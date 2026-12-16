@@ -23,6 +23,7 @@ const NAV_ITEMS: { path: string; label: string; roles?: UserRole[] }[] = [
   { path: '/statistics', label: '統計' },
   { path: '/players', label: '選手管理' },
   { path: '/settings', label: '設定' },
+  { path: '/change-history', label: '変更履歴' },
   { path: '/members', label: 'メンバー', roles: MANAGE_ROLES },
 ];
 

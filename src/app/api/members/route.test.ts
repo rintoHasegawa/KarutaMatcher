@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => mockAdminClient.current),
 }));
 
+import { createAdminClient } from '@/lib/supabase/admin';
 import { GET, POST } from './route';
 
 const USER = createAuthUser({ role: 'master' });
@@ -162,5 +163,23 @@ describe('POST /api/members', () => {
     );
     expect(res.status).toBe(500);
     expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith('new-user');
+  });
+});
+
+describe('POST /api/members の変更履歴の操作者', () => {
+  test('service role のクライアントに操作者（自分）と操作 ID を渡す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { invitations: [{ data: null, error: null }] },
+    });
+    const admin = createMockSupabaseClient({ tables: { users: [{ data: null, error: null }] } });
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({ data: { user: { id: 'new-user' } }, error: null });
+    mockAdminClient.current = admin;
+
+    await POST(buildRequest({ method: 'POST', body: JSON.stringify({ email: 'a@example.com', role: 'viewer' }) }));
+
+    expect(createAdminClient).toHaveBeenCalledWith({
+      actorId: USER.id,
+      operationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
+    });
   });
 });

@@ -13,7 +13,8 @@ import { isKatakanaOnly } from '@/utils/kana';
 
 import type { PlayerFormData, PlayerFormErrors } from '../hooks/use-player-form';
 
-type GradeOption = Database['public']['Tables']['grade_options']['Row'];
+// org_id は変更履歴用に DB で非正規化した列で，画面では使わない
+type GradeOption = Omit<Database['public']['Tables']['grade_options']['Row'], 'org_id'>;
 
 type PlayerFormProps = {
   formData: PlayerFormData;

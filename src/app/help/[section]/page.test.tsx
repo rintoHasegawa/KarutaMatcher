@@ -38,10 +38,10 @@ beforeEach(() => {
 });
 
 describe('静的生成の設定', () => {
-  test('generateStaticParams は HELP_SECTIONS の 10 節を順に返す', () => {
+  test('generateStaticParams は HELP_SECTIONS の 11 節を順に返す', () => {
     const params = generateStaticParams();
 
-    expect(params).toHaveLength(10);
+    expect(params).toHaveLength(11);
     expect(params).toEqual(HELP_SECTIONS.map((s) => ({ section: s.slug })));
   });
 

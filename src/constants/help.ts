@@ -27,6 +27,7 @@ export const HELP_SECTIONS = [
   { slug: 'match-decision', title: '対戦を決める' },
   { slug: 'history', title: '対戦履歴' },
   { slug: 'statistics', title: '統計' },
+  { slug: 'change-history', title: '変更履歴' },
   { slug: 'faq', title: 'よくある質問' },
 ] as const;
 
