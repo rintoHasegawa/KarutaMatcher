@@ -7,6 +7,11 @@
 # 使い方: bash scripts/dump-seed.sh [書き出し先]
 #   書き出し先を省略すると supabase/seed.sql に書き出す．npm run db:sync（scripts/db-sync.sh）は，
 #   作り直す前に seed.sql と比べるため一時ファイルに書き出す（Issue #233）
+# auth スキーマ（auth.users 等）を参照する列（players.updated_by 等）は NULL にして書き出す．
+# seed.sql には auth.users の行が無く，手元 DB のユーザーの ID を書き出すと，別の環境では参照先の無い
+# seed になるため（Issue #247）．対象の列は固定のリストではなく，書き出し時に DB のカタログ（pg_constraint）
+# から「書き出すテーブルで auth スキーマを参照する外部キー列」を引く．NOT NULL の列は NULL にできないため
+# 書き出しを中止する．
 
 set -euo pipefail
 
@@ -58,7 +63,32 @@ UNION ALL SELECT 'conflict', 'players', id FROM public.players
 SQL
 )
 
-EXCLUDED=$(printf '%s\n' "$EXCLUDE_SQL" \
+# 書き出すテーブルで auth スキーマを参照する外部キー列を
+# 「authref<TAB>テーブル<TAB>列の位置<TAB>列名<TAB>NOT NULL か(t/f)<TAB>列の数」で列挙する（Issue #247）．
+# 列の位置・列の数は pg_dump の INSERT ... VALUES (...) の並び（削除済み・生成列を除く attnum 順）で数える．
+TABLE_ARRAY=$(printf "'public.%s'," "${TABLES[@]}")
+AUTH_REF_SQL=$(cat <<SQL
+WITH cols AS (
+  SELECT a.attrelid, a.attnum, a.attname, a.attnotnull,
+         row_number() OVER (PARTITION BY a.attrelid ORDER BY a.attnum) AS pos,
+         count(*) OVER (PARTITION BY a.attrelid) AS ncols
+  FROM pg_attribute a
+  WHERE a.attrelid = ANY (ARRAY[${TABLE_ARRAY%,}]::regclass[])
+    AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
+)
+SELECT DISTINCT 'authref', c.relname, cols.pos, cols.attname, cols.attnotnull, cols.ncols
+FROM pg_constraint con
+JOIN cols ON cols.attrelid = con.conrelid AND cols.attnum = ANY (con.conkey)
+JOIN pg_class c ON c.oid = con.conrelid
+JOIN pg_class rc ON rc.oid = con.confrelid
+JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+WHERE con.contype = 'f' AND rn.nspname = 'auth'
+ORDER BY 2, 3;
+SQL
+)
+
+# 除外対象と auth 参照列を 1 回の psql でまとめて引く（行の先頭の種別で見分ける）
+EXCLUDED=$(printf '%s\n%s\n' "$EXCLUDE_SQL" "$AUTH_REF_SQL" \
   | docker exec -i "$CONTAINER" psql -U postgres -d postgres -X -q -At -F "$(printf '\t')" -v ON_ERROR_STOP=1)
 
 CONFLICTS=$(printf '%s\n' "$EXCLUDED" | awk -F '\t' '$1 == "conflict" { print "  " $2 " " $3 }')
@@ -67,6 +97,16 @@ if [ -n "$CONFLICTS" ]; then
     echo "エラー: 検証データ（verify-）を参照している，検証データでない行があります．"
     echo "参照を外すか検証データを削除してから再実行してください（seed.sql は更新していません）:"
     echo "$CONFLICTS"
+  } >&2
+  exit 1
+fi
+
+NOT_NULL_AUTH_REFS=$(printf '%s\n' "$EXCLUDED" | awk -F '\t' '$1 == "authref" && $5 == "t" { print "  " $2 "." $4 }')
+if [ -n "$NOT_NULL_AUTH_REFS" ]; then
+  {
+    echo "エラー: 書き出すテーブルに，auth スキーマ（auth.users 等）を参照する NOT NULL の列があります．"
+    echo "seed.sql には auth.users の行が無く，NULL にもできないため書き出せません（seed.sql は更新していません）:"
+    echo "$NOT_NULL_AUTH_REFS"
   } >&2
   exit 1
 fi
@@ -92,6 +132,61 @@ filter_excluded() {
   '
 }
 
+# pg_dump の INSERT 行の，auth スキーマを参照する列の値を NULL に置き換える（Issue #247）．
+# VALUES (...) の中を，引用符（'...'．中の '' は引用符の外に出てすぐ戻るとみなせる）の外のカンマで区切る．
+# 想定と違う行（列の並びを書いた INSERT・列の数が合わない・引用符が閉じていない）は，
+# ID を書き出してしまわないよう中止する．
+null_auth_refs() {
+  local table="$1"
+  local spec
+  spec=$(printf '%s\n' "$EXCLUDED" | awk -F '\t' -v table="$table" '$1 == "authref" && $2 == table { print $3 "\t" $6 }')
+  awk -v table="$table" -v spec="$spec" '
+    function fail(msg) {
+      print "エラー: " table " の auth 参照列を NULL にできません（" msg "）: " substr($0, 1, 80) > "/dev/stderr"
+      exit 1
+    }
+    BEGIN {
+      cnt = 0
+      n = split(spec, lines, "\n")
+      for (i = 1; i <= n; i++) {
+        if (lines[i] == "") continue
+        split(lines[i], f, "\t")
+        nullpos[f[1] + 0] = 1
+        ncols = f[2] + 0
+        cnt++
+      }
+      prefix = "INSERT INTO public." table " VALUES ("
+    }
+    cnt == 0 || index($0, "INSERT") != 1 { print; next }
+    {
+      if (index($0, prefix) != 1) fail("想定外の INSERT の形")
+      body = substr($0, length(prefix) + 1)
+      if (substr(body, length(body) - 1) != ");") fail("行末が ); でない")
+      body = substr(body, 1, length(body) - 2)
+      nf = 0; start = 1; inq = 0; len = length(body)
+      for (i = 1; i <= len; i++) {
+        ch = substr(body, i, 1)
+        if (ch == "\047") inq = !inq
+        else if (ch == "," && !inq) { fields[++nf] = substr(body, start, i - start); start = i + 1 }
+      }
+      if (inq) fail("引用符が閉じていない")
+      fields[++nf] = substr(body, start)
+      if (nf != ncols) fail("列の数が " nf " で，カタログの " ncols " と合わない")
+      out = ""
+      for (k = 1; k <= nf; k++) {
+        v = fields[k]
+        if (k in nullpos) v = (k == 1 ? "NULL" : " NULL")
+        out = out (k > 1 ? "," : "") v
+      }
+      print prefix out ");"
+    }
+  '
+}
+
+# 途中で失敗したときに書き出し先を中途半端な内容で上書きしないよう，一時ファイルに書いてから移す
+TMP_SEED=$(mktemp)
+trap 'rm -f "$TMP_SEED"' EXIT
+
 {
   cat <<'HEADER'
 -- =============================================================
@@ -104,11 +199,12 @@ HEADER
 
   for table in "${TABLES[@]}"; do
     echo "-- ${table}"
-    docker exec "$CONTAINER" pg_dump -U postgres -d postgres \
-      --data-only --inserts --no-comments --rows-per-insert=1 \
-      -t "public.${table}" 2>/dev/null \
-      | grep '^INSERT' \
-      | filter_excluded "$table" || true
+    { docker exec "$CONTAINER" pg_dump -U postgres -d postgres \
+        --data-only --inserts --no-comments --rows-per-insert=1 \
+        -t "public.${table}" 2>/dev/null \
+        | grep '^INSERT' || true; } \
+      | filter_excluded "$table" \
+      | null_auth_refs "$table"
     echo ""
   done
 
@@ -122,7 +218,10 @@ UPDATE grade_templates SET org_id = organizations.id
 SET session_replication_role = 'origin';
 FOOTER
 
-} > "$SEED_FILE"
+} > "$TMP_SEED"
+
+# 既存のファイルの権限を保つため，移すのではなく中身を書き込む
+cat "$TMP_SEED" > "$SEED_FILE"
 
 if [ $# -eq 0 ]; then
   echo "seed.sql を更新しました"

@@ -275,6 +275,7 @@ bash scripts/dump-seed.sh
 - 循環参照（`grade_templates` ↔ `organizations`）を考慮した順序で出力される．
 - Supabase ローカル環境が起動している必要がある．
 - 名前が `verify-` で始まる検証データ（かるた会・区分テンプレート・区分の選択肢・選手）と，それに従属・参照する行（除外したかるた会の選手，除外した選手を含む対戦など）は書き出さない．残す行が除外する行を参照している場合は，エラーで終了し `seed.sql` を書き換えない．
+- `auth` スキーマ（`auth.users` 等）を参照する列（`players.updated_by`・`matches.updated_by` 等）は `NULL` にして書き出す．`seed.sql` には `auth.users` の行が無いため，手元 DB のユーザーの ID を書き出すと，別の環境では参照先の無い seed になる（Issue #247）．対象の列は書き出しのたびに DB のカタログ（外部キーの定義）から引くので，テーブル・列が増えても追従する．`NOT NULL` の列が対象に入った場合や，`INSERT` 行の列の並びがカタログと合わない場合は，エラーで終了し書き出し先を書き換えない．
 - `seed.sql` を手で直したときは，同じ内容をローカル DB にも反映しておく（反映しないと，次の書き出しで元に戻る）．
 
 #### pre-push フックについて
@@ -307,6 +308,7 @@ bash scripts/dump-seed.sh
   - `supabase` CLI の版が違うと出力が変わりうる（Dev Container の版は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` で固定している．版を上げたら，一致している DB で構造の差分が出ないことを確かめる）
 - 判定は `scripts/check-seed-diff.mjs` が行う．追加行に `verify-` やメールアドレスがある・差分が大きすぎる場合は，AI を呼ばずに NG にする．それ以外は差分だけを `claude -p`（既定は haiku．ツール・プロジェクト設定・フックは無効）に渡して判定させる
 - フックが作った `seed.sql` のコミットは，その回の push には含まれず，次の push で送られる（git が push 対象をフックの実行前に決めるため）
+- 書き出した `seed.sql` が空の DB に読み込めるか（`supabase db reset` が通るか）は，フックでは確かめない．手元 DB は全ワークツリーで共有しており，`db reset` で作り直すと他の作業の DB まで消えるため．`seed.sql` を変えた PR では，CI の `db-test` が `supabase start` でマイグレーションと `seed.sql` を当てるので，そこで読み込めないことが分かる（[ENV_04](ENV_04_開発コマンド.md)「CI」）．ただし `seed.sql` は `session_replication_role = 'replica'` で読み込むため外部キーは検査されず，参照先の無い ID が入っていても `db-test` は失敗しない．`auth.users` を参照する ID は上の書き出しの時点で `NULL` にして防ぐ
 - NG が出たら，ローカル DB の該当データを直してから push し直す．誤判定のときは `seed.sql` を手で直してコミットするか，`git push --no-verify` でフックを飛ばす
 - 判定の挙動は環境変数で変えられる: `SEED_CHECK_CLAUDE_BIN`（`claude` の実行ファイル），`SEED_CHECK_TIMEOUT_MS`（待ち時間の上限．既定 120000），`SEED_CHECK_MODEL`（既定 `haiku`），`SEED_CHECK_MAX_DIFF_BYTES`（これを超える差分は NG．既定 100000）
 
