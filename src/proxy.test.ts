@@ -284,3 +284,101 @@ describe('proxy: staging の保護', () => {
     });
   });
 });
+
+// SPEC_02「認証不要な公開エンドポイント」・TECH_01「環境と公開範囲」「環境変数」（MCP サーバー．AI 連携 段階 2）
+describe('proxy: MCP（AI 連携 段階 2）', () => {
+  const METADATA_PATHS = [
+    '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-protected-resource/api/mcp',
+  ];
+  const CONSENT = '/oauth/consent';
+  const DECISION = '/oauth/consent/decision';
+
+  describe.each([
+    ['有効', 'true'],
+    ['無効', undefined],
+  ])('MCP が%s', (_label, enabled) => {
+    beforeEach(() => {
+      vi.stubEnv('MCP_ENABLED', enabled as unknown as string);
+      loggedOut();
+    });
+
+    test('未ログインでも /api/mcp はログインへ送らない（MCP サーバーがトークンで認証する）', async () => {
+      expectPassThrough(await proxy(buildRequest('/api/mcp')));
+    });
+
+    test.each(METADATA_PATHS)('未ログインでも %s はログインへ送らない', async (path) => {
+      expectPassThrough(await proxy(buildRequest(path)));
+    });
+
+    test('未ログインでも同意の決定（/oauth/consent/decision）はログインへ送らない', async () => {
+      const res = await proxy(
+        new NextRequest(new URL(DECISION, BASE), { method: 'POST', body: 'decision=approve' }),
+      );
+      expectPassThrough(res);
+    });
+  });
+
+  describe('MCP が有効', () => {
+    beforeEach(() => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+    });
+
+    test('未ログインの同意画面は authorization_id を含むクエリごと redirectTo に入れてログインへ送る', async () => {
+      loggedOut();
+
+      const res = await proxy(buildRequest(`${CONSENT}?authorization_id=abc_123`));
+
+      expectRedirectToLogin(res, `${CONSENT}?authorization_id=abc_123`);
+    });
+
+    test('ログイン済みなら同意画面はそのまま通る', async () => {
+      loggedIn();
+      expectPassThrough(await proxy(buildRequest(`${CONSENT}?authorization_id=abc_123`)));
+    });
+
+    test('同意画面以外の保護パスの redirectTo には従来どおりクエリを含めない', async () => {
+      loggedOut();
+      const res = await proxy(buildRequest('/organizations?x=1'));
+      expectRedirectToLogin(res, '/organizations');
+    });
+
+    test.each(['/.well-known/oauth-protected-resourcex', '/.well-known/other', '/oauth/consentx', '/oauth/other'])(
+      '公開の対象は完全一致・配下だけのため %s は未ログインならログインへ送る',
+      async (path) => {
+        loggedOut();
+        expectRedirectToLogin(await proxy(buildRequest(path)), path);
+      },
+    );
+  });
+
+  describe('MCP が無効', () => {
+    beforeEach(() => {
+      vi.stubEnv('MCP_ENABLED', 'false');
+    });
+
+    test('未ログインでも同意画面はログインへ送らない（ページが 404 を返す）', async () => {
+      loggedOut();
+      expectPassThrough(await proxy(buildRequest(`${CONSENT}?authorization_id=abc_123`)));
+    });
+  });
+
+  describe('staging の保護は MCP の経路にもかかる', () => {
+    beforeEach(() => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', 'staging-password');
+      vi.stubEnv('STAGING_BYPASS_SECRET', 'staging-bypass-secret');
+      loggedOut();
+    });
+
+    test.each(['/api/mcp', ...METADATA_PATHS, CONSENT, DECISION])(
+      '資格情報なしの %s は 401（Basic）',
+      async (path) => {
+        const res = await proxy(buildRequest(path));
+        expect(res.status).toBe(401);
+        expect(res.headers.get('www-authenticate')).toContain('Basic realm="KarutaMatcher staging"');
+        expect(mockGetUser).not.toHaveBeenCalled();
+      },
+    );
+  });
+});

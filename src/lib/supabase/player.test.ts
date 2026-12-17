@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
-import { fetchOrgPlayerRefs, fetchPlayerRankMap } from './player';
+import { fetchOrgPlayerList, fetchOrgPlayerRefs, fetchPlayerRankMap } from './player';
 
 /**
  * 仕様（SPEC_02「マルチテナント」）:
@@ -130,5 +130,120 @@ describe('fetchOrgPlayerRefs', () => {
 
     expect(error).toEqual({ message: 'fail' });
     expect(players.size).toBe(0);
+  });
+});
+
+/**
+ * 仕様（TECH_01「ツールの引数と結果」list_players，「ファイル配置」fetchOrgPlayerList，SPEC_02「マルチテナント」）:
+ * 選手一覧 API と MCP の list_players で同じ絞り込み・並び順にする．対象かるた会の org_id で絞り込み，
+ * 既定はアクティブのみ・削除済みを除く・ふりがな順．検索語は名前・ふりがなに部分一致する．
+ */
+describe('fetchOrgPlayerList', () => {
+  const player = (o: Record<string, unknown>) => ({
+    id: 'p',
+    name: '名前',
+    name_kana: 'なまえ',
+    rank: 'A',
+    is_active: true,
+    deleted_at: null,
+    grade_options: null,
+    ...o,
+  });
+
+  test('既定: かるた会で絞り込み，削除済みを除き，アクティブのみ，ふりがなの昇順', async () => {
+    const mock = createMockSupabaseClient({ tables: { players: [{ data: [] }] } });
+
+    await fetchOrgPlayerList(asClient(mock), 'org-A');
+
+    expect(mock.calls.players.eq).toContainEqual(['org_id', 'org-A']);
+    expect(mock.calls.players.is).toContainEqual(['deleted_at', null]);
+    expect(mock.calls.players.eq).toContainEqual(['is_active', true]);
+    expect(mock.calls.players.order).toContainEqual(['name_kana', { ascending: true }]);
+  });
+
+  test('includeDeleted なら削除済みも含める', async () => {
+    const mock = createMockSupabaseClient({ tables: { players: [{ data: [] }] } });
+
+    await fetchOrgPlayerList(asClient(mock), 'org-A', { includeDeleted: true });
+
+    expect(mock.calls.players.is).toBeUndefined();
+  });
+
+  test.each([
+    ['inactive', [['is_active', false]]],
+    ['all', []],
+  ] as const)('activeFilter=%s', async (activeFilter, expected) => {
+    const mock = createMockSupabaseClient({ tables: { players: [{ data: [] }] } });
+
+    await fetchOrgPlayerList(asClient(mock), 'org-A', { activeFilter });
+
+    expect((mock.calls.players.eq ?? []).filter((c) => c[0] === 'is_active')).toEqual(expected);
+  });
+
+  test('検索語で名前・ふりがなに部分一致するものに絞り込む（前後の空白は除く）', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        players: [
+          {
+            data: [
+              player({ id: 'p1', name: '山田太郎', name_kana: 'やまだたろう' }),
+              player({ id: 'p2', name: '鈴木花子', name_kana: 'すずきはなこ' }),
+            ],
+          },
+        ],
+      },
+    });
+
+    const { players, error } = await fetchOrgPlayerList(asClient(mock), 'org-A', { search: '  すずき ' });
+
+    expect(error).toBeNull();
+    expect(players!.map((p) => p.id)).toEqual(['p2']);
+  });
+
+  test('検索語が空白だけなら絞り込まない', async () => {
+    const mock = createMockSupabaseClient({
+      tables: { players: [{ data: [player({ id: 'p1' }), player({ id: 'p2' })] }] },
+    });
+
+    const { players } = await fetchOrgPlayerList(asClient(mock), 'org-A', { search: '   ' });
+
+    expect(players).toHaveLength(2);
+  });
+
+  test('sortField=rank・sortOrder=desc なら級の降順', async () => {
+    const mock = createMockSupabaseClient({ tables: { players: [{ data: [] }] } });
+
+    await fetchOrgPlayerList(asClient(mock), 'org-A', { sortField: 'rank', sortOrder: 'desc' });
+
+    expect(mock.calls.players.order).toContainEqual(['rank', { ascending: false }]);
+  });
+
+  test('sortField=grade なら区分の sort_order 順（区分なしは最後）', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        players: [
+          {
+            data: [
+              player({ id: 'none', grade_options: null }),
+              player({ id: 'g2', grade_options: { label: '二', sort_order: 2 } }),
+              player({ id: 'g1', grade_options: { label: '一', sort_order: 1 } }),
+            ],
+          },
+        ],
+      },
+    });
+
+    const { players } = await fetchOrgPlayerList(asClient(mock), 'org-A', { sortField: 'grade' });
+
+    expect(players!.map((p) => p.id)).toEqual(['g1', 'g2', 'none']);
+  });
+
+  test('取得に失敗したらエラーを返す', async () => {
+    const mock = createMockSupabaseClient({ tables: { players: [{ data: null, error: { message: 'fail' } }] } });
+
+    const result = await fetchOrgPlayerList(asClient(mock), 'org-A', { search: 'x' });
+
+    expect(result.players).toBeNull();
+    expect(result.error).toEqual({ message: 'fail' });
   });
 });

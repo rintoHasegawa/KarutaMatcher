@@ -54,11 +54,13 @@
 
 ### 認証不要な公開エンドポイント
 
-API ルートは原則としてハンドラー内で認証（`requireAuth`）と `x-org-id` による所属検証を行う。例外は次の 1 つだけで、追加する場合は本節に記載する。
+API ルートは原則としてハンドラー内で認証（`requireAuth`）と `x-org-id` による所属検証を行う。例外は次のとおりで、追加する場合は本節に記載する。
 
 | エンドポイント | 用途 | 返す情報 |
 | --- | --- | --- |
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印、リリースのワークフローが本番への反映を確かめる目印。ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`。無ければ `null`）と `env`（`APP_ENV`。無ければ `local`）のみ。どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）。秘密情報・設定値・DB の内容は返さない |
+| `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する。トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）。所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
+| `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）。AI クライアントが MCP サーバーの認可サーバーを知るために読む。**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ。CORS を許可する |
 
 Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」も参照）．
 
@@ -69,6 +71,8 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
 
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
+
+MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）。署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める。通常のログインのトークンは 401 になる。DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み（service role キーは使わない），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）。保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている。OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる。どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない。staging の Basic 認証は従来どおりこれらにもかかる。
 
 ### staging 環境のアクセス制限
 
@@ -216,4 +220,4 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ## AI クライアント（MCP）からのアクセス（設計中） (AI Client Access via MCP)
 
-Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を設計中である（Issue #189 の段階 2）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可する．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．OAuth で発行されたトークンからの書き込みは，段階 2 の間は DB 側（RLS）で拒否する．詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．実装したら，`/api/mcp` 等の公開の扱いを本書「認証不要な公開エンドポイント」に追記する．
+Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を実装中である（Issue #189 の段階 2．読み取り系のツール・トークンの検証・同意画面は実装済み，書き込みを拒否する RLS と OAuth サーバーの有効化は未実装）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可する．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．OAuth で発行されたトークンからの書き込みは，段階 2 の間は DB 側（RLS）で拒否する．詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．
