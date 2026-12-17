@@ -274,14 +274,21 @@ bash scripts/dump-seed.sh
 | push の対象に今いるブランチの更新が含まれない（ブランチの削除だけの push・別ブランチの push・HEAD が detached・送るコミットが無い） | 書き出さない | 続行 |
 | Supabase DB が未起動 | 書き出さない | 続行 |
 | `seed.sql` に未コミットの手編集がある | 書き出さない（編集を残す） | 続行 |
+| `supabase/migrations/` に未コミットの変更（未追跡のファイルを含む）がある | 書き出さない（警告を表示する） | 続行 |
 | 手元 DB に当たっているマイグレーションが，今のブランチ（HEAD）の `supabase/migrations/` と一致しない，または確認できない | 書き出さない（警告と，食い違う version を表示する） | 続行 |
+| 手元 DB の構造が，今のブランチ（HEAD）のマイグレーションを当てた DB の構造と一致しない，または比べられない（`supabase` CLI が無い・失敗・時間切れ） | 書き出さない（警告と，差分の SQL の先頭を表示する） | 続行 |
 | 差分なし | そのまま | 続行 |
 | 判定が OK | `seed.sql` だけをコミットする（ステージ済みの他の変更は巻き込まない） | 続行 |
 | 判定が NG（検証データ・個人情報・不自然な大量変更など） | HEAD の状態に戻し，理由を表示する | 中止 |
 | 判定できない（`claude` が無い・未ログイン・時間切れ・応答が解釈できない），書き出しの失敗 | HEAD の状態に戻し，警告を表示する（コミットしない） | 続行 |
 
 - 「今いるブランチの更新」は，push の対象の ref（`git push` がフックに渡す local ref）が `HEAD` か今いるブランチ（`refs/heads/<ブランチ名>`）で，削除でないものを指す．複数のブランチをまとめて push したときは，その中に今いるブランチがあれば書き出す．関係のないブランチに `seed.sql` のコミットを足さないための確認（Issue #200）
-- マイグレーションの照合は，手元 DB の `supabase_migrations.schema_migrations` の version 一覧と，HEAD にコミットされている `supabase/migrations/*.sql` のファイル名の先頭（最初の `_` より前）の一覧を比べる．手元 DB は全ワークツリーで共有しているため，別のブランチで `supabase db reset` やマイグレーションの適用をすると一致しなくなる．このブランチの `seed.sql` を更新したいときは，このブランチで `supabase db reset` を実行してから push し直す（未コミットのマイグレーションファイルは数えないため，先にコミットする）
+- マイグレーションの照合は，手元 DB の `supabase_migrations.schema_migrations` の version 一覧と，HEAD にコミットされている `supabase/migrations/*.sql` のファイル名の先頭（最初の `_` より前）の一覧を比べる．手元 DB は全ワークツリーで共有しているため，別のブランチで `supabase db reset` やマイグレーションの適用をすると一致しなくなる．このブランチの `seed.sql` を更新したいときは，このブランチで `supabase db reset` を実行してから push し直す（照合は HEAD を基準にするため，未コミットのマイグレーションがあるときは書き出さない．先にコミットする）
+- 記録が一致していても，記録に残らない形で構造が変わっていることがある（別のワークツリーの作業で `matches` に列が足されていた等．Issue #214）．そのため記録の照合の後に，`supabase db diff` で手元 DB の構造そのものを比べる．比べる相手は，HEAD の `supabase/` を一時ディレクトリに取り出し（`--workdir`），HEAD のマイグレーションの後ろに `supabase/seeds/*.sql`（関数・トリガーを作る `dev_autojoin.sql`）を足して，CLI が一時的に作る shadow DB に当てたもの（`supabase db reset` 直後の構造と同じになる．`config.toml` の `sql_paths` は読まないため，`dev_autojoin.sql` を `sql_paths` から外して `db reset` した DB では一致せず，書き出さない）．比べるのは `public` スキーマ（アプリのテーブル・関数・ポリシーはすべてここにある）．手元 DB は読むだけで変更しない
+  - 所要時間: 構造の比較の分だけ push が遅くなる．計測では，2 回目以降は 1 回あたり約 8〜11 秒，初回（Docker のイメージやキャッシュが温まっていないとき）は約 1 分かかった（2026-12-16，CLI 2.117.0，Dev Container 上）．構造が一致せずに書き出さないときも同じだけかかる
+  - 時間切れの上限は環境変数 `SEED_SCHEMA_CHECK_TIMEOUT_SEC`（秒．既定 120）で変えられる．時間切れのときは比較を止め（shadow DB のコンテナはこの回のものだけを消す），書き出さずに push を続ける
+  - 差分の SQL は「このブランチの構造から手元 DB の構造にするための SQL」である．`create table`・`add column` 等が出ていれば，手元 DB に別のブランチの変更が当たっている
+  - `supabase` CLI の版が違うと出力が変わりうる（Dev Container の版は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` で固定している．版を上げたら，一致している DB で構造の差分が出ないことを確かめる）
 - 判定は `scripts/check-seed-diff.mjs` が行う．追加行に `verify-` やメールアドレスがある・差分が大きすぎる場合は，AI を呼ばずに NG にする．それ以外は差分だけを `claude -p`（既定は haiku．ツール・プロジェクト設定・フックは無効）に渡して判定させる
 - フックが作った `seed.sql` のコミットは，その回の push には含まれず，次の push で送られる（git が push 対象をフックの実行前に決めるため）
 - NG が出たら，ローカル DB の該当データを直してから push し直す．誤判定のときは `seed.sql` を手で直してコミットするか，`git push --no-verify` でフックを飛ばす
