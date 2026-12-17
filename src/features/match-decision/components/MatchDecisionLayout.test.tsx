@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { localToday } from '@/utils/local-date';
 
 import type { MatchPlayer } from '../utils/types';
 import { SESSION_KEY } from '../hooks/match-decision-session';
@@ -91,7 +92,7 @@ describe('MatchDecisionLayout の試合番号表示', () => {
 
   test('対戦を決める画面に今日の日付と次の試合番号が表示される', async () => {
     mockApi(async () => okRes({ matchNo: 3 }), async () => okRes({}));
-    const today = new Date().toISOString().split('T')[0];
+    const today = localToday();
 
     render(<MatchDecisionLayout players={players} history={[]} restHistory={[]} onSaved={vi.fn()} />);
 
@@ -124,7 +125,7 @@ describe('MatchDecisionLayout の試合番号表示', () => {
 
   test('番号の取得に失敗したら日付バナー内に alert を表示し，番号は出さない', async () => {
     mockApi(async () => ngRes(), async () => okRes({}));
-    const today = new Date().toISOString().split('T')[0];
+    const today = localToday();
 
     render(<MatchDecisionLayout players={players} history={[]} restHistory={[]} onSaved={vi.fn()} />);
 
