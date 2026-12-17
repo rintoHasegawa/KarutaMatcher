@@ -5,9 +5,9 @@ import { RANKS } from '@/constants/rank';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { isOrgGradeOption } from '@/lib/supabase/organization';
+import { fetchOrgPlayerList } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { isHiraganaOnly, toHiragana } from '@/utils/kana';
-import { createPlayerKeywordMatcher } from '@/utils/player-search';
 import { isUuid } from '@/utils/uuid';
 
 
@@ -23,50 +23,17 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
 
-  // 空白だけのキーワードは検索なしとして扱う
-  const search = (searchParams.get('search') ?? '').trim();
-  const sortField = searchParams.get('sort_field') ?? 'name';
-  const sortOrder = searchParams.get('sort_order') ?? 'asc';
-  const activeFilter = searchParams.get('active') ?? 'active';
-  const includeDeleted = searchParams.get('include_deleted') === '1';
-
-  let query = supabase
-    .from('players')
-    .select('*, grade_options(label, sort_order)')
-    .eq('org_id', session.orgId);
-
-  if (!includeDeleted) {
-    query = query.is('deleted_at', null);
-  }
-
-  if (activeFilter === 'active') {
-    query = query.eq('is_active', true);
-  } else if (activeFilter === 'inactive') {
-    query = query.eq('is_active', false);
-  }
-
-  if (sortField !== 'grade') {
-    const column = parseSortColumn(sortField);
-    query = query.order(column, { ascending: sortOrder === 'asc' });
-  }
-
-  const { data, error } = await query;
+  // 空白だけのキーワードは検索なしとして扱う（fetchOrgPlayerList が前後の空白を除く）
+  const { players, error } = await fetchOrgPlayerList(supabase, session.orgId, {
+    search: searchParams.get('search') ?? '',
+    sortField: searchParams.get('sort_field') ?? 'name',
+    sortOrder: searchParams.get('sort_order') ?? 'asc',
+    activeFilter: searchParams.get('active') ?? 'active',
+    includeDeleted: searchParams.get('include_deleted') === '1',
+  });
 
   if (error) {
     return serverError(error);
-  }
-
-  // ローマ字・長音の表記ゆれを含む照合は SQL の ilike では表せないため，
-  // 会の選手を取得してから画面側と同じ照合ロジックで絞り込む（1 つの会の選手数は多くない）
-  const players = search && data ? data.filter(createPlayerKeywordMatcher(search)) : data;
-
-  // 区分順: grade_options.sort_order でソート（設定画面と同じ順番）
-  if (sortField === 'grade' && players) {
-    players.sort((a, b) => {
-      const aOrder = (a.grade_options as { sort_order?: number } | null)?.sort_order ?? Infinity;
-      const bOrder = (b.grade_options as { sort_order?: number } | null)?.sort_order ?? Infinity;
-      return aOrder - bOrder;
-    });
   }
 
   return NextResponse.json(players);
@@ -157,13 +124,3 @@ export async function POST(request: NextRequest) {
   return NextResponse.json(data, { status: 201 });
 }
 
-function parseSortColumn(sortField: string): string {
-  switch (sortField) {
-    case 'rank':
-      return 'rank';
-    case 'grade':
-      return 'grade_option_id';
-    default:
-      return 'name_kana';
-  }
-}

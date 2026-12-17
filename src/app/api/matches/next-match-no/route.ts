@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { fetchNextMatchNo } from '@/lib/supabase/match';
 
 
 /** 指定日の次の試合番号を返す */
@@ -18,19 +19,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
   }
 
-  const { data, error } = await supabase
-    .from('matches')
-    .select('match_no')
-    .eq('org_id', session.orgId)
-    .eq('date', date)
-    .order('match_no', { ascending: false })
-    .limit(1);
+  const { matchNo, error } = await fetchNextMatchNo(supabase, session.orgId, date);
 
   if (error) {
     return serverError(error);
   }
 
-  const nextMatchNo = data.length > 0 ? data[0].match_no + 1 : 1;
-
-  return NextResponse.json({ matchNo: nextMatchNo });
+  return NextResponse.json({ matchNo });
 }

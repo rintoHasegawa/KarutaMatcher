@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
-import { isOrgGradeOption, updateOrganization } from './organization';
+import { fetchUserOrganizations, isOrgGradeOption, updateOrganization } from './organization';
 
 /**
  * 仕様（SPEC_02「マルチテナント」）: 選手の区分 ID は，対象かるた会のテンプレートの template_id で確かめる
@@ -134,5 +134,54 @@ describe('updateOrganization', () => {
     const result = await updateOrganization(asClient(mock), 'org-A', { grade_template_id: 't1' });
 
     expect(result.error).toEqual(dbError);
+  });
+});
+
+/**
+ * 仕様（TECH_01「ツールの引数と結果」list_organizations，「ファイル配置」fetchUserOrganizations）:
+ * 自分が所属するかるた会の ID・名前・自分の権限を返す（かるた会一覧 API と MCP で共通）．
+ */
+describe('fetchUserOrganizations', () => {
+  test('ユーザー ID で所属を絞り込み，ID・名前・権限を返す（埋め込みが配列・単体のどちらでも名前を取る）', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        memberships: [
+          {
+            data: [
+              { org_id: 'org-A', role: 'admin', organizations: { name: '会A' } },
+              { org_id: 'org-B', role: 'viewer', organizations: [{ name: '会B' }] },
+              { org_id: 'org-C', role: 'editor', organizations: null },
+            ],
+          },
+        ],
+      },
+    });
+
+    const result = await fetchUserOrganizations(asClient(mock), 'user-1');
+
+    expect(result).toEqual({
+      organizations: [
+        { id: 'org-A', name: '会A', role: 'admin' },
+        { id: 'org-B', name: '会B', role: 'viewer' },
+        { id: 'org-C', name: '', role: 'editor' },
+      ],
+      error: null,
+    });
+    expect(mock.calls.memberships.eq).toContainEqual(['user_id', 'user-1']);
+  });
+
+  test('所属が無ければ空の一覧', async () => {
+    const mock = createMockSupabaseClient({ tables: { memberships: [{ data: [] }] } });
+
+    expect(await fetchUserOrganizations(asClient(mock), 'user-1')).toEqual({ organizations: [], error: null });
+  });
+
+  test('取得に失敗したら organizations は null でエラーを返す', async () => {
+    const mock = createMockSupabaseClient({ tables: { memberships: [{ data: null, error: { message: 'fail' } }] } });
+
+    expect(await fetchUserOrganizations(asClient(mock), 'user-1')).toEqual({
+      organizations: null,
+      error: { message: 'fail' },
+    });
   });
 });

@@ -169,6 +169,14 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 
 ※ `.env.local` は `.gitignore` に含まれており，リポジトリにはコミットしない．
 
+- MCP サーバー（AI 連携．`/api/mcp`・`/.well-known/oauth-protected-resource`・`/oauth/consent`）をローカルで試すときだけ，`.env.local` に次を足す（未設定・`true` 以外では各ルートが 404 を返す）:
+
+```text
+MCP_ENABLED=true
+```
+
+※ OAuth のトークンからの書き込みを拒否する RLS が入るまで，staging・本番では `MCP_ENABLED` を設定しない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
+
 ### staging 検証用の環境変数 (Environment Variables for Staging Verification)
 
 Claude による staging 環境のブラウザ検証（`/verify staging`．`VERIFY_ENV=staging`）を使う場合だけ必要．ローカル検証（`/verify`）には不要．

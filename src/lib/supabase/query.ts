@@ -12,3 +12,16 @@ export function applyDateRange<
   if (dateTo) query = query.lte('date', dateTo);
   return query;
 }
+
+/**
+ * 対戦（matches）を新しい順（日付・試合番号の降順）に並べる共通ヘルパー。
+ * 同じ試合の中のペアは並び順が決まらず読み込むたびに入れ替わりうるため，id の昇順で順序を固定する（Issue #165）
+ */
+export function orderMatchesNewestFirst<
+  T extends { order(column: 'date' | 'match_no' | 'id', options: { ascending: boolean }): T },
+>(query: T): T {
+  return query
+    .order('date', { ascending: false })
+    .order('match_no', { ascending: false })
+    .order('id', { ascending: true });
+}

@@ -261,6 +261,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
   - **Deploy Previews** と **Branch deploys**: staging プロジェクト（`iyqxjjopmjjnbgpsuiby`）の値（staging のデプロイは `--context deploy-preview` でビルドする）
   - **Local development**: 設定しない（ローカルは `.env.local` を使用）
 - staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
+- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，OAuth のトークンからの書き込みを拒否する RLS が入り DB のテストで確かめるまでは，**どのコンテキストにも置かない**（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
 
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 

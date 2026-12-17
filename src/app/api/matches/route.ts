@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
-import { applyDateRange } from '@/lib/supabase/query';
+import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
@@ -123,13 +123,7 @@ export async function GET(request: NextRequest) {
   const dateTo = searchParams.get('date_to');
 
   const query = applyDateRange(
-    supabase
-      .from('matches')
-      .select('*')
-      .eq('org_id', session.orgId)
-      .order('date', { ascending: false })
-      .order('match_no', { ascending: false })
-      .order('id', { ascending: true }),
+    orderMatchesNewestFirst(supabase.from('matches').select('*').eq('org_id', session.orgId)),
     dateFrom,
     dateTo,
   );

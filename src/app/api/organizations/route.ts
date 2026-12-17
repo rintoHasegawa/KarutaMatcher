@@ -4,6 +4,7 @@ import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
 import { serverError } from '@/lib/api/response';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createApiClient } from '@/lib/supabase/api';
+import { fetchUserOrganizations } from '@/lib/supabase/organization';
 
 /**
  * 自分が所属するかるた会の一覧を返す（org id・名前・自分のロール）。
@@ -20,25 +21,11 @@ export async function GET() {
     return NextResponse.json({ error: '認証が必要です' }, { status: 401 });
   }
 
-  const { data, error } = await supabase
-    .from('memberships')
-    .select('org_id, role, organizations(name)')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: true });
+  const { organizations, error } = await fetchUserOrganizations(supabase, user.id);
 
   if (error) {
     return serverError(error);
   }
-
-  const organizations = data.map((m) => ({
-    id: m.org_id,
-    // Supabase の埋め込みリレーションは配列/単体いずれの型にもなりうるため吸収する
-    name:
-      (Array.isArray(m.organizations)
-        ? m.organizations[0]?.name
-        : (m.organizations as { name: string } | null)?.name) ?? '',
-    role: m.role,
-  }));
 
   return NextResponse.json(organizations);
 }

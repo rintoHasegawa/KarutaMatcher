@@ -2,9 +2,15 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { HELP_PATH, isHelpSectionPath, LLMS_TXT_PATH } from '@/constants/help';
+import {
+  OAUTH_CONSENT_DECISION_PATH,
+  OAUTH_CONSENT_PATH,
+  PROTECTED_RESOURCE_METADATA_PATH,
+} from '@/constants/mcp';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { guardStagingAccess } from '@/lib/auth/staging-protection';
+import { isMcpEnabled } from '@/lib/mcp/config';
 
 export async function proxy(request: NextRequest) {
   // staging の保護は公開ルート・API を含む全ルートに先にかける（本番・ローカルでは何もしない）．
@@ -52,14 +58,34 @@ export async function proxy(request: NextRequest) {
     pathname === LLMS_TXT_PATH ||
     pathname.startsWith('/auth/');
 
-  // API ルートは各ハンドラー内で認証チェックする
+  // API ルートは各ハンドラー内で認証チェックする（MCP サーバー /api/mcp も Bearer トークンで自ら認証する）
   const isApiRoute = pathname.startsWith('/api/');
 
+  // 保護リソースのメタデータは Cookie を持たない AI クライアントが読むため公開する（MCP が無効ならルートが 404 を返す）
+  const isProtectedResourceMetadata =
+    pathname === PROTECTED_RESOURCE_METADATA_PATH ||
+    pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PATH}/`);
+
+  // 同意画面はログイン必須．ただし MCP が無効のときはログインへ送らず，ページに 404 を返させる
+  const isOAuthConsent = pathname === OAUTH_CONSENT_PATH;
+  const isDisabledMcpRoute = isOAuthConsent && !isMcpEnabled();
+
+  // 同意の決定（POST）は API と同じくハンドラー内で認証・同一オリジンを確かめる（ログインへの転送で POST を送り直させない）
+  const isOAuthConsentDecision = pathname === OAUTH_CONSENT_DECISION_PATH;
+
   // 未認証 → ログインページへリダイレクト
-  if (!user && !isPublicRoute && !isApiRoute) {
+  if (
+    !user &&
+    !isPublicRoute &&
+    !isApiRoute &&
+    !isProtectedResourceMetadata &&
+    !isDisabledMcpRoute &&
+    !isOAuthConsentDecision
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
-    url.searchParams.set('redirectTo', pathname);
+    // 同意画面は authorization_id（クエリ）を失うと認可を続けられないため，クエリごと戻り先にする
+    url.searchParams.set('redirectTo', isOAuthConsent ? `${pathname}${request.nextUrl.search}` : pathname);
     return NextResponse.redirect(url);
   }
 

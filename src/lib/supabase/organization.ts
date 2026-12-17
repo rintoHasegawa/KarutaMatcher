@@ -77,3 +77,39 @@ export async function updateOrganization(
   }
   return { error: null };
 }
+
+/** {@link fetchUserOrganizations} が返すかるた会 1 件 */
+export type UserOrganization = { id: string; name: string; role: string };
+
+/**
+ * ユーザーが所属するかるた会の一覧（かるた会 ID・名前・自分のロール．所属した順）を取得する。
+ * かるた会一覧 API（GET /api/organizations）と MCP サーバーの list_organizations で共通に使う。
+ *
+ * @returns organizations は所属するかるた会（取得に失敗したときは null）。error は取得時のエラー（無ければ null）。
+ */
+export async function fetchUserOrganizations(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+): Promise<{ organizations: UserOrganization[] | null; error: PostgrestError | null }> {
+  const { data, error } = await supabase
+    .from('memberships')
+    .select('org_id, role, organizations(name)')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    return { organizations: null, error };
+  }
+
+  const organizations = data.map((m) => ({
+    id: m.org_id,
+    // Supabase の埋め込みリレーションは配列/単体いずれの型にもなりうるため吸収する
+    name:
+      (Array.isArray(m.organizations)
+        ? m.organizations[0]?.name
+        : (m.organizations as { name: string } | null)?.name) ?? '',
+    role: m.role,
+  }));
+
+  return { organizations, error: null };
+}
