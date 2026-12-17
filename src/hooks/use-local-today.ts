@@ -6,17 +6,36 @@ import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
 import { localToday } from '@/utils/local-date';
 
 /**
+ * 購読中のコンポーネントへの通知先（recheckLocalToday で取り直させるため）．
+ * 別のコンポーネントの state 更新による再描画では useLocalToday を使うコンポーネントが
+ * 再描画されず，useSyncExternalStore は通知が来るまで前の日付を保つため，明示的に通知する手段が要る
+ */
+const listeners = new Set<() => void>();
+
+/**
  * 日付の変わり目を拾うきっかけ（一定間隔・画面に戻ったとき）を React に知らせる
  * 日付そのものは getSnapshot で毎回取り直すので，ここでは変化の有無を判定しない
  */
 function subscribe(onChange: () => void): () => void {
+  listeners.add(onChange);
   const intervalId = window.setInterval(onChange, LOCAL_TODAY_REFRESH_INTERVAL_MS);
   // スリープ・タブの切り替え中は interval が止まる・間引かれるため，戻った時点で取り直す
   document.addEventListener('visibilitychange', onChange);
   return () => {
     window.clearInterval(intervalId);
     document.removeEventListener('visibilitychange', onChange);
+    listeners.delete(onChange);
   };
+}
+
+/**
+ * useLocalToday を使っているコンポーネントに日付を今すぐ取り直させる
+ *
+ * 一定間隔の取り直しを待たずに最新の日付を出したい操作（保存の確認ダイアログを開く等）の
+ * 直前に呼ぶ．日付が変わっていなければ再描画されない
+ */
+export function recheckLocalToday(): void {
+  for (const listener of listeners) listener();
 }
 
 function getSnapshot(): string {
