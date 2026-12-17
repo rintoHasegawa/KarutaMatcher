@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -120,7 +120,7 @@ describe('PlayerForm', () => {
   test('エラーメッセージ表示中も送信ボタンは押せる（再送信できる）', async () => {
     const user = userEvent.setup();
     const { props } = renderForm({
-      formData: { ...defaultFormData, name: '山田', nameKana: 'ヤマダ' },
+      formData: { ...defaultFormData, name: '山田', nameKana: 'やまだ' },
       submitError: '選手の登録に失敗しました',
     });
 
@@ -128,5 +128,94 @@ describe('PlayerForm', () => {
     expect(button).toBeEnabled();
     await user.click(button);
     expect(props.onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * 仕様（今回合意）: 読み欄はラベル「よみ（ひらがな）」．ひらがな（ぁ〜ゖ・ゝゞ・ー）のみ受け付け，
+   * カタカナは自動でひらがなに変換する（IME 変換中は変換せず確定時に変換）．
+   * それ以外の文字を含むと警告「ひらがなで入力してください」を出し，送信ボタンを押せない．前後の空白は許容する．
+   */
+  describe('よみ（ひらがな）欄', () => {
+    const WARNING = 'ひらがなで入力してください';
+
+    function renderWithKana(nameKana: string) {
+      return renderForm({ formData: { ...defaultFormData, name: '山田', nameKana } });
+    }
+
+    test('ラベル「よみ（ひらがな）」で表示される', () => {
+      renderForm();
+
+      expect(screen.getByLabelText('よみ（ひらがな）')).toBeInTheDocument();
+    });
+
+    test('カタカナを入力するとひらがなに変換して onFieldChange に渡す', async () => {
+      const user = userEvent.setup();
+      const { props } = renderForm();
+
+      await user.type(screen.getByLabelText('よみ（ひらがな）'), 'ヤ');
+
+      expect(props.onFieldChange).toHaveBeenCalledWith('nameKana', 'や');
+    });
+
+    test('ひらがなはそのまま onFieldChange に渡す', async () => {
+      const user = userEvent.setup();
+      const { props } = renderForm();
+
+      await user.type(screen.getByLabelText('よみ（ひらがな）'), 'や');
+
+      expect(props.onFieldChange).toHaveBeenCalledWith('nameKana', 'や');
+    });
+
+    test.each([
+      ['ひらがな', 'やまだ'],
+      ['長音符', 'おーの'],
+      ['小書き・ゔ・ゕゖ', 'ぁぃぅぇぉっゃゅょゎゔゕゖ'],
+      ['踊り字', 'さゝき'],
+      ['前後の半角空白', ' やまだ '],
+      ['前後の全角空白', '　やまだ　'],
+    ])('%s なら警告を出さず，送信ボタンを押せる', (_label, nameKana) => {
+      renderWithKana(nameKana);
+
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '登録' })).toBeEnabled();
+    });
+
+    test.each([
+      ['カタカナ', 'ヤマダ'],
+      ['英字', 'yamada'],
+      ['漢字', '山田'],
+      ['半角カナ', 'ﾔﾏﾀﾞ'],
+      ['途中の空白', 'やま だ'],
+      ['中黒「・」', 'やまだ・たろう'],
+      ['数字', 'やまだ1'],
+    ])('%s を含むと警告を出し，送信ボタンを押せない', (_label, nameKana) => {
+      renderWithKana(nameKana);
+
+      expect(screen.getByText(WARNING)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '登録' })).toBeDisabled();
+    });
+
+    test('空のときは警告を出さない', () => {
+      renderWithKana('');
+
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    });
+
+    test('IME 変換中はカタカナを変換せず，変換中は警告も出さない．確定時にひらがなに変換する', () => {
+      const onFieldChange = vi.fn();
+      const { rerender, props } = renderForm({ onFieldChange });
+      const input = screen.getByLabelText('よみ（ひらがな）');
+
+      fireEvent.compositionStart(input);
+      fireEvent.change(input, { target: { value: 'ヤマ' } });
+      expect(onFieldChange).toHaveBeenLastCalledWith('nameKana', 'ヤマ');
+
+      // 変換中に親から変換前の値が渡っても警告は出ない
+      rerender(<PlayerForm {...props} formData={{ ...defaultFormData, name: '山田', nameKana: 'ヤマ' }} />);
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+
+      fireEvent.compositionEnd(input, { target: { value: 'ヤマ' } });
+      expect(onFieldChange).toHaveBeenLastCalledWith('nameKana', 'やま');
+    });
   });
 });

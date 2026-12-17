@@ -3,9 +3,10 @@
 import { useState, useMemo, useId } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { KanaInput } from '@/components/ui/KanaInput';
+import { Input } from '@/components/ui/Input';
+import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import { CloseIcon } from '@/components/icons/CloseIcon';
-import { playerMatchesKeyword } from '@/utils/player-search';
+import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
 import type { EditPlayer } from '../utils/types';
@@ -58,8 +59,7 @@ export function MatchAddForm({
 
   const searchResults = useMemo(() => {
     if (!search) return availablePlayers;
-    const q = search.toLowerCase();
-    return availablePlayers.filter((p) => playerMatchesKeyword(p, q));
+    return availablePlayers.filter(createPlayerKeywordMatcher(search));
   }, [availablePlayers, search]);
 
   const handleSelectPlayer = (playerId: string) => {
@@ -136,11 +136,11 @@ export function MatchAddForm({
         <h2 className="text-sm font-semibold text-gray-800">ペアを追加</h2>
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
           <div className="mb-2 flex items-center gap-2">
-            <KanaInput
+            <Input
               value={search}
-              onChange={setSearch}
+              onChange={(e) => setSearch(e.target.value)}
               className="w-48"
-              placeholder="カタカナで検索"
+              placeholder={PLAYER_SEARCH_PLACEHOLDER}
             />
             <span className="text-sm font-medium text-gray-700">
               選手を2名選択{selection.length > 0 && `（${selection.length}/2）`}

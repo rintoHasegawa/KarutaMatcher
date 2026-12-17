@@ -7,6 +7,7 @@ import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { isOrgGradeOption } from '@/lib/supabase/organization';
 import type { TablesUpdate } from '@/types/database';
+import { isHiraganaOnly, toHiragana } from '@/utils/kana';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -56,7 +57,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const body = await request.json();
 
-  const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
+  const nameKana = typeof rawNameKana === 'string' ? toHiragana(rawNameKana.trim()) : rawNameKana;
 
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -66,12 +69,16 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: `名前は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
-  if (nameKana !== undefined && (typeof nameKana !== 'string' || nameKana.trim() === '')) {
-    return NextResponse.json({ error: 'ナマエ（カナ）は必須です' }, { status: 400 });
+  if (nameKana !== undefined && (typeof nameKana !== 'string' || nameKana === '')) {
+    return NextResponse.json({ error: 'よみは必須です' }, { status: 400 });
   }
 
-  if (nameKana !== undefined && typeof nameKana === 'string' && nameKana.trim().length > PLAYER_NAME_KANA_MAX_LENGTH) {
-    return NextResponse.json({ error: `ナマエ（カナ）は${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
+  if (nameKana !== undefined && typeof nameKana === 'string' && nameKana.length > PLAYER_NAME_KANA_MAX_LENGTH) {
+    return NextResponse.json({ error: `よみは${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
+  }
+
+  if (nameKana !== undefined && typeof nameKana === 'string' && !isHiraganaOnly(nameKana)) {
+    return NextResponse.json({ error: 'よみはひらがなで入力してください' }, { status: 400 });
   }
 
   if (rank !== undefined && !RANKS.includes(rank)) {
@@ -103,7 +110,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const updateData: TablesUpdate<'players'> = { updated_by: session.userId };
   if (name !== undefined) updateData.name = name.trim();
-  if (nameKana !== undefined) updateData.name_kana = nameKana.trim();
+  if (nameKana !== undefined) updateData.name_kana = nameKana;
   if (rank !== undefined) updateData.rank = rank;
   if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId || null;
   if (isActive !== undefined) updateData.is_active = isActive;

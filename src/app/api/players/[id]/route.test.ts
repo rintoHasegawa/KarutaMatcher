@@ -188,6 +188,84 @@ describe('PATCH /api/players/[id] のアクティブ設定', () => {
 });
 
 /**
+ * 仕様（今回合意）: PATCH の nameKana は trim → カタカナをひらがな化してから検証する．
+ * ひらがな（ぁ〜ゖ・ゝゞ・ー）以外を含めば 400「よみはひらがなで入力してください」，
+ * 空・空白のみは 400「よみは必須です」，最大文字数（20）超過は 400．nameKana を送らない更新は通る．
+ */
+describe('PATCH /api/players/[id] のよみ（ひらがな）の検証', () => {
+  async function patchWith(body: Record<string, unknown>) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: PLAYER_ID } }] },
+    });
+    mockApiClient.current = client;
+    const res = await PATCH(
+      buildRequest({ method: 'PATCH', body: JSON.stringify(body) }),
+      makeParams(),
+    );
+    return { res, client };
+  }
+
+  test.each([
+    ['ひらがな', 'やまだ', 'やまだ'],
+    ['長音符を含むひらがな', 'おーの', 'おーの'],
+    ['踊り字', 'さゝき', 'さゝき'],
+    ['カタカナ', 'ヤマダ', 'やまだ'],
+    ['カタカナとひらがなの混在', 'ヤまだ', 'やまだ'],
+    ['前後に空白（全角・半角）', '　 ヤマダ 　', 'やまだ'],
+  ])('%s は name_kana にひらがなで保存する', async (_label, input, expected) => {
+    const { res, client } = await patchWith({ nameKana: input });
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload.name_kana).toBe(expected);
+  });
+
+  test.each([
+    ['英字', 'yamada'],
+    ['漢字', '山田'],
+    ['半角カナ', 'ﾔﾏﾀﾞ'],
+    ['途中の空白', 'やま だ'],
+    ['中黒「・」', 'やまだ・たろう'],
+  ])('%s を含むと 400「よみはひらがなで入力してください」で更新しない', async (_label, input) => {
+    const { res, client } = await patchWith({ nameKana: input });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('よみはひらがなで入力してください');
+    expect(client.calls.players?.update ?? []).toHaveLength(0);
+  });
+
+  test.each([
+    ['空文字', ''],
+    ['空白のみ', ' 　 '],
+    ['null', null],
+  ])('よみが %s なら 400「よみは必須です」で更新しない', async (_label, input) => {
+    const { res, client } = await patchWith({ nameKana: input });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('よみは必須です');
+    expect(client.calls.players?.update ?? []).toHaveLength(0);
+  });
+
+  test('よみが 20 文字なら更新でき，21 文字なら 400', async () => {
+    const ok = await patchWith({ nameKana: 'あ'.repeat(20) });
+    expect(ok.res.status).toBe(200);
+
+    const ng = await patchWith({ nameKana: 'ア'.repeat(21) });
+    expect(ng.res.status).toBe(400);
+    expect((await ng.res.json()).error).toBe('よみは20文字以内で入力してください');
+    expect(ng.client.calls.players?.update ?? []).toHaveLength(0);
+  });
+
+  test('nameKana を送らない更新は通り，name_kana は更新対象に含まれない', async () => {
+    const { res, client } = await patchWith({ name: '山田', rank: 'B' });
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.players.update[0][0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('name_kana');
+  });
+});
+
+/**
  * 仕様（SPEC_02「マルチテナント」）:
  * ID 指定の取得・更新・削除も対象かるた会（x-org-id）の org_id で絞り込む（RLS だけに頼らない）．
  * 別の会の行は存在を明かさないよう「見つからない」として 404 を返し，更新・削除で対象が 0 件のときも 404．

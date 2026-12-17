@@ -5,7 +5,7 @@ import { apiHeaders, createSuite, open, orgUrl, TIMEOUT, waitLoaded } from '../s
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
 
-const KANA = 'ベリファイ';
+const KANA = 'べりふぁい';
 const LIST_URL = orgUrl('/players');
 
 /** /api/players への POST 回数を数える（連打で二重送信されないことの確認用．PR #99 の回帰） */
@@ -47,7 +47,7 @@ await withBrowser({ role: 'master' }, async (page) => {
     await page.getByRole('button', { name: '選手を登録' }).click();
     await page.waitForURL((url) => url.pathname.endsWith('/players/new'), { timeout: TIMEOUT });
     await page.getByLabel('名前', { exact: true }).fill('verify-1');
-    await page.getByLabel('ナマエ（カナ）').fill(KANA);
+    await page.getByLabel('よみ（ひらがな）').fill(KANA);
     await page.waitForFunction(
       () => !document.querySelector('form button[type="submit"]').disabled,
       null,
@@ -93,7 +93,7 @@ await withBrowser({ role: 'master' }, async (page) => {
     const button = page.getByRole('button', { name: '登録' });
     await button.waitFor({ timeout: TIMEOUT });
     assert(await button.isDisabled(), '未入力でボタンが有効になっている');
-    await page.getByLabel('ナマエ（カナ）').fill(KANA);
+    await page.getByLabel('よみ（ひらがな）').fill(KANA);
     await page.getByLabel('名前', { exact: true }).fill('verify-123'); // 10 文字
     await page.getByText('8文字以内で入力してください').waitFor({ timeout: TIMEOUT });
     assert(await button.isDisabled(), '8 文字超でもボタンが有効になっている');

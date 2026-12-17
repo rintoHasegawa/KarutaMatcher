@@ -13,6 +13,7 @@ import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
+import { normalizeLegacyNameKana } from '@/utils/kana';
 
 export default function EditPlayerPage() {
   const router = useRouter();
@@ -54,7 +55,8 @@ export default function EditPlayerPage() {
         if (ignore) return;
         setFormData({
           name: player.name,
-          nameKana: player.name_kana ?? '',
+          // 読みがカタカナだった頃のデータも，ひらがなの読み欄でそのまま保存できるよう変換しておく
+          nameKana: normalizeLegacyNameKana(player.name_kana ?? ''),
           rank: player.rank as Rank,
           gradeOptionId: player.grade_option_id ?? '',
           isGuest: player.is_guest,

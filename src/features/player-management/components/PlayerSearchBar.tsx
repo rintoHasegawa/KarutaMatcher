@@ -1,9 +1,9 @@
 'use client';
 
 import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
-import { KanaInput } from '@/components/ui/KanaInput';
+import { Input } from '@/components/ui/Input';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
-import type { ActiveFilter } from '@/constants/player';
+import { PLAYER_SEARCH_PLACEHOLDER, type ActiveFilter } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
 
 type PlayerSearchBarProps = {
@@ -29,11 +29,11 @@ export function PlayerSearchBar({
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <div className="flex-1">
-        <KanaInput
+        <Input
           id="search"
-          placeholder="選手名で検索"
+          placeholder={PLAYER_SEARCH_PLACEHOLDER}
           value={search}
-          onChange={onSearchChange}
+          onChange={(e) => onSearchChange(e.target.value)}
         />
       </div>
       <div className="w-full sm:w-36">
