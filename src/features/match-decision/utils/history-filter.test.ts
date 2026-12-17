@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'vitest';
+import { afterEach, describe, test, expect, vi } from 'vitest';
 
 import { createMatch } from '@/test-utils/fixtures/match';
 
@@ -62,5 +62,48 @@ describe('filterHistoryByPeriod', () => {
     });
     // 全6件が10試合以内なので全件返す
     expect(result).toHaveLength(6);
+  });
+});
+
+// 仕様（Issue #223）: 「直近 n 日」は今日を含めて n 日分（開始日 = n - 1 日前）．
+// 時刻は UTC・日本時間のどちらでも同じ日付になる 12:00Z に固定する
+describe('filterHistoryByPeriod（recent_days は今日を含めて n 日分）', () => {
+  const history: MatchRecord[] = [
+    createMatch({ date: '2026-12-16', match_no: 1 }),
+    createMatch({ date: '2026-12-15', match_no: 1 }),
+    createMatch({ date: '2026-12-10', match_no: 1 }),
+    createMatch({ date: '2026-12-09', match_no: 1 }),
+    createMatch({ date: '2026-11-17', match_no: 1 }),
+    createMatch({ date: '2026-11-16', match_no: 1 }),
+  ];
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    { days: 1, expected: ['2026-12-16'] },
+    { days: 2, expected: ['2026-12-16', '2026-12-15'] },
+    { days: 7, expected: ['2026-12-16', '2026-12-15', '2026-12-10'] },
+    {
+      days: 30,
+      expected: ['2026-12-16', '2026-12-15', '2026-12-10', '2026-12-09', '2026-11-17'],
+    },
+  ])('12/16 の直近 $days 日', ({ days, expected }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+
+    const dates = filterHistoryByPeriod(history, { type: 'recent_days', days }).map((m) => m.date);
+
+    expect(dates).toEqual(expected);
+  });
+
+  test('days 省略時（既定 30 日）は 12/16 なら 11/17 以降', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+
+    const dates = filterHistoryByPeriod(history, { type: 'recent_days' }).map((m) => m.date);
+
+    expect(dates).toEqual(['2026-12-16', '2026-12-15', '2026-12-10', '2026-12-09', '2026-11-17']);
   });
 });

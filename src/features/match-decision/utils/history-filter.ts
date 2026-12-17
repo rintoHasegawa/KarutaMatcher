@@ -18,7 +18,8 @@ export function filterHistoryByPeriod(
 
     case 'recent_days': {
       const days = period.days ?? 30;
-      const cutoffStr = localDaysAgo(days);
+      // 今日を含めて days 日分（例: 7 日なら 6 日前〜今日）．days 日前からにすると days + 1 日分になる
+      const cutoffStr = localDaysAgo(days - 1);
       return history.filter((m) => m.date >= cutoffStr);
     }
 

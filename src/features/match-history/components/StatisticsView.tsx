@@ -25,11 +25,12 @@ const PERIOD_PRESETS = [
   { label: '直近90日', days: 90 },
 ] as const;
 
-/** プリセット期間（過去 days 日）の日付範囲を返す */
+/** プリセット期間（今日を含めて days 日分．例: 7 日なら 6 日前〜今日）の日付範囲を返す */
 function presetDateRange(days: number): { dateFrom: string; dateTo: string } {
   const now = new Date();
   return {
-    dateFrom: localDaysAgo(days, now),
+    // 開始日・終了日とも含む範囲なので，days 日前からにすると days + 1 日分になる
+    dateFrom: localDaysAgo(days - 1, now),
     dateTo: localToday(now),
   };
 }

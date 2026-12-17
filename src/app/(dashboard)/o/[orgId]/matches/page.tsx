@@ -18,8 +18,8 @@ import {
 import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
+import { useLocalToday } from '@/hooks/use-local-today';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
-import { localToday } from '@/utils/local-date';
 
 export default function MatchesPage() {
   const router = useRouter();
@@ -33,7 +33,8 @@ export default function MatchesPage() {
     return new Set<string>(JSON.parse(stored));
   });
   const [loading, setLoading] = useState(true);
-  const [today] = useState(() => localToday());
+  // サーバー描画中は null（未確定）．開いたまま日をまたいだら自動で新しい日付に変わる
+  const today = useLocalToday();
   const { nextMatchNo } = useNextMatchNo(today);
   const { sortOrder } = useSortSettings();
 
@@ -102,12 +103,14 @@ export default function MatchesPage() {
         </p>
       ) : (
         <>
-          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2">
-            <span className="text-base font-bold text-blue-800">{today}</span>
-            {nextMatchNo != null && (
-              <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
-            )}
-          </div>
+          {today && (
+            <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2">
+              <span className="text-base font-bold text-blue-800">{today}</span>
+              {nextMatchNo != null && (
+                <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
+              )}
+            </div>
+          )}
 
           <section>
             <h2 className="mb-2 text-base font-semibold text-gray-800">

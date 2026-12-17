@@ -26,8 +26,9 @@ type UseNextMatchNoReturn = {
  * - 取得失敗は握りつぶさず `error` で返す（番号は null のまま）
  * - 日付切替前の古い応答は破棄する
  * - 保存後など同じ日付のまま番号が進んだときは `refresh` で取り直す
+ * - 日付が未確定（null．サーバー描画・ハイドレーション中）の間は取得せず、未取得のまま返す
  */
-export function useNextMatchNo(date: string): UseNextMatchNoReturn {
+export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
   const [result, setResult] = useState<FetchResult | null>(null);
 
   // 日付が変わったら前の日付の結果を捨てる。effect 内で同期的に setState すると
@@ -47,6 +48,8 @@ export function useNextMatchNo(date: string): UseNextMatchNoReturn {
   }, []);
 
   useEffect(() => {
+    // 未確定の日付で API を呼ばない（date=null を送ると不正な日付として失敗表示になる）
+    if (date == null) return;
     let cancelled = false;
     async function fetchNextNo() {
       try {
