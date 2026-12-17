@@ -235,11 +235,12 @@ describe('dump-seed.sh: 書き出しを中止して seed.sql を書き換えな�
 });
 
 describe('dump-seed.sh: 書き出し先の指定（Issue #233）', () => {
-  test('引数を省略すると supabase/seed.sql に書き出し，「seed.sql を更新しました」と表示する', () => {
+  test('引数を省略すると supabase/seed.sql に書き出し，「seed.sql に書き出しました」と表示する（「更新しました」とは言わない）', () => {
     const r = runDump();
     expect(r.status).toBe(0);
     expect(readSeed()).not.toBe(ORIGINAL_SEED);
-    expect(r.stdout).toContain('seed.sql を更新しました');
+    expect(r.stdout).toContain('seed.sql に書き出しました');
+    expect(r.stdout).not.toContain('更新しました');
   });
 
   test('引数のパスに書き出し，seed.sql は変えず，「<パス> に書き出しました」と表示する', () => {
@@ -251,7 +252,7 @@ describe('dump-seed.sh: 書き出し先の指定（Issue #233）', () => {
     expect(written).toContain(`VALUES ('${PL_OK1}'`);
     expect(written).not.toContain('verify-');
     expect(r.stdout).toContain(`${out} に書き出しました`);
-    expect(r.stdout).not.toContain('seed.sql を更新しました');
+    expect(r.stdout).not.toContain('seed.sql に書き出しました');
   });
 
   test('引数ありでも，省略時と同じ内容を書き出す', () => {

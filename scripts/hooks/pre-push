@@ -156,11 +156,14 @@ fi
 SCHEMA_TMP=$(mktemp -d "${TMPDIR:-/tmp}/pre-push-schema.XXXXXX") \
   || skip_by_schema "一時ディレクトリを作れず，手元 DB の構造を確認できない"
 DIFF_PID=""
+# wait で比較の終わりを見届けたら 1．見届けた後のプロセス番号は他のプロセスに再利用されうるため，
+# 後片付けでその番号に kill を送らない（Issue #250）．DIFF_PID を空にするとコンテナの片付けまで飛ぶため別に持つ
+DIFF_DONE=0
 # 終了時（途中で止められたときも）に，比較を止め，この回の supabase db diff が作ったコンテナ
 # （shadow DB 等．CLI を途中で止めると残ることがある）を消し，一時ディレクトリを消す．
 # コンテナは CLI が付けるラベル（--workdir の値）で絞るため，手元 DB 等の他のコンテナには触れない
 cleanup_schema_check() {
-  if [ -n "$DIFF_PID" ] && kill -0 "$DIFF_PID" 2>/dev/null; then
+  if [ -n "$DIFF_PID" ] && [ "$DIFF_DONE" -eq 0 ] && kill -0 "$DIFF_PID" 2>/dev/null; then
     kill -KILL "$DIFF_PID" 2>/dev/null
     wait "$DIFF_PID" 2>/dev/null
   fi
@@ -220,6 +223,7 @@ while kill -0 "$DIFF_PID" 2>/dev/null; do
 done
 wait "$DIFF_PID"
 DIFF_STATUS=$?
+DIFF_DONE=1
 
 if [ "$TIMED_OUT" -eq 1 ]; then
   skip_by_schema "手元 DB の構造の確認が ${SCHEMA_TIMEOUT} 秒で終わらなかった（SEED_SCHEMA_CHECK_TIMEOUT_SEC で変えられます）"

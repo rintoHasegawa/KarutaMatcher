@@ -223,8 +223,9 @@ FOOTER
 # 既存のファイルの権限を保つため，移すのではなく中身を書き込む
 cat "$TMP_SEED" > "$SEED_FILE"
 
+# 「更新しました」とは言わない．中身が前と同じこともあり，pre-push が直後に出す「変更はありません」と食い違うため（Issue #250）
 if [ $# -eq 0 ]; then
-  echo "seed.sql を更新しました"
+  echo "seed.sql に書き出しました"
 else
   echo "${SEED_FILE} に書き出しました"
 fi
