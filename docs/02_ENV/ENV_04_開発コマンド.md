@@ -123,7 +123,7 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 
 | ジョブ | 内容 |
 | --- | --- |
-| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
+| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`．日本語のファイル名が引用・8 進エスケープされないよう `core.quotePath=false` を付ける．Issue #216）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
 | `test` | マイグレーションの版の確認 → `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
 | `db-test` | マイグレーションの版の確認 → `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
 

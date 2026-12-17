@@ -3,7 +3,9 @@
 // db-test（ローカル Supabase での RLS テスト）をスキップし，待ち時間と Actions の実行時間を減らす．
 //
 // 使い方:
-//   git diff --name-only --no-renames HEAD^1 HEAD | node scripts/ci-changes.mjs   変更ファイル（1 行 1 件）から判定する
+//   git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | node scripts/ci-changes.mjs
+//                                                                     変更ファイル（1 行 1 件）から判定する
+//   git の C スタイルの引用（"docs/\351..." のような 8 進エスケープ）が来ても復号して判定する（Issue #216）
 //   node scripts/ci-changes.mjs --all                                 判定せずに全ジョブを実行する（main への push 等）
 // 出力: GITHUB_OUTPUT（環境変数でファイルが指定されていればそこに追記，無ければ標準出力）へ
 //   test=true|false と db_test=true|false を書く．
@@ -46,12 +48,57 @@ export function affectsDbTest(file) {
   );
 }
 
-/** 改行区切りのファイル一覧を配列にする（空行・前後の空白・CR を除く） */
+// git の C スタイルの引用で使われる 1 文字のエスケープ（git の quote.c と同じ組）
+const GIT_QUOTE_ESCAPES = {
+  a: 0x07,
+  b: 0x08,
+  t: 0x09,
+  n: 0x0a,
+  v: 0x0b,
+  f: 0x0c,
+  r: 0x0d,
+  '"': 0x22,
+  '\\': 0x5c,
+};
+
+/**
+ * git の C スタイルで引用されたパス（core.quotePath が true のときの "docs/\351\226..." 等）を復号する．
+ * 前後が " で囲まれていなければそのまま返す．\ooo（8 進）はバイトとして集め，UTF-8 として復号する．
+ * 解釈できないエスケープはそのまま残す（判定は docs/ 等と一致しなくなり，test を実行する安全側に倒れる）
+ */
+export function unquoteGitPath(path) {
+  if (path.length < 2 || !path.startsWith('"') || !path.endsWith('"')) return path;
+  const body = path.slice(1, -1);
+  const bytes = [];
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== '\\') {
+      // サロゲートペア（絵文字等）を分けないよう，コードポイント単位で UTF-8 にする
+      const ch = String.fromCodePoint(body.codePointAt(i));
+      bytes.push(...Buffer.from(ch, 'utf8'));
+      i += ch.length - 1;
+      continue;
+    }
+    const octal = body.slice(i + 1, i + 4);
+    if (/^[0-3][0-7]{2}$/.test(octal)) {
+      bytes.push(parseInt(octal, 8));
+      i += 3;
+    } else if (Object.hasOwn(GIT_QUOTE_ESCAPES, body[i + 1] ?? '')) {
+      bytes.push(GIT_QUOTE_ESCAPES[body[i + 1]]);
+      i += 1;
+    } else {
+      bytes.push(0x5c);
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+/** 改行区切りのファイル一覧を配列にする（空行・前後の空白・CR を除き，git の引用を復号する） */
 export function parseFileList(text) {
   return text
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '');
+    .filter((line) => line !== '')
+    .map(unquoteGitPath);
 }
 
 /**
