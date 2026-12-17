@@ -55,12 +55,13 @@ jobs:
 
       # npm ci は不要（ランナーに入っている node だけで動く）。
       # --no-renames: 移動したファイルの移動元のパスも判定に含める（例: supabase/ からの移動を見落とさない）
+      # core.quotePath=false: 既定では日本語のファイル名が "docs/\351..." のように引用・8 進エスケープされ、docs/ と判定できないため（Issue #216）
       - name: Detect changed files
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+          if [ "$EVENT_NAME" = "pull_request" ] && files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
             printf '%s\n' "$files" | node scripts/ci-changes.mjs
           else
             # main への push 等、または差分が取れない（HEAD^1 が無い等）ときは全ジョブを実行する

@@ -257,8 +257,14 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
 
   test('PR では HEAD^1 と HEAD の差分を判定スクリプトに渡す', () => {
     expect(changesCode).toMatch(/pull_request/);
-    expect(changesCode).toMatch(/git diff --name-only[^\n]*HEAD\^1 HEAD/);
+    expect(changesCode).toMatch(/git (-c [^\s]+ )*diff --name-only[^\n]*HEAD\^1 HEAD/);
     expect(changesCode).toMatch(/\|\s*node scripts\/ci-changes\.mjs\s*$/m);
+  });
+
+  test('差分の取得で core.quotePath=false を付ける（日本語のファイル名を引用・8 進エスケープさせない．Issue #216）', () => {
+    expect(changesCode).toMatch(/git -c core\.quotePath=false diff --name-only[^\n]*HEAD\^1 HEAD/);
+    // quotePath を付けない git diff が残っていない
+    expect(changesCode).not.toMatch(/git diff --name-only/);
   });
 
   test('pull_request 以外・差分が取れないときは --all で全ジョブを実行する', () => {
