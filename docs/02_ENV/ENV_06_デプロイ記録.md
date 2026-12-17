@@ -23,9 +23,36 @@
 
 | 日時（JST） | バージョン | コミット | 結果 | 所要 | 実行ログ |
 | --- | --- | --- | --- | --- | --- |
+| 2026-12-18 02:22 | [v1.1.0](https://github.com/rintoHasegawa/KarutaMatcher/releases/tag/v1.1.0) | `2d937e6` | 成功 | 2 分 | [50112820736](https://github.com/rintoHasegawa/KarutaMatcher/actions/runs/50112820736) |
 | 2026-12-16 15:31 | [v1.0.0](https://github.com/rintoHasegawa/KarutaMatcher/releases/tag/v1.0.0) | `88e4441` | 成功 | 2 分 | [49735557843](https://github.com/rintoHasegawa/KarutaMatcher/actions/runs/49735557843) |
 
 ## 詳細 (Details)
+
+### v1.1.0 (2026-12-18)
+
+- タグメッセージ: [add] 変更履歴の閲覧と復元・ヘッダーとヘルプの改善・タブのアイコン
+- 対象コミット: `2d937e6975b833ce9a7f9958e5ddc649e4cb83c8`（#229 のマージ）．`main` の先頭は #230（団体戦対応）まで進んでいたが，団体戦は staging で未確認のため含めず，その手前を対象にした
+- リリース: <https://github.com/rintoHasegawa/KarutaMatcher/releases/tag/v1.1.0>
+- 実行ログ: <https://github.com/rintoHasegawa/KarutaMatcher/actions/runs/50112820736>（全ステップ成功）
+- 公開 URL での確認: 本番の `/api/health` が `2d937e6`・`env=production` を返し，`/`・`/login`・`/privacy` が `200`（Basic 認証なし）
+- staging での確認: `2d937e6` の staging 配信と 2 件のマイグレーションの staging への適用は成功．`/verify staging full` は `35e5328`・`4e2a76f` で実行し，アプリの不具合なし（1 件はシナリオの待ち不足 #231）．その後の #219・#220・#229 はスモーク未実施（#220・#229 はアプリに影響なし）．リリース時点の staging は `df965bb`（団体戦入り）
+- マイグレーション: `20261216000000_audit_log_history_restore.sql`（audit_logs の列・制約の追加と書き込み権限の取り上げ），`20261217000000_add_keepalive_function.sql`（`keepalive()` の追加）
+- 含む PR:
+  - [#229](https://github.com/rintoHasegawa/KarutaMatcher/pull/229) 本番リリースのスキル /deploy-prod を追加
+  - [#219](https://github.com/rintoHasegawa/KarutaMatcher/pull/219) Bump vite from 8.3.5 to 8.4.4
+  - [#212](https://github.com/rintoHasegawa/KarutaMatcher/pull/212) 「今日」の日付を日本時間（ブラウザのローカル時刻）で求める
+  - [#217](https://github.com/rintoHasegawa/KarutaMatcher/pull/217) テンプレートを最新版に同期し進捗記録を廃止する
+  - [#220](https://github.com/rintoHasegawa/KarutaMatcher/pull/220) pre-push フックのスキーマ照合を DB の構造そのものの比較にする
+  - [#213](https://github.com/rintoHasegawa/KarutaMatcher/pull/213) Supabase の無料プランの一時停止を防ぐ定期アクセスを追加
+  - [#210](https://github.com/rintoHasegawa/KarutaMatcher/pull/210) CI を変更箇所に応じて必要なジョブだけ実行し時間を短縮する
+  - [#209](https://github.com/rintoHasegawa/KarutaMatcher/pull/209) pre-push フックを本体を呼ぶだけの入り口にする
+  - [#203](https://github.com/rintoHasegawa/KarutaMatcher/pull/203) main のブランチ保護（CI 必須）に合わせてマージ手順と環境構築手順を更新
+  - [#204](https://github.com/rintoHasegawa/KarutaMatcher/pull/204) pre-push フックが関係のないブランチに seed.sql のコミットを作らないようにする
+  - [#201](https://github.com/rintoHasegawa/KarutaMatcher/pull/201) ヘッダーをアカウントメニューにまとめ，本文の幅とヘルプのページ構成を改善
+  - [#202](https://github.com/rintoHasegawa/KarutaMatcher/pull/202) ブラウザのタブのアイコンを KarutaMatcher 独自のものにする
+  - [#198](https://github.com/rintoHasegawa/KarutaMatcher/pull/198) 変更履歴の閲覧と復元機能を追加
+  - [#199](https://github.com/rintoHasegawa/KarutaMatcher/pull/199) 初回リリース v1.0.0 と Netlify への切り替え完了を記録
+- 備考: 本番に `keepalive()` が入ったので，定期アクセス（Supabase Keepalive）の本番側の 404 は解消する見込み
 
 ### v1.0.0 (2026-12-16)
 

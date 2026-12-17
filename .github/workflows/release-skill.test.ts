@@ -449,17 +449,29 @@ describe('デプロイ記録 (ENV_06) とドキュメントのつながり', () 
     expect(env05).toContain('/deploy-prod');
   });
 
-  it('ENV_06 に記録ルールと一覧表があり，v1.0.0 の 1 件が一覧と詳細の両方にある', () => {
+  it('ENV_06 に記録ルールと一覧表があり，各リリースが一覧と詳細の両方に新しい順で載っている', () => {
     const env06 = read(env06Path);
     expect(env06).toContain('## 記録ルール');
     expect(env06).toContain('| 日時（JST） | バージョン | コミット | 結果 | 所要 | 実行ログ |');
     const rows = section(env06, '一覧')
       .split('\n')
       .filter((line) => /^\| \d{4}-\d{2}-\d{2} \d{2}:\d{2} \|/.test(line));
-    expect(rows.length).toBe(1);
-    expect(rows[0]).toContain('v1.0.0');
-    expect(rows[0]).toMatch(/\| 成功 \|/);
-    expect(section(env06, '詳細')).toContain('### v1.0.0');
+    // リリースのたびに 1 行ずつ増える（件数は固定しない）
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    const versions = rows.map((row) => row.match(/\[(v\d+\.\d+\.\d+)\]/)?.[1]);
+    expect(versions.every(Boolean)).toBe(true);
+    // 初回リリースは常に最下行に残る
+    expect(versions[versions.length - 1]).toBe('v1.0.0');
+    // 新しいものを上に書く（日時の降順）
+    const dates = rows.map((row) => row.slice(2, 18));
+    expect([...dates].sort().reverse()).toEqual(dates);
+    for (const row of rows) {
+      expect(row).toMatch(/\| (成功|失敗（[^|]+）) \|/);
+    }
+    const details = section(env06, '詳細');
+    for (const version of versions) {
+      expect(details).toContain(`### ${version} (`);
+    }
   });
 
   it('reference.md の記録先と記録ルールが ENV_06 の節を指している', () => {
