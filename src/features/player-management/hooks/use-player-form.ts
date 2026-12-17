@@ -72,7 +72,7 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
     }
 
     if (!formData.nameKana.trim()) {
-      newErrors.nameKana = 'ナマエ（カナ）を入力してください';
+      newErrors.nameKana = 'よみを入力してください';
     }
 
     if (!RANKS.includes(formData.rank)) {

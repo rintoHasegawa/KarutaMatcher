@@ -95,61 +95,147 @@ describe('GET /api/players', () => {
     expect(body.map((p: { id: string }) => p.id)).toEqual(['p2', 'p1']);
   });
 
-  test('search に PostgREST フィルタDSLの特殊文字が含まれても or 句の構造を壊さない', async () => {
+});
+
+/**
+ * 仕様（今回合意）: GET ?search= は会の選手を取得してから，JS 側でローマ字・ひらがな・カタカナ・名前で絞り込む．
+ * SQL の ilike / or は使わないため，記号を含む検索語はフィルタ注入・ワイルドカードとして効かない．
+ */
+describe('GET /api/players の search（JS 側の絞り込み）', () => {
+  const PLAYERS = [
+    { id: 'p1', name: '山田太郎', name_kana: 'やまだたろう', grade_options: null },
+    { id: 'p2', name: '佐藤花子', name_kana: 'さとうはなこ', grade_options: null },
+    { id: 'p3', name: '田中', name_kana: 'たなか', grade_options: null },
+    // 旧形式（カタカナ）の読みが残っていても照合できること
+    { id: 'p4', name: '鈴木', name_kana: 'スズキ', grade_options: null },
+    { id: 'p5', name: 'Smith', name_kana: 'すみす', grade_options: null },
+  ];
+
+  async function search(keyword: string, extraQuery = '', data: object[] = PLAYERS) {
     const client = createAuthedMockClient(USER, {
-      tables: { players: [{ data: [] }] },
+      tables: { players: [{ data: data.map((p) => ({ ...p })) }] },
     });
     mockApiClient.current = client;
-
-    // カンマ・括弧・ドットで or() のフィルタDSLをブレイクアウトしようとする入力
-    await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('x),name.eq.foo')}`));
-
-    const orArg = client.calls.players.or?.[0]?.[0] as string;
-    // 攻撃者の入力（`,` `(` `)` を含む）はダブルクォートで囲まれ、フィルタDSLの
-    // 区切りとして解釈されない。よって `name.eq.foo` は独立した条件にならず、
-    // あくまで ilike の検索値の一部（クォート内）として扱われる。
-    // 期待する形: name.ilike."%x),name.eq.foo%",name_kana.ilike."%x),name.eq.foo%"
-    expect(orArg).toBe('name.ilike."%x),name.eq.foo%",name_kana.ilike."%x),name.eq.foo%"');
-    // トップレベル（クォート外）に注入されたオペレータが無いことを確認する。
-    // クォートで囲まれた検索値を除去すると、残るのは想定どおりの2条件の骨格のみ。
-    const skeleton = orArg.replace(/"(?:\\.|[^"\\])*"/g, 'VALUE');
-    expect(skeleton).toBe('name.ilike.VALUE,name_kana.ilike.VALUE');
-  });
-
-  test('search の LIKE ワイルドカード（% _）はリテラルとしてエスケープされる', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: { players: [{ data: [] }] },
-    });
-    mockApiClient.current = client;
-
-    await GET(buildRequest(`http://localhost/api/players?search=${encodeURIComponent('100%_a')}`));
-
-    const orArg = client.calls.players.or?.[0]?.[0] as string;
-    // ユーザー入力中の % と _ はエスケープされ、ワイルドカードとして解釈されない。
-    // クォート値内なので LIKE エスケープ用バックスラッシュは二重化される（\\% \\_）。
-    expect(orArg).toContain('100\\\\%\\\\_a');
-    // 素の（エスケープされていない）% _ が値として残っていないこと
-    expect(orArg).not.toContain('100%_a');
-  });
-
-  test('search 指定時は or(ilike) フィルタ、active=inactive 時は is_active=false が適用される', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: { players: [{ data: [] }] },
-    });
-    mockApiClient.current = client;
-
-    await GET(
-      buildRequest('http://localhost/api/players?search=山田&active=inactive&sort_field=rank&sort_order=desc'),
+    const res = await GET(
+      buildRequest(`http://localhost/api/players?search=${encodeURIComponent(keyword)}${extraQuery}`),
     );
+    const body = res.status === 200 ? ((await res.json()) as { id: string }[]) : null;
+    return { res, client, ids: body?.map((p) => p.id) ?? null };
+  }
 
-    // or 句に検索語が渡る
-    const orArgs = client.calls.players.or?.[0]?.[0] as string;
-    expect(orArgs).toContain('山田');
-    // active=inactive で is_active=false を eq する
-    const eqCalls = client.calls.players.eq.map((args) => args);
-    expect(eqCalls).toContainEqual(['is_active', false]);
-    // org_id でスコープされる
-    expect(eqCalls).toContainEqual(['org_id', 'org-1']);
+  test('SQL の or / ilike は使わない', async () => {
+    const { res, client } = await search('やまだ');
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.or ?? []).toHaveLength(0);
+    expect(client.calls.players.ilike ?? []).toHaveLength(0);
+  });
+
+  test.each([
+    ['ローマ字（全体）', 'yamada', ['p1']],
+    ['ローマ字（前方の一部）', 'yam', ['p1']],
+    ['ローマ字（大文字）', 'YAMADA', ['p1']],
+    ['ひらがな', 'やまだ', ['p1']],
+    ['カタカナ', 'ヤマダ', ['p1']],
+    ['名前（漢字）', '山田', ['p1']],
+    ['名前の英字（大文字小文字を無視）', 'smith', ['p5']],
+    ['読みの途中の部分', 'はなこ', ['p2']],
+    ['カタカナの旧形式の読みにひらがなで当たる', 'すずき', ['p4']],
+    ['カタカナの旧形式の読みにローマ字で当たる', 'suzuki', ['p4']],
+  ])('%s で絞り込める', async (_label, keyword, expected) => {
+    const { res, ids } = await search(keyword);
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual(expected);
+  });
+
+  test('どの選手にも一致しなければ空配列を返す', async () => {
+    const { res, ids } = await search('zzzz');
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual([]);
+  });
+
+  test('search が空なら絞り込まない', async () => {
+    const { ids } = await search('');
+
+    expect(ids).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+  });
+
+  test('PostgREST フィルタDSLの記号（x),name.eq.foo）を含んでも注入されず，一致しなければ 0 件', async () => {
+    const players = [...PLAYERS, { id: 'p6', name: 'foo', name_kana: 'ふー', grade_options: null }];
+    const { res, client, ids } = await search('x),name.eq.foo', '', players);
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.or ?? []).toHaveLength(0);
+    // name.eq.foo が独立した条件として効けば p6 が返ってしまう
+    expect(ids).toEqual([]);
+  });
+
+  test('% はワイルドカードとして効かない（全件一致しない）', async () => {
+    const { res, ids } = await search('%');
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual([]);
+  });
+
+  test('_ はワイルドカードとして効かない', async () => {
+    const { ids } = await search('_');
+
+    expect(ids).toEqual([]);
+  });
+
+  test('" を含んでもエラーにならず，一致しなければ 0 件', async () => {
+    const { res, ids } = await search('"');
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual([]);
+  });
+
+  test('記号を含む名前は，その記号の文字どおりに一致する', async () => {
+    const players = [
+      { id: 'q1', name: '100%', name_kana: 'ひゃく', grade_options: null },
+      { id: 'q2', name: '1000', name_kana: 'せん', grade_options: null },
+    ];
+    const { ids } = await search('100%', '', players);
+
+    expect(ids).toEqual(['q1']);
+  });
+
+  test('search と active=inactive を併用すると is_active=false・org_id で絞った結果をさらに絞り込む', async () => {
+    const { res, client, ids } = await search('山田', '&active=inactive&sort_field=rank&sort_order=desc');
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['is_active', false]);
+    expect(client.calls.players.eq).toContainEqual(['org_id', 'org-1']);
+    expect(ids).toEqual(['p1']);
+  });
+
+  test('search 指定時も削除済みの選手は既定で除外される（deleted_at IS NULL）', async () => {
+    const { client } = await search('やまだ');
+
+    expect(client.calls.players.is ?? []).toContainEqual(['deleted_at', null]);
+  });
+
+  test('search と sort_field=grade を併用すると，絞り込み後に区分順で並ぶ', async () => {
+    const players = [
+      { id: 'g1', name: '山田一', name_kana: 'やまだいち', grade_options: { sort_order: 3 } },
+      { id: 'g2', name: '田中', name_kana: 'たなか', grade_options: { sort_order: 0 } },
+      { id: 'g3', name: '山田二', name_kana: 'やまだに', grade_options: { sort_order: 1 } },
+    ];
+    const { ids } = await search('yamada', '&sort_field=grade', players);
+
+    expect(ids).toEqual(['g3', 'g1']);
+  });
+
+  test('search 指定時に Supabase エラーなら 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: null, error: { message: 'db error' } }] },
+    });
+
+    const res = await GET(buildRequest('http://localhost/api/players?search=yamada'));
+
+    expect(res.status).toBe(500);
   });
 });
 
@@ -245,7 +331,7 @@ describe('POST /api/players', () => {
     expect(body.error).toBe('級が不正です');
   });
 
-  test('ナマエ（カナ）が空なら 400', async () => {
+  test('よみが空白のみなら 400「よみは必須です」', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
 
     const res = await POST(
@@ -257,7 +343,7 @@ describe('POST /api/players', () => {
     const body = await res.json();
 
     expect(res.status).toBe(400);
-    expect(body.error).toBe('ナマエ（カナ）は必須です');
+    expect(body.error).toBe('よみは必須です');
   });
 
   test('名前が最大文字数超過なら 400', async () => {
@@ -274,18 +360,18 @@ describe('POST /api/players', () => {
     expect((await res.json()).error).toContain('名前は');
   });
 
-  test('カナが最大文字数超過なら 400', async () => {
+  test('よみが最大文字数超過なら 400', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
 
     const res = await POST(
       buildRequest('http://localhost/api/players', {
         method: 'POST',
-        body: JSON.stringify({ name: '山田', nameKana: 'ア'.repeat(21), rank: 'A' }),
+        body: JSON.stringify({ name: '山田', nameKana: 'あ'.repeat(21), rank: 'A' }),
       }),
     );
 
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain('ナマエ（カナ）は');
+    expect((await res.json()).error).toBe('よみは20文字以内で入力してください');
   });
 
   test('正常時は 201 で作成された選手を返す', async () => {
@@ -306,7 +392,7 @@ describe('POST /api/players', () => {
     expect(body).toEqual(created);
   });
 
-  test('insert ペイロードは name/nameKana を trim し org_id・updated_by を付与する', async () => {
+  test('insert ペイロードは name/nameKana を trim（カタカナはひらがな化）し org_id・updated_by を付与する', async () => {
     const client = createAuthedMockClient(USER, {
       tables: { players: [{ data: { id: 'p1' } }] },
     });
@@ -323,7 +409,7 @@ describe('POST /api/players', () => {
     expect(payload).toMatchObject({
       org_id: 'org-1',
       name: '山田',
-      name_kana: 'ヤマダ',
+      name_kana: 'やまだ',
       rank: 'B',
       is_guest: false,
       guest_org_name: null,
@@ -353,6 +439,24 @@ describe('POST /api/players', () => {
     const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
     expect(payload.is_guest).toBe(true);
     expect(payload.guest_org_name).toBe('他会');
+  });
+
+  test('ひらがなの読みはそのまま保存される', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '大野', nameKana: 'おおのー', rank: 'A' }),
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.name_kana).toBe('おおのー');
   });
 
   test('insert エラー時は 500', async () => {
@@ -560,5 +664,95 @@ describe('POST /api/players の参照 ID（区分）の検証', () => {
 
     expect(res.status).toBe(500);
     expect(client.calls.players).toBeUndefined();
+  });
+});
+
+/**
+ * 仕様（今回合意）: POST の nameKana は trim → カタカナをひらがな化してから検証する．
+ * ひらがな（ぁ〜ゖ・ゝゞ・ー）以外を含めば 400「よみはひらがなで入力してください」，
+ * 空・空白のみは 400「よみは必須です」，最大文字数（20）超過は 400．
+ */
+describe('POST /api/players のよみ（ひらがな）の検証', () => {
+  const BASE = { name: '山田', rank: 'A' };
+
+  async function postKana(nameKana: unknown) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [{ data: { id: 'p1' } }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ ...BASE, nameKana }),
+      }),
+    );
+    return { res, client };
+  }
+
+  test.each([
+    ['カタカナ', 'ヤマダ', 'やまだ'],
+    ['カタカナとひらがなの混在', 'やマダ', 'やまだ'],
+    ['小書き・ヴ・ヵヶ', 'ァィゥェォッャュョヮヴヵヶ', 'ぁぃぅぇぉっゃゅょゎゔゕゖ'],
+    ['踊り字（カタカナ）', 'ヽヾ', 'ゝゞ'],
+    ['長音符を含むカタカナ', 'オーノ', 'おーの'],
+    ['前後に全角空白', '　ヤマダ　', 'やまだ'],
+    ['前後に半角空白・タブ', ' \tやまだ ', 'やまだ'],
+  ])('%s はひらがなにして保存する', async (_label, input, expected) => {
+    const { res, client } = await postKana(input);
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.name_kana).toBe(expected);
+  });
+
+  test.each([
+    ['英字', 'yamada'],
+    ['漢字', '山田'],
+    ['半角カナ', 'ﾔﾏﾀﾞ'],
+    ['途中の半角空白', 'やま だ'],
+    ['途中の全角空白', 'やま　だ'],
+    ['中黒「・」', 'やまだ・たろう'],
+    ['数字', 'やまだ1'],
+    ['記号', 'やまだ!'],
+  ])('%s を含むと 400「よみはひらがなで入力してください」で登録しない', async (_label, input) => {
+    const { res, client } = await postKana(input);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('よみはひらがなで入力してください');
+    expect(client.calls.players?.insert ?? []).toHaveLength(0);
+  });
+
+  test.each([
+    ['空文字', ''],
+    ['半角空白のみ', '   '],
+    ['全角空白のみ', '　　'],
+    ['未指定', undefined],
+  ])('よみが %s なら 400「よみは必須です」', async (_label, input) => {
+    const { res, client } = await postKana(input);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('よみは必須です');
+    expect(client.calls.players?.insert ?? []).toHaveLength(0);
+  });
+
+  test('よみがちょうど 20 文字なら登録できる', async () => {
+    const { res } = await postKana('あ'.repeat(20));
+
+    expect(res.status).toBe(201);
+  });
+
+  test('前後の空白を除いて 20 文字なら登録できる', async () => {
+    const { res, client } = await postKana(`  ${'あ'.repeat(20)}  `);
+
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.name_kana).toBe('あ'.repeat(20));
+  });
+
+  test('カタカナ 21 文字は 400（文字数超過）', async () => {
+    const { res } = await postKana('ア'.repeat(21));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('よみは20文字以内で入力してください');
   });
 });

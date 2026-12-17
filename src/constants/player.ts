@@ -1,8 +1,14 @@
 /** 選手名の最大文字数 */
 export const PLAYER_NAME_MAX_LENGTH = 8;
 
-/** 選手名（カナ）の最大文字数 */
+/** 選手の読み（ひらがな）の最大文字数 */
 export const PLAYER_NAME_KANA_MAX_LENGTH = 20;
+
+/**
+ * 選手を探す検索欄の placeholder（全画面で共通）
+ * ローマ字でも探せることを伝える．幅の狭い欄（w-48）やモバイル幅でも切れないよう短くしている
+ */
+export const PLAYER_SEARCH_PLACEHOLDER = '名前・よみ・ローマ字';
 
 /** 削除済みの選手の名前の横に付ける表記（括弧は半角に揃える） */
 export const DELETED_PLAYER_LABEL = '(削除済み)';

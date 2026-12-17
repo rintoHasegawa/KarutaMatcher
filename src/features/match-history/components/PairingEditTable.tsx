@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { DeletedBadge } from '@/components/ui/DeletedBadge';
-import { KanaInput } from '@/components/ui/KanaInput';
+import { Input } from '@/components/ui/Input';
+import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { EditIcon } from '@/components/icons/EditIcon';
 
@@ -142,11 +143,11 @@ export function PairingEditTable({
       <td colSpan={4} className="px-3 py-2">
         <div className="space-y-2">
           <div className="flex items-center gap-2">
-            <KanaInput
+            <Input
               value={replaceSearch}
-              onChange={onReplaceSearchChange}
+              onChange={(e) => onReplaceSearchChange(e.target.value)}
               className="w-48"
-              placeholder="カタカナで検索"
+              placeholder={PLAYER_SEARCH_PLACEHOLDER}
               autoFocus
             />
             <span className="text-xs text-gray-500">
@@ -391,11 +392,11 @@ export function PairingEditTable({
       {addingPair ? (
         <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
           <div className="mb-2 flex items-center gap-2">
-            <KanaInput
+            <Input
               value={addPairSearch}
-              onChange={onAddPairSearchChange}
+              onChange={(e) => onAddPairSearchChange(e.target.value)}
               className="w-48"
-              placeholder="カタカナで検索"
+              placeholder={PLAYER_SEARCH_PLACEHOLDER}
               autoFocus
             />
             <span className="text-sm font-medium text-gray-700">
@@ -440,11 +441,11 @@ export function PairingEditTable({
       {editingRest ? (
         <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
           <div className="mb-2 flex items-center gap-2">
-            <KanaInput
+            <Input
               value={restSearch}
-              onChange={onRestSearchChange}
+              onChange={(e) => onRestSearchChange(e.target.value)}
               className="w-48"
-              placeholder="カタカナで検索"
+              placeholder={PLAYER_SEARCH_PLACEHOLDER}
               autoFocus
             />
             <span className="text-sm font-medium text-gray-700">休みにする選手を選択</span>

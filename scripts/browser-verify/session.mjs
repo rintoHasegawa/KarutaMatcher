@@ -50,12 +50,12 @@ const FIXTURE_GRADE_TEMPLATE = {
 
 // 級・区分をばらした 6 名（gradeIndex は FIXTURE_GRADE_TEMPLATE.options の添字）
 const FIXTURE_PLAYERS = [
-  { suffix: '1', nameKana: 'フィクスチャ1', rank: 'A', gradeIndex: 0 },
-  { suffix: '2', nameKana: 'フィクスチャ2', rank: 'B', gradeIndex: 1 },
-  { suffix: '3', nameKana: 'フィクスチャ3', rank: 'C', gradeIndex: 2 },
-  { suffix: '4', nameKana: 'フィクスチャ4', rank: 'D', gradeIndex: 3 },
-  { suffix: '5', nameKana: 'フィクスチャ5', rank: 'E', gradeIndex: 4 },
-  { suffix: '6', nameKana: 'フィクスチャ6', rank: 'F', gradeIndex: null },
+  { suffix: '1', nameKana: 'ふぃくすちゃ1', rank: 'A', gradeIndex: 0 },
+  { suffix: '2', nameKana: 'ふぃくすちゃ2', rank: 'B', gradeIndex: 1 },
+  { suffix: '3', nameKana: 'ふぃくすちゃ3', rank: 'C', gradeIndex: 2 },
+  { suffix: '4', nameKana: 'ふぃくすちゃ4', rank: 'D', gradeIndex: 3 },
+  { suffix: '5', nameKana: 'ふぃくすちゃ5', rank: 'E', gradeIndex: 4 },
+  { suffix: '6', nameKana: 'ふぃくすちゃ6', rank: 'F', gradeIndex: null },
 ];
 
 /**

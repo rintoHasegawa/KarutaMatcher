@@ -570,4 +570,76 @@ describe('EditPlayerPage（選手編集）', () => {
       expect(consoleError).not.toHaveBeenCalled();
     });
   });
+
+  /**
+   * 仕様（今回合意）: DB の読みが旧形式（カタカナ・「・」等）でも，ひらがなに正規化してフォームに表示し，
+   * そのまま更新できる．読み欄はラベル「よみ（ひらがな）」．
+   */
+  describe('旧形式の読みの正規化', () => {
+    /** 指定した読みの選手を返す fetch モックを用意する */
+    function setupFetchWithKana(nameKana: string | null) {
+      const fetchMock = fetch as ReturnType<typeof vi.fn>;
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        const path = String(url);
+        if (path === PLAYER_PATH && init?.method === 'PATCH') return Promise.resolve(okRes({ id: 'p1' }));
+        if (path === PLAYER_PATH) return Promise.resolve(okRes({ ...existingPlayer, name_kana: nameKana }));
+        return Promise.resolve(okRes([]));
+      });
+    }
+
+    function kanaInput() {
+      return screen.getByLabelText('よみ（ひらがな）');
+    }
+
+    test.each([
+      ['カタカナ', 'ヤマダタロウ', 'やまだたろう'],
+      ['中黒を含むカタカナ', 'ヤマダ・タロウ', 'やまだたろう'],
+      ['空白を含むカタカナ', 'ヤマダ　タロウ', 'やまだたろう'],
+      ['長音符を含むカタカナ', 'オーノ', 'おーの'],
+      ['ひらがな（新形式）', 'やまだ', 'やまだ'],
+    ])('読みが %s のとき，ひらがなでフォームに表示し，警告を出さない', async (_label, stored, expected) => {
+      setupFetchWithKana(stored);
+      await renderLoaded();
+
+      expect(kanaInput()).toHaveValue(expected);
+      expect(screen.queryByText('ひらがなで入力してください')).not.toBeInTheDocument();
+      expect(submitButton()).toBeEnabled();
+    });
+
+    test('旧形式（カタカナ・中黒）の選手を，読みを触らずに更新するとひらがなの読みで PATCH される', async () => {
+      setupFetchWithKana('ヤマダ・タロウ');
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(patchCount()).toBe(1));
+      expect(JSON.parse(String((patchCalls()[0][1] as RequestInit).body))).toMatchObject({
+        nameKana: 'やまだたろう',
+      });
+      await waitFor(() => expect(push).toHaveBeenCalledWith(`/o/${ORG_ID}/players`));
+    });
+
+    test('読み欄にカタカナを入力するとひらがなに変換される', async () => {
+      setupFetchWithKana('やまだ');
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.clear(kanaInput());
+      await user.type(kanaInput(), 'スズキ');
+
+      expect(kanaInput()).toHaveValue('すずき');
+    });
+
+    test('読み欄に英字を入れると警告が出て更新ボタンを押せない', async () => {
+      setupFetchWithKana('やまだ');
+      const user = userEvent.setup();
+      await renderLoaded();
+
+      await user.type(kanaInput(), 'a');
+
+      expect(screen.getByText('ひらがなで入力してください')).toBeInTheDocument();
+      expect(submitButton()).toBeDisabled();
+    });
+  });
 });

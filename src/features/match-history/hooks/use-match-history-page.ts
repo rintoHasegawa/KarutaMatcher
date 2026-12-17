@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
-import { playerMatchesKeyword } from '@/utils/player-search';
+import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
 import type { MatchWithPlayers, HistoryFilter, Player, TeamMatch, TeamMatchMap } from '../utils/types';
 
@@ -116,11 +116,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         });
 
         if (filter.playerName) {
-          const keyword = filter.playerName.toLowerCase();
+          const matchesKeyword = createPlayerKeywordMatcher(filter.playerName);
           filtered = filtered.filter(
             (m: MatchWithPlayers) =>
-              (m.player1 != null && playerMatchesKeyword(m.player1, keyword)) ||
-              (m.player2 != null && playerMatchesKeyword(m.player2, keyword)),
+              (m.player1 != null && matchesKeyword(m.player1)) || (m.player2 != null && matchesKeyword(m.player2)),
           );
         }
 

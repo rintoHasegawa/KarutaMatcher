@@ -1,68 +1,129 @@
 import { describe, test, expect } from 'vitest';
 
-import { toKatakana, isKatakanaOnly } from './kana';
+import { toHiragana, isHiraganaOnly, normalizeLegacyNameKana } from './kana';
 
-describe('toKatakana', () => {
-  test('ひらがなをカタカナに変換する', () => {
-    expect(toKatakana('やまだ')).toBe('ヤマダ');
+describe('toHiragana', () => {
+  test('カタカナをひらがなに変換する', () => {
+    expect(toHiragana('ヤマダ')).toBe('やまだ');
   });
 
-  test('濁音・半濁音・拗音も変換する', () => {
-    expect(toKatakana('がぎゃっぱ')).toBe('ガギャッパ');
+  test('濁音・半濁音・拗音・促音も変換する', () => {
+    expect(toHiragana('ガギャッパ')).toBe('がぎゃっぱ');
   });
 
-  test('既にカタカナの文字はそのまま', () => {
-    expect(toKatakana('ヤマダ')).toBe('ヤマダ');
+  test('既にひらがなの文字はそのまま', () => {
+    expect(toHiragana('やまだ')).toBe('やまだ');
   });
 
-  test('ひらがな・カタカナ・その他が混在しても該当文字のみ変換', () => {
-    expect(toKatakana('やまABC田だ')).toBe('ヤマABC田ダ');
+  test('カタカナ・ひらがな・その他が混在しても該当文字のみ変換', () => {
+    expect(toHiragana('ヤマABC田ダ')).toBe('やまABC田だ');
   });
 
   test('空文字は空文字を返す', () => {
-    expect(toKatakana('')).toBe('');
+    expect(toHiragana('')).toBe('');
   });
 
-  test('変換範囲外の記号は変換しない', () => {
-    expect(toKatakana('ー、。')).toBe('ー、。');
+  test('長音符「ー」や句読点は変換しない', () => {
+    expect(toHiragana('コーヒー、。')).toBe('こーひー、。');
   });
 
-  test('範囲端（ぁ・ゖ）も含めて変換する', () => {
-    // U+3041(ぁ) -> U+30A1(ァ), U+3096(ゖ) -> U+30F6(ヶ)
-    expect(toKatakana('ぁゖ')).toBe('ァヶ');
+  test('範囲端（ァ・ヶ）も変換する', () => {
+    expect(toHiragana('ァヶ')).toBe('ぁゖ');
   });
 
-  test('ゔ・ゐ・ゑ・を・ん も変換する', () => {
-    expect(toKatakana('ゔゐゑをん')).toBe('ヴヰヱヲン');
+  test('ヴ→ゔ，ヵヶ→ゕゖ，ヽヾ→ゝゞ に変換する', () => {
+    expect(toHiragana('ヴ')).toBe('ゔ');
+    expect(toHiragana('ヵヶ')).toBe('ゕゖ');
+    expect(toHiragana('ヽヾ')).toBe('ゝゞ');
   });
 
-  test('範囲外の ゝ（U+309D）は変換しない', () => {
-    expect(toKatakana('ゝ')).toBe('ゝ');
+  test('ヰ・ヱ・ヲ・ン も変換する', () => {
+    expect(toHiragana('ヰヱヲン')).toBe('ゐゑをん');
+  });
+
+  test('変換結果はひらがなのみと判定される', () => {
+    expect(isHiraganaOnly(toHiragana('ヤマダタロー'))).toBe(true);
   });
 });
 
-describe('isKatakanaOnly', () => {
-  test('カタカナのみは true', () => {
-    expect(isKatakanaOnly('ヤマダタロウ')).toBe(true);
+describe('isHiraganaOnly', () => {
+  test('ひらがなのみは true', () => {
+    expect(isHiraganaOnly('やまだたろう')).toBe(true);
   });
 
-  test('長音符を含むカタカナは true', () => {
-    expect(isKatakanaOnly('コーヒー')).toBe(true);
+  test('長音符を含むひらがなは true', () => {
+    expect(isHiraganaOnly('こーひー')).toBe(true);
+  });
+
+  test('範囲端（ぁ・ゖ）と ゝゞ・ゔ は true', () => {
+    expect(isHiraganaOnly('ぁゖゝゞゔ')).toBe(true);
   });
 
   test('空文字は true', () => {
-    expect(isKatakanaOnly('')).toBe(true);
+    expect(isHiraganaOnly('')).toBe(true);
   });
 
-  test('ひらがなを含むと false', () => {
-    expect(isKatakanaOnly('ヤマダたろう')).toBe(false);
+  test('カタカナを含むと false', () => {
+    expect(isHiraganaOnly('やまだタロウ')).toBe(false);
   });
 
   test('英数字を含むと false', () => {
-    expect(isKatakanaOnly('ヤマダABC')).toBe(false);
+    expect(isHiraganaOnly('やまだabc')).toBe(false);
+    expect(isHiraganaOnly('やまだ1')).toBe(false);
   });
 
   test('漢字を含むと false', () => {
-    expect(isKatakanaOnly('山田')).toBe(false);
+    expect(isHiraganaOnly('山田')).toBe(false);
+  });
+
+  test('空白・中黒を含むと false', () => {
+    expect(isHiraganaOnly('やまだ たろう')).toBe(false);
+    expect(isHiraganaOnly('やまだ　たろう')).toBe(false);
+    expect(isHiraganaOnly('やまだ・たろう')).toBe(false);
+  });
+});
+
+describe('normalizeLegacyNameKana', () => {
+  test('カタカナをひらがなに変換する', () => {
+    expect(normalizeLegacyNameKana('ヤマダタロウ')).toBe('やまだたろう');
+  });
+
+  test('ヷヸヹヺ は わゐゑを に変換する', () => {
+    expect(normalizeLegacyNameKana('ヷヸヹヺ')).toBe('わゐゑを');
+  });
+
+  test('ヿ は こと に変換する', () => {
+    expect(normalizeLegacyNameKana('ヿ')).toBe('こと');
+  });
+
+  test('中黒「・」と「゠」を削除する', () => {
+    expect(normalizeLegacyNameKana('ヤマダ・タロウ')).toBe('やまだたろう');
+    expect(normalizeLegacyNameKana('ヤマダ゠タロウ')).toBe('やまだたろう');
+  });
+
+  test('半角・全角の空白類を削除する', () => {
+    expect(normalizeLegacyNameKana('ヤマダ タロウ')).toBe('やまだたろう');
+    expect(normalizeLegacyNameKana('ヤマダ　タロウ')).toBe('やまだたろう');
+    expect(normalizeLegacyNameKana(' ヤマダ\tタロウ\n')).toBe('やまだたろう');
+  });
+
+  test('長音符「ー」は残す', () => {
+    expect(normalizeLegacyNameKana('サトー')).toBe('さとー');
+  });
+
+  test('英字はそのまま残す', () => {
+    expect(normalizeLegacyNameKana('ジョン Smith')).toBe('じょんSmith');
+  });
+
+  test('既にひらがなの読みは変わらない', () => {
+    expect(normalizeLegacyNameKana('やまだたろう')).toBe('やまだたろう');
+  });
+
+  test('空文字は空文字を返す', () => {
+    expect(normalizeLegacyNameKana('')).toBe('');
+  });
+
+  test('旧データの典型例は正規化後にひらがなのみと判定される', () => {
+    expect(isHiraganaOnly(normalizeLegacyNameKana('ヤマダ・ヴィヨン　ヿヷー'))).toBe(true);
   });
 });
