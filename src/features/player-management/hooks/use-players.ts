@@ -29,7 +29,8 @@ export function usePlayers() {
     setError(null);
 
     const params = new URLSearchParams();
-    if (search) params.set('search', search);
+    // 空白だけのキーワードは検索なしとして扱う（一覧の 0 件表示の判定と合わせる）
+    if (search.trim()) params.set('search', search.trim());
     params.set('sort_field', sortField);
     params.set('sort_order', 'asc');
     params.set('active', activeFilter);
@@ -59,7 +60,7 @@ export function usePlayers() {
       setError(null);
 
       const params = new URLSearchParams();
-      if (search) params.set('search', search);
+      if (search.trim()) params.set('search', search.trim());
       params.set('sort_field', sortField);
       params.set('sort_order', 'asc');
       params.set('active', activeFilter);

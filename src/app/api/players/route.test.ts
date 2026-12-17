@@ -162,6 +162,38 @@ describe('GET /api/players の search（JS 側の絞り込み）', () => {
     expect(ids).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
   });
 
+  // 仕様（Issue #251）: 空白だけのキーワード（半角・全角）は検索なしとして扱い，前後の空白は取り除いて検索する
+  test.each([
+    ['半角スペースだけ', '   '],
+    ['全角スペースだけ', '\u3000\u3000'],
+    ['半角・全角の混在', ' \u3000 '],
+    ['タブ・改行', '\t\n'],
+  ])('search が空白だけ（%s）なら絞り込まない', async (_label, keyword) => {
+    const { res, ids } = await search(keyword);
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual(['p1', 'p2', 'p3', 'p4', 'p5']);
+  });
+
+  test.each([
+    ['前後に半角スペース（ひらがな）', '  やまだ  ', ['p1']],
+    ['前後に全角スペース（ローマ字）', '\u3000yamada\u3000', ['p1']],
+    ['前だけ半角スペース（漢字）', ' 田中', ['p3']],
+    ['後ろだけ全角スペース（カタカナ）', 'スズキ\u3000', ['p4']],
+  ])('search の前後の空白を取り除いて検索する（%s）', async (_label, keyword, expected) => {
+    const { res, ids } = await search(keyword);
+
+    expect(res.status).toBe(200);
+    expect(ids).toEqual(expected);
+  });
+
+  test('search が空白だけでも active=inactive の絞り込みは効く', async () => {
+    const { res, client } = await search('   ', '&active=inactive');
+
+    expect(res.status).toBe(200);
+    expect(client.calls.players.eq).toContainEqual(['is_active', false]);
+  });
+
   test('PostgREST フィルタDSLの記号（x),name.eq.foo）を含んでも注入されず，一致しなければ 0 件', async () => {
     const players = [...PLAYERS, { id: 'p6', name: 'foo', name_kana: 'ふー', grade_options: null }];
     const { res, client, ids } = await search('x),name.eq.foo', '', players);

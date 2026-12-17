@@ -170,3 +170,131 @@ describe('PlayersPage（選手一覧）の削除', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 });
+
+/**
+ * 仕様（Issue #251）: 0 件のときの文言
+ * - 既定の表示（キーワードなし・アクティブのみ）で 0 件 → 「選手が登録されていません」
+ * - キーワードあり，またはアクティブ以外の絞り込みで 0 件 → 「条件に一致する選手がいません」
+ * - 空白だけのキーワード（半角・全角）は検索なしとして扱う
+ * 割り切り: 選手 0 人の会で「すべて」等を選ぶと「条件に一致する選手がいません」
+ */
+describe('PlayersPage（選手一覧）の 0 件表示', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    // 一覧は常に 0 件を返す
+    fetchMock().mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/players?')) return Promise.resolve(res(200, []));
+      if (path === '/api/sort-settings') return Promise.resolve(res(200, {}));
+      return Promise.resolve(res(200, []));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function searchInput() {
+    return document.getElementById('search') as HTMLInputElement;
+  }
+
+  function activeFilterSelect() {
+    return document.getElementById('active-filter') as HTMLSelectElement;
+  }
+
+  /** 一覧の取得が終わり 0 件の文言が出るまで待つ（直前の文言が残らないよう読み込みの完了を待つ） */
+  async function settle() {
+    await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
+  }
+
+  test('既定の表示で 0 件なら「選手が登録されていません」', async () => {
+    renderWithAuth(<PlayersPage />);
+
+    expect(await screen.findByText(PLAYER_MESSAGES.empty)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_MESSAGES.noMatch)).not.toBeInTheDocument();
+  });
+
+  test('キーワードで検索して 0 件なら「条件に一致する選手がいません」', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.type(searchInput(), 'zzzz');
+    await settle();
+
+    expect(await screen.findByText(PLAYER_MESSAGES.noMatch)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_MESSAGES.empty)).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['半角スペースだけ', '   '],
+    ['全角スペースだけ', '\u3000\u3000'],
+  ])('キーワードが空白だけ（%s）なら検索なしとして「選手が登録されていません」', async (_label, keyword) => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.type(searchInput(), keyword);
+    expect(searchInput()).toHaveValue(keyword);
+    await settle();
+
+    expect(screen.getByText(PLAYER_MESSAGES.empty)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_MESSAGES.noMatch)).not.toBeInTheDocument();
+  });
+
+  test('前後に空白のあるキーワードで 0 件なら「条件に一致する選手がいません」', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.type(searchInput(), '\u3000やまだ ');
+    await settle();
+
+    expect(await screen.findByText(PLAYER_MESSAGES.noMatch)).toBeInTheDocument();
+  });
+
+  test.each([
+    ['非アクティブ', 'inactive'],
+    ['すべて', 'all'],
+  ])('アクティブ以外（%s）の絞り込みで 0 件なら「条件に一致する選手がいません」', async (_label, value) => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.selectOptions(activeFilterSelect(), value);
+    await settle();
+
+    expect(await screen.findByText(PLAYER_MESSAGES.noMatch)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_MESSAGES.empty)).not.toBeInTheDocument();
+  });
+
+  test('キーワードを消して既定の表示に戻すと「選手が登録されていません」に戻る', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.type(searchInput(), 'zz');
+    expect(await screen.findByText(PLAYER_MESSAGES.noMatch)).toBeInTheDocument();
+
+    await user.clear(searchInput());
+    await settle();
+
+    expect(await screen.findByText(PLAYER_MESSAGES.empty)).toBeInTheDocument();
+    expect(screen.queryByText(PLAYER_MESSAGES.noMatch)).not.toBeInTheDocument();
+  });
+
+  test('アクティブに戻すと「選手が登録されていません」に戻る', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText(PLAYER_MESSAGES.empty);
+
+    await user.selectOptions(activeFilterSelect(), 'all');
+    expect(await screen.findByText(PLAYER_MESSAGES.noMatch)).toBeInTheDocument();
+
+    await user.selectOptions(activeFilterSelect(), 'active');
+    await settle();
+
+    expect(await screen.findByText(PLAYER_MESSAGES.empty)).toBeInTheDocument();
+  });
+});
