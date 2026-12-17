@@ -4,9 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { playerMatchesKeyword } from '@/utils/player-search';
 
-import type { MatchWithPlayers, HistoryFilter, Player } from '../utils/types';
+import type { MatchWithPlayers, HistoryFilter, Player, TeamMatch, TeamMatchMap } from '../utils/types';
 
 /** 休み情報: date+matchNo → 休みの選手（参加人数に数えるため ID も持つ） */
 export type RestPlayerMap = Map<string, { playerId: string; name: string; deleted: boolean }>;
@@ -14,18 +15,39 @@ export type RestPlayerMap = Map<string, { playerId: string; name: string; delete
 type UseMatchHistoryPageReturn = {
   matches: MatchWithPlayers[];
   restPlayerMap: RestPlayerMap;
+  teamMatchMap: TeamMatchMap;
   loading: boolean;
   error: string | null;
+  /** 団体戦の取得に失敗したときの注意（対戦の一覧は団体戦なしとして表示する） */
+  teamMatchError: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
   toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
 
+/**
+ * 団体戦の一覧を取得する．取得に失敗したとき（通信エラーを含む）は console.error に記録して
+ * null を返す（対戦履歴の表示は止めない）．一覧以外の応答（想定外の形）は団体戦なしとして扱う
+ */
+async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] | null> {
+  try {
+    const res = await request;
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const data: unknown = await res.json();
+    return Array.isArray(data) ? (data as TeamMatch[]) : [];
+  } catch (err) {
+    console.error('Failed to fetch team matches:', err);
+    return null;
+  }
+}
+
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
   const [restPlayerMap, setRestPlayerMap] = useState<RestPlayerMap>(new Map());
+  const [teamMatchMap, setTeamMatchMap] = useState<TeamMatchMap>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [teamMatchError, setTeamMatchError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>({
     dateFrom: '',
     dateTo: '',
@@ -37,6 +59,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     const fetchData = async () => {
       setLoading(true);
       setError(null);
+      setTeamMatchError(null);
 
       try {
         // 削除済みの選手の名前も解決できるよう削除済みを含めて取得する（Issue #173）
@@ -49,13 +72,20 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         if (filter.dateFrom) params.set('date_from', filter.dateFrom);
         if (filter.dateTo) params.set('date_to', filter.dateTo);
 
+        // 団体戦の取得は通信エラーも含めて readTeamMatches の中で受け止める（Promise.all に入れると
+        // reject で対戦履歴全体がエラーになるため）．並行して取得するため先に開始しておく
+        const teamsRequest = readTeamMatches(apiFetch(`/api/team-matches?${params.toString()}`));
         const [matchesRes, restRes] = await Promise.all([
           apiFetch(`/api/matches?${params.toString()}`),
           apiFetch(`/api/match-rests?${filter.dateFrom ? `date_from=${filter.dateFrom}` : ''}`),
         ]);
         if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
         const matchesData = await matchesRes.json();
+        const teams = await teamsRequest;
         if (cancelled) return;
+        // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）
+        if (!teams) setTeamMatchError(TEAM_MATCH_MESSAGES.fetchFailed);
+        setTeamMatchMap(new Map((teams ?? []).map((t) => [t.id, t])));
 
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
 
@@ -137,8 +167,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   return {
     matches,
     restPlayerMap,
+    teamMatchMap,
     loading,
     error,
+    teamMatchError,
     filter,
     setFilter,
     toggleLock,

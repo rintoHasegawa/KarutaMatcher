@@ -241,3 +241,114 @@ describe('useMatchDecision の試合番号', () => {
     expect(result.current.error).toBeNull();
   });
 });
+
+// Issue #207: 団体戦はペアと同時に保存する（teams と各ペアの teamIndex）
+describe('useMatchDecision の団体戦', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  function savedBody() {
+    const call = (fetch as ReturnType<typeof vi.fn>).mock.calls.find(([url]) => String(url) === SAVE_PATH);
+    return JSON.parse(String((call?.[1] as RequestInit).body));
+  }
+
+  test('団体戦を作って保存すると teams と teamIndex を送り，個人戦のペアには teamIndex を付けない', async () => {
+    seedDecidedPairs();
+    mockApi({ nextNo: async () => okRes({ matchNo: 1 }), save: async () => okRes({}) });
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(1));
+
+    act(() => result.current.createTeamGroup([1], '東京', '大阪'));
+    expect(result.current.teamGroups).toHaveLength(1);
+
+    await act(async () => {
+      await result.current.saveMatches();
+    });
+
+    const body = savedBody();
+    expect(body.teams).toEqual([{ team1Name: '東京', team2Name: '大阪' }]);
+    expect(body.pairs[0]).not.toHaveProperty('teamIndex');
+    expect(body.pairs[1].teamIndex).toBe(0);
+    // 保存後は団体戦も消える
+    expect(result.current.teamGroups).toEqual([]);
+  });
+
+  test('左右を入れ替えたペアは入れ替えた向きで保存する（player1 がチーム A）', async () => {
+    seedDecidedPairs();
+    mockApi({ nextNo: async () => okRes({ matchNo: 1 }), save: async () => okRes({}) });
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(1));
+
+    act(() => result.current.createTeamGroup([0], '東京', '大阪'));
+    act(() => result.current.swapPairSides(0));
+    await act(async () => {
+      await result.current.saveMatches();
+    });
+
+    expect(savedBody().pairs[0]).toMatchObject({ player1Id: 'p2', player2Id: 'p1', teamIndex: 0 });
+  });
+
+  test('団体戦が無ければ teams を送らない（個人戦だけの保存は従来どおり）', async () => {
+    seedDecidedPairs();
+    mockApi({ nextNo: async () => okRes({ matchNo: 1 }), save: async () => okRes({}) });
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(1));
+
+    await act(async () => {
+      await result.current.saveMatches();
+    });
+
+    const body = savedBody();
+    expect(body).not.toHaveProperty('teams');
+    expect(body.pairs.every((p: Record<string, unknown>) => !('teamIndex' in p))).toBe(true);
+  });
+
+  test('最後の 1 組を外した団体戦は消え，保存に含めない', async () => {
+    seedDecidedPairs();
+    mockApi({ nextNo: async () => okRes({ matchNo: 1 }), save: async () => okRes({}) });
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(1));
+
+    act(() => result.current.createTeamGroup([0], '東京', '大阪'));
+    act(() => result.current.removePairFromTeamGroup(0));
+    expect(result.current.teamGroups).toEqual([]);
+
+    await act(async () => {
+      await result.current.saveMatches();
+    });
+    expect(savedBody()).not.toHaveProperty('teams');
+  });
+
+  test('団体戦は sessionStorage から復元される', async () => {
+    sessionStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        pairs: [
+          { player1Id: 'p1', player2Id: 'p2', note: '', teamGroupId: 'g1' },
+          { player1Id: 'p3', player2Id: 'p4', note: '' },
+        ],
+        lockedIndices: [],
+        restPlayerId: null,
+        restLocked: false,
+        referencePeriod: { type: 'all' },
+        searchTimeLimit: 3000,
+        teamGroups: [{ id: 'g1', team1Name: '東京', team2Name: '大阪' }],
+      }),
+    );
+    mockApi({ nextNo: async () => okRes({ matchNo: 1 }), save: async () => okRes({}) });
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(1));
+
+    expect(result.current.teamGroups).toEqual([{ id: 'g1', team1Name: '東京', team2Name: '大阪' }]);
+    expect(result.current.decidedPairs[0].teamGroupId).toBe('g1');
+    expect(result.current.decidedPairs[1].teamGroupId).toBeUndefined();
+  });
+});

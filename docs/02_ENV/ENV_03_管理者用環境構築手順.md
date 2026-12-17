@@ -28,7 +28,7 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
 | マイグレーション | `main` への push で自動適用（`supabase-migrate.yml`） | リリースタグで自動適用（`release.yml`） |
 | Auth 設定 | `config.toml` の `[remotes.staging]` | `config.toml` の `[remotes.production]` |
 
-- 開発フロー: 作業ブランチ → PR → `main`（staging 環境で動作確認）→ タグ `vX.Y.Z`（本番リリース）．規約は `.claude/rules/git-conventions.md`，リリース手順は本書「リリース」と `.claude/skills/commit/reference.md`「リリース」を参照．
+- 開発フロー: 作業ブランチ → PR → `main`（staging 環境で動作確認）→ タグ `vX.Y.Z`（本番リリース）．規約は `.claude/rules/git-conventions.md`，リリース手順は本書「リリース」と [ENV_05](ENV_05_環境とリリース運用.md)「リリース手順」（通常は `/deploy-prod` で行う）を参照．
 - Netlify の GitHub 連携は使わない．デプロイは GitHub Actions（`deploy-staging.yml` / `release.yml`）から Netlify CLI で行うため，`main` への push は本番に出ず，feature ブランチのプレビューも作られない（後述「リリース」）．
 
 ## GitHub リポジトリの作成 (GitHub Repository)

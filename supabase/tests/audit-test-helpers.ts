@@ -99,6 +99,8 @@ export async function cleanupOrgs(orgIds: string[]): Promise<void> {
   if (orgIds.length === 0) return;
   await admin.from('match_rests').delete().in('org_id', orgIds);
   await admin.from('matches').delete().in('org_id', orgIds);
+  // 団体戦（team_matches）は organizations を参照するため，会より先に消す
+  await admin.from('team_matches').delete().in('org_id', orgIds);
   await admin.from('players').delete().in('org_id', orgIds);
   await admin.from('organizations').update({ grade_template_id: null }).in('id', orgIds);
   await admin.from('grade_templates').delete().in('org_id', orgIds);

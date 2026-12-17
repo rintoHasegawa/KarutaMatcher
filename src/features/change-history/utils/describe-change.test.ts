@@ -251,3 +251,62 @@ describe('recordTitle', () => {
     expect(recordTitle('players', [], NAMES)).toBeNull();
   });
 });
+
+// Issue #207: 団体戦の操作を変更履歴に表示する
+describe('団体戦（team_matches）', () => {
+  const TEAM = { id: 't1', org_id: 'o1', date: '2026-12-16', team1_name: '東京', team2_name: '大阪' };
+
+  test('作成・削除は日付とチーム名で書く', () => {
+    const created = describeChange(change({ action: 'INSERT', tableName: 'team_matches', newData: TEAM }), NAMES);
+    expect(created).toContain('2026/12/16');
+    expect(created).toContain('団体戦');
+    expect(created).toContain('東京 vs 大阪');
+    const deleted = describeChange(change({ action: 'DELETE', tableName: 'team_matches', oldData: TEAM }), NAMES);
+    expect(deleted).toContain('東京 vs 大阪');
+  });
+
+  test('団体戦の削除は「… を解除」と書く（「削除」と書かない）', () => {
+    const deleted = describeChange(change({ action: 'DELETE', tableName: 'team_matches', oldData: TEAM }), NAMES);
+    expect(deleted).toMatch(/2026\/12\/16.*東京 vs 大阪 を解除$/);
+    expect(deleted).not.toContain('削除');
+  });
+
+  test('他のテーブルの削除は従来どおり「削除」', () => {
+    expect(describeChange(change({ action: 'DELETE', oldData: MATCH }), NAMES)).toBe(
+      '2026/12/16 第3試合 山田 vs 佐藤 を削除',
+    );
+  });
+
+  test('復元のプレビューでも団体戦の delete は「… を解除」（他のテーブルは「削除」）', () => {
+    const base = { recordId: 'r1', status: 'ok', reason: null, target: null } as const;
+    const team = describeRestoreItem({ ...base, tableName: 'team_matches', kind: 'delete', current: TEAM } as RestoreItem, NAMES);
+    expect(team).toMatch(/2026\/12\/16.*東京 vs 大阪 を解除$/);
+    expect(team).not.toContain('削除');
+    const match = describeRestoreItem({ ...base, tableName: 'matches', kind: 'delete', current: MATCH } as RestoreItem, NAMES);
+    expect(match).toBe('2026/12/16 第3試合 山田 vs 佐藤 を削除');
+  });
+
+  test('チーム名の変更は項目名と新旧の名前を書く（ID・テーブル名を出さない）', () => {
+    const text = describeChange(
+      change({ tableName: 'team_matches', oldData: TEAM, newData: { ...TEAM, team2_name: '神戸' } }),
+      NAMES,
+    );
+    expect(text).toContain('チームB');
+    expect(text).toContain('大阪');
+    expect(text).toContain('神戸');
+    expect(text).not.toMatch(/team_matches|team2_name|t1|o1/);
+  });
+
+  test('対戦を団体戦に入れる変更は ID を出さず「団体戦」と書く', () => {
+    const text = describeChange(
+      change({ oldData: { ...MATCH, team_match_id: null }, newData: { ...MATCH, team_match_id: 't1' } }),
+      NAMES,
+    );
+    expect(text).toContain('団体戦');
+    expect(text).not.toContain('t1');
+  });
+
+  test('団体戦の変更は復元できる', () => {
+    expect(isRestorableChange(change({ tableName: 'team_matches', oldData: TEAM, newData: TEAM }))).toBe(true);
+  });
+});

@@ -9,6 +9,7 @@ import type { SortField } from '@/constants/sort';
 
 import type { MatchPlayer, MatchPreference, PreferenceMap, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
+import { isPairDrag } from '../utils/pair-drag';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { PreferenceMenu, PreferenceBadge } from './PreferenceSelector';
 
@@ -129,6 +130,8 @@ function SidebarPlayerCard({
   const [isDragOver, setIsDragOver] = useState(false);
 
   const handleDragOver = (e: React.DragEvent) => {
+    // ペアごとのドラッグ（団体戦への出し入れ）は選手の入れ替え先として受け取らない
+    if (isPairDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     setIsDragOver(true);

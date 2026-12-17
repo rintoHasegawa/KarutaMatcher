@@ -254,6 +254,7 @@ export type Database = {
           player1_rank: string
           player2_id: string
           player2_rank: string
+          team_match_id: string | null
           updated_by: string | null
           winner_id: string | null
         }
@@ -269,6 +270,7 @@ export type Database = {
           player1_rank?: string
           player2_id: string
           player2_rank?: string
+          team_match_id?: string | null
           updated_by?: string | null
           winner_id?: string | null
         }
@@ -284,6 +286,7 @@ export type Database = {
           player1_rank?: string
           player2_id?: string
           player2_rank?: string
+          team_match_id?: string | null
           updated_by?: string | null
           winner_id?: string | null
         }
@@ -308,6 +311,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "players"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_team_match_fkey"
+            columns: ["team_match_id", "org_id", "date"]
+            isOneToOne: false
+            referencedRelation: "team_matches"
+            referencedColumns: ["id", "org_id", "date"]
           },
           {
             foreignKeyName: "matches_winner_id_fkey"
@@ -429,6 +439,44 @@ export type Database = {
           },
           {
             foreignKeyName: "players_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      team_matches: {
+        Row: {
+          created_at: string
+          date: string
+          id: string
+          org_id: string
+          team1_name: string
+          team2_name: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          date: string
+          id?: string
+          org_id: string
+          team1_name: string
+          team2_name: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          date?: string
+          id?: string
+          org_id?: string
+          team1_name?: string
+          team2_name?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "team_matches_org_id_fkey"
             columns: ["org_id"]
             isOneToOne: false
             referencedRelation: "organizations"

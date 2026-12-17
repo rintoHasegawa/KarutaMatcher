@@ -14,6 +14,7 @@ import type {
   MatchPreference,
   PreferenceMap,
   ReferencePeriod,
+  TeamGroup,
 } from '../utils/types';
 
 import type { RestRecord } from '../utils/rest-scoring';
@@ -37,6 +38,12 @@ import {
   handleClearAllPairs,
   handleSetPreference,
   handleClearAllPreferences,
+  handleCreateTeamGroup,
+  handleDissolveTeamGroup,
+  handleSwapPairSides,
+  handleAddPairsToTeamGroup,
+  handleRemovePairFromTeamGroup,
+  activeTeamGroups,
 } from './match-decision-reducers';
 
 /** 選択中の選手の位置 */
@@ -59,6 +66,11 @@ export type MatchDecisionState = {
   saving: boolean;
   error: string | null;
   previousPairing: { player1Id: string; player2Id: string }[] | null;
+  /**
+   * まとめた団体戦（ペアが無くなった団体戦が残ることがあるため，使うときは activeTeamGroups で絞る）．
+   * 団体戦を作るまでは未設定でよい
+   */
+  teamGroups?: TeamGroup[];
 };
 
 /** 対戦決定の状態管理フック */
@@ -87,6 +99,7 @@ export function useMatchDecision(
       referencePeriod: state.referencePeriod,
       searchTimeLimit: state.searchTimeLimit,
       preferences: state.preferences,
+      teamGroups: state.teamGroups,
     });
   }, [
     state.decidedPairs,
@@ -96,7 +109,13 @@ export function useMatchDecision(
     state.referencePeriod,
     state.searchTimeLimit,
     state.preferences,
+    state.teamGroups,
   ]);
+
+  const teamGroups = useMemo(
+    () => activeTeamGroups(state.teamGroups ?? [], state.decidedPairs),
+    [state.teamGroups, state.decidedPairs],
+  );
 
   const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
 
@@ -215,6 +234,44 @@ export function useMatchDecision(
     setState((prev) => ({ ...prev, ...handleClearAllPreferences() }));
   }, []);
 
+  // ── 団体戦 ──
+
+  const createTeamGroup = useCallback(
+    (pairIndices: number[], team1Name: string, team2Name: string) => {
+      const group: TeamGroup = { id: crypto.randomUUID(), team1Name, team2Name };
+      setState((prev) => {
+        const update = handleCreateTeamGroup(prev, pairIndices, group);
+        return update ? { ...prev, ...update } : prev;
+      });
+    },
+    [],
+  );
+
+  const dissolveTeamGroup = useCallback((groupId: string) => {
+    setState((prev) => ({ ...prev, ...handleDissolveTeamGroup(prev, groupId) }));
+  }, []);
+
+  const swapPairSides = useCallback((pairIndex: number) => {
+    setState((prev) => {
+      const update = handleSwapPairSides(prev, pairIndex);
+      return update ? { ...prev, ...update } : prev;
+    });
+  }, []);
+
+  const addPairsToTeamGroup = useCallback((groupId: string, pairIndices: number[]) => {
+    setState((prev) => {
+      const update = handleAddPairsToTeamGroup(prev, groupId, pairIndices);
+      return update ? { ...prev, ...update } : prev;
+    });
+  }, []);
+
+  const removePairFromTeamGroup = useCallback((pairIndex: number) => {
+    setState((prev) => {
+      const update = handleRemovePairFromTeamGroup(prev, pairIndex);
+      return update ? { ...prev, ...update } : prev;
+    });
+  }, []);
+
   // ── ドラッグ系 ──
 
   const swapPlayers = useCallback(
@@ -275,18 +332,30 @@ export function useMatchDecision(
       }
       const { matchNo } = await nextRes.json();
 
+      // 団体戦はペアの teamIndex（teams の添字）で結び付けて，ペアと同時に作る
+      const teamIndexById = new Map(teamGroups.map((g, i) => [g.id, i]));
       const pairsPayload = pairs.map((pair) => ({
         player1Id: pair.player1.id,
         player2Id: pair.player2.id,
         player1Rank: pair.player1.rank,
         player2Rank: pair.player2.rank,
         note: pair.note,
+        ...(pair.teamGroupId !== undefined && teamIndexById.has(pair.teamGroupId)
+          ? { teamIndex: teamIndexById.get(pair.teamGroupId) }
+          : {}),
       }));
+      const teamsPayload = teamGroups.map((g) => ({ team1Name: g.team1Name, team2Name: g.team2Name }));
 
       const res = await apiFetch('/api/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: today, matchNo, pairs: pairsPayload, restPlayerId: state.restPlayer?.id ?? null }),
+        body: JSON.stringify({
+          date: today,
+          matchNo,
+          pairs: pairsPayload,
+          restPlayerId: state.restPlayer?.id ?? null,
+          ...(teamsPayload.length > 0 ? { teams: teamsPayload } : {}),
+        }),
       });
 
       if (!res.ok) {
@@ -303,6 +372,7 @@ export function useMatchDecision(
         restPlayer: null,
         restLocked: false,
         preferences: new Map(),
+        teamGroups: [],
       }));
       // 同じ画面で続けて次の試合を決めるため、表示中の試合番号を保存後の番号に進める
       refreshNextMatchNo();
@@ -321,10 +391,11 @@ export function useMatchDecision(
       }));
       return false;
     }
-  }, [state, today, refreshNextMatchNo]);
+  }, [state, today, teamGroups, refreshNextMatchNo]);
 
   return {
     ...state,
+    teamGroups,
     today,
     nextMatchNo,
     matchNoError,
@@ -350,6 +421,11 @@ export function useMatchDecision(
     decideMatches,
     swapPlayers,
     replaceWithUnmatched,
+    createTeamGroup,
+    dissolveTeamGroup,
+    swapPairSides,
+    addPairsToTeamGroup,
+    removePairFromTeamGroup,
     saveMatches,
   };
 }

@@ -427,3 +427,51 @@ describe('summarizeRestore', () => {
     ]);
   });
 });
+
+// Issue #207: 団体戦の操作の要約
+describe('団体戦（team_matches）の要約', () => {
+  const TEAM = { date: '2026-12-16', team1_name: '東京', team2_name: '大阪' };
+
+  test('団体戦 1 件の作成はチーム名で書き，種類は対戦', () => {
+    const op = operation([change({ tableName: 'team_matches', newData: TEAM })]);
+    const text = summarizeOperation(op, NAMES);
+    expect(text).toContain('東京 vs 大阪');
+    expect(text).toContain('作成');
+    expect(operationCategory(op)).toBe('match');
+  });
+
+  test('団体戦の解除（削除）を要約する', () => {
+    const op = operation([change({ action: 'DELETE', tableName: 'team_matches', oldData: TEAM })]);
+    const text = summarizeOperation(op, NAMES);
+    expect(text).toMatch(/東京 vs 大阪 を解除$/);
+    expect(text).not.toContain('削除');
+  });
+
+  test('団体戦の複数件の削除は「団体戦を n 件解除」', () => {
+    const op = operation(
+      Array.from({ length: 4 }, () => change({ action: 'DELETE', tableName: 'team_matches', oldData: TEAM })),
+    );
+    const text = summarizeOperation(op, NAMES);
+    expect(text).toContain('団体戦を 4 件解除');
+    expect(text).not.toContain('削除');
+  });
+
+  test('団体戦の件数が多いときは件数で書く', () => {
+    const op = operation(
+      Array.from({ length: 4 }, () => change({ tableName: 'team_matches', newData: TEAM })),
+    );
+    expect(summarizeOperation(op, NAMES)).toContain('団体戦を 4 件作成');
+  });
+
+  test('復元の要約に団体戦の作り直し・解除を含める', () => {
+    const s = summarizeRestore(
+      [item({ tableName: 'team_matches', kind: 'insert', target: TEAM }), item({ tableName: 'team_matches', kind: 'delete', current: { ...TEAM, team1_name: '京都' } })],
+      NAMES,
+      false,
+    );
+    const texts = s.lines.map((l) => l.text).join('\n');
+    expect(texts).toContain('東京 vs 大阪');
+    expect(texts).toContain('京都 vs 大阪');
+    expect(s.applicableCount).toBe(2);
+  });
+});

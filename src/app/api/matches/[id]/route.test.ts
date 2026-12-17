@@ -264,6 +264,172 @@ describe('PUT /api/matches/[id] の参照 ID（選手）の検証', () => {
   });
 });
 
+/**
+ * 仕様（Issue #207 団体戦）: { swap_sides: true } で，その対戦（自分の会の行に限る）の player1_id と player2_id，
+ * player1_rank と player2_rank を入れ替える．勝者・枚数差・備考・team_match_id は変えない．
+ * 読んだ時点の左右のままの場合だけ更新する．無い・別の会は 404，読んだ後に削除・変更されたら 409，
+ * swap_sides が true 以外は 400，他の項目と一緒なら 400．
+ */
+describe('PUT /api/matches/[id] の左右の入れ替え（swap_sides）', () => {
+  const CURRENT = { player1_id: P1, player2_id: P2, player1_rank: 'A', player2_rank: 'D' };
+
+  function swapClient(updateResult: { data: unknown; error?: unknown }, current: unknown = CURRENT) {
+    return createAuthedMockClient(USER, {
+      tables: { matches: [{ data: current, error: null }, updateResult as never] },
+    });
+  }
+
+  test('選手と対戦時の級を入れ替えて更新し，更新後の行を返す', async () => {
+    const swapped = { id: MATCH_ID, player1_id: P2, player2_id: P1, player1_rank: 'D', player2_rank: 'A' };
+    const client = swapClient({ data: swapped, error: null });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(swapped);
+    expect(client.calls.matches.update).toHaveLength(1);
+    const payload = client.calls.matches.update[0][0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ player1_id: P2, player2_id: P1, player1_rank: 'D', player2_rank: 'A' });
+  });
+
+  test('勝者・枚数差・備考・団体戦の所属は更新内容に含めない（変えない）', async () => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    const payload = client.calls.matches.update[0][0] as Record<string, unknown>;
+    for (const key of ['winner_id', 'card_diff', 'note', 'team_match_id']) {
+      expect(payload).not.toHaveProperty(key);
+    }
+  });
+
+  test('選手の問い合わせはせず，読み込みと更新は自分の会の行に絞る', async () => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(client.calls.players).toBeUndefined();
+    const orgFilters = client.calls.matches.eq.filter(([col]) => col === 'org_id');
+    // 読み込みと更新の 2 回とも会で絞る
+    expect(orgFilters).toHaveLength(2);
+    expect(orgFilters.every(([, v]) => v === USER.orgId)).toBe(true);
+    expect(client.calls.matches.eq.filter(([col, v]) => col === 'id' && v === MATCH_ID)).toHaveLength(2);
+  });
+
+  test('更新は読んだ時点の左右のままの場合に限る（同時操作で二重に入れ替わらない）', async () => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(client.calls.matches.eq).toContainEqual(['player1_id', P1]);
+    expect(client.calls.matches.eq).toContainEqual(['player2_id', P2]);
+  });
+
+  test('対戦が無い・別の会（読み込みで 0 件）なら 404 で更新しない', async () => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null }, null);
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(res.status).toBe(404);
+    expect(client.calls.matches.update).toBeUndefined();
+  });
+
+  test('読んだ後に削除・変更された（更新が 0 件）なら 409', async () => {
+    const client = swapClient({ data: null, error: null });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toEqual(expect.any(String));
+  });
+
+  test('読み込みでエラーなら 500 で更新しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: null, error: { message: 'fail' } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+
+    expect(res.status).toBe(500);
+    expect(client.calls.matches.update).toBeUndefined();
+  });
+
+  test('更新でエラーなら 500', async () => {
+    mockApiClient.current = swapClient({ data: null, error: { message: 'fail' } });
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams());
+    expect(res.status).toBe(500);
+  });
+
+  test.each([
+    ['false', false],
+    ['文字列 "true"', 'true'],
+    ['1', 1],
+    ['null', null],
+  ])('swap_sides が true 以外（%s）なら 400 で DB に触れない', async (_label, value) => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: value })), makeParams());
+
+    expect(res.status).toBe(400);
+    expect(client.calls.matches).toBeUndefined();
+  });
+
+  test.each([
+    ['winner_id', { winner_id: P1 }],
+    ['winner_id（null）', { winner_id: null }],
+    ['card_diff', { card_diff: 3 }],
+    ['note', { note: 'メモ' }],
+    ['player1_id', { player1_id: P2 }],
+    ['player2_id', { player2_id: P1 }],
+  ])('他の項目（%s）と一緒なら 400 で DB に触れない', async (_label, extra) => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true, ...extra })), makeParams());
+
+    expect(res.status).toBe(400);
+    expect(client.calls.matches).toBeUndefined();
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test('パスの ID が UUID の形でないなら 404 で DB に問い合わせない', async () => {
+    const client = swapClient({ data: { id: MATCH_ID }, error: null });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ swap_sides: true })), makeParams('not-a-uuid'));
+
+    expect(res.status).toBe(404);
+    expect(client.calls.matches).toBeUndefined();
+  });
+
+  test('選手 ID を送る従来の経路は今の級で書き直す（入れ替えの経路を通らない）', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P1, rank: 'B' }, { id: P2, rank: 'E' })],
+        matches: [{ data: { id: MATCH_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ player1_id: P2, player2_id: P1 })), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(client.calls.matches.update).toHaveLength(1);
+    const payload = client.calls.matches.update[0][0] as Record<string, unknown>;
+    expect(payload).toMatchObject({ player1_id: P2, player2_id: P1, player1_rank: 'E', player2_rank: 'B' });
+    // 読んだ時点の左右による絞り込みはしない
+    expect(client.calls.matches.eq.some(([col]) => col === 'player1_id' || col === 'player2_id')).toBe(false);
+  });
+});
+
 describe('DELETE /api/matches/[id]', () => {
   test('viewer は 403', async () => {
     mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
@@ -311,4 +477,34 @@ describe('DELETE /api/matches/[id]', () => {
     expect(res.status).toBe(404);
     expect(client.calls.matches).toBeUndefined();
   });
+
+  describe('団体戦のペアの削除', () => {
+    const TEAM_ID = '00000000-0000-4000-8000-0000000000d1';
+
+    test('団体戦の最後のペアを消すと，空になった団体戦も消す', async () => {
+      const client = createAuthedMockClient(USER, {
+        tables: {
+          matches: [{ data: [{ id: MATCH_ID, team_match_id: TEAM_ID }] }, { data: null, count: 0 } as never],
+          team_matches: [{ data: null }],
+        },
+      });
+      mockApiClient.current = client;
+      const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+      expect(res.status).toBe(200);
+      expect(client.calls.team_matches?.delete).toHaveLength(1);
+      expect(client.calls.team_matches.eq).toContainEqual(['id', TEAM_ID]);
+      expect(client.calls.team_matches.eq).toContainEqual(['org_id', USER.orgId]);
+    });
+
+    test('個人戦のペアを消しても団体戦には触れない', async () => {
+      const client = createAuthedMockClient(USER, {
+        tables: { matches: [{ data: [{ id: MATCH_ID, team_match_id: null }] }] },
+      });
+      mockApiClient.current = client;
+      const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+      expect(res.status).toBe(200);
+      expect(client.calls.team_matches).toBeUndefined();
+    });
+  });
+
 });
