@@ -4,11 +4,14 @@
 # 検証データ（名前が verify- で始まるかるた会・選手等とその従属行）は書き出さない．
 # リポジトリは public で，seed.sql は pre-push フックで自動コミットされるため，
 # ブラウザ検証の後始末漏れがそのまま公開されるのを防ぐ（Issue #180）．
+# 使い方: bash scripts/dump-seed.sh [書き出し先]
+#   書き出し先を省略すると supabase/seed.sql に書き出す．npm run db:sync（scripts/db-sync.sh）は，
+#   作り直す前に seed.sql と比べるため一時ファイルに書き出す（Issue #233）
 
 set -euo pipefail
 
 CONTAINER="supabase_db_KarutaMatcher"
-SEED_FILE="supabase/seed.sql"
+SEED_FILE="${1:-supabase/seed.sql}"
 
 # コンテナが起動しているか確認
 if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
@@ -121,4 +124,8 @@ FOOTER
 
 } > "$SEED_FILE"
 
-echo "seed.sql を更新しました"
+if [ $# -eq 0 ]; then
+  echo "seed.sql を更新しました"
+else
+  echo "${SEED_FILE} に書き出しました"
+fi

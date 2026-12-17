@@ -307,6 +307,73 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
   );
 });
 
+describe('ci.yml: マイグレーションの版の確認（Issue #234）', () => {
+  const CHECK = 'node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github';
+  const jobs = [
+    ['changes', changesSteps],
+    ['test', testSteps],
+    ['db-test', dbTestSteps],
+  ] as const;
+
+  test.each(jobs)('%s で --head HEAD --base HEAD^1 --github の確認を 1 回実行する', (_job, steps) => {
+    expect(steps.filter(runIs(CHECK))).toHaveLength(1);
+  });
+
+  test.each(jobs)('%s では checkout の後に実行する', (_job, steps) => {
+    expectInOrder([stepIndex(steps, usesAction('actions/checkout')), stepIndex(steps, runIs(CHECK))]);
+  });
+
+  test.each([
+    ['test', testSteps],
+    ['db-test', dbTestSteps],
+  ] as const)('%s では npm ci・setup-node より前（早い段階）に実行する', (_job, steps) => {
+    const check = stepIndex(steps, runIs(CHECK));
+    expectInOrder([check, stepIndex(steps, runIs('npm ci'))]);
+    expectInOrder([check, stepIndex(steps, usesAction('actions/setup-node'))]);
+  });
+
+  test('db-test では Supabase CLI の導入・supabase start より前に実行する', () => {
+    const check = stepIndex(dbTestSteps, runIs(CHECK));
+    expectInOrder([check, stepIndex(dbTestSteps, usesAction('supabase/setup-cli'))]);
+    expectInOrder([check, stepIndex(dbTestSteps, runStartsWith('supabase start'))]);
+  });
+
+  test.each([
+    ['test', testSteps],
+    ['db-test', dbTestSteps],
+  ] as const)('%s の checkout は fetch-depth: 2（HEAD^1 と比べるため）・persist-credentials: false', (_job, steps) => {
+    const checkouts = steps.filter(usesAction('actions/checkout'));
+    expect(checkouts.length).toBe(1);
+    expect(stepValue(checkouts[0], 'fetch-depth')?.replace(/^['"]|['"]$/g, '')).toBe('2');
+    expect(stepValue(checkouts[0], 'persist-credentials')).toBe('false');
+  });
+
+  test.each(jobs)('%s の確認ステップは continue-on-error で失敗を握りつぶさない', (_job, steps) => {
+    const step = steps.find(runIs(CHECK)) ?? [];
+    expect(stepValue(step, 'continue-on-error')).toBeUndefined();
+    expect(stepValue(step, 'if')).toBeUndefined();
+  });
+
+  test('確認を足しても test・db-test の needs・if は変わらない（必須チェックの条件を保つ）', () => {
+    for (const [job, output] of [
+      ['test', 'test'],
+      ['db-test', 'db_test'],
+    ]) {
+      const block = jobBlock(lines, job);
+      expect(jobValue(block, 'needs')?.replace(/[[\]\s]/g, '')).toBe('changes');
+      expect((jobValue(block, 'if') ?? '').replace(/\s+/g, ' ')).toBe(
+        `\${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.${output} == 'true') }}`,
+      );
+    }
+  });
+
+  test('test・db-test のジョブ名（name:）を付けない（必須チェックの名前はジョブ ID のまま）', () => {
+    for (const job of ['test', 'db-test']) {
+      expect(jobValue(jobBlock(lines, job), 'name')).toBeUndefined();
+    }
+  });
+});
+
 describe('package.json: CI から呼ぶスクリプト', () => {
   const scripts = (
     JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as { scripts: Record<string, string> }
