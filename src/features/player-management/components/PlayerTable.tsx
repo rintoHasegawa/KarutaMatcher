@@ -3,6 +3,7 @@
 import { LastChangeLink } from '@/components/ui/LastChangeLink';
 import { RankBadge } from '@/components/ui/RankBadge';
 import { RoleGuard } from '@/components/ui/RoleGuard';
+import { PLAYER_MESSAGES } from '@/constants/messages';
 import type { ActiveFilter } from '@/constants/player';
 
 import type { PlayerWithGrade } from '../hooks/use-players';
@@ -10,14 +11,18 @@ import type { PlayerWithGrade } from '../hooks/use-players';
 type PlayerTableProps = {
   players: PlayerWithGrade[];
   activeFilter?: ActiveFilter;
+  /** 検索・絞り込み中か（0 件のときの文言を「登録されていない」と「一致しない」で分ける） */
+  isFiltered?: boolean;
   onEdit: (id: string) => void;
   onDelete: (player: PlayerWithGrade) => void;
 };
 
 /** 選手一覧テーブル（名前・区分・級・種別を表示し、編集・削除操作を提供する） */
-export function PlayerTable({ players, activeFilter, onEdit, onDelete }: PlayerTableProps) {
+export function PlayerTable({ players, activeFilter, isFiltered = false, onEdit, onDelete }: PlayerTableProps) {
   if (players.length === 0) {
-    return <p className="py-8 text-center text-gray-500">選手が登録されていません</p>;
+    return (
+      <p className="py-8 text-center text-gray-500">{isFiltered ? PLAYER_MESSAGES.noMatch : PLAYER_MESSAGES.empty}</p>
+    );
   }
 
   return (

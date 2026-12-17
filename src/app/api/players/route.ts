@@ -23,7 +23,8 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
 
-  const search = searchParams.get('search') ?? '';
+  // 空白だけのキーワードは検索なしとして扱う
+  const search = (searchParams.get('search') ?? '').trim();
   const sortField = searchParams.get('sort_field') ?? 'name';
   const sortOrder = searchParams.get('sort_order') ?? 'asc';
   const activeFilter = searchParams.get('active') ?? 'active';
