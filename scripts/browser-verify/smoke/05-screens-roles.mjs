@@ -191,7 +191,16 @@ await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) =
     assert(playerName.length > 0, '絞り込みに使う選手名が取れない');
 
     await page.getByLabel('選手名', { exact: true }).fill(playerName);
+    // 検索すると選手・対戦・休みを取り直し，その間は「読み込み中...」を出す（約 3 秒）．
+    // 見出しが消えた直後の表は取り直し前のもので，そこで行をつかむと td が 0 件になる（Issue #231）．
+    // 応答を待ってから「読み込み中」が消えるのを待つ．待ち受けはクリックより前に仕込む（応答を取り逃さないため）
+    const matchesFetched = page.waitForResponse(
+      (res) => new URL(res.url()).pathname === '/api/matches' && res.request().method() === 'GET',
+      { timeout: TIMEOUT },
+    );
     await page.getByRole('button', { name: '検索', exact: true }).click();
+    await matchesFetched;
+    await page.getByText('読み込み中...', { exact: true }).waitFor({ state: 'hidden', timeout: TIMEOUT });
     // フラット表示になると試合の見出し行が消える
     await page.getByRole('button', { name: /第\d+試合/ }).first().waitFor({ state: 'hidden', timeout: TIMEOUT });
     const firstRow = page.locator('tbody tr').first();
