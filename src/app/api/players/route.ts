@@ -6,6 +6,8 @@ import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { isOrgGradeOption } from '@/lib/supabase/organization';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { isHiraganaOnly, toHiragana } from '@/utils/kana';
+import { createPlayerKeywordMatcher } from '@/utils/player-search';
 import { isUuid } from '@/utils/uuid';
 
 
@@ -21,7 +23,8 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
 
-  const search = searchParams.get('search') ?? '';
+  // 空白だけのキーワードは検索なしとして扱う
+  const search = (searchParams.get('search') ?? '').trim();
   const sortField = searchParams.get('sort_field') ?? 'name';
   const sortOrder = searchParams.get('sort_order') ?? 'asc';
   const activeFilter = searchParams.get('active') ?? 'active';
@@ -42,11 +45,6 @@ export async function GET(request: NextRequest) {
     query = query.eq('is_active', false);
   }
 
-  if (search) {
-    const pattern = buildIlikePattern(search);
-    query = query.or(`name.ilike.${pattern},name_kana.ilike.${pattern}`);
-  }
-
   if (sortField !== 'grade') {
     const column = parseSortColumn(sortField);
     query = query.order(column, { ascending: sortOrder === 'asc' });
@@ -58,16 +56,20 @@ export async function GET(request: NextRequest) {
     return serverError(error);
   }
 
+  // ローマ字・長音の表記ゆれを含む照合は SQL の ilike では表せないため，
+  // 会の選手を取得してから画面側と同じ照合ロジックで絞り込む（1 つの会の選手数は多くない）
+  const players = search && data ? data.filter(createPlayerKeywordMatcher(search)) : data;
+
   // 区分順: grade_options.sort_order でソート（設定画面と同じ順番）
-  if (sortField === 'grade' && data) {
-    data.sort((a, b) => {
+  if (sortField === 'grade' && players) {
+    players.sort((a, b) => {
       const aOrder = (a.grade_options as { sort_order?: number } | null)?.sort_order ?? Infinity;
       const bOrder = (b.grade_options as { sort_order?: number } | null)?.sort_order ?? Infinity;
       return aOrder - bOrder;
     });
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json(players);
 }
 
 /** 選手を新規登録する */
@@ -78,7 +80,9 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
 
-  const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
+  const nameKana = typeof rawNameKana === 'string' ? toHiragana(rawNameKana.trim()) : rawNameKana;
 
   if (!name || typeof name !== 'string' || name.trim() === '') {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -88,12 +92,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: `名前は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
   }
 
-  if (!nameKana || typeof nameKana !== 'string' || nameKana.trim() === '') {
-    return NextResponse.json({ error: 'ナマエ（カナ）は必須です' }, { status: 400 });
+  if (!nameKana || typeof nameKana !== 'string' || nameKana === '') {
+    return NextResponse.json({ error: 'よみは必須です' }, { status: 400 });
   }
 
-  if (nameKana.trim().length > PLAYER_NAME_KANA_MAX_LENGTH) {
-    return NextResponse.json({ error: `ナマエ（カナ）は${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
+  if (nameKana.length > PLAYER_NAME_KANA_MAX_LENGTH) {
+    return NextResponse.json({ error: `よみは${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
+  }
+
+  if (!isHiraganaOnly(nameKana)) {
+    return NextResponse.json({ error: 'よみはひらがなで入力してください' }, { status: 400 });
   }
 
   if (!rank || !RANKS.includes(rank)) {
@@ -131,7 +139,7 @@ export async function POST(request: NextRequest) {
     .insert({
       org_id: session.orgId,
       name: name.trim(),
-      name_kana: nameKana.trim(),
+      name_kana: nameKana,
       rank,
       grade_option_id: gradeId,
       is_guest: isGuest ?? false,
@@ -147,29 +155,6 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json(data, { status: 201 });
-}
-
-/**
- * ユーザー入力を PostgREST の `or()` に渡す ilike パターンへ安全に変換する。
- *
- * `or()` の引数はカンマ・括弧・ドットで構造化されたフィルタDSL文字列のため、
- * 生の入力を埋め込むと `,`/`(`/`)` で追加条件を注入されうる（フィルタ注入）。
- * また `%`/`_` は LIKE のワイルドカードとして解釈されてしまう。
- *
- * 対策として:
- * 1. LIKE メタ文字（\ % _）をバックスラッシュでエスケープしリテラル化する
- * 2. 値全体をダブルクォートで囲み、フィルタDSLの区切り文字（, ( ) .）を無効化する
- *
- * PostgREST のクォート値内では `\` と `"` をバックスラッシュでエスケープする必要があるため、
- * 手順1で入れたバックスラッシュも含めて `\` を二重化し、`"` をエスケープする。
- */
-function buildIlikePattern(search: string): string {
-  const likeEscaped = search
-    .replace(/\\/g, '\\\\')
-    .replace(/%/g, '\\%')
-    .replace(/_/g, '\\_');
-  const quoteEscaped = likeEscaped.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  return `"%${quoteEscaped}%"`;
 }
 
 function parseSortColumn(sortField: string): string {

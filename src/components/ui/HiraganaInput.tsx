@@ -3,9 +3,9 @@
 import { useRef, type InputHTMLAttributes } from 'react';
 
 import { Input } from '@/components/ui/Input';
-import { toKatakana } from '@/utils/kana';
+import { toHiragana } from '@/utils/kana';
 
-type KanaInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
+type HiraganaInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & {
   label?: string;
   error?: string;
   hint?: string;
@@ -16,8 +16,11 @@ type KanaInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'> & 
   onComposingChange?: (composing: boolean) => void;
 };
 
-/** ひらがな入力を自動でカタカナに変換する Input コンポーネント（IME対応） */
-export function KanaInput({ value, onChange, onComposingChange, ...props }: KanaInputProps) {
+/**
+ * カタカナ入力を自動でひらがなに変換する Input コンポーネント（選手の読み欄用．IME対応）
+ * IME の変換中は確定前の文字を書き換えないよう変換せず，確定時にまとめて変換する
+ */
+export function HiraganaInput({ value, onChange, onComposingChange, ...props }: HiraganaInputProps) {
   const composingRef = useRef(false);
 
   return (
@@ -27,13 +30,13 @@ export function KanaInput({ value, onChange, onComposingChange, ...props }: Kana
       onCompositionEnd={(e) => {
         composingRef.current = false;
         onComposingChange?.(false);
-        onChange(toKatakana((e.target as HTMLInputElement).value));
+        onChange(toHiragana((e.target as HTMLInputElement).value));
       }}
       onChange={(e) => {
         if (composingRef.current) {
           onChange(e.target.value);
         } else {
-          onChange(toKatakana(e.target.value));
+          onChange(toHiragana(e.target.value));
         }
       }}
       {...props}

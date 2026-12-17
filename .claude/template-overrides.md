@@ -21,8 +21,8 @@
 | `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨（タグの作成はプロジェクト独自の `/deploy-prod` で行う）と「リリースタグ」節を追記している．また「ワークツリー」の「作り方」に，開発サーバーの起動はプロジェクトの `ENV_04`「ワークツリーでの開発サーバー」（ポート範囲・共有のローカル Supabase）に従う旨の案内を追加している（#240） | 2026-12-17 |
 | `.claude/skills/commit/reference.md` | merge | 本番リリースはプロジェクト独自の `/deploy-prod`（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Netlify 本番デプロイ）で行うことを案内する「リリース（タグ → 本番）」節を追加している | 2026-12-17 |
 | `.claude/skills/verify/SKILL.md` | merge | 検証の層（L1 ローカル / L3 staging）を定義し，引数 `staging` / `staging full` と staging 検証（対象コミットの決め方・差分からの絞り込みルール・委譲・結果の中継）の節を追加している | 2026-09-18 |
-| `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする） | 2026-09-18 |
-| `.claude/skills/commit/SKILL.md` | merge | `merge` 完了時の報告に「staging 検証（`/verify staging`）を今走らせますか？」の 1 行を追加している（自動では走らせない） | 2026-09-18 |
+| `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする）．また複数のワークツリーで並行作業すると人間が開発サーバーを起動するのが現実的でないため，「動作確認用サーバーの起動」節を追加し，人間に動作確認を依頼する前にオーケストレーターが ENV_04 の手順で開発サーバーを起動して URL を提示するようにしている | 2026-12-17 |
+| `.claude/skills/commit/SKILL.md` | merge | `merge` 完了時の報告に「staging 検証（`/verify staging`）を今走らせますか？」の 1 行を追加している（自動では走らせない）．また「ワークツリーの片付け」で，ワークツリーを削除する前にそこで動いているプロセス（`/implement` が起動した動作確認用の開発サーバー等）を確認なしで止める手順を追加している | 2026-12-17 |
 | `.claude/skills/commit/push-merge.md` | merge | `main` のルールセットで CI を必須にしたため，マージの前に `gh pr checks --watch` で CI の完了を待つ手順を追加している | 2026-12-16 |
 
 ## 記入例 (Example)

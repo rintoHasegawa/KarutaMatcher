@@ -4,12 +4,12 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input, isOverSoftLimit } from '@/components/ui/Input';
-import { KanaInput } from '@/components/ui/KanaInput';
+import { HiraganaInput } from '@/components/ui/HiraganaInput';
 import { Select } from '@/components/ui/Select';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH, GUEST_ORG_NAME_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import type { Database } from '@/types/database';
-import { isKatakanaOnly } from '@/utils/kana';
+import { isHiraganaOnly } from '@/utils/kana';
 
 import type { PlayerFormData, PlayerFormErrors } from '../hooks/use-player-form';
 
@@ -45,7 +45,7 @@ export function PlayerForm({
   const rankOptions = RANKS.map((r) => ({ value: r, label: `${r}級` }));
   const gradeSelectOptions = gradeOptions.map((g) => ({ value: g.id, label: g.label }));
 
-  const kanaHasInvalidChars = !isComposing && formData.nameKana.trim() !== '' && !isKatakanaOnly(formData.nameKana.trim());
+  const kanaHasInvalidChars = !isComposing && formData.nameKana.trim() !== '' && !isHiraganaOnly(formData.nameKana.trim());
   const hasLimitError =
     isOverSoftLimit(formData.name, PLAYER_NAME_MAX_LENGTH) ||
     isOverSoftLimit(formData.nameKana, PLAYER_NAME_KANA_MAX_LENGTH) ||
@@ -68,20 +68,20 @@ export function PlayerForm({
       />
 
       <div>
-        <KanaInput
+        <HiraganaInput
           id="nameKana"
-          label="ナマエ（カナ）"
+          label="よみ（ひらがな）"
           value={formData.nameKana}
           error={errors.nameKana}
           softLimit={PLAYER_NAME_KANA_MAX_LENGTH}
-          hint="並べ替え・検索に使用します"
+          hint="並べ替え・検索に使用します（カタカナで入力してもひらがなに変換されます）"
           onChange={(v) => onFieldChange('nameKana', v)}
           onComposingChange={setIsComposing}
-          placeholder="カタカナで入力"
+          placeholder="ひらがなで入力"
           required
         />
         {kanaHasInvalidChars && (
-          <p className="mt-1 text-xs text-amber-600">カタカナで入力してください</p>
+          <p className="mt-1 text-xs text-amber-600">ひらがなで入力してください</p>
         )}
       </div>
 

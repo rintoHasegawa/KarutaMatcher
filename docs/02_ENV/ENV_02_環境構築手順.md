@@ -249,6 +249,20 @@ supabase db reset
 
 - マイグレーション → シードの順に実行され，全データがリセットされる．
 - 別の Dev Container 環境でも同じコマンドで同一のデータを再現できる．
+- 普段は次の `npm run db:sync` を使う（消えるデータと他のワークツリーへの影響を確かめてから作り直せる）．
+
+#### ローカル DB を今のブランチの状態に作り直す
+
+ローカルの Supabase は全ワークツリーで 1 つを共有している．あるワークツリーでマイグレーションを当てると他のワークツリーの DB も変わり，版を改名したマイグレーション等は `supabase migration up` では直せない．手元 DB を今のワークツリーのマイグレーションと `seed.sql` から作り直すには，次を実行する（Issue #233）:
+
+```bash
+npm run db:sync
+```
+
+- 中身は `supabase db reset` だが，その前に，手元 DB とのマイグレーションの食い違い・消えるデータ（`seed.sql` に書き出していない行の数，テーブルごとの件数，ログインユーザー）・他のワークツリーとのマイグレーションの食い違いを表示し，`y` を入力したときだけ作り直す．今の DB は `seed.sql` の形で一時ファイルに書き出され，その場所が表示される
+- 次のときに実行する: ブランチのマイグレーションを当てて動作確認した後（別のワークツリーに戻ったら，戻った側で），ワークツリーを片付けた後，`main` を取り込んだ後，pre-push フックが「手元 DB がこのブランチと一致しない」と警告したとき
+- 残したいデータがあるときは，先に `bash scripts/dump-seed.sh` で `seed.sql` に書き出す（書き出した `seed.sql` はそのブランチのものになる）
+- 表示の詳細と使いどころは [ENV_04_開発コマンド](ENV_04_開発コマンド.md)「ワークツリーでの開発」
 
 #### シードデータの更新
 
@@ -261,13 +275,16 @@ bash scripts/dump-seed.sh
 - 循環参照（`grade_templates` ↔ `organizations`）を考慮した順序で出力される．
 - Supabase ローカル環境が起動している必要がある．
 - 名前が `verify-` で始まる検証データ（かるた会・区分テンプレート・区分の選択肢・選手）と，それに従属・参照する行（除外したかるた会の選手，除外した選手を含む対戦など）は書き出さない．残す行が除外する行を参照している場合は，エラーで終了し `seed.sql` を書き換えない．
+- `auth` スキーマ（`auth.users` 等）を参照する列（`players.updated_by`・`matches.updated_by` 等）は `NULL` にして書き出す．`seed.sql` には `auth.users` の行が無いため，手元 DB のユーザーの ID を書き出すと，別の環境では参照先の無い seed になる（Issue #247）．対象の列は書き出しのたびに DB のカタログ（外部キーの定義）から引くので，テーブル・列が増えても追従する．`NOT NULL` の列が対象に入った場合や，`INSERT` 行の列の並びがカタログと合わない場合は，エラーで終了し書き出し先を書き換えない．
 - `seed.sql` を手で直したときは，同じ内容をローカル DB にも反映しておく（反映しないと，次の書き出しで元に戻る）．
 
 #### pre-push フックについて
 
 リポジトリは public のため，`seed.sql` に入ったデータは push した時点で誰でも見られる．pre-push フックは，今いるブランチを push するたびに `seed.sql` を書き出し，差分を AI に確認させてから自動でコミットする．Dev Container 構築時に `scripts/setup-hooks.sh` が自動実行されるため，手動セットアップは不要．
 
-フックは次の順に確認し，上の行に当てはまったらそこで止まる（下の行は確認しない）．
+フックは最初に，push するブランチ（タグ・削除は除く）のマイグレーションの版を，手元の `origin/main`（最後に `git fetch` した時点）と比べる（Issue #234）．版が重なる，または `origin/main` の最新の版以前の版を足していると，理由と改名のコマンド（`git mv`）を表示する．**警告だけで push は続ける**（CI の同じ確認が失敗し，マージはできない．[ENV_04](ENV_04_開発コマンド.md)「CI」）．`origin/main` が無いときは重なりだけを確かめる．
+
+続けて `seed.sql` について次の順に確認し，上の行に当てはまったらそこで止まる（下の行は確認しない）．
 
 | 状況 | `seed.sql` | push |
 | --- | --- | --- |
@@ -283,7 +300,7 @@ bash scripts/dump-seed.sh
 | 判定できない（`claude` が無い・未ログイン・時間切れ・応答が解釈できない），書き出しの失敗 | HEAD の状態に戻し，警告を表示する（コミットしない） | 続行 |
 
 - 「今いるブランチの更新」は，push の対象の ref（`git push` がフックに渡す local ref）が `HEAD` か今いるブランチ（`refs/heads/<ブランチ名>`）で，削除でないものを指す．複数のブランチをまとめて push したときは，その中に今いるブランチがあれば書き出す．関係のないブランチに `seed.sql` のコミットを足さないための確認（Issue #200）
-- マイグレーションの照合は，手元 DB の `supabase_migrations.schema_migrations` の version 一覧と，HEAD にコミットされている `supabase/migrations/*.sql` のファイル名の先頭（最初の `_` より前）の一覧を比べる．手元 DB は全ワークツリーで共有しているため，別のブランチで `supabase db reset` やマイグレーションの適用をすると一致しなくなる．このブランチの `seed.sql` を更新したいときは，このブランチで `supabase db reset` を実行してから push し直す（照合は HEAD を基準にするため，未コミットのマイグレーションがあるときは書き出さない．先にコミットする）
+- マイグレーションの照合は，手元 DB の `supabase_migrations.schema_migrations` の version 一覧と，HEAD にコミットされている `supabase/migrations/*.sql` のファイル名の先頭（最初の `_` より前）の一覧を比べる．手元 DB は全ワークツリーで共有しているため，別のブランチで `supabase db reset` やマイグレーションの適用をすると一致しなくなる．このブランチの `seed.sql` を更新したいときは，このブランチで `npm run db:sync`（または `supabase db reset`）を実行してから push し直す（警告にも `npm run db:sync` の案内が出る．照合は HEAD を基準にするため，未コミットのマイグレーションがあるときは書き出さない．先にコミットする）
 - 記録が一致していても，記録に残らない形で構造が変わっていることがある（別のワークツリーの作業で `matches` に列が足されていた等．Issue #214）．そのため記録の照合の後に，`supabase db diff` で手元 DB の構造そのものを比べる．比べる相手は，HEAD の `supabase/` を一時ディレクトリに取り出し（`--workdir`），HEAD のマイグレーションの後ろに `supabase/seeds/*.sql`（関数・トリガーを作る `dev_autojoin.sql`）を足して，CLI が一時的に作る shadow DB に当てたもの（`supabase db reset` 直後の構造と同じになる．`config.toml` の `sql_paths` は読まないため，`dev_autojoin.sql` を `sql_paths` から外して `db reset` した DB では一致せず，書き出さない）．比べるのは `public` スキーマ（アプリのテーブル・関数・ポリシーはすべてここにある）．手元 DB は読むだけで変更しない
   - 所要時間: 構造の比較の分だけ push が遅くなる．計測では，2 回目以降は 1 回あたり約 8〜11 秒，初回（Docker のイメージやキャッシュが温まっていないとき）は約 1 分かかった（2026-12-16，CLI 2.117.0，Dev Container 上）．構造が一致せずに書き出さないときも同じだけかかる
   - 時間切れの上限は環境変数 `SEED_SCHEMA_CHECK_TIMEOUT_SEC`（秒．既定 120）で変えられる．時間切れのときは比較を止め（shadow DB のコンテナはこの回のものだけを消す），書き出さずに push を続ける
@@ -291,6 +308,7 @@ bash scripts/dump-seed.sh
   - `supabase` CLI の版が違うと出力が変わりうる（Dev Container の版は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` で固定している．版を上げたら，一致している DB で構造の差分が出ないことを確かめる）
 - 判定は `scripts/check-seed-diff.mjs` が行う．追加行に `verify-` やメールアドレスがある・差分が大きすぎる場合は，AI を呼ばずに NG にする．それ以外は差分だけを `claude -p`（既定は haiku．ツール・プロジェクト設定・フックは無効）に渡して判定させる
 - フックが作った `seed.sql` のコミットは，その回の push には含まれず，次の push で送られる（git が push 対象をフックの実行前に決めるため）
+- 書き出した `seed.sql` が空の DB に読み込めるか（`supabase db reset` が通るか）は，フックでは確かめない．手元 DB は全ワークツリーで共有しており，`db reset` で作り直すと他の作業の DB まで消えるため．`seed.sql` を変えた PR では，CI の `db-test` が `supabase start` でマイグレーションと `seed.sql` を当てるので，そこで読み込めないことが分かる（[ENV_04](ENV_04_開発コマンド.md)「CI」）．ただし `seed.sql` は `session_replication_role = 'replica'` で読み込むため外部キーは検査されず，参照先の無い ID が入っていても `db-test` は失敗しない．`auth.users` を参照する ID は上の書き出しの時点で `NULL` にして防ぐ
 - NG が出たら，ローカル DB の該当データを直してから push し直す．誤判定のときは `seed.sql` を手で直してコミットするか，`git push --no-verify` でフックを飛ばす
 - 判定の挙動は環境変数で変えられる: `SEED_CHECK_CLAUDE_BIN`（`claude` の実行ファイル），`SEED_CHECK_TIMEOUT_MS`（待ち時間の上限．既定 120000），`SEED_CHECK_MODEL`（既定 `haiku`），`SEED_CHECK_MAX_DIFF_BYTES`（これを超える差分は NG．既定 100000）
 
@@ -313,10 +331,10 @@ bash scripts/setup-hooks.sh
 `git pull` で `supabase/seed.sql` やマイグレーションが更新された場合，ローカル DB には自動反映されない．以下を実行してデータを最新にする:
 
 ```bash
-supabase db reset
+npm run db:sync
 ```
 
-- 全データがリセットされ，最新のマイグレーションとシードデータが適用される．
+- 全データがリセットされ，最新のマイグレーションとシードデータが適用される（中身は `supabase db reset`．実行前に消えるデータ等を表示して確認を取る）．
 - ローカルでデータを変更していた場合は先に `bash scripts/dump-seed.sh` で退避すること．
 
 ## 動作確認 (Verification)

@@ -74,10 +74,14 @@ function setupFetch(postResponse: unknown = okRes({ id: 'new-player' })) {
   return fetchMock;
 }
 
-/** 必須項目（名前・カナ）を入力して登録ボタンを押せる状態にする */
+/** 必須項目（名前・よみ）を入力して登録ボタンを押せる状態にする */
 async function fillForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('名前'), 'ヤマダタロウ');
-  await user.type(screen.getByLabelText('ナマエ（カナ）'), 'ヤマダタロウ');
+  await user.type(kanaInput(), 'やまだたろう');
+}
+
+function kanaInput() {
+  return screen.getByLabelText('よみ（ひらがな）');
 }
 
 function submitButton() {
@@ -119,7 +123,7 @@ describe('NewPlayerPage（選手登録）', () => {
     expect(push).toHaveBeenCalledTimes(1);
     expect(postBody()).toMatchObject({
       name: 'ヤマダタロウ',
-      nameKana: 'ヤマダタロウ',
+      nameKana: 'やまだたろう',
       rank: 'C',
       gradeOptionId: null,
       isGuest: false,
@@ -472,6 +476,58 @@ describe('NewPlayerPage（選手登録）', () => {
       await waitFor(() => expect(formAlert()).toHaveTextContent(AUTH_MESSAGES.networkError));
       expect(within(formElement()).getAllByRole('alert')).toHaveLength(1);
       expect(postCount()).toBe(2);
+    });
+  });
+
+  /**
+   * 仕様（今回合意）: 読み欄はラベル「よみ（ひらがな）」．カタカナは自動でひらがなに変換し，
+   * ひらがな以外を含むと警告「ひらがなで入力してください」を出して登録ボタンを押せない．
+   */
+  describe('よみ（ひらがな）欄', () => {
+    test('カタカナで入力するとひらがなに変換され，ひらがなで POST される', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await user.type(screen.getByLabelText('名前'), '山田');
+      await user.type(kanaInput(), 'ヤマダ');
+      expect(kanaInput()).toHaveValue('やまだ');
+
+      await user.click(submitButton());
+
+      await waitFor(() => expect(postCount()).toBe(1));
+      expect(postBody()).toMatchObject({ name: '山田', nameKana: 'やまだ' });
+    });
+
+    test('英字を含むと警告が出て登録ボタンを押せず，POST されない', async () => {
+      setupFetch();
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await user.type(screen.getByLabelText('名前'), '山田');
+      await user.type(kanaInput(), 'yamada');
+
+      expect(screen.getByText('ひらがなで入力してください')).toBeInTheDocument();
+      expect(submitButton()).toBeDisabled();
+      expect(postCount()).toBe(0);
+    });
+
+    test('ひらがなに直すと警告が消え，登録できる', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      await user.type(screen.getByLabelText('名前'), '山田');
+      await user.type(kanaInput(), '山田');
+      expect(screen.getByText('ひらがなで入力してください')).toBeInTheDocument();
+
+      await user.clear(kanaInput());
+      await user.type(kanaInput(), 'やまだ');
+      expect(screen.queryByText('ひらがなで入力してください')).not.toBeInTheDocument();
+      expect(submitButton()).toBeEnabled();
+
+      await user.click(submitButton());
+      await waitFor(() => expect(postCount()).toBe(1));
     });
   });
 });

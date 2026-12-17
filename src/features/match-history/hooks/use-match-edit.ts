@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
-import { playerMatchesKeyword } from '@/utils/player-search';
+import { createPlayerKeywordMatcher } from '@/utils/player-search';
 import { mapById } from '@/utils/collection';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
 import type {
@@ -352,8 +352,7 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   const addPairSearchResults = useMemo(() => {
     if (!addPairSearch) return availablePlayers;
-    const q = addPairSearch.toLowerCase();
-    return availablePlayers.filter((p) => playerMatchesKeyword(p, q));
+    return availablePlayers.filter(createPlayerKeywordMatcher(addPairSearch));
   }, [availablePlayers, addPairSearch]);
 
   const selectAddPairPlayer = (playerId: string) => {
@@ -432,13 +431,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   const replaceSearchResults = useMemo(() => {
     if (!replacingPlayer) return [];
-    const query = replaceSearch.trim().toLowerCase();
-    return players.filter((p) => {
-      if (p.deleted_at) return false;
-      if (usedPlayerIds.has(p.id)) return false;
-      if (!query) return true;
-      return playerMatchesKeyword(p, query);
-    });
+    const matchesKeyword = createPlayerKeywordMatcher(replaceSearch.trim());
+    return players.filter((p) => !p.deleted_at && !usedPlayerIds.has(p.id) && matchesKeyword(p));
   }, [replacingPlayer, replaceSearch, players, usedPlayerIds]);
 
   // ── 対戦編集: 休み ──
@@ -471,13 +465,8 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
 
   // 休み候補は「削除されておらず、現在ペア・他の休みに使われていない選手」から選ぶ
   const restSearchResults = useMemo(() => {
-    const query = restSearch.trim().toLowerCase();
-    return players.filter((p) => {
-      if (p.deleted_at) return false;
-      if (usedPlayerIds.has(p.id)) return false;
-      if (!query) return true;
-      return playerMatchesKeyword(p, query);
-    });
+    const matchesKeyword = createPlayerKeywordMatcher(restSearch.trim());
+    return players.filter((p) => !p.deleted_at && !usedPlayerIds.has(p.id) && matchesKeyword(p));
   }, [restSearch, players, usedPlayerIds]);
 
   /** match-rests API を呼び、失敗時は fallbackMessage を伴う Error を投げる共通処理 */

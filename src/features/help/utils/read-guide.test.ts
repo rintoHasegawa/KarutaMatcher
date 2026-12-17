@@ -47,3 +47,31 @@ describe('使い方ガイドの本文', () => {
     expect(guide).not.toMatch(/sb_(publishable|secret)_/);
   });
 });
+
+/**
+ * 「ログインする（新規登録）」の手順（Issue #242）．
+ * トップページには「ログイン」ボタンだけがあり，「新規登録」ボタンは無いため，
+ * 手順 1 は「ログイン」だけを案内する
+ */
+describe('使い方ガイド「ログインする（新規登録）」', () => {
+  async function loginSection(): Promise<string> {
+    const guide = await readGuide();
+    const start = guide.indexOf('### ログインする（新規登録）');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const rest = guide.slice(start + 1);
+    const next = rest.search(/\n#{1,3} /);
+    return next === -1 ? rest : rest.slice(0, next);
+  }
+
+  test('手順 1 は「トップページの「ログイン」を押す．」', async () => {
+    const section = await loginSection();
+
+    expect(section).toMatch(/^1\. トップページの「ログイン」を押す．$/m);
+  });
+
+  test('トップページの「新規登録」ボタンを案内しない', async () => {
+    const section = await loginSection();
+
+    expect(section).not.toContain('「新規登録」');
+  });
+});

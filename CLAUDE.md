@@ -95,6 +95,8 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
 ### 05_TECH（技術設計）
 
+- MCP サーバー設計: docs/05_TECH/TECH_01_MCPサーバー設計.md
+
 <!-- 実装フェーズで必要になった時に追加する（立ち上げ時の対象外） -->
 
 ### 06_TEST（テスト）

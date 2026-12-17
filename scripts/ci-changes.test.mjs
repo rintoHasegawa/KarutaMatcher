@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -14,6 +14,7 @@ import {
   formatOutputs,
   isDocOnly,
   parseFileList,
+  unquoteGitPath,
 } from './ci-changes.mjs';
 
 // CI の変更ファイル判定（Issue #205）を仕様に沿って検証する．
@@ -78,6 +79,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     'src/test-utils/nested/helper.ts',
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
+    'scripts/check-migrations.mjs',
     '.devcontainer/post-create.sh',
   ])('%s は db-test に影響する', (file) => {
     expect(affectsDbTest(file)).toBe(true);
@@ -92,6 +94,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     '.github/workflows/release.yml',
     '.github/workflows/ci.test.ts',
     'scripts/check-seed-diff.mjs',
+    'scripts/check-migrations.test.mjs',
     '.devcontainer/devcontainer.json',
     // 前方一致の取り違え（似た名前のファイル・ディレクトリ）
     'src/package.json',
@@ -119,7 +122,137 @@ describe('parseFileList: ファイル一覧の読み取り', () => {
   });
 });
 
+describe('unquoteGitPath: git の C スタイルの引用の復号（Issue #216）', () => {
+  test.each([
+    'docs/PROGRESS.md',
+    'docs/02_ENV/ENV_04_開発コマンド.md',
+    'src/app/page.tsx',
+    '',
+  ])('引用されていないパス %j はそのまま返す', (file) => {
+    expect(unquoteGitPath(file)).toBe(file);
+  });
+
+  test('日本語（3 バイト文字）の 8 進エスケープを UTF-8 として復号する', () => {
+    expect(
+      unquoteGitPath(
+        '"docs/02_ENV/ENV_04_\\351\\226\\213\\347\\231\\272\\343\\202\\263\\343\\203\\236\\343\\203\\263\\343\\203\\211.md"',
+      ),
+    ).toBe('docs/02_ENV/ENV_04_開発コマンド.md');
+  });
+
+  test('4 バイト文字（絵文字）の 8 進エスケープを復号する', () => {
+    expect(unquoteGitPath('"docs/\\360\\237\\230\\200.md"')).toBe('docs/\u{1F600}.md');
+  });
+
+  test('\\" と \\\\ を復号する', () => {
+    expect(unquoteGitPath('"docs/a\\"b.md"')).toBe('docs/a"b.md');
+    expect(unquoteGitPath('"docs/a\\\\b.md"')).toBe('docs/a\\b.md');
+  });
+
+  test('制御文字のエスケープ（\\t \\n 等）を復号する', () => {
+    expect(unquoteGitPath('"docs/a\\tb.md"')).toBe('docs/a\tb.md');
+    expect(unquoteGitPath('"docs/a\\nb.md"')).toBe('docs/a\nb.md');
+    expect(unquoteGitPath('"a\\a\\b\\v\\f\\r"')).toBe('a\x07\x08\x0b\x0c\r');
+  });
+
+  test('未知のエスケープ・末尾の \\ は \\ を残す', () => {
+    expect(unquoteGitPath('"docs/a\\qb.md"')).toBe('docs/a\\qb.md');
+    expect(unquoteGitPath('"docs/a\\"')).toBe('docs/a\\');
+  });
+
+  test('" 1 文字・片側だけの " はそのまま返す', () => {
+    expect(unquoteGitPath('"')).toBe('"');
+    expect(unquoteGitPath('"docs/a.md')).toBe('"docs/a.md');
+    expect(unquoteGitPath('docs/a.md"')).toBe('docs/a.md"');
+  });
+
+  test('引用された ASCII だけのパスは引用を外す', () => {
+    expect(unquoteGitPath('"docs/a b.md"')).toBe('docs/a b.md');
+  });
+});
+
+describe('parseFileList: git の引用つきの行', () => {
+  test('引用された行を復号し，引用されていない行はそのまま', () => {
+    expect(
+      parseFileList('.claude/rules/git-conventions.md\n"docs/\\346\\227\\245.md"\n'),
+    ).toEqual(['.claude/rules/git-conventions.md', 'docs/日.md']);
+  });
+});
+
+describe('実際の git の出力から判定する（Issue #216）', () => {
+  let repo;
+
+  beforeEach(() => {
+    repo = mkdtempSync(path.join(os.tmpdir(), 'ci-changes-git-'));
+  });
+
+  afterEach(() => {
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  function git(args) {
+    const result = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout;
+  }
+
+  /** #241 と同じ構成の変更（日本語名のドキュメントを含む）を持つ 2 コミットのリポジトリを作る */
+  function makeRepo() {
+    git(['init', '-q']);
+    git(['config', 'user.email', 'test@example.test']);
+    git(['config', 'user.name', 'test']);
+    git(['config', 'core.quotePath', 'true']);
+    writeFileSync(path.join(repo, 'README.md'), 'a\n');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'init']);
+    for (const file of [
+      '.claude/rules/git-conventions.md',
+      '.claude/template-overrides.md',
+      'docs/02_ENV/ENV_04_開発コマンド.md',
+    ]) {
+      const full = path.join(repo, file);
+      mkdirSync(path.dirname(full), { recursive: true });
+      writeFileSync(full, 'x\n');
+    }
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'docs']);
+  }
+
+  test('既定（quotePath=true）の引用つきの出力でもドキュメントだけと判定する', () => {
+    makeRepo();
+    const out = git(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
+    expect(out).toMatch(/^"docs\/02_ENV\/ENV_04_\\/m); // 前提: 引用されている
+    expect(parseFileList(out)).toContain('docs/02_ENV/ENV_04_開発コマンド.md');
+    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false });
+  });
+
+  test('ci.yml と同じ quotePath=false の出力でもドキュメントだけと判定する', () => {
+    makeRepo();
+    const out = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
+    expect(out).not.toMatch(/"/);
+    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false });
+  });
+});
+
 describe('decideJobs: 実行するジョブの判定', () => {
+  test('#241 相当（日本語名を含むドキュメントだけ．git の引用つき）なら test も db-test もスキップ', () => {
+    const files = parseFileList(
+      [
+        '.claude/rules/git-conventions.md',
+        '.claude/template-overrides.md',
+        '"docs/02_ENV/ENV_04_\\351\\226\\213\\347\\231\\272\\343\\202\\263\\343\\203\\236\\343\\203\\263\\343\\203\\211.md"',
+        '',
+      ].join('\n'),
+    );
+    expect(decideJobs(files)).toEqual({ test: false, dbTest: false });
+  });
+
+  test('引用つきでも supabase/ の日本語名ファイルなら両方を実行する', () => {
+    const files = parseFileList('"supabase/\\346\\227\\245.sql"\n');
+    expect(files).toEqual(['supabase/日.sql']);
+    expect(decideJobs(files)).toEqual({ test: true, dbTest: true });
+  });
+
   test('ドキュメントだけの変更なら test も db-test もスキップ', () => {
     expect(decideJobs(['docs/PROGRESS.md', 'README.md', '.claude/rules/testing.md', 'LICENSE'])).toEqual(
       { test: false, dbTest: false },
@@ -166,6 +299,7 @@ describe('decideJobs: 実行するジョブの判定', () => {
     'src/test-utils/setup.ts',
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
+    'scripts/check-migrations.mjs',
     '.devcontainer/post-create.sh',
   ])('%s の変更では db-test を実行する', (file) => {
     expect(decideJobs([file]).dbTest).toBe(true);
@@ -240,6 +374,14 @@ describe('CLI', () => {
     const result = run({ args: ['--all'], input: 'docs/PROGRESS.md\n', githubOutput: out });
     expect(result.status).toBe(0);
     expect(readOutputs(out)).toEqual({ test: 'true', db_test: 'true' });
+  });
+
+  test('引用つきの日本語名ドキュメントだけなら両方 false（Issue #216）', () => {
+    const result = run({
+      input: '.claude/template-overrides.md\n"docs/\\346\\227\\245.md"\n',
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('test=false\ndb_test=false\n');
   });
 
   test('標準入力が空なら全ジョブを実行する（安全側）', () => {

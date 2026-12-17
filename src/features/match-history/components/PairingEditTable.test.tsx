@@ -1,6 +1,8 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 
 import { PairingEditTable } from './PairingEditTable';
 import type { MatchEditData, PairingEdit, EditPlayer } from '../utils/types';
@@ -136,5 +138,52 @@ describe('PairingEditTable 休み UI', () => {
       <PairingEditTable {...baseProps({ editingRest: true, restSearch: '', restSearchResults: [] })} />,
     );
     expect(screen.getByText('休みにできる選手がいません')).toBeInTheDocument();
+  });
+});
+
+/**
+ * 仕様（今回合意）: 選手を探す検索欄（ペア追加・選手変更・休み）は placeholder「名前・よみ・ローマ字」で，
+ * 打った文字を変換しない（カタカナ・ひらがな・ローマ字のまま親へ通知する）．
+ */
+describe('PairingEditTable 検索欄', () => {
+  test.each([
+    ['ペア追加', { addingPair: true }, 'onAddPairSearchChange'],
+    ['選手変更', { replacingPlayer: { matchId: 'm1', position: 'player1' as const } }, 'onReplaceSearchChange'],
+    ['休み', { editingRest: true }, 'onRestSearchChange'],
+  ] as const)('%s の検索欄は placeholder が「名前・よみ・ローマ字」で，入力を変換せずに通知する', async (_label, state, handler) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<PairingEditTable {...baseProps({ ...state, [handler]: onChange })} />);
+
+    const input = screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER);
+    expect(PLAYER_SEARCH_PLACEHOLDER).toBe('名前・よみ・ローマ字');
+
+    await user.type(input, 'ア');
+    expect(onChange).toHaveBeenLastCalledWith('ア');
+    await user.clear(input);
+    await user.type(input, 'あ');
+    expect(onChange).toHaveBeenLastCalledWith('あ');
+    await user.clear(input);
+    await user.type(input, 'a');
+    expect(onChange).toHaveBeenLastCalledWith('a');
+  });
+
+  test('IME 確定時もカタカナをひらがなに変換しない', () => {
+    const onRestSearchChange = vi.fn();
+    render(<PairingEditTable {...baseProps({ editingRest: true, onRestSearchChange })} />);
+    const input = screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER);
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'ウノ' } });
+    fireEvent.compositionEnd(input, { target: { value: 'ウノ' } });
+
+    expect(onRestSearchChange).toHaveBeenCalledWith('ウノ');
+    expect(onRestSearchChange).not.toHaveBeenCalledWith('うの');
+  });
+
+  test('渡された検索文字列（カタカナ）をそのまま表示する', () => {
+    render(<PairingEditTable {...baseProps({ editingRest: true, restSearch: 'ウノ' })} />);
+
+    expect(screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER)).toHaveValue('ウノ');
   });
 });

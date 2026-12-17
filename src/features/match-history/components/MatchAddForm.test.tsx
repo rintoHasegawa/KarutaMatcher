@@ -5,6 +5,8 @@ import { useState, type ComponentProps } from 'react';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
+import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
+
 import { MatchAddForm } from './MatchAddForm';
 import type { AddPairEntry } from '../hooks/use-match-add';
 import type { EditPlayer } from '../utils/types';
@@ -364,5 +366,80 @@ describe('MatchAddForm ペアの削除（Issue #154）', () => {
 
     expect(diffInputs().map((el) => el.value)).toEqual(['', '']);
     expect(noteInputs().map((el) => el.value)).toEqual(['', '']);
+  });
+});
+
+/**
+ * 仕様（今回合意）: ペア追加の検索欄は placeholder「名前・よみ・ローマ字」で，打った文字を変換しない．
+ * 名前・よみ（ひらがな／カタカナ）・ローマ字で選手を絞り込める．
+ */
+describe('MatchAddForm ペア追加の検索欄', () => {
+  const KANA_PLAYERS: EditPlayer[] = [
+    { id: 'y1', name: '山田太郎', name_kana: 'やまだたろう', rank: 'C', deleted_at: null },
+    { id: 'y2', name: '鈴木花子', name_kana: 'すずきはなこ', rank: 'C', deleted_at: null },
+    // 旧形式（カタカナ）の読み
+    { id: 'y3', name: '佐藤一郎', name_kana: 'サトウイチロウ', rank: 'C', deleted_at: null },
+  ] as EditPlayer[];
+
+  function renderSearch() {
+    renderForm({ players: KANA_PLAYERS, usedPlayerIds: new Set(), pairs: [] });
+    return screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER);
+  }
+
+  test('placeholder は「名前・よみ・ローマ字」', () => {
+    renderSearch();
+
+    expect(PLAYER_SEARCH_PLACEHOLDER).toBe('名前・よみ・ローマ字');
+  });
+
+  test.each([
+    ['ローマ字', 'yamada'],
+    ['ローマ字（途中まで）', 'yam'],
+    ['ひらがな', 'やまだ'],
+    ['カタカナ', 'ヤマダ'],
+    ['名前', '山田'],
+  ])('%s で絞り込める', async (_label, keyword) => {
+    const user = userEvent.setup();
+    const input = renderSearch();
+
+    await user.type(input, keyword);
+
+    expect(screen.getByRole('button', { name: '山田太郎' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '鈴木花子' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '佐藤一郎' })).not.toBeInTheDocument();
+  });
+
+  test('旧形式（カタカナ）の読みの選手もローマ字・ひらがなで見つかる', async () => {
+    const user = userEvent.setup();
+    const input = renderSearch();
+
+    await user.type(input, 'satou');
+    expect(screen.getByRole('button', { name: '佐藤一郎' })).toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, 'さとう');
+    expect(screen.getByRole('button', { name: '佐藤一郎' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '山田太郎' })).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['カタカナ', 'ヤマダ'],
+    ['ひらがな', 'やまだ'],
+  ])('打った %s は変換されずにそのまま欄に残る', async (_label, keyword) => {
+    const user = userEvent.setup();
+    const input = renderSearch();
+
+    await user.type(input, keyword);
+
+    expect(input).toHaveValue(keyword);
+  });
+
+  test('一致しなければ「該当する選手がいません」を表示する', async () => {
+    const user = userEvent.setup();
+    const input = renderSearch();
+
+    await user.type(input, 'zzz');
+
+    expect(screen.getByText('該当する選手がいません')).toBeInTheDocument();
   });
 });

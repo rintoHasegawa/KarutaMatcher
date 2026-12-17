@@ -4,12 +4,18 @@ name: CI
 #   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
 #   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
-#   - changes: PR の変更ファイルから test・db-test を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）
+#   - changes: PR の変更ファイルから test・db-test を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
+#       あわせてマイグレーションの版の重なり・逆転を確かめる（scripts/check-migrations.mjs。Issue #234）
 #       test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 #       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
-#                src/test-utils/**）・ci.yml と判定スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
+#                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
 #                変わったときだけ実行
 #       main への push、差分が取れない・判定に失敗したときは全ジョブを実行する（安全側）
+#   マイグレーションの版の確認（Issue #234）: changes・test・db-test の最初のほうで同じ確認をする。
+#       changes では変更箇所の判定に関係なく実行し、早く失敗を見せる。changes が失敗しても test・db-test は
+#       実行される（上記の安全側）ため、必須チェックの test・db-test でも先頭で確かめて失敗させる（npm ci の前。数秒）。
+#       PR では refs/pull/N/merge（マージ結果）を、第 1 親（PR 先のブランチの先頭）と比べる。main への push では
+#       直前の main と比べる（マージ後に見つかっても戻せないが、リリース前に気付けるよう赤にする）
 #   ⚠ test・db-test はルールセット protect-main の必須チェック。ワークフローの on.*.paths で絞るとチェックが
 #      待ちのままになるため、ジョブ単位の if でスキップする（スキップされたジョブは成功扱い）。ジョブ名は変えない
 # ⚠ フォークからの PR でもシークレットが渡らない構成にしている。
@@ -49,17 +55,22 @@ jobs:
 
       # npm ci は不要（ランナーに入っている node だけで動く）。
       # --no-renames: 移動したファイルの移動元のパスも判定に含める（例: supabase/ からの移動を見落とさない）
+      # core.quotePath=false: 既定では日本語のファイル名が "docs/\351..." のように引用・8 進エスケープされ、docs/ と判定できないため（Issue #216）
       - name: Detect changed files
         id: filter
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "$EVENT_NAME" = "pull_request" ] && files="$(git diff --name-only --no-renames HEAD^1 HEAD)"; then
+          if [ "$EVENT_NAME" = "pull_request" ] && files="$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD)"; then
             printf '%s\n' "$files" | node scripts/ci-changes.mjs
           else
             # main への push 等、または差分が取れない（HEAD^1 が無い等）ときは全ジョブを実行する
             node scripts/ci-changes.mjs --all
           fi
+
+      # マイグレーションの版の重なり・逆転を確かめる（Issue #234）。HEAD^1 が無いときは重なりだけを確かめる
+      - name: Check migration versions
+        run: node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github
 
   test:
     needs: changes
@@ -69,9 +80,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # 版の確認で第 1 親（HEAD^1）と比べるため、親まで含めて 2 コミット分を取得する
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      # マイグレーションの版の重なり・逆転を確かめる（Issue #234）。changes と同じ確認。HEAD^1 が無いときは重なりだけを確かめる
+      - name: Check migration versions
+        run: node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github
 
       - uses: actions/setup-node@v7
         with:
@@ -104,9 +121,15 @@ jobs:
     # Supabase のコンテナイメージの取得と起動に数分かかるため余裕を持たせる
     timeout-minutes: 30
     steps:
+      # 版の確認で第 1 親（HEAD^1）と比べるため、親まで含めて 2 コミット分を取得する
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      # マイグレーションの版の重なり・逆転を確かめる（Issue #234）。changes と同じ確認。HEAD^1 が無いときは重なりだけを確かめる
+      - name: Check migration versions
+        run: node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github
 
       - uses: actions/setup-node@v7
         with:

@@ -18,7 +18,12 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+// beforeEach・afterEach は Git のリポジトリを作る・消すために git を何度も起動する．既定の hookTimeout
+// （10 秒）は describe に渡す timeout（30 秒）の対象外で，高負荷時（vitest の全体実行で多数のファイルが
+// 並列に動くとき）に足りなくなりうるため，テストと同じ 30 秒に揃える（Issue #250）
+vi.setConfig({ hookTimeout: 30000 });
 
 // scripts/setup-hooks.sh が置く pre-push の入り口と，フックの本体 scripts/hooks/pre-push
 // （Issue #180・#200・#206）を検証する．
@@ -190,7 +195,10 @@ beforeEach(() => {
     FAKE_SUPABASE_COPY: path.join(work, 'supabase-workdir-copy'),
     FAKE_SUPABASE_DIFF: path.join(work, 'schema-diff.sql'),
     SEED_CHECK_CLAUDE_BIN: path.join(work, 'fake-claude'),
-    SEED_CHECK_TIMEOUT_MS: '5000',
+    // 偽の claude はすぐ答えるが，node の起動は高負荷時（vitest の全体実行）に数秒かかることがある．
+    // 短くすると OK の判定が時間切れ（判定不能）に変わり，結果が負荷で揺れるため，テストの上限（30 秒）より
+    // 短い範囲で余裕を持たせる．時間切れそのものは「判定不能」のテストで個別に短くして確かめる（Issue #250）
+    SEED_CHECK_TIMEOUT_MS: '20000',
   });
 
   remote = path.join(work, 'remote.git');
@@ -219,7 +227,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(work, { recursive: true, force: true });
+  // push の後にも，フックや git が切り離して動かすプロセス（git commit が起動する
+  // git maintenance run --auto --detach，時間切れで止めた偽の supabase の子の cp 等）が
+  // 少しの間 work の中を触ることがある．消している最中にファイルが増減すると ENOTEMPTY 等で
+  // 失敗しうるため，少し待って消し直す（Issue #250）
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function setupHooks(cwd = repo) {
@@ -1167,7 +1179,7 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
     ])('%s: 一時ディレクトリを消し，この回のラベルのコンテナを docker rm -f する', (_label, env) => {
       writeFileSync(path.join(work, 'schema-diff.sql'), DIFF_ONE);
       const r = push(repo, { ...ok, ...env, FAKE_DOCKER_FILTER_IDS: 'c0ffee1\nc0ffee2' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
 
       const wd = supabaseWorkdir();
       expect(existsSync(wd)).toBe(false);
@@ -1185,17 +1197,18 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
 
     test('ラベルのコンテナが見つからなければ docker rm を呼ばない', () => {
       const r = push(repo, ok);
-      expect(r.status).toBe(0);
-      expect(dockerPsFilterCalls()).toHaveLength(1);
-      expect(dockerRmCalls()).toEqual([]);
-      expect(leftSchemaTmp()).toEqual([]);
+      // 揺れたときに原因を追えるよう，失敗の表示にフックの出力を添える（Issue #250）
+      expect(r.status, r.output).toBe(0);
+      expect(dockerPsFilterCalls(), r.output).toHaveLength(1);
+      expect(dockerRmCalls(), r.output).toEqual([]);
+      expect(leftSchemaTmp(), r.output).toEqual([]);
     });
 
     test('比較を始める前に止まったとき（config.toml が無い）はコンテナを探さない', () => {
       gitOk(repo, ['rm', '-q', 'supabase/config.toml']);
       gitOk(repo, ['commit', '-q', '-m', 'remove config']);
       const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'c0ffee1' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
       expect(dockerPsFilterCalls()).toEqual([]);
       expect(dockerRmCalls()).toEqual([]);
       expect(leftSchemaTmp()).toEqual([]);
@@ -1203,7 +1216,7 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
 
     test('手元 DB のコンテナ（ラベルの無いもの）は消さない: rm に渡すのは --filter で見つかった ID だけ', () => {
       const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'shadow1' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
       const rm = dockerRmCalls().join('\n');
       expect(rm).not.toContain(CONTAINER);
       expect(rm).not.toContain('other');
@@ -1430,5 +1443,231 @@ describe('実リポジトリの本体（読み取りのみ）', () => {
 
   test('本体は bash の shebang で始まる', () => {
     expect(readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8').startsWith('#!/bin/bash\n')).toBe(true);
+  });
+});
+
+describe('pre-push: マイグレーションの版の確認（Issue #234）', { timeout: 30000 }, () => {
+  // 一時リポジトリに本物の scripts/check-migrations.mjs をコピーし，bare リモートに main を送って
+  // 手元の origin/main（refs/remotes/origin/main）を作る．DB は起動していない扱いにして seed の処理は飛ばす
+  const noDb = { FAKE_DOCKER_NAMES: 'other', FAKE_CLAUDE_MODE: 'ok' };
+  const PROBLEM = 'マイグレーションの版に問題があります';
+
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+    copyFileSync(path.join(HERE, 'check-migrations.mjs'), path.join(repo, 'scripts', 'check-migrations.mjs'));
+    gitOk(repo, ['add', 'scripts/check-migrations.mjs']);
+    gitOk(repo, ['commit', '-q', '-m', 'add check-migrations']);
+    addMigrations(['20260101000000_a.sql', '20260201000000_b.sql']);
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'main']);
+    expect(git(repo, ['rev-parse', '--verify', '-q', 'refs/remotes/origin/main']).status).toBe(0);
+    gitOk(repo, ['switch', '-q', '-c', 'feature/x']);
+  });
+
+  const pushBranch = (extraEnv = noDb, branch = 'feature/x') => push(repo, extraEnv, branch);
+
+  test('origin/main と版が重なる: [pre-push] 付きで警告し，push は続ける（終了コード 0）', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    const sha = head();
+    const r = pushBranch();
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('feature/x')).toBe(sha);
+    expect(r.output).toContain(`[pre-push] 警告: push するコミット（${sha.slice(0, 12)}）の${PROBLEM}`);
+    expect(r.output).toMatch(/\[pre-push\] .*20260201000000_mine\.sql/);
+    expect(r.output).toMatch(/\[pre-push\] .*git mv supabase\/migrations\/20260201000000_mine\.sql/);
+    expect(r.output).toContain('origin/main');
+    expect(r.output).toContain('npm run db:sync');
+  });
+
+  test('確認スクリプトの出力の行はすべて [pre-push] で始まる', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    const r = pushBranch();
+    const lines = r.output.split('\n').filter((l) => l.trim() !== '');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const l of lines) expect(l.startsWith('[pre-push]')).toBe(true);
+  });
+
+  test('origin/main の最新より古い版を足している（逆転）: 警告し，push は続ける', () => {
+    // main に新しい版が入った後で，ブランチが古い版を足す
+    gitOk(repo, ['switch', '-q', 'main']);
+    addMigrations(['20260301000000_main.sql']);
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'main']);
+    gitOk(repo, ['switch', '-q', 'feature/x']);
+    addMigrations(['20260215000000_mine.sql']);
+    const sha = head();
+
+    const r = pushBranch();
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('feature/x')).toBe(sha);
+    expect(r.output).toContain(PROBLEM);
+    expect(r.output).toContain('20260301000000');
+    expect(r.output).toMatch(/git mv supabase\/migrations\/20260215000000_mine\.sql/);
+  });
+
+  test('問題が無ければ何も出さない（問題なしの 1 行の報告も出さない）', () => {
+    addMigrations(['20260301000000_new.sql']);
+    const r = pushBranch();
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain(PROBLEM);
+    expect(r.output).not.toContain('check-migrations');
+    expect(r.output).not.toContain('版の重なりはありません');
+  });
+
+  test('seed の処理より前に確認する', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    const r = pushBranch();
+    const warn = r.output.indexOf(PROBLEM);
+    const seed = r.output.indexOf('Supabase DB が起動していないため seed.sql の更新をスキップします');
+    expect(warn).toBeGreaterThanOrEqual(0);
+    expect(seed).toBeGreaterThan(warn);
+  });
+
+  test('タグの push は確かめない', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    gitOk(repo, ['tag', 'v9.9.9']);
+    const r = pushArgs(['v9.9.9'], repo, noDb);
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain(PROBLEM);
+  });
+
+  test('ブランチの削除の push は確かめない', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    gitOk(repo, ['push', '-q', '--no-verify', 'origin', 'HEAD:refs/heads/x']);
+    const r = pushArgs(['--delete', 'x'], repo, noDb);
+    expect(r.status).toBe(0);
+    expect(remoteHead('x')).toBeNull();
+    expect(r.output).not.toContain(PROBLEM);
+  });
+
+  test('今いるブランチ以外のブランチの push も確かめる', () => {
+    gitOk(repo, ['branch', 'other']);
+    gitOk(repo, ['switch', '-q', 'other']);
+    addMigrations(['20260201000000_other.sql']);
+    const otherSha = head();
+    gitOk(repo, ['switch', '-q', 'feature/x']);
+
+    const r = pushArgs(['other'], repo, noDb);
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('other')).toBe(otherSha);
+    expect(r.output).toContain(`（${otherSha.slice(0, 12)}）の${PROBLEM}`);
+    expect(r.output).toContain('20260201000000_other.sql');
+  });
+
+  test('複数のブランチの push: 問題のあるコミットだけを警告する', () => {
+    gitOk(repo, ['branch', 'bad']);
+    gitOk(repo, ['switch', '-q', 'bad']);
+    addMigrations(['20260201000000_bad.sql']);
+    const badSha = head();
+    gitOk(repo, ['switch', '-q', 'feature/x']);
+    addMigrations(['20260301000000_ok.sql']);
+    const okSha = head();
+
+    const r = pushArgs(['feature/x', 'bad'], repo, noDb);
+
+    expect(r.status).toBe(0);
+    expect(remoteHead('bad')).toBe(badSha);
+    expect(r.output).toContain(`（${badSha.slice(0, 12)}）`);
+    expect(r.output).not.toContain(`（${okSha.slice(0, 12)}）`);
+  });
+
+  test('HEAD:refs/heads/<名前> の push（detached HEAD を含む）も確かめる', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    gitOk(repo, ['switch', '-q', '--detach']);
+    const r = push(repo, noDb, 'y');
+    expect(r.status).toBe(0);
+    expect(r.output).toContain(PROBLEM);
+  });
+
+  test('origin/main が無い: 重なりだけを確かめる（逆転は確かめず，push は続ける）', () => {
+    gitOk(repo, ['update-ref', '-d', 'refs/remotes/origin/main']);
+    // origin/main と比べれば逆転だが，比べる相手が無いので問題にしない
+    addMigrations(['20250101000000_old.sql']);
+    const r1 = pushBranch();
+    expect(r1.status).toBe(0);
+    expect(r1.output).not.toContain(PROBLEM);
+
+    // ブランチの中の重なりは見つける
+    addMigrations(['20250101000000_dup.sql']);
+    const r2 = pushBranch();
+    expect(r2.status).toBe(0);
+    expect(r2.output).toContain(PROBLEM);
+    expect(r2.output).toContain('20250101000000_dup.sql');
+  });
+
+  test('確認スクリプトが無いコミットでは確認を飛ばす（push は続ける）', () => {
+    addMigrations(['20260201000000_mine.sql'], { commit: false });
+    rmSync(path.join(repo, 'scripts', 'check-migrations.mjs'));
+    gitOk(repo, ['add', '-A']);
+    gitOk(repo, ['commit', '-q', '-m', 'remove check']);
+    const r = pushBranch();
+    expect(r.status).toBe(0);
+    expect(remoteHead('feature/x')).toBe(head());
+    expect(r.output).not.toContain(PROBLEM);
+  });
+
+  test('node が無いときは確認を飛ばし，その旨を出して push は続ける', () => {
+    addMigrations(['20260201000000_mine.sql']);
+    // node を含まない PATH（偽の docker・supabase と git だけを足す）
+    const gitOnly = path.join(work, 'gitonly');
+    mkdirSync(gitOnly);
+    const gitPath = spawnSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    symlinkSync(gitPath, path.join(gitOnly, 'git'));
+    const pathNoNode = `${path.join(work, 'bin')}:${path.join(work, 'sbbin')}:${gitOnly}:/usr/bin:/bin`;
+    expect(spawnSync('bash', ['-c', 'command -v node'], { env: { PATH: pathNoNode } }).status).not.toBe(0);
+
+    const r = pushBranch({ ...noDb, PATH: pathNoNode });
+    expect(r.status).toBe(0);
+    expect(remoteHead('feature/x')).toBe(head());
+    expect(r.output).toContain('[pre-push] node が見つからないため');
+    expect(r.output).not.toContain(PROBLEM);
+  });
+
+  test('確認できない（--head が読めない等．終了コード 2）ときも警告して push は続ける', () => {
+    // 壊れたスクリプトに差し替える（終了コード 2 を返す）
+    writeFileSync(
+      path.join(repo, 'scripts', 'check-migrations.mjs'),
+      "console.error('cannot read'); process.exit(2);\n",
+    );
+    gitOk(repo, ['add', '-A']);
+    gitOk(repo, ['commit', '-q', '-m', 'broken check']);
+    const r = pushBranch();
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('[pre-push] 警告: マイグレーションの版を確認できませんでした');
+  });
+});
+
+describe('pre-push: 手元 DB の食い違いの警告に npm run db:sync を案内する（Issue #233）', { timeout: 30000 }, () => {
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+  });
+
+  test('記録（schema_migrations）の食い違い', () => {
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(r.output).toContain('手元 DB のマイグレーションがこのブランチ（main）と一致しない');
+    expect(r.output).toMatch(/^\[pre-push\] .*npm run db:sync/m);
+    expect(r.output.match(/npm run db:sync/g)).toHaveLength(1);
+  });
+
+  test('構造の食い違い', () => {
+    addMigrations(['20240101000000_init.sql']);
+    writeFileSync(path.join(work, 'schema-diff.sql'), 'alter table "public"."x" add column "y" int;\n');
+    const r = push(repo, {
+      FAKE_MIGRATIONS: '20240101000000',
+      FAKE_CLAUDE_MODE: 'ok',
+      FAKE_SUPABASE_MODE: 'diff',
+    });
+    expect(r.status).toBe(0);
+    expect(r.output).toMatch(/^\[pre-push\] .*npm run db:sync/m);
+    expect(r.output.match(/npm run db:sync/g)).toHaveLength(1);
+  });
+
+  test('一致しているときは案内しない', () => {
+    addMigrations(['20240101000000_init.sql']);
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain('npm run db:sync');
   });
 });

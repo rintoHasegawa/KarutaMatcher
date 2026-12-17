@@ -2,6 +2,8 @@ import { describe, test, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
+
 import { ParticipantSelector } from './ParticipantSelector';
 import type { MatchPlayer } from '../utils/types';
 
@@ -53,7 +55,7 @@ describe('ParticipantSelector', () => {
 
   test('検索で選手をフィルタできる', async () => {
     render(<ParticipantSelector {...defaultProps} />);
-    const input = screen.getByPlaceholderText('選手を検索...');
+    const input = screen.getByPlaceholderText('名前・よみ・ローマ字');
     await userEvent.type(input, '山田');
     expect(screen.getByText('山田太郎')).toBeInTheDocument();
     expect(screen.queryByText('鈴木花子')).not.toBeInTheDocument();
@@ -77,5 +79,78 @@ describe('ParticipantSelector', () => {
     );
     await userEvent.click(screen.getByText('山田太郎'));
     expect(onToggle).toHaveBeenCalledWith('p1');
+  });
+
+  /**
+   * 仕様（今回合意）: 検索欄は打った文字を変換せず（カタカナ・ひらがなのまま残る），
+   * 名前・よみ（ひらがな／カタカナ）・ローマ字で絞り込める．placeholder は「名前・よみ・ローマ字」．
+   */
+  describe('検索（よみ・ローマ字）', () => {
+    const kanaPlayers: MatchPlayer[] = [
+      { id: 'k1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: 'やまだたろう', is_active: true },
+      { id: 'k2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: 'すずきはなこ', is_active: true },
+      { id: 'k3', name: '大野一郎', rank: 'C', grade_option_id: null, name_kana: 'おおのいちろう', is_active: true },
+    ];
+
+    function searchInput() {
+      return screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER);
+    }
+
+    test.each([
+      ['ローマ字（全体）', 'yamada'],
+      ['ローマ字（途中まで）', 'yam'],
+      ['ローマ字（大文字）', 'YAMADA'],
+      ['ひらがな', 'やまだ'],
+      ['カタカナ', 'ヤマダ'],
+    ])('%s で絞り込める', async (_label, keyword) => {
+      render(<ParticipantSelector {...defaultProps} players={kanaPlayers} />);
+
+      await userEvent.type(searchInput(), keyword);
+
+      expect(screen.getByText('山田太郎')).toBeInTheDocument();
+      expect(screen.queryByText('鈴木花子')).not.toBeInTheDocument();
+      expect(screen.queryByText('大野一郎')).not.toBeInTheDocument();
+    });
+
+    test('長音の表記ゆれ（おおの ← ono）でも絞り込める', async () => {
+      render(<ParticipantSelector {...defaultProps} players={kanaPlayers} />);
+
+      await userEvent.type(searchInput(), 'ono');
+
+      expect(screen.getByText('大野一郎')).toBeInTheDocument();
+      expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
+    });
+
+    test.each([
+      ['カタカナ', 'ヤマダ'],
+      ['ひらがな', 'やまだ'],
+      ['ローマ字', 'yamada'],
+    ])('打った %s は変換されずにそのまま欄に残る', async (_label, keyword) => {
+      render(<ParticipantSelector {...defaultProps} players={kanaPlayers} />);
+
+      await userEvent.type(searchInput(), keyword);
+
+      expect(searchInput()).toHaveValue(keyword);
+    });
+
+    test('参加済みの選手もよみ・ローマ字で絞り込める', async () => {
+      render(
+        <ParticipantSelector {...defaultProps} players={kanaPlayers} selectedIds={new Set(['k1', 'k2'])} />,
+      );
+
+      await userEvent.type(searchInput(), 'suzuki');
+
+      expect(screen.getByText('鈴木花子')).toBeInTheDocument();
+      expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
+    });
+
+    test('一致しなければ「該当する選手がいません」を表示する', async () => {
+      render(<ParticipantSelector {...defaultProps} players={kanaPlayers} />);
+
+      await userEvent.type(searchInput(), 'zzz');
+
+      expect(screen.getAllByText('該当する選手がいません').length).toBeGreaterThan(0);
+      expect(screen.queryByText('山田太郎')).not.toBeInTheDocument();
+    });
   });
 });

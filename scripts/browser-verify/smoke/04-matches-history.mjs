@@ -16,7 +16,7 @@ const { check, withBrowser, done } = createSuite(process.argv[2]);
 
 // 選手名は 8 文字以内（PLAYER_NAME_MAX_LENGTH）
 const PLAYERS = ['verify-x', 'verify-y'];
-const KANA = 'ベリファイ';
+const KANA = 'べりふぁい';
 // 今日の日付はアプリと同じくローカル時刻で求める（toISOString は UTC の日付になる．Issue #196）
 // ブラウザ（Playwright）のタイムゾーンは既定でこのプロセスと同じ
 const now = new Date();

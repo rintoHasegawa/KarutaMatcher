@@ -3,14 +3,14 @@
 import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { KanaInput } from '@/components/ui/KanaInput';
+import { Input } from '@/components/ui/Input';
 import { RANK_VALUES } from '@/constants/match';
-import { ACTIVE_FILTER_OPTIONS } from '@/constants/player';
+import { ACTIVE_FILTER_OPTIONS, PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import { RankBadge } from '@/components/ui/RankBadge';
-import { playerMatchesKeyword } from '@/utils/player-search';
+import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -81,9 +81,9 @@ export function ParticipantSelector({
     let filteredSelected = selected;
 
     if (search) {
-      const term = search.toLowerCase();
-      filteredUnselected = filteredUnselected.filter((p) => playerMatchesKeyword(p, term));
-      filteredSelected = filteredSelected.filter((p) => playerMatchesKeyword(p, term));
+      const matchesKeyword = createPlayerKeywordMatcher(search);
+      filteredUnselected = filteredUnselected.filter(matchesKeyword);
+      filteredSelected = filteredSelected.filter(matchesKeyword);
     }
 
     return {
@@ -95,11 +95,11 @@ export function ParticipantSelector({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <KanaInput
+        <Input
           id="participant-search"
-          placeholder="選手を検索..."
+          placeholder={PLAYER_SEARCH_PLACEHOLDER}
           value={search}
-          onChange={setSearch}
+          onChange={(e) => setSearch(e.target.value)}
           className="flex-1"
         />
         <select

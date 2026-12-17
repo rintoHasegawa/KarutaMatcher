@@ -86,6 +86,9 @@ export default function PlayersPage() {
         <PlayerTable
           players={players}
           activeFilter={activeFilter}
+          // 既定（キーワードなし・アクティブのみ）以外は絞り込み中とみなす．
+          // 既定の表示で 0 件なら，会に選手がいない（新しい会）とみなして従来の文言を出す
+          isFiltered={search.trim() !== '' || activeFilter !== 'active'}
           onEdit={(id) => router.push(orgPath(orgId, `/players/${id}/edit`))}
           onDelete={setDeleteTarget}
         />
