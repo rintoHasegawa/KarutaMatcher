@@ -18,7 +18,12 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+// beforeEach・afterEach は Git のリポジトリを作る・消すために git を何度も起動する．既定の hookTimeout
+// （10 秒）は describe に渡す timeout（30 秒）の対象外で，高負荷時（vitest の全体実行で多数のファイルが
+// 並列に動くとき）に足りなくなりうるため，テストと同じ 30 秒に揃える（Issue #250）
+vi.setConfig({ hookTimeout: 30000 });
 
 // scripts/setup-hooks.sh が置く pre-push の入り口と，フックの本体 scripts/hooks/pre-push
 // （Issue #180・#200・#206）を検証する．
@@ -190,7 +195,10 @@ beforeEach(() => {
     FAKE_SUPABASE_COPY: path.join(work, 'supabase-workdir-copy'),
     FAKE_SUPABASE_DIFF: path.join(work, 'schema-diff.sql'),
     SEED_CHECK_CLAUDE_BIN: path.join(work, 'fake-claude'),
-    SEED_CHECK_TIMEOUT_MS: '5000',
+    // 偽の claude はすぐ答えるが，node の起動は高負荷時（vitest の全体実行）に数秒かかることがある．
+    // 短くすると OK の判定が時間切れ（判定不能）に変わり，結果が負荷で揺れるため，テストの上限（30 秒）より
+    // 短い範囲で余裕を持たせる．時間切れそのものは「判定不能」のテストで個別に短くして確かめる（Issue #250）
+    SEED_CHECK_TIMEOUT_MS: '20000',
   });
 
   remote = path.join(work, 'remote.git');
@@ -219,7 +227,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  rmSync(work, { recursive: true, force: true });
+  // push の後にも，フックや git が切り離して動かすプロセス（git commit が起動する
+  // git maintenance run --auto --detach，時間切れで止めた偽の supabase の子の cp 等）が
+  // 少しの間 work の中を触ることがある．消している最中にファイルが増減すると ENOTEMPTY 等で
+  // 失敗しうるため，少し待って消し直す（Issue #250）
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function setupHooks(cwd = repo) {
@@ -1167,7 +1179,7 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
     ])('%s: 一時ディレクトリを消し，この回のラベルのコンテナを docker rm -f する', (_label, env) => {
       writeFileSync(path.join(work, 'schema-diff.sql'), DIFF_ONE);
       const r = push(repo, { ...ok, ...env, FAKE_DOCKER_FILTER_IDS: 'c0ffee1\nc0ffee2' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
 
       const wd = supabaseWorkdir();
       expect(existsSync(wd)).toBe(false);
@@ -1185,17 +1197,18 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
 
     test('ラベルのコンテナが見つからなければ docker rm を呼ばない', () => {
       const r = push(repo, ok);
-      expect(r.status).toBe(0);
-      expect(dockerPsFilterCalls()).toHaveLength(1);
-      expect(dockerRmCalls()).toEqual([]);
-      expect(leftSchemaTmp()).toEqual([]);
+      // 揺れたときに原因を追えるよう，失敗の表示にフックの出力を添える（Issue #250）
+      expect(r.status, r.output).toBe(0);
+      expect(dockerPsFilterCalls(), r.output).toHaveLength(1);
+      expect(dockerRmCalls(), r.output).toEqual([]);
+      expect(leftSchemaTmp(), r.output).toEqual([]);
     });
 
     test('比較を始める前に止まったとき（config.toml が無い）はコンテナを探さない', () => {
       gitOk(repo, ['rm', '-q', 'supabase/config.toml']);
       gitOk(repo, ['commit', '-q', '-m', 'remove config']);
       const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'c0ffee1' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
       expect(dockerPsFilterCalls()).toEqual([]);
       expect(dockerRmCalls()).toEqual([]);
       expect(leftSchemaTmp()).toEqual([]);
@@ -1203,7 +1216,7 @@ describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => 
 
     test('手元 DB のコンテナ（ラベルの無いもの）は消さない: rm に渡すのは --filter で見つかった ID だけ', () => {
       const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'shadow1' });
-      expect(r.status).toBe(0);
+      expect(r.status, r.output).toBe(0);
       const rm = dockerRmCalls().join('\n');
       expect(rm).not.toContain(CONTAINER);
       expect(rm).not.toContain('other');
