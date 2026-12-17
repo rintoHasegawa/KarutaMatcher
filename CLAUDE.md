@@ -3,11 +3,6 @@
 競技かるたの練習会で対戦の組み合わせを自動決定する Web アプリケーション．
 Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
-## 開発進捗
-
-最新: pre-push フックのスキーマ照合を DB の構造の比較（`supabase db diff`）にした（#214．2026-12-16）．直前はSupabase の無料プランの一時停止を防ぐ定期アクセス（#211．2026-12-16．`keepalive()` を GitHub Actions から 3 日ごとに呼ぶ．本番はリリース後に有効）．直前はCI を変更箇所に応じて必要なジョブだけ実行するようにした（#205．ドキュメントだけの PR は test・db-test を，DB に関係しない PR は db-test をスキップ）．直前は pre-push フックを本体を呼ぶだけの入り口にした（#206．2026-12-16．本体の更新がマージで反映される）．直前は pre-push フックが関係のないブランチに seed.sql のコミットを作らないようにした（#200），ヘッダー・本文の幅・ヘルプの見た目を改善（#195．アカウントメニュー・本文幅 1280px・ヘルプを節ごとのページに）．直前はブラウザのタブのアイコンを独自のものに（#197．緑の縁の取り札に「か」．Vercel の三角を廃止），変更履歴（監査ログ）の閲覧と復元（2026-12-16．DB トリガーで記録，全メンバーが閲覧，master 以上が操作単位・日時指定で復元，1 年保存．pg_cron の staging・本番での有効化は未確認）．直前は初回リリース `v1.0.0`（2026-12-16．本番は Netlify の `karuta-matcher.netlify.app`）．ホスティングの Vercel から Netlify への切り替えと，外部サービス（Google Cloud・Supabase・Netlify）のプロジェクト用 Gmail への移行が完了（GitHub は個人のまま）．直前は対戦を決める画面の試合番号の修正（#192），AI 連携 段階 1（`/help`・`/llms.txt`．#189）．未対応: 「今日」の日付が UTC で決まる（#196）．`npm audit` は 0 件．typescript 7（#89）は見送り推奨．次はフェーズ 2（団体戦対応・出欠管理）．
-※ 本欄は**最新ステップ 1 行のみ上書き更新**．詳細な進捗履歴（動機・設計判断・失敗パターン）は [docs/PROGRESS.md](docs/PROGRESS.md) に追記する．運用ルールは `.claude/rules/progress-log.md` を参照（該当ファイル編集時に自動ロードされる）．
-
 ## 必須ルール（コード実装時）
 
 ### エージェントチーム（GUIDE_02 準拠）
@@ -21,7 +16,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 以下は実装完了後にユーザーへ報告し，確認・実施を依頼すること．
 
 - 外部サービスの設定（コンソール操作，セキュリティルール変更等）
-  - 例外: `gh` CLI で操作できる GitHub リポジトリ設定（Dependabot alerts / security updates の有効化）は Claude が `gh api` で行う（手順は `.claude/skills/setup/reference.md`，背景は GUIDE_01「環境構築」）
+  - 例外: `gh` CLI で操作できる GitHub リポジトリ設定（Dependabot alerts / security updates の有効化，マージコミットのメッセージに PR のタイトルと本文を使う設定）は Claude が `gh api` で行う（手順は `.claude/skills/setup/reference.md`，背景は GUIDE_01「環境構築」）
 - リポジトリ外のファイルの削除・上書き（既存ファイルの移動を含む）
   - フックが検出できない書き方であっても Claude は自分で実行しない（変数・スクリプトファイル・`python -c` 等による迂回も禁止）．必要な操作であれば，実行するコマンドをそのまま提示し，ユーザーにプロンプトで `! <コマンド>` として実行するよう依頼する
   - 例外: 今のプロジェクトの Claude メモのフォルダ（`~/.claude/projects/<プロジェクト>/memory/`）の配下は Claude が修正・削除してよい．他のプロジェクトのメモ，`memory` フォルダ自体，会話の記録，`~/.claude` のその他のファイル（`settings.json` 等）は対象外
@@ -32,6 +27,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 ### Git 運用
 
 - ブランチ名・コミットメッセージの書式は `.claude/rules/git-conventions.md` に従う（常時ロードされる）
+- 直近の流れは `git log` と `gh pr list --state merged` で見る（進捗をファイルに書かない．動機・設計判断・教訓・次にやることの記録先は GUIDE_02「作業記録の残し方」）
 - コミットは `/commit` を使用する（push・PR 作成は `/commit push`，マージ・プルまで行う場合は `/commit merge`）
 - **`/commit` はユーザーが明示的に指示した時のみ実行する．Claude が自発的に `/commit` や `git commit` を呼んではならない**（`/commit` 自発実行禁止）（`/implement` 完了後も，案内するだけで自分ではコミットしない．`/commit` skill は `disable-model-invocation` によりユーザー起動限定として強制されている）
   - **例外**: 以下（無人運転ループ）はユーザー承認済みの例外として専用ブランチに自律コミットする．いずれも push・PR・マージ・`main` への操作はしない（取り込みは人間が `/commit push` 等で行う）
