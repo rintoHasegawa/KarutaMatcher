@@ -1,0 +1,206 @@
+'use client';
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+
+import { AUDIT_TABLES } from '@/constants/audit';
+import { DB_CHANGE_EVENT, orgChannelTopic, type RealtimeTable } from '@/constants/realtime';
+import { createClient } from '@/lib/supabase/client';
+
+/**
+ * 1 つのタブが Presence で知らせる在席情報．
+ * 段階 3（入力欄単位の共有）では updatePresence で「どの入力欄を編集中か」等を足す想定のため，
+ * userId・name・path 以外の項目も持てるようにしている
+ */
+export type PresenceMeta = {
+  userId: string;
+  name: string;
+  /** 開いている画面のパス（クエリは含まない） */
+  path: string | null;
+  [key: string]: unknown;
+};
+
+/**
+ * DB の変更の通知を受け取る関数．
+ * table が null のときは「接続が切れていた間の変更を取りこぼした可能性がある」ことを表す（全部取り直す）
+ */
+export type DbChangeListener = (table: RealtimeTable | null) => void;
+
+/** Realtime チャンネルの接続状態 */
+export type RealtimeStatus = 'connecting' | 'connected' | 'disconnected';
+
+type RealtimeContextValue = {
+  status: RealtimeStatus;
+  /** 同じかるた会のチャンネルにいる全タブの在席情報（自分のタブを含む） */
+  members: PresenceMeta[];
+  /** 自分の在席情報を部分的に更新して知らせる */
+  updatePresence: (patch: Partial<PresenceMeta>) => void;
+  /** DB の変更の通知を購読する（戻り値で解除） */
+  subscribeDbChanges: (listener: DbChangeListener) => () => void;
+  /** 自分のユーザー ID（在席一覧から自分を除くため） */
+  selfUserId: string;
+};
+
+const RealtimeContext = createContext<RealtimeContextValue | null>(null);
+
+/**
+ * 解除中のチャンネルの後始末を待つための Promise．
+ * supabase-js は同じトピックのチャンネルが残っていると channel() で既存のもの（購読済み）を返すため，
+ * StrictMode の「実行 → クリーンアップ → 再実行」や画面の再マウントで，解除が終わる前の古いチャンネルに
+ * 購読を重ねてしまう．新しく作る前に解除の完了を待つ
+ */
+let pendingRemoval: Promise<unknown> = Promise.resolve();
+
+function isRealtimeTable(value: unknown): value is RealtimeTable {
+  return typeof value === 'string' && (AUDIT_TABLES as readonly string[]).includes(value);
+}
+
+function readPresenceMembers(channel: RealtimeChannel): PresenceMeta[] {
+  const state = channel.presenceState<PresenceMeta>();
+  return Object.values(state)
+    .flat()
+    .filter((meta) => typeof meta.userId === 'string' && typeof meta.name === 'string');
+}
+
+/**
+ * かるた会ごとの Realtime チャンネル（private．同じ会のメンバーだけが参加できる）に 1 本だけ接続し，
+ * DB の変更の通知と在席（Presence）を配下の画面へ供給する．
+ * 段階 2（下書きの共有）・段階 3（入力欄単位の共有）でもこのチャンネルを使う
+ */
+export function RealtimeProvider({
+  orgId,
+  userId,
+  displayName,
+  children,
+}: {
+  orgId: string;
+  userId: string;
+  /** 他のメンバーの画面に出す自分の名前 */
+  displayName: string;
+  children: React.ReactNode;
+}) {
+  const [status, setStatus] = useState<RealtimeStatus>('connecting');
+  const [members, setMembers] = useState<PresenceMeta[]>([]);
+  const listenersRef = useRef(new Set<DbChangeListener>());
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const joinedRef = useRef(false);
+  const presenceRef = useRef<PresenceMeta>({ userId, name: displayName, path: null });
+
+  // 名前・ユーザーは在席情報の土台なので，変わったら差し替える（path 等の他の項目は残す）
+  useEffect(() => {
+    presenceRef.current = { ...presenceRef.current, userId, name: displayName };
+  }, [userId, displayName]);
+
+  const notify = useCallback((table: RealtimeTable | null) => {
+    for (const listener of listenersRef.current) listener(table);
+  }, []);
+
+  const track = useCallback(async () => {
+    const channel = channelRef.current;
+    if (!channel || !joinedRef.current) return;
+    try {
+      await channel.track(presenceRef.current);
+    } catch (err) {
+      console.error('Failed to track realtime presence:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    const supabase = createClient();
+    const topic = orgChannelTopic(orgId);
+    let disposed = false;
+    let channel: RealtimeChannel | null = null;
+
+    async function connect() {
+      await pendingRemoval;
+      if (disposed) return;
+      setStatus('connecting');
+      // 画面を直接開いた・再読み込みした直後は，ブラウザのクライアントが Cookie からセッションを読み込んで
+      // Realtime にトークンを渡し終える前に参加しうる．トークンなし（anon）で参加すると private チャンネルの
+      // RLS で拒否され，参加し直すまでの通知を失うため，参加の前にトークンを渡し終えておく
+      // 引数なしの setAuth は supabase-js の accessToken コールバック（getSession．セッションの読み込み完了を待つ）で
+      // トークンを取るため，以後のトークン更新もコールバック経由のまま保たれる
+      try {
+        await supabase.realtime.setAuth();
+      } catch (err) {
+        console.error('Failed to set realtime auth:', err);
+      }
+      if (disposed) return;
+      channel = supabase.channel(topic, {
+        config: { private: true, presence: { key: userId, enabled: true } },
+      });
+      channelRef.current = channel;
+      const current = channel;
+      current
+        .on('broadcast', { event: DB_CHANGE_EVENT }, ({ payload }) => {
+          const table: unknown = (payload as Record<string, unknown> | undefined)?.table;
+          if (isRealtimeTable(table)) notify(table);
+        })
+        .on('presence', { event: 'sync' }, () => {
+          setMembers(readPresenceMembers(current));
+        })
+        .subscribe((state, err) => {
+          if (disposed) return;
+          if (state === 'SUBSCRIBED') {
+            joinedRef.current = true;
+            setStatus('connected');
+            // 画面の初回の取得から参加までの間・切れていた間の変更を取りこぼしているかもしれないので，
+            // 参加のたびに（初回も）全部取り直させる
+            notify(null);
+            // 再接続でサーバー側の在席は消えているため，参加のたびに知らせ直す
+            void track();
+            return;
+          }
+          joinedRef.current = false;
+          setStatus('disconnected');
+          if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') {
+            console.error(`Realtime channel ${state}:`, err);
+          }
+        });
+    }
+
+    void connect();
+
+    return () => {
+      disposed = true;
+      joinedRef.current = false;
+      if (channel) {
+        if (channelRef.current === channel) channelRef.current = null;
+        pendingRemoval = supabase.removeChannel(channel).catch((err: unknown) => {
+          console.error('Failed to remove realtime channel:', err);
+        });
+      }
+      setMembers([]);
+    };
+  }, [orgId, userId, notify, track]);
+
+  const updatePresence = useCallback(
+    (patch: Partial<PresenceMeta>) => {
+      presenceRef.current = { ...presenceRef.current, ...patch, userId, name: displayName };
+      void track();
+    },
+    [track, userId, displayName],
+  );
+
+  const subscribeDbChanges = useCallback((listener: DbChangeListener) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const value = useMemo(
+    () => ({ status, members, updatePresence, subscribeDbChanges, selfUserId: userId }),
+    [status, members, updatePresence, subscribeDbChanges, userId],
+  );
+
+  return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
+}
+
+/**
+ * Realtime のチャンネルを取得する．RealtimeProvider の外（単体テスト・かるた会スコープ外の画面）では null を返し，
+ * 呼び出し側はリアルタイム反映なしで動く
+ */
+export function useRealtime(): RealtimeContextValue | null {
+  return useContext(RealtimeContext);
+}

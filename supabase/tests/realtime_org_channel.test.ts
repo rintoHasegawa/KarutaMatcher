@@ -1,0 +1,406 @@
+// @vitest-environment node
+/**
+ * かるた会ごとの Realtime チャンネル（org:<かるた会 ID>）の統合テスト（ローカル Supabase の実 DB・Realtime を叩く）。
+ *
+ * 対象: supabase/migrations/20261218000000_realtime_org_channel.sql
+ *   - realtime_topic_org_id: トピック 'org:<UUID>' から会 ID を取り出す（形が違えば NULL）
+ *   - realtime.messages の RLS: 受信（Broadcast・Presence）はその会のメンバーのみ．
+ *     送信は Presence のみ・その会のメンバーのみ（クライアントからの Broadcast の送信は拒否）
+ *   - realtime_notify_audit_change: 監査ログの記録を起点に db_change { table } を送る．
+ *     同じトランザクション・同じ会・同じテーブルは 1 通にまとめる．行の中身・操作者は載せない
+ *   - 関数の EXECUTE 権限
+ *   - 実際の Realtime サーバー経由で，メンバーは参加・受信でき，非メンバーは参加できない
+ *
+ * 前提: `supabase start` でローカルスタックが起動していること。
+ * psql による検証は docker が使えないときだけスキップする。
+ */
+import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  ANON_KEY,
+  SUPABASE_URL,
+  addMember,
+  admin,
+  cleanupOrgs,
+  createOrg,
+  createTestUser,
+  deleteUsers,
+  psql,
+  psqlAvailable,
+  userClient,
+  type TestUser,
+} from './audit-test-helpers';
+
+let orgA = '';
+let orgB = '';
+let editor: TestUser; // orgA の editor
+let viewer: TestUser; // orgA の viewer
+let outsider: TestUser; // orgB の master．orgA には所属しない
+const usersToDelete: string[] = [];
+
+beforeAll(async () => {
+  orgA = await createOrg('rt-a');
+  orgB = await createOrg('rt-b');
+  [editor, viewer, outsider] = await Promise.all([
+    createTestUser('rt-editor'),
+    createTestUser('rt-viewer'),
+    createTestUser('rt-outsider'),
+  ]);
+  usersToDelete.push(editor.id, viewer.id, outsider.id);
+  await addMember(editor.id, orgA, 'editor');
+  await addMember(viewer.id, orgA, 'viewer');
+  await addMember(outsider.id, orgB, 'master');
+});
+
+afterAll(async () => {
+  await cleanupOrgs([orgA, orgB]);
+  await deleteUsers(usersToDelete);
+});
+
+/** 利用者として（authenticated・JWT の sub を設定して）SQL を実行するための前置き */
+function asUser(userId: string, topic: string | null): string {
+  const claims = JSON.stringify({ sub: userId, role: 'authenticated' });
+  return `
+    SET LOCAL ROLE authenticated;
+    SELECT set_config('request.jwt.claims', '${claims}', true);
+    SELECT set_config('realtime.topic', '${topic ?? ''}', true);
+  `;
+}
+
+// ------------------------------------------------------------
+// realtime_topic_org_id
+// ------------------------------------------------------------
+
+describe.skipIf(!psqlAvailable)('realtime_topic_org_id（トピックから会 ID を取り出す）', () => {
+  const ID = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+
+  it("'org:<UUID>' なら会 ID を返す", () => {
+    expect(psql(`SELECT public.realtime_topic_org_id('org:${ID}');`)).toBe(ID);
+  });
+
+  it.each([
+    ['UUID でない', 'org:abc'],
+    ['接頭辞が違う', `team:${ID}`],
+    ['後ろに余計な文字がある', `org:${ID}:x`],
+    ['前に余計な文字がある', `xorg:${ID}`],
+    ['会 ID が無い', 'org:'],
+    ['空文字', ''],
+  ])('形が違えば NULL（%s）', (_label, topic) => {
+    expect(psql(`SELECT public.realtime_topic_org_id('${topic}') IS NULL;`)).toBe('t');
+  });
+
+  it('NULL を渡すと NULL', () => {
+    expect(psql(`SELECT public.realtime_topic_org_id(NULL) IS NULL;`)).toBe('t');
+  });
+});
+
+// ------------------------------------------------------------
+// 関数の EXECUTE 権限
+// ------------------------------------------------------------
+
+describe.skipIf(!psqlAvailable)('Realtime 用の関数の EXECUTE 権限', () => {
+  it('realtime_topic_org_id は authenticated だけが実行できる（anon・service_role・PUBLIC は不可）', () => {
+    const out = psql(`
+      SELECT r || ':' || has_function_privilege(r, 'public.realtime_topic_org_id(text)', 'EXECUTE')
+      FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r ORDER BY 1;
+    `);
+    expect(out.split('\n')).toEqual(['anon:false', 'authenticated:true', 'service_role:false']);
+  });
+
+  it('realtime_notify_audit_change は anon・authenticated・service_role のいずれも実行できない', () => {
+    const out = psql(`
+      SELECT r || ':' || has_function_privilege(r, 'public.realtime_notify_audit_change()', 'EXECUTE')
+      FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) r ORDER BY 1;
+    `);
+    expect(out.split('\n')).toEqual(['anon:false', 'authenticated:false', 'service_role:false']);
+  });
+
+  it('realtime_notify_audit_change は SECURITY DEFINER で search_path が固定されている', () => {
+    const out = psql(`
+      SELECT prosecdef || ':' || array_to_string(proconfig, ',')
+      FROM pg_proc WHERE oid = 'public.realtime_notify_audit_change()'::regprocedure;
+    `);
+    expect(out).toBe('true:search_path=""');
+  });
+});
+
+// ------------------------------------------------------------
+// realtime.messages の RLS
+// ------------------------------------------------------------
+
+describe.skipIf(!psqlAvailable)('realtime.messages の RLS（private チャンネルの認可）', () => {
+  /** postgres で 1 行入れてから，利用者として見える行数を数える（ロールバックして残さない） */
+  function visibleCount(
+    userId: string,
+    topic: string,
+    extension: 'broadcast' | 'presence',
+  ): number {
+    const out = psql(`
+      BEGIN;
+      INSERT INTO realtime.messages (topic, extension, event, payload, private)
+      VALUES ('${topic}', '${extension}', 'test', '{}'::jsonb, true);
+      ${asUser(userId, topic)}
+      SELECT 'count=' || count(*) FROM realtime.messages WHERE topic = '${topic}' AND event = 'test';
+      ROLLBACK;
+    `);
+    const m = out.match(/count=(\d+)/);
+    expect(m).not.toBeNull();
+    return Number(m![1]);
+  }
+
+  /** 利用者として 1 行入れられるか（ロールバックして残さない） */
+  function canInsert(userId: string, topic: string, extension: string): boolean {
+    try {
+      psql(`
+        BEGIN;
+        ${asUser(userId, topic)}
+        INSERT INTO realtime.messages (topic, extension, event, payload, private)
+        VALUES ('${topic}', '${extension}', 'test', '{}'::jsonb, true);
+        ROLLBACK;
+      `);
+      return true;
+    } catch (e) {
+      expect(String((e as Error).message)).toMatch(/row-level security/);
+      return false;
+    }
+  }
+
+  it.each([['broadcast'], ['presence']] as const)('その会のメンバーは %s を受信できる', (ext) => {
+    expect(visibleCount(editor.id, `org:${orgA}`, ext)).toBe(1);
+    expect(visibleCount(viewer.id, `org:${orgA}`, ext)).toBe(1);
+  });
+
+  it.each([['broadcast'], ['presence']] as const)('他の会のメンバーは %s を受信できない', (ext) => {
+    expect(visibleCount(outsider.id, `org:${orgA}`, ext)).toBe(0);
+  });
+
+  it('トピックの形が違えば（会 ID を取り出せなければ）メンバーでも受信できない', () => {
+    expect(visibleCount(editor.id, `team:${orgA}`, 'broadcast')).toBe(0);
+  });
+
+  it('その会のメンバーは Presence（在席）を送信できる', () => {
+    expect(canInsert(editor.id, `org:${orgA}`, 'presence')).toBe(true);
+    expect(canInsert(viewer.id, `org:${orgA}`, 'presence')).toBe(true);
+  });
+
+  it('メンバーでもクライアントからの Broadcast の送信は拒否される', () => {
+    expect(canInsert(editor.id, `org:${orgA}`, 'broadcast')).toBe(false);
+  });
+
+  it('他の会のメンバーは Presence を送信できない', () => {
+    expect(canInsert(outsider.id, `org:${orgA}`, 'presence')).toBe(false);
+  });
+
+  it('anon は受信も送信もできない', () => {
+    const out = psql(`
+      BEGIN;
+      INSERT INTO realtime.messages (topic, extension, event, payload, private)
+      VALUES ('org:${orgA}', 'broadcast', 'test', '{}'::jsonb, true);
+      SET LOCAL ROLE anon;
+      SELECT set_config('realtime.topic', 'org:${orgA}', true);
+      SELECT 'count=' || count(*) FROM realtime.messages WHERE topic = 'org:${orgA}' AND event = 'test';
+      ROLLBACK;
+    `);
+    expect(out).toMatch(/count=0/);
+  });
+});
+
+// ------------------------------------------------------------
+// 変更の通知（監査ログを起点に realtime.send）
+// ------------------------------------------------------------
+
+describe.skipIf(!psqlAvailable)('変更の通知（realtime_notify_audit_change）', () => {
+  /**
+   * 1 トランザクションで body を実行し，その中で送られた db_change を
+   * 'topic|table|private|extension|payload のキー' の形で返す（ロールバックして残さない）
+   */
+  /** この接続で今あるメッセージの ID を控える（トランザクション内で新しく増えた分だけを見るため） */
+  const SNAPSHOT = `CREATE TEMP TABLE _before ON COMMIT DROP AS SELECT id FROM realtime.messages;`;
+  const NEW_DB_CHANGES = (topics: string) =>
+    `FROM realtime.messages WHERE event = 'db_change' AND topic IN (${topics}) AND id NOT IN (SELECT id FROM _before)`;
+
+  function sentInTransaction(body: string): string[] {
+    const out = psql(`
+      BEGIN;
+      ${SNAPSHOT}
+      ${body}
+      SELECT 'msg=' || topic || '|' || (payload->>'table') || '|' || private || '|' || extension || '|' ||
+             (SELECT string_agg(k, ',' ORDER BY k) FROM jsonb_object_keys(payload) k)
+      ${NEW_DB_CHANGES(`'org:${orgA}', 'org:${orgB}'`)}
+      ORDER BY 1;
+      ROLLBACK;
+    `);
+    return out
+      .split('\n')
+      .filter((l) => l.startsWith('msg='))
+      .map((l) => l.slice(4))
+      .sort();
+  }
+
+  it('1 トランザクションで同じ会の同じテーブルを複数行変えても通知は 1 通', () => {
+    const msgs = sentInTransaction(`
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt1'), ('${orgA}', 'rt2'), ('${orgA}', 'rt3');
+      UPDATE public.players SET name = name || '改' WHERE org_id = '${orgA}' AND name LIKE 'rt%';
+    `);
+    expect(msgs).toEqual([`org:${orgA}|players|true|broadcast|id,table`]);
+  });
+
+  it('テーブルが違えば別に通知し，載せるのはテーブル名（と id）だけ', () => {
+    const msgs = sentInTransaction(`
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-p1'), ('${orgA}', 'rt-p2');
+      INSERT INTO public.matches (org_id, date, match_no, player1_id, player2_id)
+      SELECT '${orgA}', '2026-12-01', 1,
+             (SELECT id FROM public.players WHERE org_id = '${orgA}' AND name = 'rt-p1'),
+             (SELECT id FROM public.players WHERE org_id = '${orgA}' AND name = 'rt-p2');
+    `);
+    expect(msgs).toEqual([
+      `org:${orgA}|matches|true|broadcast|id,table`,
+      `org:${orgA}|players|true|broadcast|id,table`,
+    ]);
+  });
+
+  it('会が違えばそれぞれの会のトピックへ通知する', () => {
+    const msgs = sentInTransaction(`
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-a'), ('${orgB}', 'rt-b');
+    `);
+    expect(msgs).toEqual(
+      [
+        `org:${orgA}|players|true|broadcast|id,table`,
+        `org:${orgB}|players|true|broadcast|id,table`,
+      ].sort(),
+    );
+  });
+
+  it('監査ログに残らない（値が変わらない）更新では通知しない', () => {
+    // 既存行を値を変えずに更新する（監査トリガーが記録しない）
+    const out = psql(`
+      BEGIN;
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-same');
+      COMMIT;
+      BEGIN;
+      ${SNAPSHOT}
+      UPDATE public.players SET name = name WHERE org_id = '${orgA}' AND name = 'rt-same';
+      SELECT 'count=' || count(*) ${NEW_DB_CHANGES(`'org:${orgA}'`)};
+      ROLLBACK;
+      DELETE FROM public.players WHERE org_id = '${orgA}' AND name = 'rt-same';
+    `);
+    expect(out).toMatch(/count=0/);
+  });
+
+  it('別のトランザクションでは改めて通知する（まとめるのはトランザクション内だけ）', () => {
+    const out = psql(`
+      BEGIN;
+      ${SNAPSHOT}
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-tx1');
+      SELECT 'first=' || count(*) ${NEW_DB_CHANGES(`'org:${orgA}'`)};
+      ROLLBACK;
+      BEGIN;
+      ${SNAPSHOT}
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-tx2');
+      SELECT 'second=' || count(*) ${NEW_DB_CHANGES(`'org:${orgA}'`)};
+      ROLLBACK;
+    `);
+    expect(out).toMatch(/first=1/);
+    expect(out).toMatch(/second=1/);
+  });
+
+  it('ロールバックした変更の通知は残らない', () => {
+    const before = psql(
+      `SELECT count(*) FROM realtime.messages WHERE topic = 'org:${orgA}' AND event = 'db_change';`,
+    );
+    psql(`
+      BEGIN;
+      INSERT INTO public.players (org_id, name) VALUES ('${orgA}', 'rt-rollback');
+      ROLLBACK;
+    `);
+    const after = psql(
+      `SELECT count(*) FROM realtime.messages WHERE topic = 'org:${orgA}' AND event = 'db_change';`,
+    );
+    expect(after).toBe(before);
+  });
+});
+
+// ------------------------------------------------------------
+// 実際の Realtime サーバー経由の参加・受信
+// ------------------------------------------------------------
+
+describe('Realtime サーバー経由の参加と受信', () => {
+  const clients: SupabaseClient[] = [];
+
+  afterAll(async () => {
+    for (const c of clients) await c.removeAllChannels();
+  });
+
+  function realtimeClient(user: TestUser): SupabaseClient {
+    const c = createClient(SUPABASE_URL, ANON_KEY, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      accessToken: async () => user.token,
+    });
+    clients.push(c);
+    return c;
+  }
+
+  /** private チャンネルに参加し，最終的な状態（SUBSCRIBED / CHANNEL_ERROR 等）を返す */
+  async function join(
+    client: SupabaseClient,
+    topic: string,
+    onChange?: (payload: Record<string, unknown>) => void,
+  ): Promise<{ status: string; channel: RealtimeChannel }> {
+    await client.realtime.setAuth();
+    const channel = client.channel(topic, { config: { private: true } });
+    channel.on('broadcast', { event: 'db_change' }, ({ payload }) => onChange?.(payload));
+    const status = await new Promise<string>((resolve) => {
+      const timer = setTimeout(() => resolve('TIMEOUT'), 8000);
+      channel.subscribe((state) => {
+        if (
+          state === 'SUBSCRIBED' ||
+          state === 'CHANNEL_ERROR' ||
+          state === 'TIMED_OUT' ||
+          state === 'CLOSED'
+        ) {
+          clearTimeout(timer);
+          resolve(state);
+        }
+      });
+    });
+    return { status, channel };
+  }
+
+  it('メンバーは自分の会のチャンネルに参加でき，他の人の保存で db_change { table } を受け取る', async () => {
+    const received: Record<string, unknown>[] = [];
+    const { status } = await join(realtimeClient(viewer), `org:${orgA}`, (p) => received.push(p));
+    expect(status).toBe('SUBSCRIBED');
+    // 参加直後は DB からの Broadcast の配信の準備が整っていないことがあるため少し待つ
+    // （アプリは参加のたびに全部取り直すので，この間の取りこぼしは表示に影響しない）
+    await new Promise((r) => setTimeout(r, 1000));
+
+    const { error } = await userClient(editor)
+      .from('players')
+      .insert({ org_id: orgA, name: 'rt-live' });
+    expect(error).toBeNull();
+
+    await expect.poll(() => received.length, { timeout: 8000 }).toBeGreaterThan(0);
+    expect(received[0].table).toBe('players');
+    // 行の中身・操作者は載せない
+    expect(Object.keys(received[0]).sort()).toEqual(['id', 'table']);
+  });
+
+  it('他の会のメンバーはそのチャンネルに参加できない', async () => {
+    const { status } = await join(realtimeClient(outsider), `org:${orgA}`);
+    expect(status).not.toBe('SUBSCRIBED');
+  });
+
+  it('他の会の変更は自分の会のチャンネルに届かない', async () => {
+    const received: Record<string, unknown>[] = [];
+    const { status } = await join(realtimeClient(viewer), `org:${orgA}`, (p) => received.push(p));
+    expect(status).toBe('SUBSCRIBED');
+    await new Promise((r) => setTimeout(r, 1000));
+
+    const { error } = await admin.from('players').insert({ org_id: orgB, name: 'rt-other' });
+    expect(error).toBeNull();
+
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(received).toEqual([]);
+  });
+});

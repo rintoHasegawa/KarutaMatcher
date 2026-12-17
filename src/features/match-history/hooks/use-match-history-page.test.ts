@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { REALTIME_REFRESH_DEBOUNCE_MS } from '@/constants/realtime';
+import { emitDbChange } from '@/test-utils/realtime';
+
 import { useMatchHistoryPage } from './use-match-history-page';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
@@ -10,6 +13,9 @@ vi.mock('@/lib/api/client', () => ({
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
 }));
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
+const invalidateLastChanges = vi.fn();
+vi.mock('@/hooks/use-last-change', () => ({ invalidateLastChanges: (t: string) => invalidateLastChanges(t) }));
 
 type PlayerRow = {
   id: string;
@@ -242,5 +248,101 @@ describe('useMatchHistoryPage: 団体戦の取得', () => {
     const params = new URL(last, 'http://localhost').searchParams;
     expect(params.get('date_from')).toBe('2026-04-01');
     expect(params.get('date_to')).toBe('2026-04-30');
+  });
+});
+
+describe('useMatchHistoryPage: 他の人の変更の反映（リアルタイム）', () => {
+  function matchQueries() {
+    return (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.startsWith('/api/matches?'));
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    invalidateLastChanges.mockClear();
+    setupFetch({
+      players: [player('p1', '山田'), player('p2', '佐藤')],
+      matches: [matchRow({})],
+      rests: [],
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each([['matches'], ['match_rests'], ['team_matches'], ['players']] as const)(
+    '%s が変わると今の絞り込みのまま取り直す',
+    async (table) => {
+      const { result } = renderHook(() => useMatchHistoryPage());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '2026-04-30', playerName: '' }));
+      await waitFor(() => expect(matchQueries()).toHaveLength(2));
+
+      emitDbChange(table);
+      await waitFor(() => expect(matchQueries()).toHaveLength(3));
+      expect(matchQueries()[2]).toBe(matchQueries()[1]);
+      expect(matchQueries()[2]).toContain('date_from=2026-04-01');
+    },
+  );
+
+  test('取り直しの間も「読み込み中」に切り替えず，今の一覧を出したまま差し替える', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => {
+      await gate;
+      if (String(url).startsWith('/api/matches?')) return okRes([matchRow({ id: 'm2' })]);
+      return base(url);
+    });
+
+    emitDbChange('matches');
+    await waitFor(() => expect((fetch as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(4));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+
+    await act(async () => release());
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('対戦の最終変更（だれが・いつ）のキャッシュも捨てる', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    emitDbChange('match_rests');
+    await waitFor(() => expect(invalidateLastChanges).toHaveBeenCalledWith('matches'));
+  });
+
+  test('対戦履歴に関係しないテーブル（区分・メンバー・会の設定）の変更では取り直さない', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    emitDbChange('grade_options');
+    emitDbChange('memberships');
+    emitDbChange('organizations');
+    await new Promise((r) => setTimeout(r, REALTIME_REFRESH_DEBOUNCE_MS + 100));
+    expect(matchQueries()).toHaveLength(1);
+  });
+
+  test('参加・再接続（null）では取り直す', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    emitDbChange(null);
+    await waitFor(() => expect(matchQueries()).toHaveLength(2));
+  });
+
+  test('refresh() でも読み込み中を出さずに取り直す', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.refresh());
+    expect(result.current.loading).toBe(false);
+    await waitFor(() => expect(matchQueries()).toHaveLength(2));
   });
 });

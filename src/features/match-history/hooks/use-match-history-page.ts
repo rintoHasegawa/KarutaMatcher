@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
+import { invalidateLastChanges } from '@/hooks/use-last-change';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import type { RealtimeTable } from '@/constants/realtime';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { playerMatchesKeyword } from '@/utils/player-search';
 
@@ -23,6 +26,8 @@ type UseMatchHistoryPageReturn = {
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
   toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
+  /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
+  refresh: () => void;
 };
 
 /**
@@ -41,6 +46,8 @@ async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] 
   }
 }
 
+const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'team_matches', 'players'];
+
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
   const [restPlayerMap, setRestPlayerMap] = useState<RestPlayerMap>(new Map());
@@ -53,11 +60,17 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     dateTo: '',
     playerName: '',
   });
+  // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
+  const [refreshKey, setRefreshKey] = useState(0);
+  const silentRef = useRef(false);
+
   useEffect(() => {
     let cancelled = false;
+    const silent = silentRef.current;
+    silentRef.current = false;
 
     const fetchData = async () => {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       setTeamMatchError(null);
 
@@ -138,7 +151,18 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     return () => {
       cancelled = true;
     };
-  }, [filter]);
+  }, [filter, refreshKey]);
+
+  const refresh = useCallback(() => {
+    silentRef.current = true;
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  // 対戦の行には選手の名前・休み・団体戦のまとまりも出すため，それらの変更でも取り直す
+  useRealtimeRefresh(HISTORY_TABLES, () => {
+    invalidateLastChanges('matches');
+    refresh();
+  });
 
   const toggleLock = useCallback(
     async (date: string, matchNo: number, isLocked: boolean) => {
@@ -174,5 +198,6 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     filter,
     setFilter,
     toggleLock,
+    refresh,
   };
 }

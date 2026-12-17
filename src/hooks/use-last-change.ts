@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 
@@ -21,6 +21,33 @@ const CACHE_TTL_MS = 60 * 1000;
 type Entry = { promise: Promise<LastChange | null>; fetchedAt: number };
 
 const cache = new Map<string, Entry>();
+/** invalidateLastChanges のたびに進む版．表示中の行に取り直させるために使う */
+let cacheVersion = 0;
+const versionListeners = new Set<() => void>();
+
+function subscribeVersion(listener: () => void) {
+  versionListeners.add(listener);
+  return () => {
+    versionListeners.delete(listener);
+  };
+}
+
+function getVersion() {
+  return cacheVersion;
+}
+
+/**
+ * 最終変更のキャッシュを捨て，表示中の行に取り直させる．
+ * 他の人の保存を画面に反映するときに呼ぶ（キャッシュの有効期間内でも古い「最終変更」を出し続けないため）
+ * @param table - 捨てるテーブル（players / matches）
+ */
+export function invalidateLastChanges(table: 'players' | 'matches'): void {
+  for (const key of cache.keys()) {
+    if (key.startsWith(`${table}:`)) cache.delete(key);
+  }
+  cacheVersion += 1;
+  for (const listener of versionListeners) listener();
+}
 const pending = new Map<string, { ids: Set<string>; resolvers: Map<string, (v: LastChange | null) => void> }>();
 
 function actorName(userId: string | null, actorType: string, users: Record<string, string>): string {
@@ -94,6 +121,7 @@ function loadLastChange(table: string, id: string): Promise<LastChange | null> {
 /** 選手・対戦 1 行の最終変更（だれが・いつ）．変更履歴が無ければ null */
 export function useLastChange(table: 'players' | 'matches', id: string): LastChange | null {
   const [state, setState] = useState<{ id: string; value: LastChange | null }>({ id, value: null });
+  const version = useSyncExternalStore(subscribeVersion, getVersion, getVersion);
 
   useEffect(() => {
     let active = true;
@@ -103,7 +131,7 @@ export function useLastChange(table: 'players' | 'matches', id: string): LastCha
     return () => {
       active = false;
     };
-  }, [table, id]);
+  }, [table, id, version]);
 
   return state.id === id ? state.value : null;
 }

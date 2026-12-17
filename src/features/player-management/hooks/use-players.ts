@@ -2,8 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { invalidateLastChanges } from '@/hooks/use-last-change';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
+import type { RealtimeTable } from '@/constants/realtime';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 import type { Database } from '@/types/database';
@@ -14,6 +17,8 @@ export type PlayerWithGrade = PlayerRow & {
   grade_options: { label: string } | null;
 };
 
+const PLAYER_LIST_TABLES: readonly RealtimeTable[] = ['players', 'grade_options', 'grade_templates'];
+
 /** 選手一覧の取得・検索・並べ替えを管理するフック */
 export function usePlayers() {
   const [players, setPlayers] = useState<PlayerWithGrade[]>([]);
@@ -23,6 +28,9 @@ export function usePlayers() {
   const [sortField, setSortField] = useState<SortField>(DEFAULT_SORT_ORDER[0]);
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
   const isMounted = useRef(false);
+  // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
+  const [refreshKey, setRefreshKey] = useState(0);
+  const silentRef = useRef(false);
 
   const fetchPlayers = useCallback(async () => {
     setLoading(true);
@@ -53,9 +61,11 @@ export function usePlayers() {
       isMounted.current = true;
     }
     let cancelled = false;
+    const silent = silentRef.current;
+    silentRef.current = false;
 
     async function load() {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
 
       const params = new URLSearchParams();
@@ -84,7 +94,19 @@ export function usePlayers() {
     return () => {
       cancelled = true;
     };
-  }, [search, sortField, activeFilter]);
+  }, [search, sortField, activeFilter, refreshKey]);
+
+  /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
+  const refresh = useCallback(() => {
+    silentRef.current = true;
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  // 一覧には区分の名前も出すため，区分・テンプレートの変更でも取り直す
+  useRealtimeRefresh(PLAYER_LIST_TABLES, () => {
+    invalidateLastChanges('players');
+    refresh();
+  });
 
   return {
     players,
@@ -97,5 +119,6 @@ export function usePlayers() {
     activeFilter,
     setActiveFilter,
     refetch: fetchPlayers,
+    refresh,
   };
 }
