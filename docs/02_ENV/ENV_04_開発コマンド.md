@@ -10,6 +10,61 @@
 | `npm run dev` | 開発サーバーを起動する（<http://localhost:3000>） |
 | `npm run build` | 本番ビルドを作成する |
 | `npm run start` | 本番ビルドをローカルで起動する（`npm run build` 後に実行） |
+| `npm run dev -- -p <ポート>` | ポートを指定して開発サーバーを起動する（ワークツリー用．使ってよいのは 3001〜3005．下の「ワークツリーでの開発サーバー」） |
+
+## ワークツリーでの開発サーバー (Dev Server in Worktrees)
+
+`.claude/worktrees/` のワークツリーで並行して作業するとき，2 つ目以降の開発サーバーは 3000 以外のポートで起動する（3000 は元の作業ディレクトリと取り合う）．ワークツリーの作り方は `.claude/rules/git-conventions.md`「ワークツリー」．
+
+### 起動手順 (Steps)
+
+ワークツリーのディレクトリ（例: `.claude/worktrees/player-jump`）で実行する．
+
+```bash
+# 1. 環境変数を元の作業ディレクトリからコピーする（.env.local は .gitignore の対象で，ワークツリーには無い）
+cp ../../../.env.local .env.local
+
+# 2. 依存をインストールする（node_modules もワークツリーには無い）
+npm ci
+
+# 3. 空いているポート（3001〜3005）を指定して起動する
+npm run dev -- -p 3001
+```
+
+- ブラウザでは `http://localhost:3001`（または `http://127.0.0.1:3001`）を開き，Google ログインする．ログイン後は同じポートに戻ってくる
+- 使ってよいポートは 3000〜3005 だけである．ローカル Supabase の認証設定（`supabase/config.toml` の `[auth]` の `additional_redirect_urls`）が戻り先として許可しているのがこの範囲だけで，範囲外のポートでログインすると戻り先が拒否され，既定の `http://127.0.0.1:3000/?code=...` に送られる（3000 で何も動いていなければ ERR_EMPTY_RESPONSE になる）
+- 使用中のポートを指定すると `npm run dev` が起動に失敗する．`ss -ltn | grep ':300'` で使用中のポートを確かめて別の番号にする
+- Dev Container では，新しく起動したポートを VS Code が自動で転送する（「ポート」タブに出る）．転送先のホスト側のポート番号が別の番号に変わったときは，その番号が 3000〜3005 に入っていることを確かめる（ブラウザで開いた URL のポートが戻り先になるため）
+- 止めるときは `Ctrl + C`．ローカル Supabase は他のワークツリーも使っているので `supabase stop` しない
+
+### ローカル Supabase は全ワークツリーで共有 (Shared Local Supabase)
+
+ローカル Supabase（DB・認証）は 1 つだけ起動し，全ワークツリーで共有する（`config.toml` の `project_id` が同じなので，どのワークツリーで `supabase` コマンドを実行しても同じコンテナを操作する）．
+
+- マイグレーションを当てる（`supabase db reset`・`supabase migration up` 等）と，他のワークツリーの開発サーバーにも影響する．`db reset` はログイン済みユーザー（`auth.users`）とローカルのデータも消す
+- 別のブランチのマイグレーションが当たった DB のまま push すると，以前は pre-push フックが書き出す `seed.sql` に新しい列が入った（Issue #214）．今はフックが手元 DB の構造を今のブランチと比べ，一致しなければ書き出さない（[ENV_02](ENV_02_環境構築手順.md)「シードデータの運用」）．そのブランチの `seed.sql` を更新したいときは，そのブランチで `supabase db reset` してから push し直す
+- マイグレーションを含む作業が終わったら，元の作業ディレクトリのブランチで `supabase db reset` して DB を戻す
+
+### ログイン状態 (Login State)
+
+ログイン状態の Cookie はホスト名ごとに保存され，ポートでは分かれない．どのポートの開発サーバーも同じローカル Supabase を使うので，`localhost:3000` でログインしていれば `localhost:3001` でもログイン済みになり，片方でログアウトすると両方ログアウトする．
+
+- 別のユーザーで同時に確かめたいときは，ホスト名を `localhost` と `127.0.0.1` で使い分ける（ホスト名が違えば Cookie が別になる）か，片方をシークレットウィンドウで開く
+- 同じホスト名の 2 つのポートで同時にログインを始めない（ログインの途中で使う Cookie を上書きし合い，後から戻った方が失敗する）．失敗したらログインし直す
+- ログインは始めたのと同じホスト名・ポートに戻る（戻り先はブラウザで開いている URL から作る）．`localhost` で開いたら `localhost` のままログインする
+
+### 認証設定を変えたとき (After Changing Auth Settings)
+
+`supabase/config.toml` の `[auth]`（許可するポートの範囲等）を変えたら，ローカル Supabase を再起動して反映する．許可するポートの範囲を変えるときは，回帰テスト `supabase/config.test.ts` の `DEV_PORTS` と本節の記述も合わせて直す．
+
+```bash
+supabase stop
+supabase start
+```
+
+- `supabase start` は実行したディレクトリの `supabase/config.toml` を読む．変更が入ったブランチ（マージ後なら元の作業ディレクトリの `main`）で実行する
+- `supabase stop` は既定で DB のデータを残す（`--no-backup` を付けたときだけ消える）．再起動の間は全ワークツリーの開発サーバーが DB・認証に接続できなくなるので，他の作業の区切りで行う
+- staging・本番の許可 URL は `[remotes.staging.auth]`・`[remotes.production.auth]` で別に定義しており，`[auth]` を変えても影響しない
 
 ## テスト (Testing)
 
