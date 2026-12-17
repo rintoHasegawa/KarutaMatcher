@@ -148,10 +148,12 @@ jobs:
         with:
           version: 2.117.0
 
-      # RLS テストが使うのは DB・Auth（gotrue）・REST（postgrest）と、それらを 54321 番で束ねる Kong のみ。
-      # それ以外のサービスは起動しない。起動時に migrations と seed（config.toml の [db.seed]）が適用される
+      # RLS テストが使うのは DB・Auth（gotrue）・REST（postgrest）・Realtime と、それらを 54321 番で束ねる Kong のみ。
+      # Realtime は supabase/tests/realtime_org_channel.test.ts がチャンネルへの参加・受信を確かめるのに使う
+      # （除外すると参加が CHANNEL_ERROR になる）。それ以外のサービスは起動しない。
+      # 起動時に migrations と seed（config.toml の [db.seed]）が適用される
       - name: Start local Supabase
-        run: supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: supabase start -x storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       # テストは SUPABASE_TEST_* が無ければローカルの既定値（127.0.0.1:54321 とデモ鍵）を使う。
       # CLI の版で既定の鍵が変わっても追従できるよう、起動したスタックの値を渡す（ローカル専用の値で秘密情報ではない）
