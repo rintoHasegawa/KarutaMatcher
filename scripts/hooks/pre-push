@@ -18,6 +18,8 @@
 #   NG: seed.sql を HEAD に戻し，push を中止する
 #   判定できない（claude が無い・未認証・時間切れ等）: seed.sql を HEAD に戻し，push は続ける
 # リポジトリは public のため，判定できないときも seed.sql は公開しない側に倒す（Issue #180）
+# seed.sql の前に，push するブランチのマイグレーションの版の重なり・逆転（手元の origin/main と比べる）を
+# 確かめ，問題があれば警告する．push は止めない（マージは CI が止める．Issue #234）
 set -uo pipefail
 
 # push しているワークツリーの seed.sql・スクリプトを使う
@@ -27,6 +29,8 @@ cd "$TOP" || exit 0
 SEED="supabase/seed.sql"
 DUMP="scripts/dump-seed.sh"
 CHECK="scripts/check-seed-diff.mjs"
+MIGRATION_CHECK="scripts/check-migrations.mjs"
+MIGRATION_BASE="origin/main"
 
 CONTAINER="supabase_db_KarutaMatcher"
 ZERO_SHA="0000000000000000000000000000000000000000"
@@ -35,13 +39,51 @@ ZERO_SHA="0000000000000000000000000000000000000000"
 # 今いるブランチを送る行があるかを調べる（削除の行は local sha が 0 だけになる）
 CURRENT_BRANCH=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
 PUSHES_CURRENT=0
+# マイグレーションの版を確かめる，push するブランチのコミット（タグ・削除は除く．Issue #234）
+PUSHED_BRANCH_SHAS=""
 while read -r local_ref local_sha _remote_ref _remote_sha; do
   if [ -z "${local_sha:-}" ] || [ "$local_sha" = "$ZERO_SHA" ]; then continue; fi
+  case "$local_ref" in
+    refs/heads/*|HEAD)
+      case " $PUSHED_BRANCH_SHAS " in
+        *" $local_sha "*) ;;
+        *) PUSHED_BRANCH_SHAS="${PUSHED_BRANCH_SHAS:+$PUSHED_BRANCH_SHAS }$local_sha" ;;
+      esac
+      ;;
+  esac
   if [ -z "$CURRENT_BRANCH" ]; then continue; fi
   if [ "$local_ref" = "refs/heads/$CURRENT_BRANCH" ] || [ "$local_ref" = "HEAD" ]; then
     PUSHES_CURRENT=1
   fi
 done
+
+# push するブランチのマイグレーションの版を，手元の origin/main（最後に fetch した時点）と比べる．
+# 版が重なる・origin/main の最新以前の版を足している場合は警告するが，push は止めない（Issue #234）
+check_migration_versions() {
+  if [ -z "$PUSHED_BRANCH_SHAS" ] || [ ! -f "$MIGRATION_CHECK" ]; then return 0; fi
+  if ! command -v node > /dev/null 2>&1; then
+    echo "[pre-push] node が見つからないため，マイグレーションの版の確認をスキップします"
+    return 0
+  fi
+  local sha out status
+  for sha in $PUSHED_BRANCH_SHAS; do
+    out=$(node "$MIGRATION_CHECK" --head "$sha" --base "$MIGRATION_BASE" 2>&1)
+    status=$?
+    if [ "$status" -eq 1 ]; then
+      echo "[pre-push] 警告: push するコミット（${sha:0:12}）のマイグレーションの版に問題があります（push は続行します．直さないと CI が失敗し，マージできません）"
+      echo "[pre-push]   比べる相手は手元の $MIGRATION_BASE（最後に git fetch した時点）です"
+      printf '%s\n' "$out" | sed 's/^/[pre-push]   /'
+    elif [ "$status" -ne 0 ]; then
+      echo "[pre-push] 警告: マイグレーションの版を確認できませんでした（push は続行します）"
+      printf '%s\n' "$out" | tail -n 3 | sed 's/^/[pre-push]   /'
+    else
+      # 比べる相手が無い等の警告だけを出す（問題が無いときの 1 行の報告は出さない）
+      printf '%s\n' "$out" | grep '警告' | sed 's/^/[pre-push]   /'
+    fi
+  done
+  return 0
+}
+check_migration_versions
 
 if [ "$PUSHES_CURRENT" -ne 1 ]; then
   if [ -z "$CURRENT_BRANCH" ]; then
@@ -89,6 +131,7 @@ if [ "$DB_VERSIONS" != "$FILE_VERSIONS" ]; then
   if [ -n "$ONLY_DB" ]; then echo "[pre-push]   DB にだけ当たっている: $ONLY_DB"; fi
   if [ -n "$ONLY_FILES" ]; then echo "[pre-push]   DB に当たっていない: $ONLY_FILES"; fi
   echo "[pre-push]   このブランチで supabase db reset を実行すると一致します"
+  echo "[pre-push]   npm run db:sync で，消えるデータと他のワークツリーへの影響を確かめてから作り直せます"
   exit 0
 fi
 
@@ -196,6 +239,7 @@ if grep -q '[^[:space:]]' "$SCHEMA_TMP/diff.sql"; then
   if [ "$STMT_COUNT" -gt 10 ]; then echo "[pre-push]     ...ほか $((STMT_COUNT - 10)) 件"; fi
   echo "[pre-push]   別のブランチ・ワークツリーの変更が手元 DB に当たっている可能性があります．"
   echo "[pre-push]   このブランチで supabase db reset を実行すると一致します（手元 DB は全ワークツリー共有のため，他の作業に注意）"
+  echo "[pre-push]   npm run db:sync で，消えるデータと他のワークツリーへの影響を確かめてから作り直せます"
   exit 0
 fi
 

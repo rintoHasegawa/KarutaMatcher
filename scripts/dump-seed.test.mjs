@@ -130,8 +130,8 @@ function setPsqlOut(rows) {
   );
 }
 
-function runDump(extraEnv = {}) {
-  return spawnSync('bash', [DUMP], {
+function runDump(extraEnv = {}, args = []) {
+  return spawnSync('bash', [DUMP, ...args], {
     cwd: path.join(work, 'repo'),
     env: { ...env, ...extraEnv },
     encoding: 'utf8',
@@ -229,6 +229,49 @@ describe('dump-seed.sh: 書き出しを中止して seed.sql を書き換えな�
 
   test('DB コンテナが起動していないと中止する', () => {
     const r = runDump({ FAKE_DOCKER_NAMES: 'other_container' });
+    expect(r.status).not.toBe(0);
+    expect(readSeed()).toBe(ORIGINAL_SEED);
+  });
+});
+
+describe('dump-seed.sh: 書き出し先の指定（Issue #233）', () => {
+  test('引数を省略すると supabase/seed.sql に書き出し，「seed.sql を更新しました」と表示する', () => {
+    const r = runDump();
+    expect(r.status).toBe(0);
+    expect(readSeed()).not.toBe(ORIGINAL_SEED);
+    expect(r.stdout).toContain('seed.sql を更新しました');
+  });
+
+  test('引数のパスに書き出し，seed.sql は変えず，「<パス> に書き出しました」と表示する', () => {
+    const out = path.join(work, 'snapshot.sql');
+    const r = runDump({}, [out]);
+    expect(r.status).toBe(0);
+    expect(readSeed()).toBe(ORIGINAL_SEED);
+    const written = readFileSync(out, 'utf8');
+    expect(written).toContain(`VALUES ('${PL_OK1}'`);
+    expect(written).not.toContain('verify-');
+    expect(r.stdout).toContain(`${out} に書き出しました`);
+    expect(r.stdout).not.toContain('seed.sql を更新しました');
+  });
+
+  test('引数ありでも，省略時と同じ内容を書き出す', () => {
+    const out = path.join(work, 'snapshot.sql');
+    expect(runDump({}, [out]).status).toBe(0);
+    expect(runDump().status).toBe(0);
+    expect(readFileSync(out, 'utf8')).toBe(readSeed());
+  });
+
+  test('相対パスは実行したディレクトリから解決する', () => {
+    const r = runDump({}, ['out.sql']);
+    expect(r.status).toBe(0);
+    expect(readFileSync(path.join(work, 'repo', 'out.sql'), 'utf8')).toContain(`VALUES ('${PL_OK1}'`);
+    expect(r.stdout).toContain('out.sql に書き出しました');
+  });
+
+  test('引数ありで中止（conflict）しても seed.sql は変えない', () => {
+    setPsqlOut([...EXCLUDED_ROWS, ['conflict', 'players', PL_OK1]]);
+    const out = path.join(work, 'snapshot.sql');
+    const r = runDump({}, [out]);
     expect(r.status).not.toBe(0);
     expect(readSeed()).toBe(ORIGINAL_SEED);
   });

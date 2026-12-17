@@ -78,6 +78,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     'src/test-utils/nested/helper.ts',
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
+    'scripts/check-migrations.mjs',
     '.devcontainer/post-create.sh',
   ])('%s は db-test に影響する', (file) => {
     expect(affectsDbTest(file)).toBe(true);
@@ -92,6 +93,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     '.github/workflows/release.yml',
     '.github/workflows/ci.test.ts',
     'scripts/check-seed-diff.mjs',
+    'scripts/check-migrations.test.mjs',
     '.devcontainer/devcontainer.json',
     // 前方一致の取り違え（似た名前のファイル・ディレクトリ）
     'src/package.json',
@@ -166,6 +168,7 @@ describe('decideJobs: 実行するジョブの判定', () => {
     'src/test-utils/setup.ts',
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
+    'scripts/check-migrations.mjs',
     '.devcontainer/post-create.sh',
   ])('%s の変更では db-test を実行する', (file) => {
     expect(decideJobs([file]).dbTest).toBe(true);

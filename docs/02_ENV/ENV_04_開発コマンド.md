@@ -123,9 +123,9 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 
 | ジョブ | 内容 |
 | --- | --- |
-| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない） |
-| `test` | `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
-| `db-test` | `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
+| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
+| `test` | マイグレーションの版の確認 → `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
+| `db-test` | マイグレーションの版の確認 → `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
 
 ※ 実行するかの決め方（判定の本体は `scripts/ci-changes.mjs`）:
 
@@ -133,9 +133,10 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 | --- | --- | --- |
 | ドキュメントだけ（`docs/**`・ルートの `*.md`・`.claude/**/*.md`・`LICENSE`） | スキップ | スキップ |
 | 上記以外（`src/` 配下の `.md` も含む） | 実行 | 変更が下の行に当たるときだけ |
-| `supabase/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml`・`scripts/ci-changes.mjs`・`.devcontainer/post-create.sh` | 実行 | 実行 |
+| `supabase/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml`・`scripts/ci-changes.mjs`・`scripts/check-migrations.mjs`・`.devcontainer/post-create.sh` | 実行 | 実行 |
 | `main` への push・差分が取れない・`changes` が失敗した | 実行 | 実行 |
 
+※ マイグレーションの版の確認（`node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github`．Issue #234）: `supabase/migrations/` の版（ファイル名の先頭の数字）が重なっていないこと，PR で足したマイグレーション（PR 先のブランチに無いファイル）の版が PR 先のブランチの最新の版より新しいことを確かめ，問題があれば理由と改名のコマンドを出して失敗する．PR では `refs/pull/N/merge` を第 1 親（PR 先のブランチの先頭）と，`main` への push では直前の `main` と比べる（マージ後に見つかっても止められないが，リリース前に気付ける）．`changes` で変更箇所の判定に関係なく実行して早く失敗を見せ，必須チェックの `test`・`db-test` でも先頭（`npm ci` の前）で同じ確認をする（`changes` が失敗すると `test`・`db-test` は全部実行されるため，そこで失敗させないとマージを止められない）．第 1 親が取れないときは重なりだけを確かめる
 ※ `test`・`db-test` はルールセット `protect-main` の必須チェックである．ワークフローの `on.*.paths` で絞るとチェックが「待ち」のままになりマージできなくなるため，ジョブ単位の `if:` でスキップしている（スキップされたジョブは成功扱い）．ジョブ名を変えない．`db-test` の結果に影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
 ※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
@@ -175,7 +176,36 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 | --- | --- |
 | `supabase start` | ローカル Supabase スタックを起動する |
 | `supabase stop` | ローカル Supabase スタックを停止する |
-| `supabase db reset` | マイグレーションを適用し直し，シードデータ（`config.toml` の `[db.seed].sql_paths`）を投入する |
+| `npm run db:sync` | 共有のローカル DB を，今のワークツリーのマイグレーションと seed から作り直す（中身は `supabase db reset`）．実行前に，手元 DB とのマイグレーションの食い違い・消えるデータ（`seed.sql` に書き出していない行，テーブルごとの件数）・他のワークツリーとの食い違いを表示し，`y` で確認してから作り直す．確認を飛ばすときは `npm run db:sync -- --yes`．使いどころは下記「ワークツリーでの開発」（Issue #233） |
+| `supabase db reset` | マイグレーションを適用し直し，シードデータ（`config.toml` の `[db.seed].sql_paths`）を投入する（確認なしで作り直す．普段は `npm run db:sync` を使う） |
+| `supabase migration new <名前>` | `supabase/migrations/<版>_<名前>.sql` を作る．版は作った時刻（UTC の `YYYYMMDDHHMMSS`．秒まで）．**マイグレーションは必ずこれで作り，手で切りのよい時刻（`…000000` 等）を付けない**（別のブランチの版と重なる．Issue #234） |
+| `node scripts/check-migrations.mjs [--head <rev>] [--base <rev>]` | マイグレーションの版の重なり（と，`--base` を付けたときは `<rev>` の最新の版以前の版を足していないか）を確かめる．引数なしは作業ツリーの重なりだけ．例: `node scripts/check-migrations.mjs --head HEAD --base origin/main`．終了コードは 0 = 問題なし・1 = 問題あり・2 = 確かめられない（CI と pre-push フックが使う．Issue #234） |
 
 ※ `db reset` はローカル DB を丸ごと初期化するため，`auth.users`（＝ログイン済みユーザー）も消える．そのままだと再ログイン時に作られる新規ユーザーはどのかるた会にも所属せず，RLS により何も表示されない．これを避けるため，ローカル専用シード `supabase/seeds/dev_autojoin.sql` が「新規ログインを自動でシードの『テストかるた会』に master として所属させる」トリガーを仕込む．したがって **`db reset` 後は Google ログインするだけでテストかるた会（選手・対戦入り）にアクセスできる**．
 ※ このトリガーはローカル限定（seed は本番 `db reset` で走らず，本番マイグレーションにも含まれない）．オンボーディング（`/signup`）画面をローカルで確認したいときは，`config.toml` の `sql_paths` から `./seeds/dev_autojoin.sql` を外すか同ファイルの `CREATE TRIGGER` を消して `db reset` する．
+※ `supabase/migrations/` に足したマイグレーションの版が `main` の最新以前のまま push すると，pre-push フックが警告する（push は続く）．CI では失敗してマージできない．表示される `git mv` で新しい版に改名する（手元 DB に改名前の版で当てていたら `npm run db:sync` で作り直す）
+
+## ワークツリーでの開発 (Development in Worktrees)
+
+複数の Claude Code セッションで並行して作業するときは，`.claude/worktrees/` にワークツリーを作る（作り方・片付けは `.claude/rules/git-conventions.md`「ワークツリー」）．ワークツリーでアプリを動かすときは次の点に注意する．
+
+- `.env.local`・`node_modules/` はワークツリーに含まれない．`.env.local` は元のディレクトリからコピーし，`npm ci` を実行する
+- 開発サーバーのポート: 3000 を別のワークツリーが使っているときに別のポートで起動する手順は Issue #218 で追記する
+- **ローカル Supabase（DB・認証）は全ワークツリーで 1 つを共有している**．あるワークツリーでマイグレーションを当てる・`db reset` すると，他のワークツリーから見た DB も変わる（`supabase migration up` では戻せないことがある）．pre-push フックは，手元 DB が push するブランチと食い違うと `seed.sql` を書き出さない（[ENV_02](ENV_02_環境構築手順.md)「pre-push フックについて」）
+
+DB を今のワークツリーのブランチの状態に戻すには `npm run db:sync` を使う．次のときに実行する．
+
+| とき | 理由 |
+| --- | --- |
+| ブランチのマイグレーションを当てて動作確認した後に，別のワークツリーの作業に戻るとき（戻った側で実行する） | 手元 DB に，戻った側のブランチに無い構造が残っている |
+| ワークツリーを片付けた（マージ・削除した）後 | 片付けたブランチのマイグレーションが手元 DB に残っている |
+| `main` を取り込んだ（`git pull`・`git merge origin/main`）後に，マイグレーションや `seed.sql` が変わったとき | 取り込んだマイグレーションが手元 DB に当たっていない．版が改名されていると `migration up` では直らない |
+| pre-push フックが「手元 DB のマイグレーション（構造）がこのブランチと一致しない」と警告したとき | 一致しないままでは `seed.sql` を書き出さない |
+
+- 実行すると，作り直す前に次を表示して `y` の確認を待つ（`y` 以外・入力なしで中止し，DB は変えない）
+  1. 作り直しに使うワークツリー・ブランチ・マイグレーションの件数と，`supabase/` の未コミットの変更（未コミットのマイグレーションも含めて作り直す）
+  2. 手元 DB に当たっているマイグレーションとの食い違い（DB にだけ当たっている版・DB に当たっていない版）
+  3. 消えるデータ: `seed.sql` に書き出していない行の数（`seed.sql` の対象テーブルごと），全テーブルとログインユーザー（`auth.users`）の件数．今の DB を `seed.sql` の形で一時ファイルに書き出し，その場所を表示する（残したいデータがあれば中止して `bash scripts/dump-seed.sh` で `seed.sql` に書き出してから実行する）
+  4. 他のワークツリーごとの，マイグレーションの食い違い（作り直すと，食い違うワークツリーから見て DB が合わなくなる．そちらに戻ったら，そちらで `npm run db:sync` する）
+- 作り直した後は，`auth.users` も消えるのでログインし直す（ログインするとテストかるた会に自動で所属する．上記「ローカル Supabase」）
+- Claude（verifier を含む）は，人間に頼まれない限り実行しない．必要なときは人間に実行を依頼する（共有の DB とログイン状態を消すため）

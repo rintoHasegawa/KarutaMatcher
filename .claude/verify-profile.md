@@ -77,7 +77,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 | `.env.local` がある（`local` のみ） | `ls .env.local` | 検証不能（値は人間しか知らない．`docs/02_ENV/ENV_02_環境構築手順.md`） |
 | `.env.verify.staging` がある（`staging` のみ） | `ls .env.verify.staging` | 検証不能（値は人間しか知らない．`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」を案内する） |
 | `gh` が認証済み（`staging` のみ） | `gh auth status` | マイグレーション適用の確認ができない．`--no-wait-deploy` で進めるか，人間に Actions の確認を依頼する |
-| マイグレーションがローカル DB に適用済み | 今回の変更に `supabase/migrations/` の追加・変更が無ければ満たされているとみなしてよい．ある場合は，ブリーフに「適用済み」と書かれていない限り未適用とみなす | 検証不能（適用は人間に依頼する．`supabase db reset` は禁止操作） |
+| マイグレーションがローカル DB に適用済み | 今回の変更に `supabase/migrations/` の追加・変更が無ければ満たされているとみなしてよい．ある場合は，ブリーフに「適用済み」と書かれていない限り未適用とみなす | 検証不能（適用は人間に依頼する．手元 DB を今のワークツリーの状態に作り直す `npm run db:sync` を案内する．`supabase db reset`・`npm run db:sync` は禁止操作） |
 
 ※ 開発サーバーの起動・停止はランナーが行う．verifier は手作業で起動しない．ランナーが「ローカル Supabase が起動していません」と言った場合のみ `supabase start` を実行して再実行する．
 
@@ -118,7 +118,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 ## 禁止操作 (Prohibited Operations)
 
-- `supabase db reset`（人間のローカルデータ・ログイン状態が消える）
+- `supabase db reset`・`npm run db:sync`（人間のローカルデータ・ログイン状態が消える．ローカル DB は全ワークツリーで共有のため，他の作業にも影響する）
 - マイグレーションの適用（`supabase db push` / `supabase migration up` 等．適用は人間に依頼する）
 - Supabase MCP 経由のリモート操作（`execute_sql`・`apply_migration` 等）・Netlify CLI によるデプロイ等のリモート操作
 - `supabase/seed.sql`・`supabase/seeds/` の編集
