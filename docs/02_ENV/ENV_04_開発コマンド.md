@@ -105,7 +105,9 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 
 | コマンド | 内容 |
 | --- | --- |
-| `gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes` | リリースタグを打ち，本番マイグレーション → Netlify 本番デプロイ（`.github/workflows/release.yml`）を起動する．手順は `.claude/skills/commit/reference.md`「リリース」 |
+| `/deploy-prod [vX.Y.Z] [対象コミット]` | 本番リリースを行う（前提チェック → 最終確認 → `gh release create` → `release.yml` の監視 → 本番の確認 → [ENV_06](ENV_06_デプロイ記録.md) への記録）．ユーザーが起動した時だけ動く．手順は `.claude/skills/deploy-prod/` |
+| `gh release create vX.Y.Z --target <SHA> --title "vX.Y.Z" --generate-notes` | リリースタグを打ち，本番マイグレーション → Netlify 本番デプロイ（`.github/workflows/release.yml`）を起動する（`/deploy-prod` が使えない場合の手動の手順．[ENV_05](ENV_05_環境とリリース運用.md)「リリース手順」） |
+| `gh workflow run deploy-staging.yml --ref main` | `main` の先頭を staging に出し直す（配信の失敗後・Netlify の環境変数を変えた後等．通常は `main` への push で自動配信される） |
 | `gh run watch` | 直近のワークフロー実行（リリース等）の完了を待つ |
 
 ## ローカル Supabase (Local Supabase)

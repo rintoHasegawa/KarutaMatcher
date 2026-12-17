@@ -37,20 +37,34 @@ git のブランチは `main` 1 本（trunk-based）．`main` は常に staging 
 
 ## リリース手順 (Release Procedure)
 
-`main` にマージ済みで staging で動作確認が済んだ内容を本番へ反映する．
+`main` にマージ済みで staging で動作確認が済んだ内容を本番へ反映する．通常は **`/deploy-prod` を起動して行う**（`.claude/skills/deploy-prod/SKILL.md`）．Claude はユーザーが `/deploy-prod` を起動し，最終確認に同意したときだけリリースを作成する（CLAUDE.md「手動確認が必要な作業」）．
 
-1. リリース内容の確認: `git log $(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)..origin/main --oneline`（前回タグ以降 = 今回本番に出るもの．**全部出る**ことに注意）
-   - 前回タグ以降の変更が多い場合や，しばらく全件検証していない場合は `/verify staging full`（スモークスイート全体）を流してから進む
-2. タグを打つ:
+1. 前回タグ以降の変更が多い場合や，しばらく全件検証していない場合は，先に `/verify staging full`（スモークスイート全体）を流し，staging で人が動作確認する
+2. `/deploy-prod` を起動する（引数でバージョン・対象コミットを指定できる．省略時は `origin/main` の先頭を対象に，バージョンの案を出す）．次を順に行う
+   - 前提チェック: 対象コミットが `main` 上にありタグが無い，`release.yml` の実行中が無い，対象コミットが staging に出ている（`deploy-staging.yml` の成功と staging の `/api/health`），前回タグ以降に本番に出る変更がある
+   - 最終確認: 含む PR・バージョン・マイグレーションの有無と影響を示し，staging で動作確認したか（`/verify staging full` の結果も）を問う
+   - リリースの作成: `gh release create vX.Y.Z --target <対象コミットの SHA> --title "vX.Y.Z" --notes "<要約>" --generate-notes`
+   - `release.yml` の監視（① production マイグレーション → ② Netlify 本番デプロイ → ③ 本番の `/api/health` がタグのコミットを返すことの確認，の順．タグのコミットが `main` 上に無い場合はガードで失敗する）
+   - 公開 URL での確認（本番の `/api/health` の版，主要ページが Basic 認証なしで `200`）
+   - [ENV_06_デプロイ記録](ENV_06_デプロイ記録.md) への追記（`docs/` ブランチのワークツリーに追記し，コミットはしない．`/commit merge` で取り込む）
+3. 本番 URL で動作確認する（Google ログイン〜主要画面．`/deploy-prod` の完了報告が今回の変更に即した確認項目を挙げる）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する．**本番の確認は人間が行う**（verifier は本番にアクセスしない）
 
-   ```bash
-   git checkout main && git pull origin main
-   gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
-   ```
+- 版番号は semver（機能追加 = minor，修正のみ = patch，互換性を壊す変更 = major．`.claude/rules/git-conventions.md`「リリースタグ」）
+- **前回タグ以降の `main` の変更は全部出る**．含めたくない変更が `main` にある場合はタグを切らない
+- staging の出し直し（配信の失敗後・Netlify の環境変数を変えた後等）は Actions「Deploy Staging」の手動実行（`gh workflow run deploy-staging.yml --ref main`）で行う．`main` への push で自動配信されるため通常は不要．`/deploy-prod` の前提チェックで必要と分かった場合も，ユーザーの指示を得てから行う（`.claude/skills/deploy-prod/reference.md`「staging への出し直し」）
 
-   - 版番号は semver（機能追加 = minor，修正のみ = patch，互換性を壊す変更 = major．`.claude/rules/git-conventions.md`「リリースタグ」）
-3. Actions の「Release」ワークフローを見届ける: `gh run watch`（① production マイグレーション → ② Netlify 本番デプロイ → ③ 本番の `/api/health` がタグのコミットを返すことの確認，の順．タグのコミットが `main` 上に無い場合はガードで失敗する）
-4. 本番 URL で動作確認する（ログイン〜主要画面）．マイグレーションを含む場合は production の Supabase ダッシュボードも確認する．**本番の確認は人間が行う**（verifier は本番にアクセスしない）
+### 手動で行う場合 (Manual Release)
+
+`/deploy-prod` が使えない場合は，上の前提チェックを自分で確かめたうえで次を実行する．
+
+```bash
+git fetch origin --tags
+git log "$(git describe --tags --abbrev=0 --match 'v*' origin/main)..origin/main" --oneline   # 今回本番に出るもの
+gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title "vX.Y.Z" --generate-notes
+gh run watch "$(gh run list --workflow release.yml -L 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+完了後は [ENV_06_デプロイ記録](ENV_06_デプロイ記録.md) に記録を追記する．
 
 ## 失敗時の対応 (Failure Recovery)
 

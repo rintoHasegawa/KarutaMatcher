@@ -23,6 +23,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
   - 例外: `.claude/repo-access.json` の `allow_write` に書いたディレクトリの配下は Claude が修正・削除してよい（指定したディレクトリ自体の削除・移動は対象外．書き方と無視される指定は GUIDE_01「リポジトリ外アクセス制限フック」）
 - 実機・ブラウザでの動作確認（`verifier` による自動検証は前段であり，これを置き換えない）
 - ストアへのアップロード・リリース作業
+  - 本番リリース（リリースタグの作成）は `/deploy-prod` を通す形でだけ Claude が行う．ユーザーが明示的に起動し（`disable-model-invocation` で強制），スキルの最終確認に同意したときだけタグを作る．Claude が自発的にリリースを始めない．本番での動作確認は人間が行う
 
 ### Git 運用
 
@@ -75,6 +76,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 - 管理者用環境構築手順: docs/02_ENV/ENV_03_管理者用環境構築手順.md
 - 開発コマンド: docs/02_ENV/ENV_04_開発コマンド.md
 - 環境とリリース運用: docs/02_ENV/ENV_05_環境とリリース運用.md
+- デプロイ記録: docs/02_ENV/ENV_06_デプロイ記録.md
 
 ### 03_PLAN（計画）
 
