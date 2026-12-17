@@ -57,8 +57,19 @@ ops-runner エージェントを起動し，プロンプトに以下を含める
 `merge` をワークツリーで実行し，ops-runner が「片付け待ち」を報告した場合のみ行う．ワークツリーの削除は中にいるセッション自身の作業ディレクトリを消すため，ops-runner ではなく司令塔が行う（冒頭の「git 操作を自分では行わない」原則の**例外**）．
 
 1. `ExitWorktree`（`action: "keep"`）で元の作業ディレクトリに戻る（`EnterWorktree` で入っていない場合は不要）
-2. `.claude/skills/commit/push-merge.md` の「ワークツリーで作業した場合」の片付けコマンド（`git worktree remove` → マージ済みの確認 → ローカルのブランチ削除）を実行する
-3. 拒否された場合は `--force` を付けずにユーザーへ報告する
+2. **ワークツリーで動いているプロセスを止める**（確認なしで行う．`/implement` で起動した動作確認用の開発サーバー等．動いたままだとディレクトリを消した後も残り，ポートを塞ぎ続ける）．作業ディレクトリ（cwd）がそのワークツリーの中にあるプロセスだけを対象にし，他のワークツリー・元の作業ディレクトリのプロセスには触れない:
+
+   ```bash
+   WT="$(git rev-parse --show-toplevel)/.claude/worktrees/new-function"   # 片付けるワークツリーの絶対パス
+   for p in /proc/[0-9]*; do
+     c=$(readlink "$p/cwd" 2>/dev/null) || continue
+     case "$c" in "$WT"|"$WT"/*) kill "${p#/proc/}" 2>/dev/null && echo "stopped ${p#/proc/} ($c)";; esac
+   done
+   ```
+
+   - 止めたプロセスがバックグラウンドのタスクだった場合，終了コード 143 の「失敗」通知が届くが，止めたことによるもので問題ない
+3. `.claude/skills/commit/push-merge.md` の「ワークツリーで作業した場合」の片付けコマンド（`git worktree remove` → マージ済みの確認 → ローカルのブランチ削除）を実行する
+4. 拒否された場合は `--force` を付けずにユーザーへ報告する
 
 `merge` を伴わない（コミットのみ・`push` のみ）場合は，ワークツリーを残す．
 
