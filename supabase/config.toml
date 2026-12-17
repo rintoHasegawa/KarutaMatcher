@@ -157,7 +157,24 @@ site_url = "http://127.0.0.1:3000"
 # Cookie(PKCE code_verifier) が別ホスト扱いになるため両方許可する。
 # 本番では Supabase Dashboard の URL Configuration（Site URL / Redirect URLs）に本番ドメインの
 # /auth/callback を登録すること（config.toml のこの設定はローカル用）。
-additional_redirect_urls = ["http://127.0.0.1:3000/**", "http://localhost:3000/**"]
+# 3001〜3005 は .claude/worktrees/ のワークツリーで開発サーバーを別のポートで起動するとき用
+# （手順は docs/02_ENV/ENV_04_開発コマンド.md「ワークツリーでの開発サーバー」）。
+# staging・本番は [remotes.*.auth] で丸ごと上書きしているので，ここを変えても影響しない。
+# 変えたときはローカル Supabase の再起動（supabase stop → supabase start）で反映する。
+additional_redirect_urls = [
+  "http://127.0.0.1:3000/**",
+  "http://localhost:3000/**",
+  "http://127.0.0.1:3001/**",
+  "http://localhost:3001/**",
+  "http://127.0.0.1:3002/**",
+  "http://localhost:3002/**",
+  "http://127.0.0.1:3003/**",
+  "http://localhost:3003/**",
+  "http://127.0.0.1:3004/**",
+  "http://localhost:3004/**",
+  "http://127.0.0.1:3005/**",
+  "http://localhost:3005/**",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
