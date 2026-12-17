@@ -9,7 +9,7 @@
  *   - チーム名は 1〜50 文字
  *   - 監査ログに記録され，master 以上が操作単位・日時指定で復元できる
  *
- * 前提: `supabase start` でローカルスタックが起動し，20261217000000_team_matches.sql が適用済みであること。
+ * 前提: `supabase start` でローカルスタックが起動し，20261217010000_team_matches.sql が適用済みであること。
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
