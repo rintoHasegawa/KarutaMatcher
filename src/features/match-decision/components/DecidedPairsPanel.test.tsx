@@ -1,8 +1,9 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { PAIR_DRAG_TYPE, TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 
 import type { MatchPair, MatchPlayer } from '../utils/types';
 
@@ -147,5 +148,228 @@ describe('DecidedPairsPanel', () => {
 
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
+  });
+});
+
+// Issue #207: 団体戦（団体戦のペアは団体戦の枠にだけ出す・ペアのドラッグ＆ドロップで出し入れ）
+describe('DecidedPairsPanel の団体戦', () => {
+  const p5: MatchPlayer = { id: 'p5', name: '田中健太', rank: 'E', grade_option_id: null, name_kana: '', is_active: true };
+  const p6: MatchPlayer = { id: 'p6', name: '伊藤真央', rank: 'F', grade_option_id: null, name_kana: '', is_active: true };
+  const G1 = { id: 'g1', team1Name: '東京', team2Name: '大阪' };
+  const G2 = { id: 'g2', team1Name: '京都', team2Name: '奈良' };
+
+  /** 0: 個人戦，1: 団体戦 g1，2: 団体戦 g2 */
+  const teamPairs: MatchPair[] = [
+    { player1: p1, player2: p2, rankDiff: 1, note: '' },
+    { player1: p3, player2: p4, rankDiff: 1, note: '', teamGroupId: 'g1' },
+    { player1: p5, player2: p6, rankDiff: 1, note: '', teamGroupId: 'g2' },
+  ];
+
+  function teamProps(overrides: Record<string, unknown> = {}) {
+    return {
+      ...defaultProps,
+      decidedPairs: teamPairs,
+      teamGroups: [G1, G2],
+      onCreateTeamGroup: vi.fn(),
+      onDissolveTeamGroup: vi.fn(),
+      onSwapPairSides: vi.fn(),
+      onAddPairsToTeamGroup: vi.fn(),
+      onRemovePairFromTeamGroup: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  /** ペアのドラッグの dataTransfer（dragover では types で判定し，drop では getData で添字を読む） */
+  function pairDataTransfer(index: number) {
+    return {
+      types: [PAIR_DRAG_TYPE],
+      getData: (type: string) => (type === PAIR_DRAG_TYPE ? String(index) : ''),
+      setData: vi.fn(),
+      setDragImage: vi.fn(),
+      effectAllowed: '',
+      dropEffect: '',
+    };
+  }
+
+  /** 選手のドラッグの dataTransfer */
+  function playerDataTransfer() {
+    return {
+      types: ['text/plain'],
+      getData: () => JSON.stringify({ playerId: 'p1', source: 'pair', pairIndex: 0, position: 'player1' }),
+      setData: vi.fn(),
+      effectAllowed: '',
+      dropEffect: '',
+    };
+  }
+
+  /** index のペアのカードの取っ手 */
+  function handleOf(playerName: string) {
+    const card = screen.getByText(playerName).closest('[data-pair-card]') as HTMLElement;
+    return within(card).getByLabelText('ペアを移動する取っ手');
+  }
+
+  test('団体戦のペアは団体戦の枠にだけ出し，個人戦の一覧には出さない（同じペアを 2 か所に出さない）', () => {
+    render(<DecidedPairsPanel {...teamProps()} />);
+
+    expect(screen.getAllByText('佐藤一郎')).toHaveLength(1);
+    expect(screen.getAllByText('田中健太')).toHaveLength(1);
+    expect(screen.getAllByText('山田太郎')).toHaveLength(1);
+    expect(screen.getByText('個人戦（1組）')).toBeInTheDocument();
+    expect(screen.getByText(/東京（左） vs 大阪（右）/)).toBeInTheDocument();
+  });
+
+  test('団体戦の人数はペア数で決まる（1 組なら 1対1）', () => {
+    render(<DecidedPairsPanel {...teamProps()} />);
+    expect(screen.getAllByText('（1対1）')).toHaveLength(2);
+  });
+
+  test('団体戦ごとに「ペアを追加」「団体戦を解除」，各ペアに「左右を入れ替え」「団体戦から外す」がある', async () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    expect(screen.getAllByRole('button', { name: 'ペアを追加' })).toHaveLength(2);
+    await userEvent.click(screen.getAllByRole('button', { name: '団体戦を解除' })[0]);
+    expect(props.onDissolveTeamGroup).toHaveBeenCalledWith('g1');
+
+    const swapButtons = screen.getAllByRole('button', { name: '左右を入れ替え' });
+    expect(swapButtons).toHaveLength(2);
+    await userEvent.click(swapButtons[0]);
+    expect(props.onSwapPairSides).toHaveBeenCalledWith(1);
+
+    await userEvent.click(screen.getAllByRole('button', { name: '団体戦から外す' })[1]);
+    expect(props.onRemovePairFromTeamGroup).toHaveBeenCalledWith(2);
+  });
+
+  test('「ペアを追加」で個人戦のペアを選んで団体戦に加える．未選択ならエラー', async () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'ペアを追加' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: '追加する' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(TEAM_MATCH_MESSAGES.noPairs);
+    expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
+
+    // 選べるのは個人戦のペアだけ
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(1);
+    await userEvent.click(checkboxes[0]);
+    await userEvent.click(screen.getByRole('button', { name: '追加する' }));
+    expect(props.onAddPairsToTeamGroup).toHaveBeenCalledWith('g1', [0]);
+  });
+
+  test('「団体戦を作る」で 1 組からまとめられる．チーム名が空ならエラー', async () => {
+    const props = teamProps({ teamGroups: [], decidedPairs: pairs });
+    render(<DecidedPairsPanel {...props} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    await userEvent.click(screen.getAllByRole('checkbox')[1]);
+    await userEvent.clear(screen.getByLabelText('チームA の名前'));
+    await userEvent.click(screen.getByRole('button', { name: '団体戦にまとめる' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(TEAM_MATCH_MESSAGES.invalidTeamName);
+    expect(props.onCreateTeamGroup).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText('チームA の名前'), ' 東京 ');
+    await userEvent.click(screen.getByRole('button', { name: '団体戦にまとめる' }));
+    expect(props.onCreateTeamGroup).toHaveBeenCalledWith([1], '東京', 'チームB');
+  });
+
+  test('個人戦のペアを取っ手でドラッグして団体戦の枠に落とすと，その団体戦に加わる', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(0);
+    fireEvent.dragStart(handleOf('山田太郎'), { dataTransfer: dt });
+    const target = screen.getByText(/東京（左） vs 大阪（右）/);
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(false);
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onAddPairsToTeamGroup).toHaveBeenCalledWith('g1', [0]);
+  });
+
+  test('団体戦のペアを別の団体戦の枠に落とすと移る', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(1);
+    fireEvent.dragStart(handleOf('佐藤一郎'), { dataTransfer: dt });
+    const target = screen.getByText(/京都（左） vs 奈良（右）/);
+    fireEvent.dragOver(target, { dataTransfer: dt });
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onAddPairsToTeamGroup).toHaveBeenCalledWith('g2', [1]);
+  });
+
+  test('団体戦のペアを自分の団体戦の枠に落としても何も起きない', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(1);
+    fireEvent.dragStart(handleOf('佐藤一郎'), { dataTransfer: dt });
+    const target = screen.getByText(/東京（左） vs 大阪（右）/);
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(true);
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
+  });
+
+  test('団体戦のペアを個人戦の一覧に落とすと団体戦から外れる', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(2);
+    fireEvent.dragStart(handleOf('田中健太'), { dataTransfer: dt });
+    const target = screen.getByText('個人戦（1組）');
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(false);
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onRemovePairFromTeamGroup).toHaveBeenCalledWith(2);
+  });
+
+  test('個人戦のペアは個人戦の一覧に落とせない', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(0);
+    fireEvent.dragStart(handleOf('山田太郎'), { dataTransfer: dt });
+    const target = screen.getByText('個人戦（1組）');
+    expect(fireEvent.dragOver(target, { dataTransfer: dt })).toBe(true);
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onRemovePairFromTeamGroup).not.toHaveBeenCalled();
+    expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
+  });
+
+  test('保存中はペアの取っ手を出さない', () => {
+    render(<DecidedPairsPanel {...teamProps({ saving: true })} />);
+    expect(screen.queryByLabelText('ペアを移動する取っ手')).not.toBeInTheDocument();
+  });
+
+  test('団体戦の操作を渡さないときは取っ手も団体戦の欄も出さない（従来の個人戦のみの表示）', () => {
+    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} />);
+    expect(screen.queryByLabelText('ペアを移動する取っ手')).not.toBeInTheDocument();
+    expect(screen.queryByText('団体戦')).not.toBeInTheDocument();
+    expect(screen.getByText('山田太郎')).toBeInTheDocument();
+    expect(screen.getByText('佐藤一郎')).toBeInTheDocument();
+  });
+
+  test('選手のカードはペアのドラッグでは入れ替え先にならない（preventDefault しない）', () => {
+    render(<DecidedPairsPanel {...teamProps()} />);
+
+    const dt = pairDataTransfer(0);
+    fireEvent.dragStart(handleOf('山田太郎'), { dataTransfer: dt });
+    const playerCard = screen.getByRole('button', { name: /鈴木花子/ });
+    expect(fireEvent.dragOver(playerCard, { dataTransfer: dt })).toBe(true);
+  });
+
+  test('選手のドラッグは従来どおり選手のカードで受け取る', () => {
+    const props = teamProps();
+    render(<DecidedPairsPanel {...props} />);
+
+    const playerCard = screen.getByRole('button', { name: /佐藤一郎/ });
+    const dt = playerDataTransfer();
+    expect(fireEvent.dragOver(playerCard, { dataTransfer: dt })).toBe(false);
+    fireEvent.drop(playerCard, { dataTransfer: dt });
+    expect(props.onSwap).toHaveBeenCalledWith(0, 'player1', 'p3');
+    expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
   });
 });

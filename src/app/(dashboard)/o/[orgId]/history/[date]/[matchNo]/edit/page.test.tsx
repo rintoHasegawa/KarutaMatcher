@@ -244,3 +244,106 @@ describe('MatchEditPage: 保存・削除の失敗時の遷移', () => {
     });
   });
 });
+
+// Issue #207: 試合の編集画面の団体戦の欄
+describe('MatchEditPage: 団体戦', () => {
+  const TEAM = { id: 't1', date: DATE, team1_name: '東京', team2_name: '大阪', created_at: '2026-04-01T00:00:00Z' };
+  const TEAM_MATCHES = [
+    { ...MATCHES[0], id: 'm1', team_match_id: 't1' },
+    { ...MATCHES[0], id: 'm2', player1_id: 'p3', player2_id: 'p4', team_match_id: null },
+  ];
+  const TEAM_PLAYERS = [
+    ...PLAYERS,
+    { id: 'p3', name: 'ウミ', name_kana: 'ウミ', rank: 'C', deleted_at: null },
+    { id: 'p4', name: 'エダ', name_kana: 'エダ', rank: 'C', deleted_at: null },
+  ];
+
+  function setupTeamFetch() {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/matches?')) return Promise.resolve(okRes(TEAM_MATCHES));
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(TEAM_PLAYERS));
+      if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
+      if (path.startsWith('/api/team-matches?')) return Promise.resolve(okRes([TEAM]));
+      return Promise.resolve(okRes({ success: true }));
+    });
+    return fetchMock;
+  }
+
+  /** ペアが 2 組あるため renderPage（備考欄が 1 つの前提）は使わない */
+  async function renderTeamPage() {
+    const params = Promise.resolve({ date: DATE, matchNo: MATCH_NO });
+    await act(async () => {
+      renderWithAuth(
+        <Suspense fallback={null}>
+          <MatchEditPage params={params} />
+        </Suspense>,
+      );
+    });
+    await waitFor(() => expect(screen.getAllByPlaceholderText('備考').length).toBeGreaterThan(0));
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('「結果を編集」では団体戦のペアは団体戦の欄にだけ出し，下の表は個人戦だけ', async () => {
+    setupTeamFetch();
+    await renderTeamPage();
+    await waitFor(() => expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument());
+
+    // 結果の入力行（備考欄）はペアの数だけ（2 か所に出さない）
+    expect(screen.getAllByPlaceholderText('備考')).toHaveLength(2);
+    expect(screen.getByText('個人戦（1組）')).toBeInTheDocument();
+  });
+
+  test('未保存の変更がある間は団体戦の操作が無効', async () => {
+    setupTeamFetch();
+    const user = userEvent.setup();
+    await renderTeamPage();
+    await waitFor(() => expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '団体戦を解除' })).toBeEnabled();
+
+    await user.type(screen.getAllByPlaceholderText('備考')[1], 'メモ');
+
+    expect(screen.getByText(/団体戦を変更する前に/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '団体戦を解除' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '左右を入れ替え' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '団体戦から外す' })).toBeDisabled();
+  });
+
+  test('左右を入れ替えると { swap_sides: true } だけを PUT /api/matches/[id] に送る', async () => {
+    const fetchMock = setupTeamFetch();
+    const user = userEvent.setup();
+    await renderTeamPage();
+    await waitFor(() => expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '左右を入れ替え' }));
+
+    await waitFor(() => expect(writeCount('PUT')).toBe(1));
+    const call = fetchMock.mock.calls.find(([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit)?.method === 'PUT');
+    expect(JSON.parse(String((call?.[1] as RequestInit).body))).toEqual({ swap_sides: true });
+  });
+
+  test('最後の 1 組を外すと団体戦を DELETE する', async () => {
+    const fetchMock = setupTeamFetch();
+    const user = userEvent.setup();
+    await renderTeamPage();
+    await waitFor(() => expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '団体戦から外す' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => String(url) === '/api/team-matches/t1' && (init as RequestInit)?.method === 'DELETE',
+        ),
+      ).toBe(true),
+    );
+  });
+});

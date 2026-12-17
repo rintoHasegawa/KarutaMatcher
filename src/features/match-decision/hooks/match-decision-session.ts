@@ -11,6 +11,7 @@ import type {
   MatchPreference,
   PreferenceMap,
   ReferencePeriod,
+  TeamGroup,
 } from '../utils/types';
 import { calculateRankDiff } from '../utils/scoring';
 
@@ -20,13 +21,14 @@ export const SESSION_KEY = 'matchDecisionState';
 
 /** sessionStorage に保存する形式（IDベース） */
 type SerializedState = {
-  pairs: { player1Id: string; player2Id: string; note: string }[];
+  pairs: { player1Id: string; player2Id: string; note: string; teamGroupId?: string }[];
   lockedIndices: number[];
   restPlayerId: string | null;
   restLocked: boolean;
   referencePeriod: ReferencePeriod;
   searchTimeLimit: number;
   preferences?: Record<string, MatchPreference>;
+  teamGroups?: TeamGroup[];
 };
 
 type PersistedDecisionState = Pick<
@@ -38,6 +40,7 @@ type PersistedDecisionState = Pick<
   | 'referencePeriod'
   | 'searchTimeLimit'
   | 'preferences'
+  | 'teamGroups'
 >;
 
 export function saveToSession(state: PersistedDecisionState): void {
@@ -46,6 +49,7 @@ export function saveToSession(state: PersistedDecisionState): void {
       player1Id: p.player1.id,
       player2Id: p.player2.id,
       note: p.note,
+      ...(p.teamGroupId !== undefined ? { teamGroupId: p.teamGroupId } : {}),
     })),
     lockedIndices: [...state.lockedIndices],
     restPlayerId: state.restPlayer?.id ?? null,
@@ -53,6 +57,7 @@ export function saveToSession(state: PersistedDecisionState): void {
     referencePeriod: state.referencePeriod,
     searchTimeLimit: state.searchTimeLimit,
     preferences: Object.fromEntries(state.preferences),
+    teamGroups: state.teamGroups,
   };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(data));
 }
@@ -88,6 +93,7 @@ export function buildInitialState(
     saving: false,
     error: null,
     previousPairing: null,
+    teamGroups: [],
   };
 
   // sessionStorage から復元
@@ -112,6 +118,7 @@ export function buildInitialState(
         player2: p2,
         rankDiff: calculateRankDiff(p1.rank, p2.rank),
         note: sp.note,
+        ...(sp.teamGroupId !== undefined ? { teamGroupId: sp.teamGroupId } : {}),
       });
       if (savedLockedSet.has(i)) restoredLocked.add(newIndex);
     }
@@ -137,5 +144,6 @@ export function buildInitialState(
     referencePeriod: saved.referencePeriod,
     searchTimeLimit: saved.searchTimeLimit,
     preferences: restoredPreferences,
+    teamGroups: saved.teamGroups ?? [],
   };
 }

@@ -6,6 +6,8 @@ import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
+import { normalizeTeamName } from '@/utils/team-match';
 import { isUuid } from '@/utils/uuid';
 
 type PairInput = {
@@ -14,7 +16,39 @@ type PairInput = {
   player1Rank?: string;
   player2Rank?: string;
   note?: string;
+  /** 団体戦に入れるペアは，ボディの teams の添字（入れないペアは省略） */
+  teamIndex?: number;
 };
+
+type TeamInput = { team1Name: string; team2Name: string };
+
+/**
+ * 団体戦の指定（teams と各ペアの teamIndex）を検証し，チーム名を整えた一覧を返す（不正ならエラーメッセージ）。
+ * 中身の無い団体戦を作らないよう，どの団体戦にも 1 組以上のペアが入っていることを求める
+ */
+function parseTeams(teams: unknown, pairs: PairInput[]): TeamInput[] | string {
+  if (teams === undefined || teams === null) {
+    return pairs.every((pair) => pair.teamIndex === undefined || pair.teamIndex === null)
+      ? []
+      : TEAM_MATCH_MESSAGES.invalidPairs;
+  }
+  if (!Array.isArray(teams)) return TEAM_MATCH_MESSAGES.invalidPairs;
+  const parsed: TeamInput[] = [];
+  for (const team of teams) {
+    const team1Name = normalizeTeamName((team as Record<string, unknown> | null)?.team1Name);
+    const team2Name = normalizeTeamName((team as Record<string, unknown> | null)?.team2Name);
+    if (!team1Name || !team2Name) return TEAM_MATCH_MESSAGES.invalidTeamName;
+    parsed.push({ team1Name, team2Name });
+  }
+  const used = new Set<number>();
+  for (const pair of pairs) {
+    const index = pair.teamIndex;
+    if (index === undefined || index === null) continue;
+    if (!Number.isInteger(index) || index < 0 || index >= parsed.length) return TEAM_MATCH_MESSAGES.invalidPairs;
+    used.add(index);
+  }
+  return used.size === parsed.length ? parsed : TEAM_MATCH_MESSAGES.noPairs;
+}
 
 /** ペアの選手 ID が UUID の形の文字列で指定されているか */
 function hasPlayerIds(pair: unknown): pair is PairInput {
@@ -111,7 +145,9 @@ export async function GET(request: NextRequest) {
 
 /**
  * 対戦データを一括保存する
- * ボディ: { date: string, matchNo: number, pairs: { player1Id, player2Id, note }[] }
+ * ボディ: { date: string, matchNo: number, pairs: { player1Id, player2Id, note, teamIndex? }[],
+ *          teams?: { team1Name, team2Name }[] }
+ * teams を渡すと団体戦を作り，teamIndex を持つペアをその団体戦に入れる（対戦決定画面の保存）
  */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(WRITE_ROLES);
@@ -120,7 +156,7 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json();
 
-  const { date, matchNo, pairs, shiftExisting, restPlayerId } = body;
+  const { date, matchNo, pairs, shiftExisting, restPlayerId, teams } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
@@ -136,6 +172,11 @@ export async function POST(request: NextRequest) {
 
   if (!pairs.every(hasPlayerIds)) {
     return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+  }
+
+  const teamInputs = parseTeams(teams, pairs);
+  if (typeof teamInputs === 'string') {
+    return NextResponse.json({ error: teamInputs }, { status: 400 });
   }
 
   // 休み選手は任意。指定されていれば UUID の形に限る（DB に渡すと 500 になるため）
@@ -173,6 +214,24 @@ export async function POST(request: NextRequest) {
     await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
   }
 
+  // 団体戦は対戦より先に作る（対戦の team_match_id が団体戦を参照するため）。
+  // ID をここで決めておき，ペアの teamIndex から引けるようにする
+  const teamRows = teamInputs.map((team) => ({
+    id: crypto.randomUUID(),
+    org_id: session.orgId,
+    date,
+    team1_name: team.team1Name,
+    team2_name: team.team2Name,
+    updated_by: session.userId,
+  }));
+
+  if (teamRows.length > 0) {
+    const { error: teamError } = await supabase.from('team_matches').insert(teamRows);
+    if (teamError) {
+      return serverError(teamError);
+    }
+  }
+
   // player1Rank / player2Rank がペイロードに含まれない場合、サーバー側で取得した級を使う
   const inserts = pairs.map((pair) => ({
     org_id: session.orgId,
@@ -183,12 +242,22 @@ export async function POST(request: NextRequest) {
     player1_rank: pair.player1Rank ?? players.get(pair.player1Id)?.rank ?? 'F',
     player2_rank: pair.player2Rank ?? players.get(pair.player2Id)?.rank ?? 'F',
     note: pair.note ?? '',
+    team_match_id:
+      pair.teamIndex === undefined || pair.teamIndex === null ? null : teamRows[pair.teamIndex].id,
     updated_by: session.userId,
   }));
 
   const { data, error } = await supabase.from('matches').insert(inserts).select('*');
 
   if (error) {
+    // ペアの無い団体戦を残さない（対戦の作成と同じトランザクションにはできないため，失敗時に取り消す）
+    if (teamRows.length > 0) {
+      await supabase
+        .from('team_matches')
+        .delete()
+        .eq('org_id', session.orgId)
+        .in('id', teamRows.map((team) => team.id));
+    }
     return serverError(error);
   }
 

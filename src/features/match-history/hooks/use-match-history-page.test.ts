@@ -136,3 +136,111 @@ describe('useMatchHistoryPage: 削除済みの選手（Issue #173）', () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/players')).length).toBeGreaterThanOrEqual(2);
   });
 });
+
+// 仕様（Issue #207 団体戦）: /api/team-matches が失敗（HTTP エラー・通信エラー・JSON が読めない）しても
+// error は null のまま，teamMatchError に注意文を入れ，全ペアを個人戦として表示し，console.error で記録する．
+// フィルタを変えて取り直したら teamMatchError は消える
+describe('useMatchHistoryPage: 団体戦の取得', () => {
+  const TEAM = { id: 't1', date: '2026-04-01', team1_name: '東京', team2_name: '大阪', created_at: '2026-04-01T00:00:00Z' };
+  const players = [player('p1', 'アカ'), player('p2', 'イト')];
+  const matches = [matchRow({ id: 'm1', team_match_id: 't1' })];
+
+  type TeamBehavior = 'ok' | 'http-error' | 'network-error' | 'bad-json';
+
+  function setupWithTeam(behavior: () => TeamBehavior) {
+    const fetchMock = fetch as ReturnType<typeof vi.fn>;
+    fetchMock.mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/players')) return Promise.resolve(okRes(players));
+      if (path.startsWith('/api/matches?')) return Promise.resolve(okRes(matches));
+      if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
+      if (path.startsWith('/api/team-matches')) {
+        switch (behavior()) {
+          case 'ok':
+            return Promise.resolve(okRes([TEAM]));
+          case 'http-error':
+            return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response);
+          case 'network-error':
+            return Promise.reject(new TypeError('Failed to fetch'));
+          case 'bad-json':
+            return Promise.resolve({
+              ok: true,
+              json: async () => {
+                throw new SyntaxError('Unexpected token');
+              },
+            } as unknown as Response);
+        }
+      }
+      return Promise.resolve(okRes({}));
+    });
+    return fetchMock;
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('取得に成功したら teamMatchMap に団体戦が入り，teamMatchError は null', async () => {
+    setupWithTeam(() => 'ok');
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.teamMatchError).toBeNull();
+    expect(result.current.teamMatchMap.get('t1')).toEqual(TEAM);
+  });
+
+  test.each<[string, TeamBehavior]>([
+    ['HTTP エラー', 'http-error'],
+    ['通信エラー', 'network-error'],
+    ['JSON が読めない', 'bad-json'],
+  ])('%s でも error は null のまま，注意文を入れて全ペアを個人戦として表示する', async (_label, behavior) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setupWithTeam(() => behavior);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.teamMatchError).toMatch(/^団体戦の取得に失敗しました/);
+    expect(result.current.teamMatchMap.size).toBe(0);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(consoleError).toHaveBeenCalled();
+  });
+
+  test('フィルタを変えて取り直し，団体戦の取得に成功したら teamMatchError は消える', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let behavior: TeamBehavior = 'http-error';
+    setupWithTeam(() => behavior);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.teamMatchError).not.toBeNull();
+
+    behavior = 'ok';
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '', playerName: '' }));
+
+    await waitFor(() => expect(result.current.teamMatchMap.get('t1')).toEqual(TEAM));
+    expect(result.current.teamMatchError).toBeNull();
+    expect(result.current.error).toBeNull();
+  });
+
+  test('団体戦の取得は対戦と同じ日付の条件で問い合わせる', async () => {
+    const fetchMock = setupWithTeam(() => 'ok');
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '2026-04-30', playerName: '' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/team-matches?') && String(url).includes('date_from=2026-04-01')),
+      ).toBe(true),
+    );
+    const last = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith('/api/team-matches')).at(-1)!;
+    const params = new URL(last, 'http://localhost').searchParams;
+    expect(params.get('date_from')).toBe('2026-04-01');
+    expect(params.get('date_to')).toBe('2026-04-30');
+  });
+});

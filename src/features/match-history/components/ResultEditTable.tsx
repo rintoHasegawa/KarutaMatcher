@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { DeletedBadge } from '@/components/ui/DeletedBadge';
 
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
@@ -7,9 +9,12 @@ type ResultEditTableProps = {
   matches: MatchEditData[];
   edits: Map<string, ResultEditState>;
   onUpdateEdit: (id: string, field: keyof ResultEditState, value: string | null) => void;
+  /** 行の末尾に足す操作（団体戦の中のペアの「左右を入れ替え」「団体戦から外す」等．省略時は列を出さない） */
+  renderRowActions?: (match: MatchEditData) => ReactNode;
 };
 
-export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTableProps) {
+/** 試合の結果（勝者・枚数差・備考）の編集表 */
+export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions }: ResultEditTableProps) {
   return (
     // 640px（sm）未満では同じ表を対戦ごとのカードとして表示する（Issue #154．MatchAddForm と同じ方針）．
     // 入力欄・id・label を二重に描画しないよう要素は 1 組だけ置き，max-sm: の表示切り替えで見た目だけを変える
@@ -19,6 +24,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
         <col className="w-[5rem]" />
         <col className="w-[11rem]" />
         <col />
+        {renderRowActions && <col className="w-[9rem]" />}
       </colgroup>
       <thead className="max-sm:hidden">
         <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
@@ -26,6 +32,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
           <th className="px-2 py-2 text-center">枚差</th>
           <th className="px-3 py-2 text-center">選手2</th>
           <th className="px-3 py-2 text-center">備考</th>
+          {renderRowActions && <th className="px-2 py-2 text-center">操作</th>}
         </tr>
       </thead>
       <tbody className={`${CARD_TABLE_BODY_CLASS} sm:divide-y sm:divide-gray-200`}>
@@ -106,6 +113,9 @@ export function ResultEditTable({ matches, edits, onUpdateEdit }: ResultEditTabl
                 placeholder="備考"
               />
             </td>
+            {renderRowActions && (
+              <td className="max-sm:order-6 max-sm:block sm:px-2 sm:py-2">{renderRowActions(match)}</td>
+            )}
           </tr>
         );
       })}

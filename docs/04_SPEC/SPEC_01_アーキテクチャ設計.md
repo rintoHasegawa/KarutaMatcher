@@ -67,6 +67,7 @@ Netlify（Next.js）
 | `players` | 選手 |
 | `matches` | 対戦履歴 |
 | `match_rests` | 休み選手の記録 |
+| `team_matches` | 団体戦（同じ試合番号の複数のペアのまとまり） |
 | `users` | ユーザー（Supabase Auth との橋渡しプロフィール） |
 | `memberships` | ユーザーとかるた会の多対多（かるた会ごとのロール） |
 | `audit_logs` | 変更履歴（閲覧・復元用．DB トリガーで自動記録） |
@@ -151,9 +152,28 @@ Netlify（Next.js）
 | `player1_rank` | TEXT | 選手 1 の対戦時の級 |
 | `player2_rank` | TEXT | 選手 2 の対戦時の級 |
 | `is_locked` | BOOLEAN | 編集保護フラグ（デフォルト false） |
+| `team_match_id` | UUID (NULL) | 所属する団体戦の ID（NULL は個人戦） |
 
 ※ 1 つの `match_no` に複数のレコードが存在する（同時刻に複数ペアが試合をする）．
 ※ 対戦結果（勝敗）を `winner_id` と `card_diff` で記録する．
+※ `(team_match_id, org_id, date)` は `team_matches (id, org_id, date)` への複合外部キー．他のかるた会・別の日の団体戦を指せない（外部キーの検査は RLS を通らないため，ID だけの外部キーでは他の会の団体戦を指せてしまう）．団体戦を削除すると `team_match_id` だけが NULL になり，ペアは個人戦として残る（`ON DELETE SET NULL (team_match_id)`）．
+
+### team_matches
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | 団体戦 ID |
+| `org_id` | UUID (FK) | かるた会 ID |
+| `date` | DATE | 対戦日 |
+| `team1_name` | TEXT | チーム A の名前（前後の空白を除いて 1〜50 文字） |
+| `team2_name` | TEXT | チーム B の名前（同上） |
+| `updated_by` | UUID (FK, NULL) | 最終編集者 |
+| `created_at` | TIMESTAMPTZ | 作成日時 |
+
+※ 団体戦に入れたペアは `player1` 側がチーム A，`player2` 側がチーム B（ペアごとのチーム情報は持たない）．
+※ 試合番号は持たない．ペア（`matches.match_no`）から決まる．途中挿入による繰り下げ・削除後の詰め直しは `matches` だけを書き換えるため，持たせると番号が食い違う．同じ試合番号のペアだけをまとめることは API で確かめる．
+※ 人数（3 対 3 等）は含めたペアの数で決まる．1 組からでもよい．最後のペアを削除したら団体戦も消す（`DELETE /api/matches/[id]`）．
+※ 団体戦全体の勝敗は保存せず，ペアの勝敗から表示のたびに集計する．勝ち数の多いチームの勝ち，同数は引き分け，勝敗が未記録のペアがあれば「未決着」．
 
 ### match_rests
 
@@ -212,10 +232,10 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `restore_of` | JSONB (NULL) | 復元操作で書かれた行に，何を戻したか（`{"mode": "operation", "operation_id", "user_id"}` または `{"mode": "since", "since"}`） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
-- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
+- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
 - 操作 ID は API ルートがリクエストごとに発行してヘッダー `x-audit-operation` で渡す（`authenticate` が `createApiClient` に付ける）．無ければトランザクション ID から決める．復元関数は GUC `app.audit_operation` で付ける
 - 保存期間は 1 年．pg_cron のジョブ `purge-expired-audit-logs` が毎日それより古いログを削除する
-- 復元できるのは `players`・`matches`・`match_rests`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships` と `organizations` の他の列は記録・閲覧のみ）
+- 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships` と `organizations` の他の列は記録・閲覧のみ）
 - 書き込みはトリガーだけが行う（anon / authenticated から INSERT・UPDATE・DELETE・TRUNCATE の権限を取り上げている）．権限と公開範囲は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「変更履歴 (Audit Log)」を参照
 
 ### invitations
@@ -276,7 +296,11 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 5. 「対戦を決める」ボタンを押す（固定されていないペアの選手 + 未対戦の選手を自動で組み合わせる）
 6. 各ペアの鍵アイコンで固定/解除をトグルする（固定ペアは再決定時に維持される）
 7. 必要に応じて選手を入れ替える（クリック 2 回またはドラッグ&ドロップ．未対戦↔ペア間も可能）
-8. 「確定・保存」ボタンを押して対戦データを保存する（休み選手も `match_rests` に記録される）
+8. 必要に応じてペアを団体戦にまとめる（「団体戦を作る」でチーム名を入れてペアを選ぶ）．団体戦のペアは団体戦の枠の中にだけ表示し，対戦ペアの一覧には個人戦のペアだけを表示する（同じペアを 2 か所に出さない）
+   - 団体戦ごとに「ペアを追加」「団体戦を解除」，各ペアに「左右を入れ替え」（チーム A・B の入れ替え）「団体戦から外す」（最後の 1 組を外すと団体戦は消える）
+   - ペアのカードの取っ手でドラッグ＆ドロップ: 個人戦のペア → 団体戦の枠で追加，団体戦のペア → 別の団体戦の枠で移動，団体戦のペア → 個人戦の一覧で外す（選手名のドラッグは従来どおり選手の入れ替え）
+   - 枠の中のペアでも選手の入れ替え・固定・ペアの解除は個人戦と同じに行える
+9. 「確定・保存」ボタンを押して対戦データを保存する（休み選手も `match_rests` に記録される．団体戦は `POST /api/matches` の `teams` と各ペアの `teamIndex` で一緒に保存する）
 
 ### 対戦履歴閲覧
 
@@ -304,6 +328,12 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
   - 対戦編集で全ペアを手動削除した場合も同様に番号を詰める
   - 試合を丸ごと削除する場合は対応する休み（`match_rests`）もカスケード削除する（休みレコードのオーファン化と番号繰上げ時の誤紐づけを防ぐ．1 ペアのみの削除では休みは消さない）
 - 試合ロック（保護）機能: 鍵アイコンで切替え，ロック中は編集ページへの遷移を無効化する
+- 団体戦: 団体戦を含む試合の行に「団体戦N」の印を付ける．展開すると団体戦ごとの見出し（チーム名・人数・全体の勝敗）の下にそのペアを，残りのペアを「個人戦」の見出しの下に並べる．選手名で絞り込んだ一覧では団体戦のペアに団体戦名を添える
+  - 団体戦の取得に失敗しても対戦履歴は表示する（全ペアを個人戦として表示し，表の上に注意を 1 行出す）
+- 試合単位の編集ページの「団体戦」の欄で，団体戦の作成・変更（チーム名・ペア）・解除・左右の入れ替え・ペアの追加・1 組だけ外すができる（操作するとすぐ保存する）
+  - 結果・組み合わせに未保存の変更がある間は団体戦の欄を操作できない（団体戦の操作の後に対戦を読み直すため）
+  - 「結果を編集」では団体戦のペアの結果を団体戦の欄で入力し，下の表には個人戦のペアだけを出す（「対戦を編集」の表は全ペアを出す）
+  - 左右の入れ替えは `PUT /api/matches/[id]` の `swap_sides: true` で，選手と対戦時の級（`player1_rank`・`player2_rank`）を一緒に入れ替える．勝者・枚数差・備考は保つ（選手 ID を送る通常の更新は対戦時の級を今の級に書き直すため，入れ替えには使わない）
 - 勝敗・枚数差が未記録の試合には「未記録あり」バッジを表示する
 - 削除済み選手は「山田太郎(削除済み)」のようにグレーアウト+ラベルで表示する（括弧は半角．対戦履歴の一覧・編集ページ・統計画面で表記を揃える）
   - 一覧・試合単位の編集ページ（結果編集・対戦編集・休み）とも，選手名の解決には削除済みを含めた選手一覧（`GET /api/players?include_deleted=1`）を使う（削除済み選手が「不明」と表示されないようにするため．Issue #173）
@@ -386,6 +416,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 ### 統計画面
 
+- 団体戦の中の対戦も個人戦と同じ 1 対戦として数える（チーム単位の成績は出さない）
 - 期間フィルター（開始日・終了日，プリセット: 直近 7 日 / 30 日 / 90 日 / 全期間）
 - 選手ごとの統計テーブル（対戦数，勝数，負数，未記録数，勝率）
 - 詳細展開ビュー:

@@ -11,14 +11,17 @@ import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
 
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
-import type { MatchWithPlayers } from '../utils/types';
+import type { MatchWithPlayers, TeamMatch, TeamMatchMap } from '../utils/types';
 import type { RestPlayerMap } from '../hooks/use-match-history-page';
+import { TeamMatchHeading } from './TeamMatchHeading';
 
 type GroupMode = 'match' | 'date';
 
 type MatchHistoryTableProps = {
   matches: MatchWithPlayers[];
   restPlayerMap?: RestPlayerMap;
+  /** 団体戦 ID → 団体戦（ペアの team_match_id から引く） */
+  teamMatchMap?: TeamMatchMap;
   isFiltered: boolean;
   onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
@@ -80,7 +83,16 @@ const CARD_VALUE_CLASS = 'min-w-0 max-sm:wrap-anywhere';
  * DOM は表の列順（（日付・試合）・選手1・枚差・選手2・備考）のままなので order で並べ替える．
  * showMatchInfo は選手名フィルター時のフラット表で使い，日付・試合の列を足して選手名を左寄せにする（従来の表の見た目）
  */
-function MatchRow({ match, showMatchInfo = false }: { match: MatchWithPlayers; showMatchInfo?: boolean }) {
+function MatchRow({
+  match,
+  showMatchInfo = false,
+  teamMatch,
+}: {
+  match: MatchWithPlayers;
+  showMatchInfo?: boolean;
+  /** フラット表で，団体戦のペアに団体戦名を添えるときに渡す */
+  teamMatch?: TeamMatch;
+}) {
   const isPlayer1Winner = match.winner_id === match.player1_id;
   const isPlayer2Winner = match.winner_id === match.player2_id;
   const playerAlignClass = showMatchInfo ? '' : 'sm:text-center';
@@ -99,6 +111,11 @@ function MatchRow({ match, showMatchInfo = false }: { match: MatchWithPlayers; s
               {match.match_no}
               <span className="sm:hidden">試合</span>
             </span>
+            {teamMatch && (
+              <span className="ml-1 rounded bg-indigo-100 px-1 py-0.5 text-xs whitespace-nowrap text-indigo-700">
+                団体戦: {teamMatch.team1_name} vs {teamMatch.team2_name}
+              </span>
+            )}
           </td>
         </>
       )}
@@ -162,6 +179,49 @@ function PairTableHead() {
         <th className="px-3 py-2">備考</th>
       </tr>
     </thead>
+  );
+}
+
+/** 試合の中の団体戦（団体戦と，そこに入っているペア） */
+type TeamSection = { team: TeamMatch; matches: MatchWithPlayers[] };
+
+/**
+ * 試合のペアを団体戦ごとと個人戦に分ける（団体戦は作成順）。
+ * 団体戦が引けないペア（団体戦の取得前など）は個人戦として扱う
+ */
+function splitByTeam(
+  matches: MatchWithPlayers[],
+  teamMatchMap?: TeamMatchMap,
+): { teams: TeamSection[]; individuals: MatchWithPlayers[] } {
+  const sections = new Map<string, TeamSection>();
+  const individuals: MatchWithPlayers[] = [];
+  for (const m of matches) {
+    const team = m.team_match_id ? teamMatchMap?.get(m.team_match_id) : undefined;
+    if (!team) {
+      individuals.push(m);
+      continue;
+    }
+    const section = sections.get(team.id);
+    if (section) section.matches.push(m);
+    else sections.set(team.id, { team, matches: [m] });
+  }
+  const teams = [...sections.values()].sort(
+    (a, b) => a.team.created_at.localeCompare(b.team.created_at) || a.team.id.localeCompare(b.team.id),
+  );
+  return { teams, individuals };
+}
+
+/** ペアの一覧の表（試合の展開・団体戦の中で共通） */
+function PairTable({ matches }: { matches: MatchWithPlayers[] }) {
+  return (
+    <table className="w-full table-fixed border-collapse text-sm max-sm:block">
+      <PairTableHead />
+      <tbody className={CARD_TABLE_BODY_CLASS}>
+        {matches.map((match) => (
+          <MatchRow key={match.id} match={match} />
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -251,6 +311,7 @@ function MatchGroupRow({
   onToggleLock,
   indent,
   restInfo,
+  teamMatchMap,
 }: {
   group: MatchGroup;
   isExpanded: boolean;
@@ -258,8 +319,10 @@ function MatchGroupRow({
   onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
   indent?: boolean;
   restInfo?: { name: string; deleted: boolean };
+  teamMatchMap?: TeamMatchMap;
 }) {
   const orgId = useOrgId();
+  const { teams, individuals } = splitByTeam(group.matches, teamMatchMap);
   const hasUnrecorded = group.matches.some((m) => m.winner_id === null || m.card_diff === null);
   const isLocked = group.matches.some((m) => m.is_locked);
 
@@ -280,6 +343,11 @@ function MatchGroupRow({
             <span className="inline-block w-[5.5rem] rounded-full bg-gray-100 px-2 py-0.5 text-center text-xs text-gray-600">
               {group.participantCount}人参加
             </span>
+            {teams.length > 0 && (
+              <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs text-indigo-700">
+                団体戦{teams.length}
+              </span>
+            )}
             {hasUnrecorded && (
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
                 未記録あり
@@ -324,14 +392,27 @@ function MatchGroupRow({
           // 640px（sm）未満ではペアごとのカードにする（Issue #165．追加画面・結果編集と同じ方針．
           // 固定幅の列が狭い画面からはみ出すため）
           <div className="border-t border-gray-200 px-2 pb-2 max-sm:pt-2">
-            <table className="w-full table-fixed border-collapse text-sm max-sm:block">
-              <PairTableHead />
-              <tbody className={CARD_TABLE_BODY_CLASS}>
-                {group.matches.map((match) => (
-                  <MatchRow key={match.id} match={match} />
+            {teams.length === 0 ? (
+              <PairTable matches={group.matches} />
+            ) : (
+              // 団体戦があるときは団体戦ごとに見出し（全体の勝敗）を付け，残りを「個人戦」にまとめる
+              <div className="space-y-3 pt-2">
+                {teams.map(({ team, matches }) => (
+                  <div key={team.id} className="rounded border border-indigo-100">
+                    <div className="bg-indigo-50/60 px-3 py-2">
+                      <TeamMatchHeading team1Name={team.team1_name} team2Name={team.team2_name} pairs={matches} />
+                    </div>
+                    <PairTable matches={matches} />
+                  </div>
                 ))}
-              </tbody>
-            </table>
+                {individuals.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1 text-xs font-medium text-gray-600">個人戦</div>
+                    <PairTable matches={individuals} />
+                  </div>
+                )}
+              </div>
+            )}
             {restInfo && (
               <div className="mt-1 px-3 pb-1 text-xs text-gray-500">
                 休み: <span className={restInfo.deleted ? 'text-gray-400' : ''}>{restInfo.name}{restInfo.deleted && DELETED_PLAYER_LABEL}</span>
@@ -348,6 +429,7 @@ function MatchGroupRow({
 export function MatchHistoryTable({
   matches,
   restPlayerMap,
+  teamMatchMap,
   isFiltered,
   onToggleLock,
 }: MatchHistoryTableProps) {
@@ -388,7 +470,12 @@ export function MatchHistoryTable({
           </thead>
           <tbody className={CARD_TABLE_BODY_CLASS}>
             {matches.map((match) => (
-              <MatchRow key={match.id} match={match} showMatchInfo />
+              <MatchRow
+                key={match.id}
+                match={match}
+                showMatchInfo
+                teamMatch={match.team_match_id ? teamMatchMap?.get(match.team_match_id) : undefined}
+              />
             ))}
           </tbody>
         </table>
@@ -427,6 +514,7 @@ export function MatchHistoryTable({
               onToggle={() => toggleKey(group.key)}
               onToggleLock={onToggleLock}
               restInfo={restPlayerMap?.get(restKey(group.date, group.matchNo))}
+              teamMatchMap={teamMatchMap}
             />
           ))}
         </div>
@@ -475,6 +563,7 @@ export function MatchHistoryTable({
                           onToggleLock={onToggleLock}
                           indent
                           restInfo={restPlayerMap?.get(restKey(group.date, group.matchNo))}
+                          teamMatchMap={teamMatchMap}
                         />
                       ))}
                   </div>

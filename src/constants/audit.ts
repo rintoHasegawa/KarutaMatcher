@@ -21,6 +21,7 @@ export const AUDIT_PAGE_SIZE = 20;
 export const AUDIT_TABLES = [
   'players',
   'matches',
+  'team_matches',
   'match_rests',
   'grade_templates',
   'grade_options',
@@ -37,6 +38,7 @@ export type AuditTable = (typeof AUDIT_TABLES)[number];
 export const RESTORABLE_AUDIT_TABLES: readonly AuditTable[] = [
   'players',
   'matches',
+  'team_matches',
   'match_rests',
   'grade_templates',
   'grade_options',
@@ -49,6 +51,7 @@ export const ORG_RESTORABLE_FIELDS = ['grade_template_id'] as const;
 export const AUDIT_TABLE_LABELS: Record<AuditTable, string> = {
   players: '選手',
   matches: '対戦',
+  team_matches: '団体戦',
   match_rests: '休み',
   grade_templates: '区分テンプレート',
   grade_options: '区分',

@@ -41,6 +41,18 @@ export type MatchPair = {
   player2: MatchPlayer;
   rankDiff: number;
   note: string;
+  /** 団体戦に入れたペアは，入れた団体戦（TeamGroup）の id．個人戦のペアは undefined */
+  teamGroupId?: string;
+};
+
+/**
+ * 対戦決定画面でまとめた団体戦（保存前）．
+ * 団体戦のペアは player1 がチーム A（team1Name），player2 がチーム B（team2Name）の選手
+ */
+export type TeamGroup = {
+  id: string;
+  team1Name: string;
+  team2Name: string;
 };
 
 /** 対戦案（全ペアのセット） */
