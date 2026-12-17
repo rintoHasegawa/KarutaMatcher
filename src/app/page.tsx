@@ -15,12 +15,6 @@ export default function Home() {
           >
             ログイン
           </Link>
-          <Link
-            href="/signup"
-            className="rounded border border-gray-300 px-6 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
-            新規登録
-          </Link>
         </div>
       </main>
     </div>
