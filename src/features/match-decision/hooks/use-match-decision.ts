@@ -3,7 +3,9 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
+import { MATCH_DATE_MESSAGES } from '@/constants/messages';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
+import { useLocalToday } from '@/hooks/use-local-today';
 import { localToday } from '@/utils/local-date';
 
 import type {
@@ -78,7 +80,9 @@ export function useMatchDecision(
   restHistory: RestRecord[],
   initialSelectedIds?: Set<string>,
 ) {
-  const today = useMemo(() => localToday(), []);
+  // 表示（バナーの日付・試合番号）と保存に使う日付．サーバー描画中は null（未確定）で，
+  // 開いたまま日をまたいだら自動で新しい日付に変わる
+  const today = useLocalToday();
   const { nextMatchNo, error: matchNoError, refresh: refreshNextMatchNo } = useNextMatchNo(today);
 
   const [state, setState] = useState<MatchDecisionState>(() =>
@@ -299,6 +303,19 @@ export function useMatchDecision(
   // ── 保存 ──
 
   const saveMatches = useCallback(async () => {
+    // 表示している日付で保存する．保存の瞬間に取り直した日付を使うと，日をまたいで開いたままの
+    // 画面では表示（前日）と記録（翌日の第 1 試合）が食い違う
+    if (today == null) {
+      setState((prev) => ({ ...prev, error: MATCH_DATE_MESSAGES.notReady }));
+      return false;
+    }
+    // 表示の自動更新（一定間隔・画面に戻ったとき）より先に保存された場合も，表示と異なる日付では
+    // 保存しない．この setState の再描画で useLocalToday が新しい日付を返し，表示が更新される
+    if (localToday() !== today) {
+      setState((prev) => ({ ...prev, error: MATCH_DATE_MESSAGES.changed }));
+      return false;
+    }
+
     setState((prev) => ({ ...prev, saving: true, error: null }));
 
     try {
@@ -307,8 +324,6 @@ export function useMatchDecision(
         setState((prev) => ({ ...prev, saving: false, error: '対戦ペアがありません' }));
         return false;
       }
-
-      const today = localToday();
 
       const nextRes = await apiFetch(`/api/matches/next-match-no?date=${today}`);
       if (!nextRes.ok) {
@@ -376,7 +391,7 @@ export function useMatchDecision(
       }));
       return false;
     }
-  }, [state, teamGroups, refreshNextMatchNo]);
+  }, [state, today, teamGroups, refreshNextMatchNo]);
 
   return {
     ...state,

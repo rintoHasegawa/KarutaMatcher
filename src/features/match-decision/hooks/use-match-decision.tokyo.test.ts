@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
+import { MATCH_DATE_MESSAGES } from '@/constants/messages';
+
 import type { MatchPlayer } from '../utils/types';
 
 import { SESSION_KEY } from './match-decision-session';
@@ -116,5 +119,118 @@ describe('useMatchDecision の日付（日本時間の境界）', () => {
     });
 
     expect(savedBodies()[0]).toMatchObject({ date: '2026-12-15', matchNo: 8 });
+  });
+});
+
+// 仕様（Issue #222）: 日をまたいで開いたままの画面から保存しても，表示の日付・番号と記録の日付・番号が
+// 食い違わない．保存の瞬間に表示の日付と今の日付が違えば保存を中止し（API を呼ばない），
+// MATCH_DATE_MESSAGES.changed を出して表示を新しい日付にする．もう一度保存すれば新しい日付・その日の最大 +1 で記録する
+describe('useMatchDecision の保存（開いたまま日をまたいだとき）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  function nextNoDates() {
+    return (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .map(([url]) => String(url))
+      .filter((u) => u.startsWith(NEXT_NO_PATH))
+      .map((u) => new URL(u, 'http://localhost').searchParams.get('date'));
+  }
+
+  test('23:59 に描画し，表示の更新より先に 0:01 に保存すると中止し，表示を新しい日付にする．再度保存すると新しい日付で記録する', async () => {
+    // 時計だけを偽装する（取り直しのタイマーは発火させない＝表示の更新より先に保存する状況）
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T14:59:00Z')); // 日本時間 12/15 23:59
+    seedDecidedPairs();
+    mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
+
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    expect(result.current.today).toBe('2026-12-15');
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
+
+    vi.setSystemTime(new Date('2026-12-15T15:01:00Z')); // 日本時間 12/16 0:01
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.saveMatches();
+    });
+
+    // 保存は中止され，API（POST）は呼ばれない
+    expect(saved).toBe(false);
+    expect(savedBodies()).toHaveLength(0);
+    expect(result.current.error).toBe(MATCH_DATE_MESSAGES.changed);
+    expect(result.current.saving).toBe(false);
+    // 決めた対戦は残っている（もう一度保存できる）
+    expect(result.current.decidedPairs).toHaveLength(1);
+    // 表示は新しい日付・その日の番号に更新される
+    expect(result.current.today).toBe('2026-12-16');
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(3));
+    expect(nextNoDates()).toContain('2026-12-16');
+
+    let savedAgain: boolean | undefined;
+    await act(async () => {
+      savedAgain = await result.current.saveMatches();
+    });
+
+    expect(savedAgain).toBe(true);
+    const bodies = savedBodies();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ date: '2026-12-16', matchNo: 3 });
+  });
+
+  test('日付が変わっていなければ（23:59 に描画・23:59:50 に保存）中止せずにその日で記録する', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T14:59:00Z'));
+    seedDecidedPairs();
+    mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
+
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
+
+    vi.setSystemTime(new Date('2026-12-15T14:59:50Z'));
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.saveMatches();
+    });
+
+    expect(saved).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(savedBodies()).toEqual([expect.objectContaining({ date: '2026-12-15', matchNo: 8 })]);
+  });
+
+  test('表示が自動で新しい日付に更新された後に保存すると，表示どおりの日付・番号で記録する', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T14:59:30Z')); // 日本時間 12/15 23:59:30
+    seedDecidedPairs();
+    mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
+
+    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.nextMatchNo).toBe(8);
+
+    vi.setSystemTime(new Date('2026-12-15T15:00:30Z')); // 日本時間 12/16 0:00:30
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCAL_TODAY_REFRESH_INTERVAL_MS);
+    });
+    expect(result.current.today).toBe('2026-12-16');
+    expect(result.current.nextMatchNo).toBe(3);
+
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.saveMatches();
+    });
+
+    expect(saved).toBe(true);
+    expect(savedBodies()).toEqual([expect.objectContaining({ date: '2026-12-16', matchNo: 3 })]);
   });
 });

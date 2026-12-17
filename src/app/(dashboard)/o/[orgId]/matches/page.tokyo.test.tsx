@@ -1,6 +1,7 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
 import { renderWithAuth } from '@/test-utils/auth';
 
 // 仕様（Issue #196）: 参加者選択の画面に出す今日の日付は利用者のローカル時刻の日付．
@@ -37,7 +38,9 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
         const path = String(url);
         if (path.startsWith('/api/matches/next-match-no')) {
           const date = new URL(path, 'http://localhost').searchParams.get('date');
-          return Promise.resolve(okRes({ matchNo: date === '2026-12-16' ? 4 : 99 }));
+          return Promise.resolve(
+            okRes({ matchNo: date === '2026-12-16' ? 4 : date === '2026-12-15' ? 8 : 99 }),
+          );
         }
         if (path.startsWith('/api/players')) return Promise.resolve(okRes([player]));
         if (path.startsWith('/api/sort-settings')) return Promise.resolve(okRes({ sortOrder: ['name'] }));
@@ -62,6 +65,44 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
 
     expect(await screen.findByText('あ選手')).toBeInTheDocument();
     expect(screen.getByText('2026-12-16')).toBeInTheDocument();
+    expect(await screen.findByText('第4試合')).toBeInTheDocument();
+  });
+
+  // 仕様（Issue #222）: 開いたまま日をまたいだら，表示の日付と試合番号を新しい日付のものに更新する
+  test('日本時間 23:59:30 に開いたまま 0:00 を過ぎると，取り直しの間隔の後に新しい日付と番号を表示する', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-15T14:59:30Z'));
+
+    renderWithAuth(<MatchesPage />);
+
+    expect(await screen.findByText('あ選手')).toBeInTheDocument();
+    expect(screen.getByText('2026-12-15')).toBeInTheDocument();
+    expect(await screen.findByText('第8試合')).toBeInTheDocument();
+
+    vi.setSystemTime(new Date('2026-12-15T15:00:30Z'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOCAL_TODAY_REFRESH_INTERVAL_MS);
+    });
+
+    expect(await screen.findByText('2026-12-16')).toBeInTheDocument();
+    expect(screen.queryByText('2026-12-15')).not.toBeInTheDocument();
+    expect(await screen.findByText('第4試合')).toBeInTheDocument();
+    expect(screen.queryByText('第8試合')).not.toBeInTheDocument();
+  });
+
+  test('画面に戻ったとき（visibilitychange）に日付が変わっていれば，新しい日付と番号を表示する', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T14:59:30Z'));
+
+    renderWithAuth(<MatchesPage />);
+    expect(await screen.findByText('第8試合')).toBeInTheDocument();
+
+    vi.setSystemTime(new Date('2026-12-15T15:00:30Z'));
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    expect(await screen.findByText('2026-12-16')).toBeInTheDocument();
     expect(await screen.findByText('第4試合')).toBeInTheDocument();
   });
 });

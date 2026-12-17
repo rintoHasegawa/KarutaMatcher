@@ -363,4 +363,51 @@ describe('useNextMatchNo', () => {
       expect(result.current.refresh).toBe(first);
     });
   });
+  // 仕様（Issue #224）: 日付が未確定（null．サーバー描画・ハイドレーション中）の間は API を呼ばず，
+  // 番号は未取得（null）のまま．日付が確定したら取得する
+  describe('日付が未確定（null）のとき', () => {
+    test('API を呼ばず，番号は null・loading は true・エラーなし', async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes({ matchNo: 5 }));
+
+      const { result } = renderHook(() => useNextMatchNo(null));
+
+      // 非同期の取得が走らないことを確かめるため，マイクロタスクを流してから判定する
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.current.nextMatchNo).toBeNull();
+      expect(result.current.loading).toBe(true);
+      expect(result.current.error).toBeNull();
+    });
+
+    test('null の間に refresh を呼んでも API を呼ばない', async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes({ matchNo: 5 }));
+
+      const { result } = renderHook(() => useNextMatchNo(null));
+      await act(async () => {
+        result.current.refresh();
+        await Promise.resolve();
+      });
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(result.current.nextMatchNo).toBeNull();
+    });
+
+    test('null から日付が確定すると，その日付で取得する', async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes({ matchNo: 3 }));
+
+      const { result, rerender } = renderHook(
+        ({ date }: { date: string | null }) => useNextMatchNo(date),
+        { initialProps: { date: null as string | null } },
+      );
+      expect(fetch).not.toHaveBeenCalled();
+
+      rerender({ date: DATE_A });
+
+      await waitFor(() => expect(result.current.nextMatchNo).toBe(3));
+      const urls = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
+      expect(urls).toEqual([`/api/matches/next-match-no?date=${DATE_A}`]);
+    });
+  });
 });

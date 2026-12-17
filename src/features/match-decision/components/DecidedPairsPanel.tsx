@@ -44,7 +44,8 @@ type DecidedPairsPanelProps = {
   onSave: () => void;
   preferences?: PreferenceMap;
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
-  today?: string;
+  /** 今日の日付．未確定（null．サーバー描画中）の間は日付・試合番号を出さない */
+  today?: string | null;
   nextMatchNo?: number | null;
   /** 次の試合番号の取得失敗メッセージ（保存エラーの `error` とは別に表示する） */
   matchNoError?: string | null;

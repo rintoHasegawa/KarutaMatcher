@@ -141,6 +141,14 @@ describe('DecidedPairsPanel', () => {
       expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();
     });
 
+    // 仕様（Issue #224）: 今日が未確定（null．サーバー描画中）の間は日付・試合番号を出さない
+    test('今日が未確定（null）のときは日付も試合番号も表示しない', () => {
+      render(<DecidedPairsPanel {...defaultProps} today={null} nextMatchNo={3} />);
+
+      expect(screen.queryByText(/\d{4}-\d{2}-\d{2}/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();
+    });
+
     test('matchNoError が null なら alert を出さない', () => {
       render(
         <DecidedPairsPanel {...defaultProps} today="2026-04-01" nextMatchNo={2} matchNoError={null} />,
