@@ -2,8 +2,9 @@
 
 import { useCallback } from 'react';
 
-import { AUDIT_MESSAGES } from '@/constants/audit';
+import { AUDIT_MESSAGES, AUDIT_TABLES } from '@/constants/audit';
 import { useAsyncResource } from '@/hooks/use-async-resource';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
 
 import type { AttentionPage } from '../utils/types';
@@ -22,5 +23,10 @@ export function useAttention(enabled: boolean) {
     return res.json();
   }, [enabled]);
 
-  return useAsyncResource<AttentionPage>(fetcher, EMPTY, AUDIT_MESSAGES.attentionFetchFailed);
+  const resource = useAsyncResource<AttentionPage>(fetcher, EMPTY, AUDIT_MESSAGES.attentionFetchFailed);
+  const { refresh } = resource;
+  useRealtimeRefresh(AUDIT_TABLES, () => {
+    if (enabled) void refresh();
+  });
+  return resource;
 }

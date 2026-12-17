@@ -1,9 +1,11 @@
 import { redirect } from 'next/navigation';
 
 import { Header } from '@/components/layout/Header';
+import { PresenceBar } from '@/components/layout/PresenceBar';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { AuthProvider } from '@/contexts/auth-context';
 import { OrgProvider } from '@/contexts/org-context';
+import { RealtimeProvider } from '@/contexts/realtime-context';
 import { fetchMembershipRole } from '@/lib/auth/session';
 import { createClient } from '@/lib/supabase/server';
 
@@ -45,11 +47,21 @@ export default async function OrgLayout({
     email: user.email ?? '',
   };
 
+  // 在席表示の名前は変更履歴の操作者名（resolveUserNames）と同じ決め方にそろえる
+  const meta = user.user_metadata ?? {};
+  const displayName =
+    (typeof meta.full_name === 'string' && meta.full_name) ||
+    (typeof meta.name === 'string' && meta.name) ||
+    session.email;
+
   return (
     <AuthProvider session={session}>
       <OrgProvider orgId={orgId}>
-        <Header />
-        <main className="flex-1">{children}</main>
+        <RealtimeProvider orgId={orgId} userId={user.id} displayName={displayName}>
+          <Header />
+          <PresenceBar />
+          <main className="flex-1">{children}</main>
+        </RealtimeProvider>
       </OrgProvider>
     </AuthProvider>
   );

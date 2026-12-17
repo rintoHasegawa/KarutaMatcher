@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { REALTIME_REFRESH_DEBOUNCE_MS } from '@/constants/realtime';
+import { emitDbChange } from '@/test-utils/realtime';
+
 import { useStatistics } from './use-statistics';
 import type { PlayerStatistics } from '../utils/types';
 
@@ -11,6 +14,7 @@ vi.mock('@/lib/api/client', () => ({
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
 }));
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
 function stat(overrides: Partial<PlayerStatistics> & { playerId: string }): PlayerStatistics {
   return {
@@ -140,5 +144,68 @@ describe('useStatistics', () => {
 
     await waitFor(() => expect(result.current.statistics).toHaveLength(1));
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('useStatistics: 他の人の変更の反映（リアルタイム）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([stat({ playerId: 'p1' })])));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each([['matches'], ['players'], ['grade_options'], ['grade_templates']] as const)(
+    '%s が変わると今の条件のまま取り直す',
+    async (table) => {
+      const { result } = renderHook(() => useStatistics());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
+      await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+
+      emitDbChange(table);
+      await waitFor(() => expect(statisticsQueries()).toHaveLength(3));
+      expect(statisticsQueries()[2]).toEqual({ date_from: '2026-04-01', active: 'active' });
+    },
+  );
+
+  test('取り直しの間も「読み込み中」に切り替えず，今の表を出したまま差し替える', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let release!: (r: Response) => void;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          release = r;
+        }),
+    );
+    emitDbChange('matches');
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.statistics[0].playerId).toBe('p1');
+
+    await act(async () => release(okRes([stat({ playerId: 'p2' })])));
+    await waitFor(() => expect(result.current.statistics[0].playerId).toBe('p2'));
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('統計に関係しないテーブル（休み・団体戦・メンバー）の変更では取り直さない', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    emitDbChange('match_rests');
+    emitDbChange('team_matches');
+    emitDbChange('memberships');
+    await new Promise((r) => setTimeout(r, REALTIME_REFRESH_DEBOUNCE_MS + 100));
+    expect(statisticsQueries()).toHaveLength(1);
+  });
+
+  test('参加・再接続（null）では取り直す', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    emitDbChange(null);
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
   });
 });

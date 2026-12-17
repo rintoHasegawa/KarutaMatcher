@@ -1,7 +1,7 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { useLastChange } from './use-last-change';
+import { invalidateLastChanges, useLastChange } from './use-last-change';
 
 const U1 = 'bbbbbbbb-1111-4111-8111-111111111111';
 
@@ -102,5 +102,55 @@ describe('useLastChange', () => {
     const second = renderHook(() => useLastChange('players', id));
     await waitFor(() => expect(second.result.current?.userName).toBe('山田太郎'));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('invalidateLastChanges（他の人の変更を反映するときのキャッシュ破棄）', () => {
+  function latestFor(id: string, userName: string, createdAt: string) {
+    return () => ({
+      latest: { [id]: { userId: U1, actorType: 'user', createdAt } },
+      users: { [U1]: userName },
+    });
+  }
+
+  test('表示中の行がキャッシュの有効期間内でも取り直し，新しい最終変更を出す', async () => {
+    const id = newId();
+    responder = latestFor(id, '山田太郎', '2026-12-16T05:00:00Z');
+    const h = renderHook(() => useLastChange('players', id));
+    await waitFor(() => expect(h.result.current?.createdAt).toBe('2026-12-16T05:00:00Z'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    responder = latestFor(id, '佐藤花子', '2026-12-16T06:00:00Z');
+    act(() => invalidateLastChanges('players'));
+
+    await waitFor(() =>
+      expect(h.result.current).toEqual({ userName: '佐藤花子', createdAt: '2026-12-16T06:00:00Z' }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('捨てなければキャッシュの有効期間内は取り直さない（比較のため）', async () => {
+    const id = newId();
+    responder = latestFor(id, '山田太郎', '2026-12-16T05:00:00Z');
+    const first = renderHook(() => useLastChange('players', id));
+    await waitFor(() => expect(first.result.current?.userName).toBe('山田太郎'));
+    const second = renderHook(() => useLastChange('players', id));
+    await waitFor(() => expect(second.result.current?.userName).toBe('山田太郎'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('別のテーブルのキャッシュは捨てない（その行は問い合わせ直さない）', async () => {
+    const id = newId();
+    responder = latestFor(id, '山田太郎', '2026-12-16T05:00:00Z');
+    const h = renderHook(() => useLastChange('matches', id));
+    await waitFor(() => expect(h.result.current?.userName).toBe('山田太郎'));
+    fetchMock.mockClear();
+
+    act(() => invalidateLastChanges('players'));
+    await new Promise((r) => setTimeout(r, 30));
+
+    const matchesCalls = fetchMock.mock.calls.filter(([, init]) => JSON.parse(String(init?.body)).table === 'matches');
+    expect(matchesCalls).toHaveLength(0);
+    expect(h.result.current?.userName).toBe('山田太郎');
   });
 });

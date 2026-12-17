@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { AUDIT_MESSAGES } from '@/constants/audit';
 import { renderWithAuth } from '@/test-utils/auth';
+import { emitDbChange } from '@/test-utils/realtime';
+
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
@@ -250,5 +253,49 @@ describe('ChangeHistoryView', () => {
     await waitFor(() => expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(2));
     expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/audit-logs?before=123')).toBe(true);
     expect(screen.queryByRole('button', { name: 'もっと見る' })).not.toBeInTheDocument();
+  });
+
+  test('「もっと見る」の後に他の人の変更が来たら「新しい変更があります」を出し，［最新の履歴を表示］で先頭から読み直す', async () => {
+    const user = userEvent.setup();
+    let page = 0;
+    handler = (url) => {
+      if (url.startsWith('/api/audit-logs/attention')) return { body: { operations: [], names: NAMES } };
+      page += 1;
+      return {
+        body: {
+          operations: [playerEdit('2026-12-16T02:00:00Z', `aaaaaaaa-0000-4000-8000-00000000000${page}`)],
+          names: NAMES,
+          nextCursor: url.includes('before=') ? null : 123,
+          restorableSince: '2025-12-16T00:00:00Z',
+        },
+      };
+    };
+    renderWithAuth(<ChangeHistoryView record={null} />, { session: { role: 'viewer' } });
+    await user.click(await screen.findByRole('button', { name: 'もっと見る' }));
+    await waitFor(() => expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(2));
+    expect(screen.queryByText('新しい変更があります。')).not.toBeInTheDocument();
+
+    emitDbChange('players');
+    expect(await screen.findByText('新しい変更があります。')).toBeInTheDocument();
+    // 読んでいた位置を保つため自動では読み直さない
+    expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(2);
+
+    const listCallsBefore = callsTo('/api/audit-logs').length;
+    await user.click(screen.getByRole('button', { name: '最新の履歴を表示' }));
+    await waitFor(() => expect(callsTo('/api/audit-logs').length).toBe(listCallsBefore + 1));
+    await waitFor(() => expect(screen.queryByText('新しい変更があります。')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(1));
+  });
+
+  test('先頭ページだけのときは他の人の変更で自動的に読み直し，「新しい変更があります」は出さない', async () => {
+    handler = defaultHandler([playerEdit('2026-12-16T02:00:00Z')]);
+    renderWithAuth(<ChangeHistoryView record={null} />, { session: { role: 'viewer' } });
+    await screen.findByText('山田さんの級を B級→A級 に変更');
+    const before = callsTo('/api/audit-logs').length;
+
+    emitDbChange('players');
+    await waitFor(() => expect(callsTo('/api/audit-logs').length).toBe(before + 1));
+    expect(screen.queryByText('新しい変更があります。')).not.toBeInTheDocument();
+    expect(screen.getByText('山田さんの級を B級→A級 に変更')).toBeInTheDocument();
   });
 });

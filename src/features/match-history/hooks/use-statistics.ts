@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
+import type { RealtimeTable } from '@/constants/realtime';
 
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
@@ -15,7 +17,12 @@ type UseStatisticsReturn = {
   setFilter: (filter: StatisticsFilter) => void;
   activeFilter: ActiveFilter;
   setActiveFilter: (filter: ActiveFilter) => void;
+  /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
+  refresh: () => void;
 };
+
+// 統計は選手ごとの対戦成績に区分の名前を添えて出す
+const STATISTICS_TABLES: readonly RealtimeTable[] = ['matches', 'players', 'grade_options', 'grade_templates'];
 
 export function useStatistics(): UseStatisticsReturn {
   const [statistics, setStatistics] = useState<PlayerStatistics[]>([]);
@@ -26,10 +33,16 @@ export function useStatistics(): UseStatisticsReturn {
     dateTo: '',
   });
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
+  // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の表を出したまま差し替える
+  const [refreshKey, setRefreshKey] = useState(0);
+  const silentRef = useRef(false);
 
   useEffect(() => {
+    const silent = silentRef.current;
+    silentRef.current = false;
+
     async function fetchStatistics() {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
 
       try {
@@ -51,7 +64,14 @@ export function useStatistics(): UseStatisticsReturn {
     }
 
     fetchStatistics();
-  }, [filter, activeFilter]);
+  }, [filter, activeFilter, refreshKey]);
 
-  return { statistics, loading, error, filter, setFilter, activeFilter, setActiveFilter };
+  const refresh = useCallback(() => {
+    silentRef.current = true;
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  useRealtimeRefresh(STATISTICS_TABLES, refresh);
+
+  return { statistics, loading, error, filter, setFilter, activeFilter, setActiveFilter, refresh };
 }

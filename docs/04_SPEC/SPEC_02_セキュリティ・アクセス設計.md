@@ -178,6 +178,20 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
   - `restore_audit_changes`（復元）: 関数内で `auth.uid()` と `current_user_role_in(org)` が admin / master であることを確かめる．API は利用者の JWT（`createApiClient`）で呼ぶ
 - トリガー関数・内部用の関数（`audit_log_row_change`・`audit_restore_apply_row`・`purge_expired_audit_logs` 等）は外部から呼べない
 
+## リアルタイム通信 (Realtime)
+
+- チャンネルはかるた会ごとの private チャンネル `org:<かるた会 ID>` だけを使う．認可は `realtime.messages` の RLS で行う（`20261218000000_realtime_org_channel.sql`）
+  - 受信（変更の通知・在席）: トピックのかるた会のメンバー（`is_org_member`）だけ
+  - 送信: Presence だけを，同じくそのかるた会のメンバーに許す．クライアントからの Broadcast（偽の `db_change` 等）は許さない．段階 2 で下書きの操作を送るときは，書き込み権限のロールに限った送信のポリシーを足す
+  - トピックの形が `org:<UUID>` でなければ `realtime_topic_org_id` が NULL を返し，誰も通らない
+- 変更の通知の内容はテーブル名だけで，行の中身・操作者は載せない．画面は既存の API（RLS・権限チェック付き）で取り直す
+- 関数の権限: `realtime_topic_org_id` は authenticated だけが実行できる（RLS から使うため）．通知を送る `realtime_notify_audit_change` は anon・authenticated・service_role のどれからも実行できない
+- staging・本番の Supabase では，Realtime の設定「Allow public access」をオフにする（公開チャンネルを使わないため．オフにすると全チャンネルが RLS を通る）
+- 既知の制約:
+  - Realtime は参加時に RLS を判定するため，チャンネルにいる間にかるた会から外されたメンバーは，トークンの更新（最大約 1 時間）か再接続まで受信を続ける．届くのはテーブル名と在席だけで，データは API で取り直すため外された時点で読めない
+  - Presence の表示名は利用者自身が送るため，API を直接使えば別の名前を名乗れる（同じかるた会の中に限る）
+  - 在席表示により，同じかるた会のメンバー間で表示名（無ければメールアドレス）と開いている画面が見える
+
 ## 認証方式
 
 ### 現在の方式

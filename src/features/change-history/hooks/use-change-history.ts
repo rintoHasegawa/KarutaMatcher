@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { AUDIT_MESSAGES } from '@/constants/audit';
+import { AUDIT_MESSAGES, AUDIT_TABLES } from '@/constants/audit';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 
 import type { AuditLogPage, AuditNames, AuditOperation, ChangeHistoryFilter, RecordScope } from '../utils/types';
@@ -55,11 +56,21 @@ export function useChangeHistory(record: RecordScope | null) {
   const [restorableSince, setRestorableSince] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 「もっと見る」で 2 ページ目以降を読んだ後に他の人の変更が来たとき，先頭から読み直すと
+  // 読んでいた位置が失われるため，自動では読み直さず「新しい変更があります」と知らせる
+  const [hasNewChanges, setHasNewChanges] = useState(false);
+  const loadedMoreRef = useRef(false);
 
   const fetchPage = useCallback(
-    async (cursor: number | null) => {
-      setLoading(true);
+    async (cursor: number | null, options?: { silent?: boolean }) => {
+      if (!options?.silent) setLoading(true);
       setError(null);
+      if (cursor === null) {
+        loadedMoreRef.current = false;
+        setHasNewChanges(false);
+      } else {
+        loadedMoreRef.current = true;
+      }
       try {
         const res = await apiFetch(`/api/audit-logs${toQuery(filter, cursor, record)}`);
         if (!res.ok) {
@@ -95,6 +106,11 @@ export function useChangeHistory(record: RecordScope | null) {
 
   const reload = useCallback(() => fetchPage(null), [fetchPage]);
 
+  useRealtimeRefresh(AUDIT_TABLES, () => {
+    if (loadedMoreRef.current) setHasNewChanges(true);
+    else void fetchPage(null, { silent: true });
+  });
+
   return {
     filter,
     setFilter,
@@ -102,6 +118,7 @@ export function useChangeHistory(record: RecordScope | null) {
     names,
     knownUsers,
     hasMore: nextCursor !== null,
+    hasNewChanges,
     restorableSince,
     loading,
     error,

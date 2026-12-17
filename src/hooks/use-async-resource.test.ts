@@ -60,4 +60,58 @@ describe('useAsyncResource', () => {
     act(() => result.current.setData(['a']));
     expect(result.current.data).toEqual(['a']);
   });
+
+  test('refresh は loading を立てずに取り直す（取り直しの間も今のデータを出したまま）', async () => {
+    let release!: (v: string[]) => void;
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(['a'])
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((r) => {
+            release = r;
+          }),
+      );
+    const { result } = renderHook(() => useAsyncResource(fetcher, [] as string[], 'failed'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.refresh();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data).toEqual(['a']);
+
+    await act(async () => {
+      release(['b']);
+      await pending;
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.data).toEqual(['b']);
+  });
+
+  test('refresh が失敗すると error を設定し，data は前のまま', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(['a']).mockRejectedValueOnce(new Error('boom'));
+    const { result } = renderHook(() => useAsyncResource(fetcher, [] as string[], 'failed'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.error).toBe('failed');
+    expect(result.current.data).toEqual(['a']);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('refresh が成功すると前の error は消える', async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(['ok']);
+    const { result } = renderHook(() => useAsyncResource(fetcher, [] as string[], 'failed'));
+    await waitFor(() => expect(result.current.error).toBe('failed'));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.data).toEqual(['ok']);
+  });
 });

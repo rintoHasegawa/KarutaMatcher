@@ -201,6 +201,22 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
         />
       )}
 
+      {history.hasNewChanges && (
+        <div
+          role="status"
+          className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800"
+        >
+          <span>新しい変更があります。</span>
+          <button
+            type="button"
+            onClick={() => void history.reload()}
+            className="font-medium text-blue-700 underline hover:text-blue-900"
+          >
+            最新の履歴を表示
+          </button>
+        </div>
+      )}
+
       {history.error && (
         <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
           {history.error}

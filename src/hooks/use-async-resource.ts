@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
  * - 取得の loading / error を内部で管理する
  * - 変更系（mutation）は呼び出し側で実装し、`setData`（楽観的更新・ロールバック）/
  *   `setError`（失敗メッセージ）/ `refetch`（成功後の再取得）を組み合わせる
+ * - `refresh` は loading を立てずに取り直す（他の人の変更を反映するとき．表示を「読み込み中」に切り替えない）
  *
  * @param fetcher 成功時はデータを返し、失敗時は throw する取得関数（参照安定であること = useCallback 推奨）
  * @param initialData 取得前の初期値
@@ -35,10 +36,19 @@ export function useAsyncResource<T>(
     }
   }, [fetcher, fetchErrorMessage]);
 
+  const refresh = useCallback(async () => {
+    try {
+      setData(await fetcher());
+      setError(null);
+    } catch {
+      setError(fetchErrorMessage);
+    }
+  }, [fetcher, fetchErrorMessage]);
+
   // マウント時の初回取得。effect 内で同期的に setState しないようマイクロタスクへ逃がす
   useEffect(() => {
     void Promise.resolve().then(refetch);
   }, [refetch]);
 
-  return { data, setData, loading, error, setError, refetch };
+  return { data, setData, loading, error, setError, refetch, refresh };
 }

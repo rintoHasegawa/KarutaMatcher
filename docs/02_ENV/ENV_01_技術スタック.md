@@ -36,6 +36,7 @@
 - **DB**: PostgreSQL（Supabase が管理）
 - **認証**: Supabase Auth（メール・Google 認証等）
 - **RLS**: Row Level Security によるテナント間データ分離
+- **Realtime**: Supabase Realtime（Broadcast・Presence）．他の人の保存の自動反映と在席表示に使う（private チャンネル．詳細は SPEC_01「リアルタイム同期」・SPEC_02「リアルタイム通信」）
 
 ## ホスティング
 
