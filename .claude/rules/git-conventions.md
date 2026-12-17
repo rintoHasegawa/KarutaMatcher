@@ -11,7 +11,7 @@ push・PR 作成・マージ・クリーンアップの具体的な手順とト�
   - 常にリリース可能な状態を維持する**唯一の長期ブランチ（trunk）**．`main` への push が **staging 環境**へのデプロイ・マイグレーションを引き起こす（本番には反映されない）．
   - 直接のコミット（直プッシュ）は禁止する．必ずプルリクエスト（PR）経由でマージする．
 - **リリース（タグ）**:
-  - 本番への反映は，`main` 上のコミットに `vX.Y.Z` タグを打つことで行う（`gh release create`．手順は `.claude/skills/commit/reference.md`「リリース」）．タグ push で `.github/workflows/release.yml` が本番マイグレーション → Netlify 本番デプロイを実行する．
+  - 本番への反映は，`main` 上のコミットに `vX.Y.Z` タグを打つことで行う（ユーザーが `/deploy-prod` を起動し，最終確認に同意したときに `gh release create` で作る．手順は `.claude/skills/deploy-prod/SKILL.md`）．タグ push で `.github/workflows/release.yml` が本番マイグレーション → Netlify 本番デプロイを実行する．
   - タグを切ると `main` にある未リリースの変更が全て本番に出る．作りかけの機能は `main` に入れない（PR 単位で完成させる）か，feature flag で隠す．
 - **作業ブランチ (Feature Branch)**:
   - 機能追加やバグ修正ごとに `main` から派生させて作成する．

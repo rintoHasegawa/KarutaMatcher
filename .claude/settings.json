@@ -5,6 +5,12 @@
   "permissions": {
     "allow": [
       "Bash(gh pr merge:*)"
+    ],
+    "ask": [
+      "Bash(gh release create:*)",
+      "Bash(git push origin v:*)",
+      "Bash(git push --tags:*)",
+      "Bash(git push origin --tags:*)"
     ]
   },
   "hooks": {

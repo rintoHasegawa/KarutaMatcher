@@ -64,14 +64,10 @@ Co-Authored-By: ...
 
 ## リリース（タグ → 本番） (Release)
 
-`main` にマージ済みで，staging 環境（`main` の自動デプロイ先）で動作確認が済んだ内容を本番へ反映する．**ユーザーの明示的な指示があった時のみ**行う．
+`main` にマージ済みで，staging 環境（`main` の自動デプロイ先）で動作確認が済んだ内容を本番へ反映する．本番リリースは `/commit` では行わず，**ユーザーが `/deploy-prod` を起動して行う**（前提チェック → 最終確認 → `gh release create` → `release.yml` の監視 → 本番の確認 → デプロイ記録．手順は `.claude/skills/deploy-prod/SKILL.md`）．`/commit merge` の完了時にリリースを自分から始めない．
 
-```bash
-git checkout main && git pull origin main
-gh release create vX.Y.Z --target main --title "vX.Y.Z" --generate-notes
-```
-
-- タグは `vX.Y.Z`（semver．`.claude/rules/git-conventions.md`「リリースタグ」）．直前のタグは `gh release list --limit 1` で確認する．
-- タグ push で `.github/workflows/release.yml` が起動し，**production Supabase へのマイグレーション → Netlify 本番デプロイ**の順に実行される．`gh run watch` または Actions タブで完了を確認し，本番 URL で動作確認する．
+- タグは `vX.Y.Z`（semver．`.claude/rules/git-conventions.md`「リリースタグ」）．
+- タグ push で `.github/workflows/release.yml` が起動し，**production Supabase へのマイグレーション → Netlify 本番デプロイ**の順に実行される．
 - `main` の未リリース分が全て本番に出る．リリースに含めたくない変更が `main` にある場合はタグを切らない．
-- 失敗時（マイグレーション失敗等）は Actions のログを確認し，修正を `main` に入れてから新しい patch タグで再リリースする．タグの付け直し・削除・force push はしない．
+- 失敗時はタグの付け直し・削除・force push をせず，修正を `main` に入れてから新しい patch タグで再リリースする．
+- `/deploy-prod` が使えない場合の手動の手順は [ENV_05](../../../docs/02_ENV/ENV_05_環境とリリース運用.md)「リリース手順」を参照．
