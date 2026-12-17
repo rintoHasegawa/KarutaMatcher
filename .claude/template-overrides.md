@@ -18,7 +18,7 @@
 
 | ファイル | 方針 | 理由 | 記録日 |
 | --- | --- | --- | --- |
-| `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨（タグの作成はプロジェクト独自の `/deploy-prod` で行う）と「リリースタグ」節を追記している | 2026-12-17 |
+| `.claude/rules/git-conventions.md` | merge | trunk-based 運用のため `main` を「staging 環境へ自動デプロイされる唯一の長期ブランチ」と定義し，本番リリースをタグ（`vX.Y.Z`）で行う旨（タグの作成はプロジェクト独自の `/deploy-prod` で行う）と「リリースタグ」節を追記している．また「ワークツリー」の「作り方」に，開発サーバーの起動はプロジェクトの `ENV_04`「ワークツリーでの開発サーバー」（ポート範囲・共有のローカル Supabase）に従う旨の案内を追加している（#240） | 2026-12-17 |
 | `.claude/skills/commit/reference.md` | merge | 本番リリースはプロジェクト独自の `/deploy-prod`（`gh release create vX.Y.Z` → `release.yml` が本番マイグレーション＋Netlify 本番デプロイ）で行うことを案内する「リリース（タグ → 本番）」節を追加している | 2026-12-17 |
 | `.claude/skills/verify/SKILL.md` | merge | 検証の層（L1 ローカル / L3 staging）を定義し，引数 `staging` / `staging full` と staging 検証（対象コミットの決め方・差分からの絞り込みルール・委譲・結果の中継）の節を追加している | 2026-09-18 |
 | `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする） | 2026-09-18 |
