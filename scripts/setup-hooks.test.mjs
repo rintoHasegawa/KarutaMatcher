@@ -6,9 +6,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
@@ -23,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 // 一時ディレクトリに Git リポジトリと bare リモートを作り，本体をコミットした上で入り口を配置して push する
 // （実リポジトリの .git/hooks には配置しない）．
 // - docker: 偽物（ps でコンテナ名を返し，exec で schema_migrations の一覧を返す）．本物の docker / DB には触れない
+// - supabase: 偽物（db diff の出力・失敗・時間切れを真似る．Issue #214）．PATH の先頭に置き，本物の CLI は呼ばない
 // - scripts/dump-seed.sh: 一時リポジトリでは差し替え（FAKE_NEW_SEED の内容を seed.sql に書くだけ）
 // - scripts/check-seed-diff.mjs: 本物をコピーし，claude は SEED_CHECK_CLAUDE_BIN で偽物を使う
 
@@ -30,16 +33,56 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BODY_REL = path.join('scripts', 'hooks', 'pre-push');
 const CONTAINER = 'supabase_db_KarutaMatcher';
 
-// - ps: FAKE_DOCKER_NAMES を出す
+// - ps: FAKE_DOCKER_NAMES を出す．ただし --filter 付き（後片付けで shadow DB のコンテナを探す呼び出し）は
+//   引数を FAKE_DOCKER_PS_FILTER_LOG に記録し，FAKE_DOCKER_FILTER_IDS（コンテナ ID．空なら何も出さない）を出す
 // - exec: 引数を FAKE_DOCKER_EXEC_LOG に記録し，FAKE_MIGRATIONS（schema_migrations の version 一覧．
 //   1 行 1 version）を出す．FAKE_DOCKER_EXEC_FAIL があれば何も出さず非 0 で終わる
+// - rm: 引数を FAKE_DOCKER_RM_LOG に記録する
 const FAKE_DOCKER = `#!/bin/bash
-if [ "$1" = ps ]; then printf '%s\\n' "\${FAKE_DOCKER_NAMES:-}"; fi
+if [ "$1" = ps ]; then
+  for a in "$@"; do
+    if [ "$a" = --filter ]; then
+      printf '%s\\n' "$*" >> "$FAKE_DOCKER_PS_FILTER_LOG"
+      if [ -n "\${FAKE_DOCKER_FILTER_IDS:-}" ]; then printf '%s\\n' "$FAKE_DOCKER_FILTER_IDS"; fi
+      exit 0
+    fi
+  done
+  printf '%s\\n' "\${FAKE_DOCKER_NAMES:-}"
+fi
 if [ "$1" = exec ]; then
   if [ -n "\${FAKE_DOCKER_EXEC_LOG:-}" ]; then printf '%s\\n' "$*" >> "$FAKE_DOCKER_EXEC_LOG"; fi
   if [ -n "\${FAKE_DOCKER_EXEC_FAIL:-}" ]; then echo 'psql: error' >&2; exit 2; fi
   if [ -n "\${FAKE_MIGRATIONS:-}" ]; then printf '%s\\n' "$FAKE_MIGRATIONS"; fi
 fi
+if [ "$1" = rm ]; then printf '%s\\n' "$*" >> "$FAKE_DOCKER_RM_LOG"; fi
+`;
+
+// 偽の supabase CLI（Issue #214）．引数を FAKE_SUPABASE_LOG に 1 行で記録し，--workdir の値を
+// FAKE_SUPABASE_WORKDIR_LOG に書き，--workdir の中身を FAKE_SUPABASE_COPY に写す．
+// FAKE_SUPABASE_MODE:
+//   match（既定）: 何も出さず 0（構造が一致）
+//   diff: FAKE_SUPABASE_DIFF の内容（差分の SQL）を出して 0
+//   fail: 標準エラーに出して 1
+//   sleep: 30 秒眠る（SIGTERM で終わる）
+//   stubborn: SIGTERM を無視して眠り続ける（SIGKILL でしか止まらない）
+const FAKE_SUPABASE = `#!/bin/bash
+printf '%s\\n' "$*" >> "$FAKE_SUPABASE_LOG"
+prev=""
+for a in "$@"; do
+  if [ "$prev" = --workdir ]; then
+    printf '%s\\n' "$a" > "$FAKE_SUPABASE_WORKDIR_LOG"
+    rm -rf "$FAKE_SUPABASE_COPY"
+    cp -r "$a" "$FAKE_SUPABASE_COPY"
+  fi
+  prev=$a
+done
+case "\${FAKE_SUPABASE_MODE:-match}" in
+  match) ;;
+  diff) cat "$FAKE_SUPABASE_DIFF" ;;
+  fail) echo 'connecting to local database...' >&2; echo 'error: failed to start shadow database' >&2; exit 1 ;;
+  sleep) exec sleep 30 ;;
+  stubborn) trap '' TERM; while :; do sleep 1; done ;;
+esac
 `;
 
 // 呼ばれたことを FAKE_DUMP_LOG に記録し，FAKE_NEW_SEED を seed.sql に書く
@@ -74,6 +117,7 @@ const INITIAL_SEED = [
 const NEW_SEED_NORMAL = INITIAL_SEED + "INSERT INTO public.players VALUES ('p2', 'o1', '山田太郎');\n";
 const NEW_SEED_VERIFY = INITIAL_SEED + "INSERT INTO public.players VALUES ('p3', 'o1', 'verify-a');\n";
 const SEED_COMMIT_MSG = '[update] seed.sql を最新のDBデータで更新';
+const CONFIG_TOML = 'project_id = "KarutaMatcher"\n';
 
 let work;
 let repo;
@@ -122,16 +166,29 @@ beforeEach(() => {
   const bin = path.join(work, 'bin');
   mkdirSync(bin);
   writeExec(path.join(bin, 'docker'), FAKE_DOCKER);
+  // 偽の supabase は別のディレクトリに置く（「CLI が無い」ときは PATH から外す）
+  const sbBin = path.join(work, 'sbbin');
+  mkdirSync(sbBin);
+  writeExec(path.join(sbBin, 'supabase'), FAKE_SUPABASE);
+  mkdirSync(path.join(work, 'tmp'));
   writeExec(path.join(work, 'fake-claude'), FAKE_CLAUDE);
   writeFileSync(path.join(work, 'new-seed.sql'), NEW_SEED_NORMAL);
 
   baseEnv = cleanEnv({
-    PATH: `${bin}:${process.env.PATH}`,
+    PATH: `${bin}:${sbBin}:${process.env.PATH}`,
+    // フックの一時ディレクトリ（pre-push-schema.*）が消えたかを確かめられるようにする
+    TMPDIR: path.join(work, 'tmp'),
     FAKE_DOCKER_NAMES: `other\n${CONTAINER}`,
     FAKE_DUMP_LOG: path.join(work, 'dump.log'),
     FAKE_NEW_SEED: path.join(work, 'new-seed.sql'),
     FAKE_CLAUDE_LOG: path.join(work, 'claude.log'),
     FAKE_DOCKER_EXEC_LOG: path.join(work, 'docker-exec.log'),
+    FAKE_DOCKER_PS_FILTER_LOG: path.join(work, 'docker-ps-filter.log'),
+    FAKE_DOCKER_RM_LOG: path.join(work, 'docker-rm.log'),
+    FAKE_SUPABASE_LOG: path.join(work, 'supabase.log'),
+    FAKE_SUPABASE_WORKDIR_LOG: path.join(work, 'supabase-workdir.log'),
+    FAKE_SUPABASE_COPY: path.join(work, 'supabase-workdir-copy'),
+    FAKE_SUPABASE_DIFF: path.join(work, 'schema-diff.sql'),
     SEED_CHECK_CLAUDE_BIN: path.join(work, 'fake-claude'),
     SEED_CHECK_TIMEOUT_MS: '5000',
   });
@@ -153,6 +210,8 @@ beforeEach(() => {
   writeExec(path.join(repo, BODY_REL), readFileSync(path.join(HERE, 'hooks', 'pre-push'), 'utf8'));
   writeExec(path.join(repo, 'scripts', 'dump-seed.sh'), STUB_DUMP);
   writeFileSync(path.join(repo, 'supabase', 'seed.sql'), INITIAL_SEED);
+  // 構造の照合（Issue #214）は HEAD の supabase/config.toml が無いと比べない
+  writeFileSync(path.join(repo, 'supabase', 'config.toml'), CONFIG_TOML);
   writeFileSync(path.join(repo, 'README.md'), 'readme\n');
   gitOk(repo, ['add', '.']);
   gitOk(repo, ['commit', '-q', '-m', 'init']);
@@ -188,6 +247,23 @@ const dumpCalled = () => existsSync(path.join(work, 'dump.log'));
 const claudeCalled = () => existsSync(path.join(work, 'claude.log'));
 const seedDirty = (cwd = repo) => git(cwd, ['diff', '--quiet', 'HEAD', '--', 'supabase/seed.sql']).status !== 0;
 const dockerExecCalled = () => existsSync(path.join(work, 'docker-exec.log'));
+const supabaseCalled = () => existsSync(path.join(work, 'supabase.log'));
+const supabaseCalls = () =>
+  supabaseCalled() ? readFileSync(path.join(work, 'supabase.log'), 'utf8').trim().split('\n') : [];
+/** 偽の supabase に渡された --workdir の値 */
+const supabaseWorkdir = () => readFileSync(path.join(work, 'supabase-workdir.log'), 'utf8').trim();
+/** 偽の supabase が呼ばれた時点の --workdir の中身（の写し） */
+const workdirCopy = () => path.join(work, 'supabase-workdir-copy');
+/** フックが TMPDIR に残した一時ディレクトリ（pre-push-schema.*） */
+const leftSchemaTmp = () => readdirSync(path.join(work, 'tmp')).filter((n) => n.startsWith('pre-push-schema.'));
+const dockerRmCalls = () =>
+  existsSync(path.join(work, 'docker-rm.log'))
+    ? readFileSync(path.join(work, 'docker-rm.log'), 'utf8').trim().split('\n')
+    : [];
+const dockerPsFilterCalls = () =>
+  existsSync(path.join(work, 'docker-ps-filter.log'))
+    ? readFileSync(path.join(work, 'docker-ps-filter.log'), 'utf8').trim().split('\n')
+    : [];
 
 /** 任意の引数で git push する（フックは通す） */
 function pushArgs(args, cwd = repo, extraEnv = {}) {
@@ -685,57 +761,58 @@ describe('pre-push: マイグレーションの照合（Issue #200）', { timeou
     expect(r.output).toContain('手元 DB のマイグレーションを確認できない');
   });
 
-  test('未コミット（未追跡）のマイグレーションは数えない: DB とコミット済みが一致していれば進む', () => {
+  test('未追跡のマイグレーションがある: 警告して書き出さず，照合も構造の比較もしない', () => {
     addMigrations(['20240101000000_init.sql']);
     addMigrations(['20240401000000_wip.sql'], { commit: false });
     const before = head();
     const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
 
     expect(r.status).toBe(0);
-    expect(head()).not.toBe(before);
-    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
-    // 自動コミットに未コミットのマイグレーションは入らない
-    expect(gitOk(repo, ['show', '--name-only', '--format=', 'HEAD'])).toBe('supabase/seed.sql');
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('supabase/migrations/ に未コミットの変更があるため');
+    expect(dockerExecCalled()).toBe(false);
+    expect(supabaseCalled()).toBe(false);
   });
 
-  test('ステージ済み（未コミット）のマイグレーションも数えない', () => {
+  test('ステージ済み（未コミット）のマイグレーションがある: 書き出さず，ステージは残す', () => {
     addMigrations(['20240101000000_init.sql']);
     addMigrations(['20240401000000_wip.sql'], { commit: false });
     gitOk(repo, ['add', 'supabase/migrations']);
     const before = head();
-    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
-
-    expect(r.status).toBe(0);
-    expect(head()).not.toBe(before);
-    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
-    expect(gitOk(repo, ['diff', '--cached', '--name-only'])).toBe(
-      'supabase/migrations/20240401000000_wip.sql',
-    );
-  });
-
-  test('未コミットのファイルが DB にだけある version に当たっていても不一致として扱う', () => {
-    addMigrations(['20240101000000_init.sql']);
-    addMigrations(['20240401000000_wip.sql'], { commit: false });
-    const before = head();
-    const r = push(repo, {
-      FAKE_MIGRATIONS: '20240101000000\n20240401000000',
-      FAKE_CLAUDE_MODE: 'ok',
-    });
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000\n20240401000000', FAKE_CLAUDE_MODE: 'ok' });
 
     expect(r.status).toBe(0);
     expectSeedUntouched(before);
-    expect(r.output).toMatch(/DB にだけ当たっている: *20240401000000/);
+    expect(r.output).toContain('supabase/migrations/ に未コミットの変更があるため');
+    expect(gitOk(repo, ['diff', '--cached', '--name-only'])).toBe(
+      'supabase/migrations/20240401000000_wip.sql',
+    );
+    expect(supabaseCalled()).toBe(false);
   });
 
-  test('作業ツリーで消したがコミット済みのマイグレーションは数える（HEAD を基準にする）', () => {
+  test('コミット済みのマイグレーションを作業ツリーで変更している: 書き出さない', () => {
+    addMigrations(['20240101000000_init.sql']);
+    writeFileSync(path.join(repo, 'supabase', 'migrations', '20240101000000_init.sql'), '-- changed\n');
+    const before = head();
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('supabase/migrations/ に未コミットの変更があるため');
+    expect(supabaseCalled()).toBe(false);
+  });
+
+  test('コミット済みのマイグレーションを作業ツリーで消している: 書き出さない', () => {
     addMigrations(['20240101000000_init.sql']);
     rmSync(path.join(repo, 'supabase', 'migrations', '20240101000000_init.sql'));
     const before = head();
     const r = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
 
     expect(r.status).toBe(0);
-    expect(head()).not.toBe(before);
-    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('supabase/migrations/ に未コミットの変更があるため');
+    expect(supabaseCalled()).toBe(false);
   });
 
   test('.sql 以外のファイルは version として数えない', () => {
@@ -771,8 +848,366 @@ describe('pre-push: マイグレーションの照合（Issue #200）', { timeou
     const r2 = push(repo, { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' });
     expect(r2.status).toBe(0);
     expect(dockerExecCalled()).toBe(false);
+    expect(supabaseCalled()).toBe(false);
     expect(r2.output).not.toContain('一致しない');
     expect(seedIn()).toBe(INITIAL_SEED + '-- 手編集\n');
+  });
+});
+
+/** PATH から supabase を外す（supabase がある PATH 上のディレクトリは，supabase 以外へのリンクで置き換える） */
+function pathWithoutSupabase() {
+  const shadowRoot = path.join(work, 'shadow');
+  const dirs = [path.join(work, 'bin')];
+  for (const d of (process.env.PATH || '').split(':')) {
+    if (!d) continue;
+    if (existsSync(path.join(d, 'supabase'))) {
+      const s = path.join(shadowRoot, String(dirs.length));
+      mkdirSync(s, { recursive: true });
+      for (const name of readdirSync(d)) {
+        if (name !== 'supabase') symlinkSync(path.join(d, name), path.join(s, name));
+      }
+      dirs.push(s);
+    } else {
+      dirs.push(d);
+    }
+  }
+  return dirs.join(':');
+}
+
+describe('pre-push: 構造の照合（Issue #214）', { timeout: 30000 }, () => {
+  const DIFF_ONE = [
+    '',
+    'alter table "public"."matches" add column "team_match_id" uuid;',
+    '',
+  ].join('\n');
+
+  beforeEach(() => {
+    expect(setupHooks().status).toBe(0);
+    addMigrations(['20240101000000_init.sql']);
+  });
+
+  const ok = { FAKE_MIGRATIONS: '20240101000000', FAKE_CLAUDE_MODE: 'ok' };
+
+  test('記録は一致するが構造が違う: seed のコミットを作らず，警告と差分を出して push を通す', () => {
+    writeFileSync(path.join(work, 'schema-diff.sql'), DIFF_ONE);
+    const before = head();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'diff' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(supabaseCalled()).toBe(true);
+    expect(r.output).toContain('警告');
+    expect(r.output).toContain('手元 DB の構造がこのブランチ（main）のマイグレーションと一致しない');
+    expect(r.output).toContain('alter table "public"."matches" add column "team_match_id" uuid;');
+    expect(r.output).toContain('supabase db reset');
+    expect(r.output).not.toContain('ほか');
+  });
+
+  test('差分が 11 件以上: 先頭 10 件と「ほか N 件」を出す', () => {
+    const stmts = Array.from({ length: 13 }, (_, i) => `create table "public"."t${String(i + 1).padStart(2, '0')}" ();`);
+    writeFileSync(path.join(work, 'schema-diff.sql'), stmts.join('\n\n') + '\n');
+    const before = head();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'diff' });
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    for (let i = 1; i <= 10; i++) expect(r.output).toContain(`"t${String(i).padStart(2, '0')}"`);
+    for (let i = 11; i <= 13; i++) expect(r.output).not.toContain(`"t${i}"`);
+    expect(r.output).toContain('ほか 3 件');
+  });
+
+  test('構造が一致（空の出力）: 従来どおり書き出し・判定・コミットする', () => {
+    writeFileSync(path.join(work, 'schema-diff.sql'), '\n  \n');
+    const before = head();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'diff' });
+
+    expect(r.status).toBe(0);
+    expect(r.output).not.toContain('一致しない');
+    expect(head()).not.toBe(before);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+    expect(gitOk(repo, ['show', '--name-only', '--format=', 'HEAD'])).toBe('supabase/seed.sql');
+    expect(seedAtHead()).toBe(NEW_SEED_NORMAL);
+    expect(dumpCalled()).toBe(true);
+    expect(claudeCalled()).toBe(true);
+    expect(supabaseCalls()).toHaveLength(1);
+  });
+
+  test('構造が一致しても検証データがあれば従来どおり NG で push を中止する', () => {
+    writeFileSync(path.join(work, 'new-seed.sql'), NEW_SEED_VERIFY);
+    const before = head();
+    const r = push(repo, ok);
+
+    expect(r.status).not.toBe(0);
+    expect(remoteHead()).toBeNull();
+    expect(head()).toBe(before);
+    expect(seedIn()).toBe(INITIAL_SEED);
+    expect(claudeCalled()).toBe(false);
+  });
+
+  test('db diff が失敗（非 0）: 書き出さず，警告と CLI の出力を出して push を通す', () => {
+    const before = head();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'fail' });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('supabase db diff が失敗');
+    expect(r.output).toContain('failed to start shadow database');
+  });
+
+  test('時間切れ（SEED_SCHEMA_CHECK_TIMEOUT_SEC）: 比較を止め，書き出さずに push を通す', () => {
+    const before = head();
+    const t0 = Date.now();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'sleep', SEED_SCHEMA_CHECK_TIMEOUT_SEC: '1' });
+    const elapsed = Date.now() - t0;
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('1 秒で終わらなかった');
+    expect(r.output).toContain('SEED_SCHEMA_CHECK_TIMEOUT_SEC');
+    // 偽の CLI は 30 秒眠るので，止めていなければここまで来ない
+    expect(elapsed).toBeLessThan(15000);
+    expect(leftSchemaTmp()).toEqual([]);
+  });
+
+  test('時間切れで SIGTERM に応じない CLI も強制終了して push を通す', { timeout: 60000 }, () => {
+    const before = head();
+    const t0 = Date.now();
+    const r = push(repo, { ...ok, FAKE_SUPABASE_MODE: 'stubborn', SEED_SCHEMA_CHECK_TIMEOUT_SEC: '1' });
+    const elapsed = Date.now() - t0;
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('1 秒で終わらなかった');
+    expect(elapsed).toBeLessThan(30000);
+    expect(leftSchemaTmp()).toEqual([]);
+  });
+
+  test.each([
+    ['abc', '120'],
+    ['0', '120'],
+    ['-5', '120'],
+    ['', '120'],
+    ['7', '7'],
+  ])('SEED_SCHEMA_CHECK_TIMEOUT_SEC=%j の上限は %s 秒', (value, expected) => {
+    const r = push(repo, { ...ok, SEED_SCHEMA_CHECK_TIMEOUT_SEC: value });
+    expect(r.status).toBe(0);
+    expect(r.output).toContain(`上限 ${expected} 秒`);
+    expect(gitOk(repo, ['log', '-1', '--format=%s'])).toBe(SEED_COMMIT_MSG);
+  });
+
+  test('SEED_SCHEMA_CHECK_TIMEOUT_SEC が無ければ上限は 120 秒', () => {
+    const r = push(repo, ok);
+    expect(r.output).toContain('上限 120 秒');
+  });
+
+  test('supabase CLI が無い: 書き出さず，警告して push を通す', () => {
+    const p = pathWithoutSupabase();
+    expect(spawnSync('bash', ['-c', 'command -v supabase'], { env: { ...baseEnv, PATH: p } }).status).not.toBe(0);
+    const before = head();
+    const r = push(repo, { ...ok, PATH: p });
+
+    expect(r.status).toBe(0);
+    expect(remoteHead()).toBe(before);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('supabase CLI が見つからず');
+    expect(supabaseCalled()).toBe(false);
+    expect(leftSchemaTmp()).toEqual([]);
+  });
+
+  test('HEAD に supabase/config.toml が無い: 書き出さず，supabase を呼ばずに push を通す', () => {
+    gitOk(repo, ['rm', '-q', 'supabase/config.toml']);
+    gitOk(repo, ['commit', '-q', '-m', 'remove config']);
+    const before = head();
+    const r = push(repo, ok);
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(r.output).toContain('HEAD に supabase/config.toml が無く');
+    expect(supabaseCalled()).toBe(false);
+    expect(leftSchemaTmp()).toEqual([]);
+  });
+
+  test('作業ツリーにだけ config.toml がある（未コミット）ときも比べない', () => {
+    gitOk(repo, ['rm', '-q', '--cached', 'supabase/config.toml']);
+    gitOk(repo, ['commit', '-q', '-m', 'untrack config']);
+    expect(existsSync(path.join(repo, 'supabase', 'config.toml'))).toBe(true);
+    const before = head();
+    const r = push(repo, ok);
+
+    expect(r.status).toBe(0);
+    expectSeedUntouched(before);
+    expect(supabaseCalled()).toBe(false);
+  });
+
+  test('記録が一致しない・確認できないときは supabase を呼ばない', () => {
+    const r1 = push(repo, { FAKE_MIGRATIONS: '', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r1.status).toBe(0);
+    expect(r1.output).toContain('手元 DB のマイグレーションがこのブランチ（main）と一致しない');
+    expect(supabaseCalled()).toBe(false);
+
+    const r2 = push(repo, { FAKE_DOCKER_EXEC_FAIL: '1', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r2.status).toBe(0);
+    expect(supabaseCalled()).toBe(false);
+  });
+
+  test('DB 未起動・seed.sql 手編集中なら supabase を呼ばない', () => {
+    const r1 = push(repo, { ...ok, FAKE_DOCKER_NAMES: 'other' });
+    expect(r1.status).toBe(0);
+    expect(supabaseCalled()).toBe(false);
+
+    writeFileSync(path.join(repo, 'supabase', 'seed.sql'), INITIAL_SEED + '-- 手編集\n');
+    const r2 = push(repo, ok);
+    expect(r2.status).toBe(0);
+    expect(supabaseCalled()).toBe(false);
+  });
+
+  test('今いるブランチを push しないときは supabase を呼ばない', () => {
+    gitOk(repo, ['branch', 'other']);
+    const r = pushArgs(['other'], repo, ok);
+    expect(r.status).toBe(0);
+    expect(supabaseCalled()).toBe(false);
+  });
+
+  test('db diff の引数: 一時ディレクトリの --workdir，--local，--use-migra，--schema public，--agent no，--output-format text', () => {
+    push(repo, ok);
+    const calls = supabaseCalls();
+    expect(calls).toHaveLength(1);
+    const args = calls[0].split(' ');
+    expect(args.slice(0, 2)).toEqual(['db', 'diff']);
+    expect(args).toContain('--local');
+    expect(args).toContain('--use-migra');
+    expect(calls[0]).toContain('--schema public');
+    expect(calls[0]).toContain('--agent no');
+    expect(calls[0]).toContain('--output-format text');
+    // 手元 DB 以外（リモート等）と比べる指定は無い
+    expect(args).not.toContain('--linked');
+    expect(args).not.toContain('--db-url');
+    const wd = supabaseWorkdir();
+    expect(calls[0]).toContain(`--workdir ${wd}`);
+    // 一時ディレクトリ（TMPDIR 配下）であり，リポジトリそのものではない
+    expect(wd.startsWith(path.join(work, 'tmp') + path.sep)).toBe(true);
+    expect(wd.startsWith(repo)).toBe(false);
+  });
+
+  test('--workdir の中身: HEAD のマイグレーションの末尾に seeds/*.sql が 99999999999901_seed_* の名前で入り，作業ツリーの未コミットの変更は入らない', () => {
+    mkdirSync(path.join(repo, 'supabase', 'seeds'));
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'a_first.sql'), '-- a_first HEAD\n');
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'dev_autojoin.sql'), '-- dev_autojoin HEAD\n');
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'notes.txt'), 'not sql\n');
+    addMigrations(['20240301000000_add_players.sql']);
+    gitOk(repo, ['add', 'supabase']);
+    gitOk(repo, ['commit', '-q', '-m', 'seeds']);
+    // 作業ツリーだけの変更（migrations 以外．migrations の変更があると比較の前に止まる）
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'dev_autojoin.sql'), '-- dev_autojoin WORKTREE\n');
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'untracked.sql'), '-- untracked\n');
+    writeFileSync(path.join(repo, 'supabase', 'config.toml'), 'project_id = "WORKTREE"\n');
+
+    const r = push(repo, { FAKE_MIGRATIONS: '20240101000000\n20240301000000', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(supabaseCalled()).toBe(true);
+
+    const copy = path.join(workdirCopy(), 'supabase');
+    const migs = readdirSync(path.join(copy, 'migrations')).sort();
+    expect(migs).toEqual([
+      '20240101000000_init.sql',
+      '20240301000000_add_players.sql',
+      '99999999999901_seed_a_first.sql',
+      '99999999999902_seed_dev_autojoin.sql',
+    ]);
+    expect(readFileSync(path.join(copy, 'migrations', '99999999999901_seed_a_first.sql'), 'utf8')).toBe(
+      '-- a_first HEAD\n',
+    );
+    // 作業ツリーの変更ではなく HEAD の内容
+    expect(readFileSync(path.join(copy, 'migrations', '99999999999902_seed_dev_autojoin.sql'), 'utf8')).toBe(
+      '-- dev_autojoin HEAD\n',
+    );
+    expect(readFileSync(path.join(copy, 'config.toml'), 'utf8')).toBe(CONFIG_TOML);
+    expect(existsSync(path.join(copy, 'seeds', 'untracked.sql'))).toBe(false);
+    // seed.sql（データ）はマイグレーションに足さない
+    expect(migs.some((m) => m.includes('seed.sql') && !m.startsWith('9999'))).toBe(false);
+    expect(migs.filter((m) => m.startsWith('9999'))).toHaveLength(2);
+    // 作業ツリーのファイルは変えない
+    expect(readFileSync(path.join(repo, 'supabase', 'seeds', 'dev_autojoin.sql'), 'utf8')).toBe(
+      '-- dev_autojoin WORKTREE\n',
+    );
+    expect(readdirSync(path.join(repo, 'supabase', 'migrations')).sort()).toEqual([
+      '20240101000000_init.sql',
+      '20240301000000_add_players.sql',
+    ]);
+  });
+
+  test('seeds/ が無ければ HEAD のマイグレーションだけで比べる', () => {
+    push(repo, ok);
+    expect(readdirSync(path.join(workdirCopy(), 'supabase', 'migrations'))).toEqual(['20240101000000_init.sql']);
+  });
+
+  test('マイグレーションが無いブランチでも migrations/ を作って seeds を入れる', () => {
+    // beforeEach で足したマイグレーションを消す
+    gitOk(repo, ['rm', '-q', '-r', 'supabase/migrations']);
+    mkdirSync(path.join(repo, 'supabase', 'seeds'), { recursive: true });
+    writeFileSync(path.join(repo, 'supabase', 'seeds', 'dev_autojoin.sql'), '-- s\n');
+    gitOk(repo, ['add', 'supabase']);
+    gitOk(repo, ['commit', '-q', '-m', 'no migrations']);
+    const r = push(repo, { FAKE_MIGRATIONS: '', FAKE_CLAUDE_MODE: 'ok' });
+    expect(r.status).toBe(0);
+    expect(readdirSync(path.join(workdirCopy(), 'supabase', 'migrations'))).toEqual([
+      '99999999999901_seed_dev_autojoin.sql',
+    ]);
+  });
+
+  describe('後片付け', () => {
+    test.each([
+      ['一致', { FAKE_SUPABASE_MODE: 'match' }],
+      ['不一致', { FAKE_SUPABASE_MODE: 'diff' }],
+      ['失敗', { FAKE_SUPABASE_MODE: 'fail' }],
+      ['時間切れ', { FAKE_SUPABASE_MODE: 'sleep', SEED_SCHEMA_CHECK_TIMEOUT_SEC: '1' }],
+    ])('%s: 一時ディレクトリを消し，この回のラベルのコンテナを docker rm -f する', (_label, env) => {
+      writeFileSync(path.join(work, 'schema-diff.sql'), DIFF_ONE);
+      const r = push(repo, { ...ok, ...env, FAKE_DOCKER_FILTER_IDS: 'c0ffee1\nc0ffee2' });
+      expect(r.status).toBe(0);
+
+      const wd = supabaseWorkdir();
+      expect(existsSync(wd)).toBe(false);
+      expect(existsSync(path.dirname(wd))).toBe(false);
+      expect(leftSchemaTmp()).toEqual([]);
+
+      const ps = dockerPsFilterCalls();
+      expect(ps).toHaveLength(1);
+      expect(ps[0]).toContain(`label=com.supabase.cli.workdir=${wd}`);
+      expect(ps[0]).toMatch(/-a/);
+      const rm = dockerRmCalls();
+      expect(rm).toHaveLength(1);
+      expect(rm[0].split(' ')).toEqual(['rm', '-f', 'c0ffee1', 'c0ffee2']);
+    });
+
+    test('ラベルのコンテナが見つからなければ docker rm を呼ばない', () => {
+      const r = push(repo, ok);
+      expect(r.status).toBe(0);
+      expect(dockerPsFilterCalls()).toHaveLength(1);
+      expect(dockerRmCalls()).toEqual([]);
+      expect(leftSchemaTmp()).toEqual([]);
+    });
+
+    test('比較を始める前に止まったとき（config.toml が無い）はコンテナを探さない', () => {
+      gitOk(repo, ['rm', '-q', 'supabase/config.toml']);
+      gitOk(repo, ['commit', '-q', '-m', 'remove config']);
+      const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'c0ffee1' });
+      expect(r.status).toBe(0);
+      expect(dockerPsFilterCalls()).toEqual([]);
+      expect(dockerRmCalls()).toEqual([]);
+      expect(leftSchemaTmp()).toEqual([]);
+    });
+
+    test('手元 DB のコンテナ（ラベルの無いもの）は消さない: rm に渡すのは --filter で見つかった ID だけ', () => {
+      const r = push(repo, { ...ok, FAKE_DOCKER_FILTER_IDS: 'shadow1' });
+      expect(r.status).toBe(0);
+      const rm = dockerRmCalls().join('\n');
+      expect(rm).not.toContain(CONTAINER);
+      expect(rm).not.toContain('other');
+    });
   });
 });
 
