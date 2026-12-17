@@ -12,7 +12,8 @@
 --   - トリガー本体は例外を握りつぶすため，万一失敗してもログイン自体は妨げない．
 --   - seed.sql（scripts/dump-seed.sh の自動生成）とは別ファイルなので，seed 再生成で消えない．
 --
--- オンボーディング(/signup)画面をローカルで確認したいときは，このファイルを
+-- どのかるた会にも所属していない新規ユーザーの画面(かるた会一覧 /organizations)を
+-- ローカルで確認したいときは，このファイルを
 -- config.toml の sql_paths から外すか，下の CREATE TRIGGER を消して db reset する．
 
 create or replace function public.dev_autojoin_test_org()
