@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { recheckLocalToday } from '@/hooks/use-local-today';
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
@@ -143,6 +145,16 @@ export function DecidedPairsPanel({
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  // 日付の確定前・試合番号の取得中（日付が変わった直後・保存直後の取り直し中）は，何として保存されるかが
+  // 分からないため確認の「保存」を押させない．取得失敗時は保存の時点で取り直すため押せるままにする
+  const saveTargetPending = today == null || (nextMatchNo == null && !matchNoError);
+
+  const openSaveConfirm = () => {
+    // ダイアログの開閉はこのパネルの中だけの再描画で，日付を持つフック側は再描画されない．
+    // 一定間隔の取り直しを待たずに，開いた時点の日付をダイアログとバナーに出す
+    recheckLocalToday();
+    setShowConfirm(true);
+  };
 
   return (
     <div className="space-y-4">
@@ -152,7 +164,11 @@ export function DecidedPairsPanel({
           {nextMatchNo != null && (
             <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
           )}
-          {matchNoError && <p role="alert" className="mt-1 text-sm text-red-600">{matchNoError}</p>}
+          {matchNoError && (
+            <p role="alert" className="mt-1 text-sm text-red-600">
+              {MATCH_NO_MESSAGES.fetchFailedAssignOnSave}
+            </p>
+          )}
         </div>
       )}
 
@@ -246,7 +262,7 @@ export function DecidedPairsPanel({
           )}
 
           <div className="mt-4 flex items-center gap-2">
-            <Button onClick={() => setShowConfirm(true)} disabled={saving || unmatchedCount > 0}>
+            <Button onClick={openSaveConfirm} disabled={saving || unmatchedCount > 0}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
             <Button variant="danger" onClick={() => setShowClearConfirm(true)} disabled={saving}>
@@ -255,10 +271,13 @@ export function DecidedPairsPanel({
             <ConfirmDialog
               open={showConfirm}
               title="確認"
-              message="対戦データを保存しますか？"
+              message={
+                <SaveConfirmMessage today={today ?? null} nextMatchNo={nextMatchNo ?? null} matchNoError={matchNoError ?? null} />
+              }
               confirmLabel="保存"
               confirmVariant="primary"
               cancelLabel="キャンセル"
+              confirmDisabled={saveTargetPending}
               onConfirm={() => { setShowConfirm(false); onSave(); }}
               onCancel={() => setShowConfirm(false)}
             />
@@ -281,5 +300,49 @@ export function DecidedPairsPanel({
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * 保存の確認ダイアログの本文（保存先の日付と試合番号）．
+ * 日付・試合番号は親から渡る最新の値で描画し直すため，開いたまま日付が変わると自動で新しい日付・番号になる
+ */
+function SaveConfirmMessage({
+  today,
+  nextMatchNo,
+  matchNoError,
+}: {
+  today: string | null;
+  nextMatchNo: number | null;
+  matchNoError: string | null;
+}) {
+  if (today == null) {
+    return <>日付を確認しています…</>;
+  }
+  if (nextMatchNo != null) {
+    return (
+      <>
+        <span className="font-bold text-gray-900">{today} 第{nextMatchNo}試合</span>
+        として対戦データを保存しますか？
+      </>
+    );
+  }
+  if (matchNoError) {
+    // 番号は保存の時点で取り直して割り当てるため，日付だけ示して保存はできるようにする
+    return (
+      <>
+        <span className="font-bold text-gray-900">{today}</span>
+        の対戦として保存しますか？
+        <span role="alert" className="mt-1 block text-red-600">
+          {MATCH_NO_MESSAGES.fetchFailedAssignOnSave}
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="font-bold text-gray-900">{today}</span>
+      の対戦として保存します（試合番号を取得中…）
+    </>
   );
 }

@@ -134,8 +134,10 @@ describe('DecidedPairsPanel', () => {
         />,
       );
 
+      // ユーザー判断: 対戦を決める画面では保存時に番号を取り直すため，再読み込みではなく保存できることを伝える
       const alert = screen.getByRole('alert');
-      expect(alert).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
+      expect(alert).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailedAssignOnSave);
+      expect(alert).not.toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
       const banner = screen.getByText('2026-04-01').parentElement as HTMLElement;
       expect(within(banner).getByRole('alert')).toBe(alert);
       expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();
@@ -379,5 +381,134 @@ describe('DecidedPairsPanel の団体戦', () => {
     fireEvent.drop(playerCard, { dataTransfer: dt });
     expect(props.onSwap).toHaveBeenCalledWith(0, 'player1', 'p3');
     expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
+  });
+});
+
+// 仕様（Issue #238）: 「確定・保存」の確認ダイアログに保存先の日付と試合番号を出す．
+// 番号の取得中・日付の未確定は「保存」を押せない．番号の取得失敗は保存時に割り当てるため押せる
+describe('DecidedPairsPanel の保存の確認ダイアログ', () => {
+  const saveProps = { ...defaultProps, decidedPairs: pairs, unmatchedCount: 0 };
+
+  async function openDialog() {
+    await userEvent.click(screen.getByRole('button', { name: '確定・保存' }));
+    return screen.getByRole('dialog');
+  }
+
+  test('日付と番号が決まっていれば「YYYY-MM-DD 第N試合として対戦データを保存しますか？」を出し，保存できる', async () => {
+    const onSave = vi.fn();
+    render(<DecidedPairsPanel {...saveProps} today="2026-12-16" nextMatchNo={3} onSave={onSave} />);
+
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('2026-12-16 第3試合として対戦データを保存しますか？');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+
+    const save = within(dialog).getByRole('button', { name: '保存' });
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  test('番号の取得中は「…の対戦として保存します（試合番号を取得中…）」で，保存を押せない', async () => {
+    const onSave = vi.fn();
+    render(
+      <DecidedPairsPanel {...saveProps} today="2026-12-16" nextMatchNo={null} matchNoError={null} onSave={onSave} />,
+    );
+
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('2026-12-16の対戦として保存します（試合番号を取得中…）');
+    expect(dialog).not.toHaveTextContent(/第\d+試合/);
+
+    const save = within(dialog).getByRole('button', { name: '保存' });
+    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(onSave).not.toHaveBeenCalled();
+    // キャンセルは押せる
+    expect(within(dialog).getByRole('button', { name: 'キャンセル' })).toBeEnabled();
+  });
+
+  test('番号の取得に失敗したら「試合番号を取得できませんでした（保存時に次の番号を割り当てます）」を出し，保存は押せる', async () => {
+    const onSave = vi.fn();
+    render(
+      <DecidedPairsPanel
+        {...saveProps}
+        today="2026-12-16"
+        nextMatchNo={null}
+        matchNoError={MATCH_NO_MESSAGES.fetchFailed}
+        onSave={onSave}
+      />,
+    );
+
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('2026-12-16');
+    expect(within(dialog).getByText(MATCH_NO_MESSAGES.fetchFailedAssignOnSave)).toBeInTheDocument();
+    expect(MATCH_NO_MESSAGES.fetchFailedAssignOnSave).toBe(
+      '試合番号を取得できませんでした（保存時に次の番号を割り当てます）',
+    );
+    expect(dialog).not.toHaveTextContent(/第\d+試合/);
+    expect(dialog).not.toHaveTextContent('取得中');
+
+    const save = within(dialog).getByRole('button', { name: '保存' });
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  test('日付が未確定（null）なら「日付を確認しています…」で，保存を押せない', async () => {
+    const onSave = vi.fn();
+    render(<DecidedPairsPanel {...saveProps} today={null} nextMatchNo={3} onSave={onSave} />);
+
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('日付を確認しています…');
+    expect(dialog).not.toHaveTextContent(/\d{4}-\d{2}-\d{2}/);
+    expect(dialog).not.toHaveTextContent(/第\d+試合/);
+
+    const save = within(dialog).getByRole('button', { name: '保存' });
+    expect(save).toBeDisabled();
+    await userEvent.click(save);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  test('日付が未確定なら番号の取得に失敗していても保存を押せない', async () => {
+    render(
+      <DecidedPairsPanel {...saveProps} today={null} nextMatchNo={null} matchNoError={MATCH_NO_MESSAGES.fetchFailed} />,
+    );
+
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('日付を確認しています…');
+    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled();
+  });
+
+  test('開いたまま日付・番号が変わると，ダイアログの表示と保存の可否が新しい値に変わる', async () => {
+    const onSave = vi.fn();
+    const { rerender } = render(
+      <DecidedPairsPanel {...saveProps} today="2026-12-15" nextMatchNo={8} onSave={onSave} />,
+    );
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent('2026-12-15 第8試合として対戦データを保存しますか？');
+
+    // 日付が変わった直後（翌日の番号を取得中）
+    rerender(<DecidedPairsPanel {...saveProps} today="2026-12-16" nextMatchNo={null} onSave={onSave} />);
+    expect(screen.getByRole('dialog')).toHaveTextContent('2026-12-16の対戦として保存します（試合番号を取得中…）');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('2026-12-15');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '保存' })).toBeDisabled();
+
+    // 翌日の番号が届いた
+    rerender(<DecidedPairsPanel {...saveProps} today="2026-12-16" nextMatchNo={1} onSave={onSave} />);
+    expect(screen.getByRole('dialog')).toHaveTextContent('2026-12-16 第1試合として対戦データを保存しますか？');
+    const save = within(screen.getByRole('dialog')).getByRole('button', { name: '保存' });
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  test('キャンセルで閉じ，onSave は呼ばれない', async () => {
+    const onSave = vi.fn();
+    render(<DecidedPairsPanel {...saveProps} today="2026-12-16" nextMatchNo={3} onSave={onSave} />);
+
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(dialog).not.toHaveAttribute('open');
   });
 });

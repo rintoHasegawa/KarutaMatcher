@@ -49,6 +49,21 @@ describe('MatchProposalView', () => {
     expect(screen.getByText(CONSECUTIVE_MATCH_NOTE)).toBeInTheDocument();
   });
 
+  // 仕様（Issue #237）: スマホ幅で「連続対戦（止むを得ず）」付きのペアの行がはみ出さない（収まらない分は折り返す）．
+  // jsdom ではレイアウトを測れないため，行が折り返す指定であることだけを確かめる
+  test('連続対戦違反の付いたペアの行は折り返せる（はみ出さない）', () => {
+    const violationPairs: MatchPair[] = [
+      { player1: players[0], player2: players[1], rankDiff: 1, note: CONSECUTIVE_MATCH_NOTE },
+    ];
+
+    render(<MatchProposalView {...defaultProps} pairs={violationPairs} />);
+
+    const row = screen.getByText(CONSECUTIVE_MATCH_NOTE).closest('[data-pair-card]') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect(row).toHaveClass('flex-wrap');
+    expect(row).toHaveClass('max-w-full');
+  });
+
   test('選手カードをクリックで onSelectPairPlayer が呼ばれる', async () => {
     const onSelect = vi.fn();
 

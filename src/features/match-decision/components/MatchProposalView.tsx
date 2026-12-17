@@ -102,7 +102,9 @@ export function MatchProposalView({
           <div
             key={`pair-${i}`}
             data-pair-card
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 ${
+            // スマホの幅では「連続対戦（止むを得ず）」・団体戦の操作等の付いた行が画面からはみ出すため，
+            // 収まらない分は次の行に折り返す（デスクトップの幅では 1 行のまま）
+            className={`flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border px-2 py-1.5 ${
               isViolation
                 ? 'border-red-300 bg-red-50'
                 : isLocked

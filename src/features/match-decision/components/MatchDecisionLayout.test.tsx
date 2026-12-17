@@ -129,8 +129,10 @@ describe('MatchDecisionLayout の試合番号表示', () => {
 
     render(<MatchDecisionLayout players={players} history={[]} restHistory={[]} onSaved={vi.fn()} />);
 
+    // ユーザー判断: 保存時に番号を取り直すため，確認ダイアログと同じ「保存時に割り当てる」案内に揃える
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
+    expect(alert).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailedAssignOnSave);
+    expect(alert).not.toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
     const banner = screen.getByText(today).parentElement as HTMLElement;
     expect(banner).toContainElement(alert);
     expect(screen.queryByText(/第\d+試合/)).not.toBeInTheDocument();

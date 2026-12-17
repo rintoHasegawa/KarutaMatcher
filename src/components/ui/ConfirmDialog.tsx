@@ -1,16 +1,19 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
-  message: string;
+  /** 本文（強調等のために要素も渡せる．<p> の中に出すため，ブロック要素は渡さない） */
+  message: ReactNode;
   confirmLabel?: string;
   confirmVariant?: 'danger' | 'primary';
   cancelLabel?: string;
+  /** 確定ボタンを押せなくする（確定に必要な情報の取得中等） */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -23,6 +26,7 @@ export function ConfirmDialog({
   confirmLabel = '削除',
   confirmVariant = 'danger',
   cancelLabel = 'キャンセル',
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -48,7 +52,7 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>
-          <Button variant={confirmVariant} onClick={onConfirm}>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={confirmDisabled}>
             {confirmLabel}
           </Button>
         </div>
