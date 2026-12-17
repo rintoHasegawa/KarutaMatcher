@@ -124,7 +124,7 @@ claude
 
 ### MCP サーバの認証（Supabase）
 
-`.mcp.json` に Supabase の MCP サーバが登録されている．Claude Code から各サービスを直接操作するには，初回のみ OAuth 認証が必要．
+`.mcp.json` に Supabase の MCP サーバが環境ごとに 2 つ（`supabase-staging`・`supabase-prod`）登録されている．Claude Code から各サービスを直接操作するには，初回のみサーバごとに OAuth 認証が必要（`/mcp` で各サーバを選ぶ．プロジェクト専用の Gmail でログインし，両プロジェクトを含む組織を許可する）．
 
 1. Claude Code 内で各サーバの認証を実行すると認証 URL が表示される
 2. ブラウザで URL を開き，対象アカウントで承認する

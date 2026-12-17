@@ -1,8 +1,12 @@
 {
   "mcpServers": {
-    "supabase": {
+    "supabase-staging": {
       "type": "http",
-      "url": "https://mcp.supabase.com/mcp?project_ref=fbgoamakfiijmcjhozzu&read_only=false"
+      "url": "https://mcp.supabase.com/mcp?project_ref=iyqxjjopmjjnbgpsuiby&features=database,debugging,development,docs"
+    },
+    "supabase-prod": {
+      "type": "http",
+      "url": "https://mcp.supabase.com/mcp?project_ref=fbgoamakfiijmcjhozzu&read_only=true&features=database,debugging,docs"
     }
   }
 }

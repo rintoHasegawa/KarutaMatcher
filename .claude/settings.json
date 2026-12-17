@@ -4,13 +4,37 @@
   },
   "permissions": {
     "allow": [
-      "Bash(gh pr merge:*)"
+      "Bash(gh pr merge:*)",
+      "mcp__supabase-staging__list_tables",
+      "mcp__supabase-staging__list_extensions",
+      "mcp__supabase-staging__list_migrations",
+      "mcp__supabase-staging__execute_sql",
+      "mcp__supabase-staging__get_advisors",
+      "mcp__supabase-staging__get_issues",
+      "mcp__supabase-staging__query_logs",
+      "mcp__supabase-staging__get_project_url",
+      "mcp__supabase-staging__get_publishable_keys",
+      "mcp__supabase-staging__generate_typescript_types",
+      "mcp__supabase-staging__search_docs",
+      "mcp__supabase-prod__list_tables",
+      "mcp__supabase-prod__list_extensions",
+      "mcp__supabase-prod__list_migrations",
+      "mcp__supabase-prod__get_advisors",
+      "mcp__supabase-prod__get_issues",
+      "mcp__supabase-prod__query_logs",
+      "mcp__supabase-prod__get_project_url",
+      "mcp__supabase-prod__search_docs"
     ],
     "ask": [
       "Bash(gh release create:*)",
       "Bash(git push origin v:*)",
       "Bash(git push --tags:*)",
-      "Bash(git push origin --tags:*)"
+      "Bash(git push origin --tags:*)",
+      "mcp__supabase-staging__apply_migration",
+      "mcp__supabase-prod__execute_sql"
+    ],
+    "deny": [
+      "mcp__supabase-prod__apply_migration"
     ]
   },
   "hooks": {

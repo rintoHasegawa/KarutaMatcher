@@ -159,10 +159,14 @@ supabase --version
 
 #### Supabase MCP による直接書き込みについて
 
-- `.mcp.json` の Supabase MCP は `read_only=false` で登録されており，`apply_migration` / `execute_sql` でリモート DB に直接書き込める（ENV_01 参照）
+- `.mcp.json` には Supabase MCP を環境ごとに 2 つ登録している（ENV_01 参照）
+  - `supabase-staging`（staging `iyqxjjopmjjnbgpsuiby`）: 書き込み可．`apply_migration` / `execute_sql` で直接書き込める．Claude が確認・単純作業に使う．破壊的な操作（データの削除・テーブルの削除・作り直し等）は Claude が自分では行わず，ユーザーに確認する（Supabase の MCP も，破壊的な SQL の実行前に確認を求める）
+  - `supabase-prod`（本番 `fbgoamakfiijmcjhozzu`）: 読み取り専用（`read_only=true`．SQL は読み取り専用の Postgres ユーザーで実行される）．調査用の参照だけに使う
+  - どちらも `features` で使うツールを `database`・`debugging`・`docs`（staging は `development` も）に絞り，ブランチ・Edge Functions・Storage 等のツールは出さない
+  - 権限設定（`.claude/settings.json` の `permissions`）: staging の参照系と `execute_sql` は許可，`apply_migration` は毎回確認．本番の参照系は許可，`execute_sql` は毎回確認（個人情報を読むため），`apply_migration` は拒否
 - ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` を `staging`・`main` に push）であり，MCP の直接書き込みは原則使わない
   - マイグレーションファイルを介さない直接変更は，履歴・レビュー・他環境への再現性が失われるため
-- MCP の直接書き込みは，調査用の参照（`list_tables` 等）や，緊急時の対応に限定する．緊急対応で直接変更した場合は，後追いで対応するマイグレーションファイルを必ず作成する
+- MCP の直接書き込みは，staging での調査・確認や，緊急時の対応に限定する．緊急対応で直接変更した場合は，後追いで対応するマイグレーションファイルを必ず作成する
 
 ### RLS ポリシーの設定
 
