@@ -13,8 +13,17 @@ import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-hi
 
 export default function HistoryPage() {
   const orgId = useOrgId();
-  const { matches, restPlayerMap, loading, error, filter, setFilter, toggleLock } =
-    useMatchHistoryPage();
+  const {
+    matches,
+    restPlayerMap,
+    teamMatchMap,
+    loading,
+    error,
+    teamMatchError,
+    filter,
+    setFilter,
+    toggleLock,
+  } = useMatchHistoryPage();
 
   return (
     <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
@@ -35,12 +44,19 @@ export default function HistoryPage() {
         </div>
       )}
 
+      {!error && teamMatchError && (
+        <p className="mb-4 text-sm text-amber-700">
+          {teamMatchError}．団体戦のペアも個人戦として表示しています．再読み込みしてください
+        </p>
+      )}
+
       {loading ? (
         <p className="py-8 text-center text-gray-500">読み込み中...</p>
       ) : (
         <MatchHistoryTable
           matches={matches}
           restPlayerMap={restPlayerMap}
+          teamMatchMap={teamMatchMap}
           isFiltered={!!filter.playerName}
           onToggleLock={toggleLock}
         />

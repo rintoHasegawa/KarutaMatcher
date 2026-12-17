@@ -5,6 +5,7 @@ import {
   matchSlot,
   playerName,
   sameValue,
+  teamMatchLabel,
 } from './describe-change';
 import { formatJstDateTime } from '@/utils/jst-time';
 import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
@@ -68,7 +69,7 @@ export function operationCategory(operation: Pick<AuditOperation, 'changes' | 't
   if (operation.changes.some((c) => templateChange(c)) || tables.has('grade_templates') || tables.has('grade_options')) {
     return 'grade';
   }
-  if (tables.has('matches')) return 'match';
+  if (tables.has('matches') || tables.has('team_matches')) return 'match';
   if (tables.has('match_rests')) return 'rest';
   if (tables.has('players')) return 'player';
   if (tables.has('memberships')) return 'member';
@@ -165,6 +166,12 @@ export function summarizeOperation(operation: AuditOperation, names: AuditNames)
           return n === 1 ? `${matchLabel(data, names)} を変更` : `対戦を ${n} 件変更`;
         case 'matches:DELETE':
           return n === 1 ? `${matchLabel(data, names)} を削除` : `対戦を ${n} 件削除`;
+        case 'team_matches:INSERT':
+          return n === 1 ? `${teamMatchLabel(data ?? {})} を作成` : `団体戦を ${n} 件作成`;
+        case 'team_matches:UPDATE':
+          return n === 1 ? `${teamMatchLabel(data ?? {})} を変更` : `団体戦を ${n} 件変更`;
+        case 'team_matches:DELETE':
+          return n === 1 ? `${teamMatchLabel(data ?? {})} を解除` : `団体戦を ${n} 件解除`;
         case 'match_rests:INSERT':
           return n === 1 ? `${matchSlot(data ?? {})} の休みに ${playerName(names, data?.player_id)} を設定` : `休みを ${n} 件設定`;
         case 'match_rests:UPDATE':
@@ -293,6 +300,9 @@ export function summarizeRestore(items: RestoreItem[], names: AuditNames, force:
     (i) => `${matchLabel(i.target, names)} の結果などが元に戻ります`,
     '対戦 {n} 件の結果などが元に戻ります',
   );
+  countLine(by('team_matches', 'insert'), (i) => `${teamMatchLabel(i.target ?? {})} が戻ります`, '団体戦が {n} 件戻ります');
+  countLine(by('team_matches', 'delete'), (i) => `${teamMatchLabel(i.current ?? {})} が解除されます`, '団体戦が {n} 件解除されます');
+  countLine(by('team_matches', 'update'), (i) => `${teamMatchLabel(i.target ?? {})} のチーム名が戻ります`, '団体戦 {n} 件のチーム名が戻ります');
   countLine(by('match_rests', 'insert'), (i) => `${matchSlot(i.target ?? {})} の休みが戻ります`, '休みの設定が {n} 件戻ります');
   countLine(by('match_rests', 'delete'), (i) => `${matchSlot(i.current ?? {})} の休みが解除されます`, '休みの設定が {n} 件消えます');
   countLine(by('match_rests', 'update'), (i) => `${matchSlot(i.target ?? {})} の休みの選手が戻ります`, '休みの設定が {n} 件変わります');

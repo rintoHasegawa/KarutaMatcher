@@ -702,6 +702,9 @@ export function useMatchEdit({ date, matchNo }: UseMatchEditParams) {
     switchMode,
     discardAndSwitchMode,
 
+    // 保存済みの内容を読み直す（団体戦の変更を別の API で保存した後に使う．未保存の編集は破棄される）
+    reload: () => fetchMatches(),
+
     // 試合削除
     // 成功時は呼び出し側が画面遷移するため保存中状態を解除しない（遷移完了までの再送信を防ぐ）
     // 戻り値: 削除に成功したら true。失敗・送信中の再呼び出しは false（呼び出し側は遷移しない）

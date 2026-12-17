@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useOrgId } from '@/contexts/org-context';
 import { useMatchEdit } from '@/features/match-history/hooks/use-match-edit';
+import { useTeamMatchEdit } from '@/features/match-history/hooks/use-team-match-edit';
+import { TeamMatchEditPanel } from '@/features/match-history/components/TeamMatchEditPanel';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 import { ResultEditTable } from '@/features/match-history/components/ResultEditTable';
 import { PairingEditTable } from '@/features/match-history/components/PairingEditTable';
@@ -79,7 +82,14 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     cancelEditingRest,
     selectRestPlayer,
     clearRest,
+    reload,
   } = useMatchEdit({ date, matchNo });
+
+  const teamMatchEdit = useTeamMatchEdit({ date, matchNo, reloadMatches: reload });
+  // 結果の入力では，団体戦に入れたペアは団体戦の欄の表にだけ出し，下の表には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
+  const teamMatchIds = new Set(teamMatchEdit.teamMatches.map((t) => t.id));
+  const individualMatches = matches.filter((m) => !m.team_match_id || !teamMatchIds.has(m.team_match_id));
+  const hasTeamPairs = individualMatches.length < matches.length;
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -254,11 +264,46 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         </div>
       )}
 
+      {matches.length > 0 && (
+        <TeamMatchEditPanel
+          matches={matches}
+          teamMatches={teamMatchEdit.teamMatches}
+          playerName={playerName}
+          busy={teamMatchEdit.busy || saving}
+          error={teamMatchEdit.error}
+          // 団体戦の操作は保存後に対戦を読み直すため，未保存の結果・組み合わせの変更があると消えてしまう
+          disabledReason={hasChanges() ? TEAM_MATCH_MESSAGES.unsavedChanges : null}
+          onCreate={teamMatchEdit.createTeamMatch}
+          onUpdate={teamMatchEdit.updateTeamMatch}
+          onDissolve={teamMatchEdit.dissolveTeamMatch}
+          onSwapSides={teamMatchEdit.swapSides}
+          renderTeamPairs={
+            editMode === 'result'
+              ? (pairs, renderPairActions) => (
+                  <ResultEditTable
+                    matches={pairs}
+                    edits={edits}
+                    onUpdateEdit={updateEdit}
+                    renderRowActions={renderPairActions}
+                  />
+                )
+              : undefined
+          }
+        />
+      )}
+
       {matches.length === 0 ? (
         <p className="text-sm text-gray-500">対戦データが見つかりません</p>
       ) : editMode === 'result' ? (
         <>
-          <ResultEditTable matches={matches} edits={edits} onUpdateEdit={updateEdit} />
+          {hasTeamPairs && (
+            <h2 className="mb-2 text-sm font-semibold text-gray-800">個人戦（{individualMatches.length}組）</h2>
+          )}
+          {individualMatches.length > 0 ? (
+            <ResultEditTable matches={individualMatches} edits={edits} onUpdateEdit={updateEdit} />
+          ) : (
+            <p className="text-xs text-gray-500">個人戦のペアはありません（すべて団体戦に入っています）</p>
+          )}
           <div className="mt-6 flex gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || !hasResultChanges()}>
               {saving ? '保存中...' : '保存'}

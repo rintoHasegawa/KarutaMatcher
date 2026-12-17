@@ -16,3 +16,4 @@ export * from './reducers/selection-reducers';
 export * from './reducers/pair-reducers';
 export * from './reducers/rest-reducers';
 export * from './reducers/preference-reducers';
+export * from './reducers/team-reducers';

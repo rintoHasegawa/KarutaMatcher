@@ -1,16 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
-import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod } from '../utils/types';
+import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
 import { MatchProposalView } from './MatchProposalView';
 import { RestPlayerLane } from './RestPlayerLane';
+import { TeamGroupPanel } from './TeamGroupPanel';
+import { PairDropZone } from './PairDropZone';
 
 type DecidedPairsPanelProps = {
   decidedPairs: MatchPair[];
@@ -46,6 +48,13 @@ type DecidedPairsPanelProps = {
   nextMatchNo?: number | null;
   /** 次の試合番号の取得失敗メッセージ（保存エラーの `error` とは別に表示する） */
   matchNoError?: string | null;
+  /** ペアが 1 組以上ある団体戦（団体戦の操作を渡さないときは団体戦の欄を出さない） */
+  teamGroups?: TeamGroup[];
+  onCreateTeamGroup?: (pairIndices: number[], team1Name: string, team2Name: string) => void;
+  onDissolveTeamGroup?: (groupId: string) => void;
+  onSwapPairSides?: (pairIndex: number) => void;
+  onAddPairsToTeamGroup?: (groupId: string, pairIndices: number[]) => void;
+  onRemovePairFromTeamGroup?: (pairIndex: number) => void;
 };
 
 export function DecidedPairsPanel({
@@ -81,7 +90,55 @@ export function DecidedPairsPanel({
   today,
   nextMatchNo,
   matchNoError,
+  teamGroups = [],
+  onCreateTeamGroup,
+  onDissolveTeamGroup,
+  onSwapPairSides,
+  onAddPairsToTeamGroup,
+  onRemovePairFromTeamGroup,
 }: DecidedPairsPanelProps) {
+  // 団体戦に入れたペアは団体戦の欄にだけ出し，対戦ペアの一覧には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
+  const teamGroupIds = new Set(teamGroups.map((g) => g.id));
+  const individualIndices = decidedPairs
+    .map((pair, i) => ({ pair, i }))
+    .filter(({ pair }) => pair.teamGroupId === undefined || !teamGroupIds.has(pair.teamGroupId))
+    .map(({ i }) => i);
+  const hasTeams = teamGroups.length > 0;
+  const teamOpsAvailable =
+    onCreateTeamGroup && onDissolveTeamGroup && onSwapPairSides && onAddPairsToTeamGroup && onRemovePairFromTeamGroup;
+  /** ペアごとドラッグしているペアの添字（ドロップ先の強調表示に使う．ドラッグしていないときは null） */
+  const [draggingPairIndex, setDraggingPairIndex] = useState<number | null>(null);
+  // 保存中は団体戦を操作できないため，ペアのドラッグも出さない
+  const pairDragAvailable = Boolean(teamOpsAvailable) && !saving;
+  const draggingPair = draggingPairIndex !== null ? decidedPairs[draggingPairIndex] : undefined;
+  const draggingFromTeam = draggingPair?.teamGroupId !== undefined && teamGroupIds.has(draggingPair.teamGroupId);
+  // 落とした先でペアが別の一覧に移るとドラッグ元のカードが消えて dragend が来ないため，落とした時点でも終える
+  const endPairDrag = () => setDraggingPairIndex(null);
+
+  /** 個人戦・団体戦のどちらの一覧でも同じカード・操作で出す */
+  const renderPairCards = (
+    indices: number[],
+    options: { showLegend: boolean; renderPairActions?: (index: number) => ReactNode },
+  ) => (
+    <MatchProposalView
+      pairs={decidedPairs}
+      indices={indices}
+      showLegend={options.showLegend}
+      renderPairActions={options.renderPairActions}
+      onPairDragStart={pairDragAvailable ? setDraggingPairIndex : undefined}
+      onPairDragEnd={endPairDrag}
+      selection={selection}
+      onSelectPairPlayer={onSelectPairPlayer}
+      onSwap={onSwap}
+      onSwapWithRest={onSwapWithRest}
+      onRemovePair={onRemovePair}
+      onReplaceFromSidebar={onReplaceFromSidebar}
+      lockedIndices={lockedIndices}
+      preferences={preferences}
+      onSetPreference={onSetPreference}
+      onToggleLock={onToggleLock}
+    />
+  );
   const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -147,19 +204,45 @@ export function DecidedPairsPanel({
             対戦ペア（{decidedPairs.length}組）
           </h2>
 
-          <MatchProposalView
-            pairs={decidedPairs}
-            selection={selection}
-            onSelectPairPlayer={onSelectPairPlayer}
-            onSwap={onSwap}
-            onSwapWithRest={onSwapWithRest}
-            onRemovePair={onRemovePair}
-            onReplaceFromSidebar={onReplaceFromSidebar}
-            lockedIndices={lockedIndices}
-            preferences={preferences}
-            onSetPreference={onSetPreference}
-            onToggleLock={onToggleLock}
-          />
+          {/* 団体戦のペアをここに落とすと団体戦から外れて個人戦に戻る */}
+          <PairDropZone
+            enabled={pairDragAvailable && draggingFromTeam}
+            onDropPair={(index) => {
+              endPairDrag();
+              onRemovePairFromTeamGroup?.(index);
+            }}
+            className="-m-1.5 rounded-lg border-2 p-1"
+            idleClassName="border-transparent"
+            activeClassName="border-dashed border-gray-400 bg-gray-50"
+            overClassName="border-dashed border-green-500 bg-green-50"
+          >
+            {hasTeams && (
+              <h3 className="mb-2 text-sm font-semibold text-gray-800">個人戦（{individualIndices.length}組）</h3>
+            )}
+            {individualIndices.length > 0
+              ? renderPairCards(individualIndices, { showLegend: true })
+              : <p className="text-xs text-gray-500">個人戦のペアはありません（すべて団体戦に入っています）</p>}
+          </PairDropZone>
+
+          {teamOpsAvailable && (
+            <div className="mt-4">
+              <TeamGroupPanel
+                pairs={decidedPairs}
+                teamGroups={teamGroups}
+                disabled={saving}
+                onCreate={onCreateTeamGroup}
+                onDissolve={onDissolveTeamGroup}
+                onSwapSides={onSwapPairSides}
+                onAddPairs={onAddPairsToTeamGroup}
+                onRemovePair={onRemovePairFromTeamGroup}
+                draggingPairIndex={pairDragAvailable ? draggingPairIndex : null}
+                onPairDropped={endPairDrag}
+                renderPairs={(indices, renderPairActions) =>
+                  renderPairCards(indices, { showLegend: false, renderPairActions })
+                }
+              />
+            </div>
+          )}
 
           <div className="mt-4 flex items-center gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || unmatchedCount > 0}>

@@ -17,6 +17,7 @@ export function createMatch(overrides?: Partial<Match>): Match {
     note: '',
     is_locked: false,
     updated_by: null,
+    team_match_id: null,
     ...overrides,
   };
 }

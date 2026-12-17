@@ -6,6 +6,7 @@ import { getRankStyles } from '@/constants/rank';
 
 import type { MatchPlayer, MatchPreference, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
+import { isPairDrag } from '../utils/pair-drag';
 import { PREFERENCE_MINI_BADGE } from './PreferenceSelector';
 
 /** カード幅（最大8文字の名前に対応） */
@@ -49,6 +50,8 @@ export function DraggablePlayerCard({
   };
 
   const handleDragOver = (e: React.DragEvent) => {
+    // ペアごとのドラッグ（団体戦への出し入れ）は選手の入れ替え先として受け取らない
+    if (isPairDrag(e.dataTransfer)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     setIsDragOver(true);

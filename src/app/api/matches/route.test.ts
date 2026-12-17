@@ -567,3 +567,114 @@ describe('POST /api/matches の参照 ID（選手）の検証', () => {
     expectNoWrites(client);
   });
 });
+
+describe('POST /api/matches の団体戦（teams・teamIndex）', () => {
+  const URL = 'http://localhost/api/matches';
+  const P_C = '00000000-0000-4000-8000-00000000000c';
+  const P_D = '00000000-0000-4000-8000-00000000000d';
+  const PAIR2 = { player1Id: P_C, player2Id: P_D };
+  const players = ownPlayers({ id: P_A }, { id: P_B }, { id: P_C }, { id: P_D });
+
+  test('teams を渡すと団体戦を先に作り，teamIndex のペアだけその団体戦を指す', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [players], team_matches: [{ data: null }], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [{ ...PAIR, teamIndex: 0 }, PAIR2],
+          teams: [{ team1Name: ' 東京 ', team2Name: '大阪' }],
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(201);
+    const teams = client.calls.team_matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(teams).toHaveLength(1);
+    expect(teams[0]).toMatchObject({ org_id: 'org-1', date: '2026-04-01', team1_name: '東京', team2_name: '大阪' });
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0].team_match_id).toBe(teams[0].id);
+    expect(inserted[1].team_match_id).toBeNull();
+  });
+
+  test('teams なしなら団体戦を作らず，全ペアが個人戦（team_match_id は null）', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [players], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [PAIR, PAIR2] })));
+    expect(res.status).toBe(201);
+    expect(client.calls.team_matches).toBeUndefined();
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted.every((m) => m.team_match_id === null)).toBe(true);
+  });
+
+  test.each([
+    ['teams が無いのに teamIndex がある', { pairs: [{ ...PAIR, teamIndex: 0 }] }],
+    ['teamIndex が範囲外', { pairs: [{ ...PAIR, teamIndex: 1 }], teams: [{ team1Name: 'A', team2Name: 'B' }] }],
+    ['teamIndex が負', { pairs: [{ ...PAIR, teamIndex: -1 }], teams: [{ team1Name: 'A', team2Name: 'B' }] }],
+    ['teamIndex が小数', { pairs: [{ ...PAIR, teamIndex: 0.5 }], teams: [{ team1Name: 'A', team2Name: 'B' }] }],
+    ['チーム名が空', { pairs: [{ ...PAIR, teamIndex: 0 }], teams: [{ team1Name: ' ', team2Name: 'B' }] }],
+    ['チーム名が 51 文字', { pairs: [{ ...PAIR, teamIndex: 0 }], teams: [{ team1Name: 'あ'.repeat(51), team2Name: 'B' }] }],
+    [
+      'ペアの入っていない団体戦がある',
+      { pairs: [{ ...PAIR, teamIndex: 0 }], teams: [{ team1Name: 'A', team2Name: 'B' }, { team1Name: 'C', team2Name: 'D' }] },
+    ],
+    ['teams が配列でない', { pairs: [PAIR], teams: 'x' }],
+  ])('%s なら 400 で何も書き込まない', async (_label, body) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [players], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, ...body })));
+    expect(res.status).toBe(400);
+    expect(client.calls.team_matches).toBeUndefined();
+    expect(client.calls.matches?.insert).toBeUndefined();
+  });
+
+  test('団体戦の作成に失敗したら 500 で対戦を作らない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [players],
+        team_matches: [{ data: null, error: { message: 'fail' } }],
+        matches: [{ data: [{ id: 'm1' }] }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ ...PAIR, teamIndex: 0 }], teams: [{ team1Name: 'A', team2Name: 'B' }] }),
+      ),
+    );
+    expect(res.status).toBe(500);
+    expect(client.calls.matches?.insert).toBeUndefined();
+  });
+
+  test('ペアの登録に失敗したら作った団体戦を消して 500', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [players],
+        team_matches: [{ data: null }, { data: null }],
+        matches: [{ data: null, error: { message: 'fail' } }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ ...PAIR, teamIndex: 0 }], teams: [{ team1Name: 'A', team2Name: 'B' }] }),
+      ),
+    );
+    expect(res.status).toBe(500);
+    const created = client.calls.team_matches.insert[0][0] as Array<{ id: string }>;
+    expect(client.calls.team_matches.delete).toHaveLength(1);
+    expect(client.calls.team_matches.in).toContainEqual(['id', [created[0].id]]);
+    expect(client.calls.team_matches.eq).toContainEqual(['org_id', 'org-1']);
+  });
+});

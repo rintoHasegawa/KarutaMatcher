@@ -3,6 +3,15 @@ import type { Database } from '@/types/database';
 export type Match = Database['public']['Tables']['matches']['Row'];
 export type Player = Database['public']['Tables']['players']['Row'];
 
+/** 団体戦（GET /api/team-matches の 1 件） */
+export type TeamMatch = Pick<
+  Database['public']['Tables']['team_matches']['Row'],
+  'id' | 'date' | 'team1_name' | 'team2_name' | 'created_at'
+>;
+
+/** 団体戦 ID → 団体戦 */
+export type TeamMatchMap = Map<string, TeamMatch>;
+
 /** プレイヤー情報付きの対戦データ */
 export type MatchWithPlayers = Match & {
   player1: Player | null;
@@ -82,6 +91,8 @@ export type MatchRaw = {
   winner_id: string | null;
   card_diff: number | null;
   note: string;
+  /** 団体戦に入っているペアは団体戦の ID（個人戦は null．団体戦の導入前の応答を扱う画面では省略されうる） */
+  team_match_id?: string | null;
 };
 
 /** 選手情報を結合した対戦データ */

@@ -37,7 +37,9 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
     player1_rank: '選手1の級',
     player2_rank: '選手2の級',
     is_locked: '編集保護',
+    team_match_id: '団体戦',
   },
+  team_matches: { date: '日付', team1_name: 'チームA', team2_name: 'チームB' },
   match_rests: { date: '日付', match_no: '試合番号', player_id: '選手' },
   grade_templates: { name: 'テンプレート名' },
   grade_options: { label: '区分名', sort_order: '並び順', template_id: 'テンプレート' },
@@ -114,6 +116,9 @@ export function formatValue(table: string, field: string, value: unknown, names:
       return typeof value === 'string' ? `削除済み（${formatDateTime(value)}）` : NONE;
     case 'card_diff':
       return `${String(value)}枚`;
+    case 'team_match_id':
+      // 団体戦の名前は対戦の行に無いため，含まれているかどうかだけを示す
+      return '団体戦に含める';
     case 'sort_order':
       return table === 'organizations' ? formatSortOrder(value) : String(value);
   }
@@ -157,6 +162,11 @@ export function matchSlot(data: DataRecord): string {
   return `${formatDate(data.date)} 第${String(data.match_no ?? '?')}試合`;
 }
 
+/** 団体戦の「2026/12/16 団体戦 チームA vs チームB」（団体戦は試合番号を持たない） */
+export function teamMatchLabel(data: DataRecord): string {
+  return `${formatDate(data.date)} 団体戦 ${String(data.team1_name ?? UNKNOWN)} vs ${String(data.team2_name ?? UNKNOWN)}`;
+}
+
 /** 行そのものを指す呼び名（例: 「選手 山田」「2026/12/16 第3試合 山田 vs 佐藤」） */
 function subject(table: string, data: DataRecord, names: AuditNames): string {
   switch (table) {
@@ -166,6 +176,8 @@ function subject(table: string, data: DataRecord, names: AuditNames): string {
       return `${matchSlot(data)} ${playerName(names, data.player1_id)} vs ${playerName(names, data.player2_id)}`;
     case 'match_rests':
       return `${matchSlot(data)} の休み（${playerName(names, data.player_id)}）`;
+    case 'team_matches':
+      return teamMatchLabel(data);
     case 'grade_templates':
       return `区分テンプレート「${String(data.name ?? UNKNOWN)}」`;
     case 'grade_options':
@@ -256,6 +268,8 @@ export function describeChange(change: AuditChange, names: AuditNames): string {
       case 'players':
         return `${subject(table, oldData, names)} を完全に削除`;
       case 'match_rests':
+      case 'team_matches':
+        // 画面の操作名（休みを解除・団体戦を解除）に合わせる
         return `${subject(table, oldData, names)} を解除`;
       case 'memberships':
         return `${subject(table, oldData, names)} をかるた会から外す`;
@@ -293,7 +307,7 @@ export function describeRestoreItem(item: RestoreItem, names: AuditNames): strin
     case 'insert':
       return `${name} を元に戻す（再作成）`;
     case 'delete':
-      return `${name} を削除`;
+      return table === 'team_matches' ? `${name} を解除` : `${name} を削除`;
     case 'update': {
       if (current && target) {
         return describeFieldChanges(table, current, target, names) ?? `${name}（変更なし）`;

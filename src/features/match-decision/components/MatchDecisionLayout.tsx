@@ -58,6 +58,12 @@ export function MatchDecisionLayout({
     setPreference,
     decideMatches,
     swapPlayers,
+    teamGroups,
+    createTeamGroup,
+    dissolveTeamGroup,
+    swapPairSides,
+    addPairsToTeamGroup,
+    removePairFromTeamGroup,
     saveMatches,
   } = useMatchDecision(players, history, restHistory, initialSelectedIds);
 
@@ -123,6 +129,12 @@ export function MatchDecisionLayout({
           today={today}
           nextMatchNo={nextMatchNo}
           matchNoError={matchNoError}
+          teamGroups={teamGroups}
+          onCreateTeamGroup={createTeamGroup}
+          onDissolveTeamGroup={dissolveTeamGroup}
+          onSwapPairSides={swapPairSides}
+          onAddPairsToTeamGroup={addPairsToTeamGroup}
+          onRemovePairFromTeamGroup={removePairFromTeamGroup}
         />
       </main>
     </div>

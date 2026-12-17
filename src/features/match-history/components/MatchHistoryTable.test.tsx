@@ -563,3 +563,56 @@ describe('MatchHistoryTable', () => {
     });
   });
 });
+
+// Issue #207: 試合ごとに団体戦（チーム名・人数・全体の勝敗）と個人戦に分けて表示する
+describe('MatchHistoryTable の団体戦', () => {
+  const p3 = createPlayer({ id: 'p3', name: '佐藤次郎', rank: 'C' });
+  const p4 = createPlayer({ id: 'p4', name: '高橋美咲', rank: 'D' });
+  const p5 = createPlayer({ id: 'p5', name: '田中健太', rank: 'E' });
+  const p6 = createPlayer({ id: 'p6', name: '伊藤真央', rank: 'F' });
+  const TEAM = { id: 't1', date: '2026-03-15', team1_name: '東京', team2_name: '大阪', created_at: '2026-03-15T00:00:00Z' };
+  const teamMatchMap = new Map([[TEAM.id, TEAM]]);
+
+  const matches: MatchWithPlayers[] = [
+    createMatchWithPlayers({ id: 'm1', date: '2026-03-15', match_no: 1, player1_id: 'p1', player2_id: 'p2', team_match_id: 't1', winner_id: 'p1', card_diff: 3 }),
+    { ...createMatch({ id: 'm2', date: '2026-03-15', match_no: 1, player1_id: 'p3', player2_id: 'p4', team_match_id: 't1', winner_id: 'p3', card_diff: 2 }), player1: p3, player2: p4 },
+    { ...createMatch({ id: 'm3', date: '2026-03-15', match_no: 1, player1_id: 'p5', player2_id: 'p6' }), player1: p5, player2: p6 },
+  ];
+
+  test('展開すると団体戦の見出し（チーム名・人数・全体の勝敗）と個人戦に分かれる', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<MatchHistoryTable matches={matches} teamMatchMap={teamMatchMap} isFiltered={false} />);
+
+    await user.click(screen.getByText('2026-03-15'));
+
+    expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument();
+    expect(screen.getByText('（2対2）')).toBeInTheDocument();
+    expect(screen.getByText('2勝0敗で東京の勝ち')).toBeInTheDocument();
+    expect(screen.getByText('個人戦')).toBeInTheDocument();
+    // 各ペアは 1 回だけ出る
+    expect(screen.getAllByText('山田太郎')).toHaveLength(1);
+    expect(screen.getAllByText('田中健太')).toHaveLength(1);
+  });
+
+  test('未記録のペアがある団体戦は未決着', async () => {
+    const user = userEvent.setup();
+    const pending = matches.map((m) => (m.id === 'm2' ? { ...m, winner_id: null, card_diff: null } : m));
+    renderWithAuth(<MatchHistoryTable matches={pending} teamMatchMap={teamMatchMap} isFiltered={false} />);
+    await user.click(screen.getByText('2026-03-15'));
+    expect(screen.getByText(/未決着/)).toBeInTheDocument();
+  });
+
+  test('団体戦が無い試合は従来どおり（団体戦・個人戦の見出しを出さない）', async () => {
+    const user = userEvent.setup();
+    const individual = matches.map((m) => ({ ...m, team_match_id: null }));
+    renderWithAuth(<MatchHistoryTable matches={individual} teamMatchMap={teamMatchMap} isFiltered={false} />);
+    await user.click(screen.getByText('2026-03-15'));
+    expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument();
+    expect(screen.queryByText('個人戦')).not.toBeInTheDocument();
+  });
+
+  test('選手で絞り込んだ一覧では団体戦のペアに団体戦名を添える（個人戦には添えない）', () => {
+    renderWithAuth(<MatchHistoryTable matches={matches} teamMatchMap={teamMatchMap} isFiltered={true} />);
+    expect(screen.getAllByText(/東京 vs 大阪/)).toHaveLength(2);
+  });
+});
