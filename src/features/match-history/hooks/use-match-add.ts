@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
+import { localToday } from '@/utils/local-date';
 
 import type { EditPlayer } from '../utils/types';
 import { useNextMatchNo } from './use-next-match-no';
@@ -47,7 +48,7 @@ type UseMatchAddReturn = {
 };
 
 export function useMatchAdd(): UseMatchAddReturn {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const [date, setDate] = useState(today);
   const [matchNo, setMatchNo] = useState<number | null>(null);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);

@@ -10,9 +10,10 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write 'src/**/*.{ts,tsx}'",
-    "test": "vitest run",
-    "test:unit": "vitest run --exclude 'supabase/tests/**' --exclude '.claude/**'",
+    "test": "vitest run && npm run test:tz",
+    "test:unit": "vitest run --exclude 'supabase/tests/**' --exclude '.claude/**' && npm run test:tz",
     "test:db": "vitest run --dir supabase/tests",
+    "test:tz": "vitest run -c vitest.tz-tokyo.config.ts",
     "test:watch": "vitest",
     "mutation": "stryker run"
   },

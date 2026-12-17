@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { renderWithAuth } from '@/test-utils/auth';
+import { localToday } from '@/utils/local-date';
 
 const replace = vi.fn();
 const push = vi.fn();
@@ -14,7 +15,8 @@ vi.mock('next/navigation', () => ({
 import MatchesPage from './page';
 
 const ORG_ID = 'test-org-id';
-const TODAY = new Date().toISOString().split('T')[0];
+// 仕様（Issue #196）: 今日の日付はローカル時刻（利用者のブラウザ）の日付
+const TODAY = localToday();
 
 function apiPlayer(id: string, name: string, kana: string, overrides: Record<string, unknown> = {}) {
   return {

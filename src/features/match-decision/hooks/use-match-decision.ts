@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
+import { localToday } from '@/utils/local-date';
 
 import type {
   MatchPlayer,
@@ -65,7 +66,7 @@ export function useMatchDecision(
   restHistory: RestRecord[],
   initialSelectedIds?: Set<string>,
 ) {
-  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const today = useMemo(() => localToday(), []);
   const { nextMatchNo, error: matchNoError, refresh: refreshNextMatchNo } = useNextMatchNo(today);
 
   const [state, setState] = useState<MatchDecisionState>(() =>
@@ -250,7 +251,7 @@ export function useMatchDecision(
         return false;
       }
 
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday();
 
       const nextRes = await apiFetch(`/api/matches/next-match-no?date=${today}`);
       if (!nextRes.ok) {

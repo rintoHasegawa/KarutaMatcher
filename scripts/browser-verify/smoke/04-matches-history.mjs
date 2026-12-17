@@ -17,7 +17,14 @@ const { check, withBrowser, done } = createSuite(process.argv[2]);
 // 選手名は 8 文字以内（PLAYER_NAME_MAX_LENGTH）
 const PLAYERS = ['verify-x', 'verify-y'];
 const KANA = 'ベリファイ';
-const today = new Date().toISOString().slice(0, 10);
+// 今日の日付はアプリと同じくローカル時刻で求める（toISOString は UTC の日付になる．Issue #196）
+// ブラウザ（Playwright）のタイムゾーンは既定でこのプロセスと同じ
+const now = new Date();
+const today = [
+  now.getFullYear(),
+  String(now.getMonth() + 1).padStart(2, '0'),
+  String(now.getDate()).padStart(2, '0'),
+].join('-');
 
 /** 対戦相手にする選手を API で用意する（画面側の登録は 03-players.mjs で確認済み） */
 async function createPlayer(page, name) {

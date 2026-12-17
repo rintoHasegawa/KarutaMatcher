@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { localToday } from '@/utils/local-date';
 
 import { useMatchAdd } from './use-match-add';
 
@@ -22,7 +23,8 @@ function player(id: string, name: string): Player {
 
 const PLAYERS = [player('p1', 'あ選手'), player('p2', 'い選手'), player('p3', 'う選手')];
 
-const TODAY = new Date().toISOString().slice(0, 10);
+// 仕様（Issue #196）: 初期の日付はローカル時刻（利用者のブラウザ）の今日
+const TODAY = localToday();
 const OTHER_DATE = '2026-04-01';
 
 function okRes(data: unknown) {

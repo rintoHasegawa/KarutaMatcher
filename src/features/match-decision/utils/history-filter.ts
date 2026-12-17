@@ -1,3 +1,5 @@
+import { localDaysAgo } from '@/utils/local-date';
+
 import type { MatchRecord, ReferencePeriod } from './types';
 
 /**
@@ -16,9 +18,7 @@ export function filterHistoryByPeriod(
 
     case 'recent_days': {
       const days = period.days ?? 30;
-      const cutoffDate = new Date();
-      cutoffDate.setDate(cutoffDate.getDate() - days);
-      const cutoffStr = cutoffDate.toISOString().split('T')[0];
+      const cutoffStr = localDaysAgo(days);
       return history.filter((m) => m.date >= cutoffStr);
     }
 

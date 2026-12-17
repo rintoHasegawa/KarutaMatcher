@@ -8,6 +8,7 @@ import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
 import { RANK_VALUES } from '@/constants/match';
 import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
+import { localDaysAgo, localToday } from '@/utils/local-date';
 import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
 
 type StatisticsViewProps = {
@@ -24,16 +25,12 @@ const PERIOD_PRESETS = [
   { label: '直近90日', days: 90 },
 ] as const;
 
-function formatDate(date: Date): string {
-  return date.toISOString().split('T')[0];
-}
-
 /** プリセット期間（過去 days 日）の日付範囲を返す */
 function presetDateRange(days: number): { dateFrom: string; dateTo: string } {
-  const now = Date.now();
+  const now = new Date();
   return {
-    dateFrom: formatDate(new Date(now - days * 24 * 60 * 60 * 1000)),
-    dateTo: formatDate(new Date(now)),
+    dateFrom: localDaysAgo(days, now),
+    dateTo: localToday(now),
   };
 }
 
