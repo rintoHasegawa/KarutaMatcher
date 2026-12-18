@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import { ATTENDANCE_ANSWER, ATTENDANCE_CHOICE_STORAGE_KEY, type AttendanceAnswer } from '@/constants/attendance';
+import { SELECTED_PARTICIPANTS_STORAGE_KEY } from '@/constants/match';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
@@ -16,10 +18,14 @@ import {
   type PlayerWithGrade,
 } from '@/features/match-decision/utils/types';
 import { ParticipantSelector } from '@/features/match-decision/components/ParticipantSelector';
+import { AttendanceSlotSelector } from '@/features/match-decision/components/AttendanceSlotSelector';
+import { useAttendanceDay } from '@/features/match-decision/hooks/use-attendance-day';
+import { useAttendancePlayerRegister } from '@/features/match-decision/hooks/use-attendance-player-register';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 import { useLocalToday } from '@/hooks/use-local-today';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
+import type { AttendanceDaySlot } from '@/types/attendance';
 
 export default function MatchesPage() {
   const router = useRouter();
@@ -28,7 +34,7 @@ export default function MatchesPage() {
   const [players, setPlayers] = useState<MatchPlayer[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
-    const stored = sessionStorage.getItem('selectedParticipantIds');
+    const stored = sessionStorage.getItem(SELECTED_PARTICIPANTS_STORAGE_KEY);
     if (!stored) return new Set<string>();
     return new Set<string>(JSON.parse(stored));
   });
@@ -37,6 +43,37 @@ export default function MatchesPage() {
   const today = useLocalToday();
   const { nextMatchNo } = useNextMatchNo(today);
   const { sortOrder } = useSortSettings();
+  // 対戦の日の候補を含む出欠表（調整さん）を開いたときに取り込み直す
+  const {
+    day: attendanceDay,
+    refreshing: attendanceRefreshing,
+    error: attendanceError,
+    refresh: refreshAttendance,
+  } = useAttendanceDay(today);
+  const [selectedChoiceId, setSelectedChoiceId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return sessionStorage.getItem(ATTENDANCE_CHOICE_STORAGE_KEY);
+  });
+  // 日をまたいで開いたままのときは前日の出欠を使わない
+  const currentAttendance = attendanceDay && attendanceDay.date === today ? attendanceDay : null;
+  const selectedSlot = currentAttendance?.slots.find((s) => s.choiceId === selectedChoiceId) ?? null;
+  const attendanceMarks = useMemo(
+    () =>
+      selectedSlot
+        ? new Map(Object.entries(selectedSlot.answers) as [string, AttendanceAnswer][])
+        : undefined,
+    [selectedSlot],
+  );
+
+  const playerIds = useMemo(() => new Set(players.map((p) => p.id)), [players]);
+  // 一致する選手がいなかった名前を選手登録して戻ってきたときに，新しく当たった ○ の選手を参加者に加える
+  const prepareRegisterPlayer = useAttendancePlayerRegister({
+    selectedSlot,
+    ready: currentAttendance !== null && !loading,
+    playerIds,
+    selectedIds,
+    setSelectedIds,
+  });
 
   useEffect(() => {
     if (isRedirecting) return;
@@ -77,11 +114,44 @@ export default function MatchesPage() {
     setSelectedIds(new Set());
   }, []);
 
+  /**
+   * 出欠の時間帯を選ぶ．○ の選手だけを参加者に選んだ状態にする（△・×・未回答は選ばない）．
+   * 「使わない」を選んだときは参加者の選択を変えない
+   */
+  const applyAttendanceSlot = useCallback(
+    (slot: AttendanceDaySlot | null) => {
+      setSelectedChoiceId(slot?.choiceId ?? null);
+      if (!slot) return;
+      // 削除済み等で選手一覧にいない選手は選ばない（対戦決定画面で参加者として扱えない）
+      const known = new Set(players.map((p) => p.id));
+      setSelectedIds(
+        new Set(
+          Object.entries(slot.answers)
+            .filter(([id, answer]) => answer === ATTENDANCE_ANSWER.YES && known.has(id))
+            .map(([id]) => id),
+        ),
+      );
+    },
+    [players],
+  );
+
+  const handleRefreshAttendance = async () => {
+    const result = await refreshAttendance();
+    // 時間帯を選んでいれば，取り込み直した回答で選び直す（最新の ○ を反映する）
+    const slot = result?.slots.find((s) => s.choiceId === selectedChoiceId);
+    if (slot) applyAttendanceSlot(slot);
+  };
+
   const handleProceed = () => {
     sessionStorage.setItem(
-      'selectedParticipantIds',
+      SELECTED_PARTICIPANTS_STORAGE_KEY,
       JSON.stringify([...selectedIds]),
     );
+    if (selectedSlot) {
+      sessionStorage.setItem(ATTENDANCE_CHOICE_STORAGE_KEY, selectedSlot.choiceId);
+    } else {
+      sessionStorage.removeItem(ATTENDANCE_CHOICE_STORAGE_KEY);
+    }
     router.push(orgPath(orgId, '/matches/decide'));
   };
 
@@ -112,6 +182,20 @@ export default function MatchesPage() {
             </div>
           )}
 
+          {currentAttendance && currentAttendance.slots.length > 0 ? (
+            <AttendanceSlotSelector
+              day={currentAttendance}
+              selectedChoiceId={selectedSlot?.choiceId ?? null}
+              refreshing={attendanceRefreshing}
+              error={attendanceError}
+              onSelect={applyAttendanceSlot}
+              onRefresh={handleRefreshAttendance}
+              onBeforeRegisterPlayer={prepareRegisterPlayer}
+            />
+          ) : (
+            attendanceError && <p className="mb-4 text-sm text-amber-700">{attendanceError}</p>
+          )}
+
           <section>
             <h2 className="mb-2 text-base font-semibold text-gray-800">
               参加者を選択
@@ -123,6 +207,7 @@ export default function MatchesPage() {
               onToggle={togglePlayer}
               onSelectAll={selectAll}
               onDeselectAll={deselectAll}
+              attendanceMarks={attendanceMarks}
             />
           </section>
 

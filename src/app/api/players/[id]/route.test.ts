@@ -14,6 +14,18 @@ vi.mock('@/lib/supabase/api', () => ({
   createApiClient: vi.fn(async () => mockApiClient.current),
 }));
 
+// 選手の操作の直後の出欠の照合し直し（SPEC_01「出欠」）は service role で行う．
+// 照合し直しそのものは src/lib/supabase/attendance.test.ts で確かめるため，ここでは呼ばれ方だけを見る
+const mockAdminClient = vi.hoisted(() => ({ current: { admin: true } as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: vi.fn(() => mockAdminClient.current),
+}));
+vi.mock('@/lib/supabase/attendance', () => ({
+  rematchAttendanceResponses: vi.fn(async () => null),
+}));
+
+import { createAdminClient } from '@/lib/supabase/admin';
+import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
 import { GET, PATCH, DELETE } from './route';
 
 const USER = createAuthUser();
@@ -519,5 +531,142 @@ describe('PATCH /api/players/[id] の参照 ID（区分）の検証', () => {
 
     expect(res.status).toBe(500);
     expect(client.calls.players).toBeUndefined();
+  });
+});
+
+/**
+ * 仕様（SPEC_01「出欠」の「選手の操作の後の照合し直し」）:
+ * - PATCH: 名前・読みの変更時に，変更前後の名前・読みと，その選手に当たっている回答を照合し直す
+ * - DELETE: 削除した選手の名前・読みと，その選手に当たっていた回答を照合し直す
+ * - service role（操作者付き）で書く．照合し直しに失敗しても選手の操作は成功
+ */
+describe('/api/players/[id] の出欠の照合し直し（Issue #208）', () => {
+  const BEFORE = { name: '山田太郎', name_kana: 'やまだたろう' };
+  const AFTER = { id: PLAYER_ID, name: '山田一郎', name_kana: 'やまだいちろう' };
+
+  function patch(body: Record<string, unknown>) {
+    return PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify(body) }), makeParams());
+  }
+
+  test('PATCH で名前を変えると，変更前後の名前・読みとこの選手の ID で照合し直す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: BEFORE }, { data: AFTER }] },
+    });
+
+    const res = await patch({ name: '山田一郎' });
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(createAdminClient)).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: USER.id, operationId: expect.any(String) }),
+    );
+    expect(vi.mocked(rematchAttendanceResponses)).toHaveBeenCalledTimes(1);
+    const [admin, orgId, names, playerId] = vi.mocked(rematchAttendanceResponses).mock.calls[0];
+    expect(admin).toBe(mockAdminClient.current);
+    expect(orgId).toBe(USER.orgId);
+    expect(names).toEqual(expect.arrayContaining(['山田太郎', 'やまだたろう', '山田一郎', 'やまだいちろう']));
+    expect(playerId).toBe(PLAYER_ID);
+  });
+
+  test('PATCH で読みだけを変えても照合し直す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: BEFORE }, { data: { ...AFTER, name: '山田太郎' } }] },
+    });
+
+    const res = await patch({ nameKana: 'やまだいちろう' });
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(rematchAttendanceResponses)).toHaveBeenCalledTimes(1);
+    const names = vi.mocked(rematchAttendanceResponses).mock.calls[0][2];
+    expect(names).toEqual(expect.arrayContaining(['やまだたろう', 'やまだいちろう']));
+  });
+
+  test('PATCH で名前・読みを変えないとき（級だけ等）は照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: AFTER }] } });
+
+    const res = await patch({ rank: 'B' });
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+  });
+
+  test('PATCH で対象が無い（404）ときは照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: null }, { data: null }] },
+    });
+
+    const res = await patch({ name: '山田一郎' });
+
+    expect(res.status).toBe(404);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+  });
+
+  test('PATCH の照合し直しに失敗しても 200 で更新結果を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: BEFORE }, { data: AFTER }] },
+    });
+    vi.mocked(rematchAttendanceResponses).mockResolvedValueOnce({
+      message: 'rematch failed',
+    } as Awaited<ReturnType<typeof rematchAttendanceResponses>>);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await patch({ name: '山田一郎' });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(AFTER);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('DELETE の直後に，削除した選手の名前・読みとこの選手の ID で照合し直す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [{ id: PLAYER_ID, ...BEFORE }] }] },
+    });
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(createAdminClient)).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: USER.id, operationId: expect.any(String) }),
+    );
+    const [admin, orgId, names, playerId] = vi.mocked(rematchAttendanceResponses).mock.calls[0];
+    expect(admin).toBe(mockAdminClient.current);
+    expect(orgId).toBe(USER.orgId);
+    expect(names).toEqual(expect.arrayContaining(['山田太郎', 'やまだたろう']));
+    expect(playerId).toBe(PLAYER_ID);
+  });
+
+  test('DELETE で対象が無い（404）ときは照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: [] }] } });
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+
+    expect(res.status).toBe(404);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+  });
+
+  test('DELETE の照合し直しに失敗しても 200 で success を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: [{ id: PLAYER_ID, ...BEFORE }] }] },
+    });
+    vi.mocked(rematchAttendanceResponses).mockResolvedValueOnce({
+      message: 'rematch failed',
+    } as Awaited<ReturnType<typeof rematchAttendanceResponses>>);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('viewer の DELETE は 403 で照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
+
+    const res = await DELETE(buildRequest({ method: 'DELETE' }), makeParams());
+
+    expect(res.status).toBe(403);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
   });
 });

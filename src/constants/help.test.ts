@@ -15,6 +15,7 @@ const EXPECTED_SLUGS = [
   'members',
   'players',
   'settings',
+  'attendance',
   'match-decision',
   'history',
   'statistics',
@@ -23,7 +24,7 @@ const EXPECTED_SLUGS = [
 ];
 
 describe('HELP_SECTIONS', () => {
-  test('11 節（Issue #195 の 10 節＋変更履歴）が順に並ぶ', () => {
+  test('12 節（Issue #195 の 10 節＋変更履歴＋出欠（Issue #208））が順に並ぶ', () => {
     expect(HELP_SECTIONS.map((s) => s.slug)).toEqual(EXPECTED_SLUGS);
   });
 

@@ -475,3 +475,122 @@ describe('団体戦（team_matches）の要約', () => {
     expect(s.applicableCount).toBe(2);
   });
 });
+
+/**
+ * Issue #208: 出欠表（attendance_*）の変更の要約．
+ * 仕様（SPEC_01「audit_logs」/ SPEC_02「変更履歴」）: 出欠表の登録・削除，取り込みや「選手として登録」で
+ * 変わった候補と回答を記録する．記録・閲覧のみで復元しない（確認画面に「戻せない変更」と表示する）
+ */
+describe('出欠表（attendance_*）の要約', () => {
+  const SHEET = { id: 's1', title: '12月練習日程' };
+  function response(name: string, answers = [1, 2]) {
+    return { id: crypto.randomUUID(), name, answers, player_id: null };
+  }
+
+  test('出欠の操作の種類は「出欠」', () => {
+    for (const tableName of ['attendance_sheets', 'attendance_choices', 'attendance_responses']) {
+      expect(operationCategory(operation([change({ tableName, newData: {} })]))).toBe('attendance');
+    }
+  });
+
+  test('出欠表の登録（出欠表・候補・回答をまとめて作る）も種類は「出欠」', () => {
+    const op = operation([
+      change({ tableName: 'attendance_sheets', newData: SHEET }),
+      change({ tableName: 'attendance_choices', newData: { label: '12/2(水)' } }),
+      change({ tableName: 'attendance_responses', newData: response('山田太郎') }),
+    ]);
+    expect(operationCategory(op)).toBe('attendance');
+  });
+
+  test('選手の登録と同時の回答の照合し直しは「選手」の操作として扱う', () => {
+    const op = operation([
+      playerInsert('山田太郎'),
+      change({
+        tableName: 'attendance_responses',
+        action: 'UPDATE',
+        oldData: response('山田太郎'),
+        newData: { ...response('山田太郎'), player_id: P1 },
+      }),
+    ]);
+    expect(operationCategory(op)).toBe('player');
+  });
+
+  test('出欠表の登録・削除は出欠表の名前で書く', () => {
+    const registered = summarizeOperation(operation([change({ tableName: 'attendance_sheets', newData: SHEET })]), NAMES);
+    const deleted = summarizeOperation(
+      operation([change({ tableName: 'attendance_sheets', action: 'DELETE', oldData: SHEET })]),
+      NAMES,
+    );
+    expect(registered).toContain('12月練習日程');
+    expect(registered).toMatch(/登録/);
+    expect(deleted).toContain('12月練習日程');
+    expect(deleted).toMatch(/削除/);
+  });
+
+  test('回答 1 人分は名前で，複数人分は人数で書く', () => {
+    const one = summarizeOperation(
+      operation([change({ tableName: 'attendance_responses', newData: response('山田太郎') })]),
+      NAMES,
+    );
+    expect(one).toContain('山田太郎');
+
+    const many = summarizeOperation(
+      operation(
+        ['山田太郎', '佐藤花子', '鈴木一郎', '高橋次郎'].map((n) =>
+          change({
+            tableName: 'attendance_responses',
+            action: 'UPDATE',
+            oldData: response(n, [1, 1]),
+            newData: response(n, [3, 1]),
+          }),
+        ),
+      ),
+      NAMES,
+    );
+    expect(many).toMatch(/4 人/);
+  });
+
+  test('候補の変更は件数で書く', () => {
+    const text = summarizeOperation(
+      operation([
+        change({ tableName: 'attendance_choices', newData: { label: '12/2(水) 18:00-19:30' } }),
+        change({ tableName: 'attendance_choices', newData: { label: '12/2(水) 19:30-21:00' } }),
+      ]),
+      NAMES,
+    );
+    expect(text).toMatch(/2 件/);
+    expect(text).not.toMatch(/attendance_/);
+  });
+
+  test('復元の確認画面: 出欠の変更は戻せない（対象外）と示し，戻す件数に数えない', () => {
+    const s = summarizeRestore(
+      [
+        item({ tableName: 'attendance_responses', status: 'excluded', reason: 'not_restorable_table', current: response('山田太郎') }),
+        item({ tableName: 'attendance_choices', status: 'excluded', reason: 'not_restorable_table' }),
+        item({ tableName: 'attendance_sheets', status: 'excluded', reason: 'not_restorable_table', current: SHEET }),
+      ],
+      NAMES,
+      false,
+    );
+    expect(s.applicableCount).toBe(0);
+    const attendanceLine = s.lines.find((l) => l.text.includes('出欠'));
+    expect(attendanceLine).toBeDefined();
+    expect(attendanceLine?.tone).toBe('muted');
+    expect(attendanceLine?.text).toMatch(/3 件/);
+    expect(attendanceLine?.text).toMatch(/戻せません/);
+  });
+
+  test('復元の確認画面: 出欠と戻せる変更が混ざっていても，戻せる変更だけを数える', () => {
+    const s = summarizeRestore(
+      [
+        item({ kind: 'delete', current: matchData() }),
+        item({ tableName: 'attendance_responses', status: 'excluded', reason: 'not_restorable_table', current: response('山田太郎') }),
+      ],
+      NAMES,
+      false,
+    );
+    expect(s.applicableCount).toBe(1);
+    expect(s.lines.some((l) => l.tone === 'change')).toBe(true);
+    expect(s.lines.some((l) => l.tone === 'muted' && l.text.includes('出欠'))).toBe(true);
+  });
+});

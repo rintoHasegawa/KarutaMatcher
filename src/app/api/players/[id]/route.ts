@@ -5,6 +5,8 @@ import { RANKS } from '@/constants/rank';
 import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
 import { isOrgGradeOption } from '@/lib/supabase/organization';
 import type { TablesUpdate } from '@/types/database';
 import { isHiraganaOnly, toHiragana } from '@/utils/kana';
@@ -43,12 +45,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return NextResponse.json(data);
 }
 
-/** 選手を更新する */
+/** 選手を更新する（名前・読みを変えたときは，変更前後の名前の出欠の回答を照合し直す） */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { supabase, session } = auth;
+  const { supabase, session, audit } = auth;
 
   // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選手として 404
   if (!isUuid(id)) {
@@ -122,6 +124,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     updateData.guest_org_name = guestOrgName?.trim() || null;
   }
 
+  // 名前・読みを変えると出欠の照合が変わるため，変更前の名前を控えておく（照合し直しに使うだけで，読めなくても更新は進める）
+  const renaming = name !== undefined || nameKana !== undefined;
+  const { data: before } = renaming
+    ? await supabase
+        .from('players')
+        .select('name, name_kana')
+        .eq('id', id)
+        .eq('org_id', session.orgId)
+        .is('deleted_at', null)
+        .maybeSingle()
+    : { data: null };
+
   const { data, error } = await supabase
     .from('players')
     .update(updateData)
@@ -140,15 +154,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
+  if (renaming) {
+    // 出欠の回答は master 以上しか書き換えられない（RLS）ため，選手を編集できるロールを確かめたうえで service role で書く
+    const matchError = await rematchAttendanceResponses(
+      createAdminClient(audit),
+      session.orgId,
+      [data.name, data.name_kana, ...(before ? [before.name, before.name_kana] : [])],
+      id,
+    );
+    // 選手の更新は済んでいるため失敗にはしない（次の「最新を取り込む」で照合し直される）
+    if (matchError) console.error('Failed to rematch attendance responses after updating player:', matchError);
+  }
+
   return NextResponse.json(data);
 }
 
-/** 選手をソフトデリートする */
+/** 選手をソフトデリートする（この選手に当たっていた出欠の回答と，同じ名前の回答を照合し直す） */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { supabase, session } = auth;
+  const { supabase, session, audit } = auth;
 
   // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しない選手として 404
   if (!isUuid(id)) {
@@ -161,7 +187,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     .eq('id', id)
     .eq('org_id', session.orgId)
     .is('deleted_at', null)
-    .select('id');
+    .select('id, name, name_kana');
 
   if (error) {
     return NextResponse.json({ error: '削除に失敗しました' }, { status: 500 });
@@ -171,6 +197,17 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   if (!data || data.length === 0) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
+
+  // 削除した選手に当たっていた回答を外し，同じ名前の選手が 1 人に減ったならその選手に当てる
+  // （出欠の回答は master 以上しか書き換えられない（RLS）ため，ロールを確かめたうえで service role で書く）
+  const matchError = await rematchAttendanceResponses(
+    createAdminClient(audit),
+    session.orgId,
+    [data[0].name, data[0].name_kana],
+    id,
+  );
+  // 選手の削除は済んでいるため失敗にはしない（次の「最新を取り込む」で照合し直される）
+  if (matchError) console.error('Failed to rematch attendance responses after deleting player:', matchError);
 
   return NextResponse.json({ success: true });
 }

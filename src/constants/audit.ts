@@ -27,6 +27,9 @@ export const AUDIT_TABLES = [
   'grade_options',
   'memberships',
   'organizations',
+  'attendance_sheets',
+  'attendance_choices',
+  'attendance_responses',
 ] as const;
 
 export type AuditTable = (typeof AUDIT_TABLES)[number];
@@ -57,6 +60,9 @@ export const AUDIT_TABLE_LABELS: Record<AuditTable, string> = {
   grade_options: '区分',
   memberships: 'メンバー',
   organizations: 'かるた会の設定',
+  attendance_sheets: '出欠表',
+  attendance_choices: '出欠表の候補',
+  attendance_responses: '出欠の回答',
 };
 
 /** 変更履歴・復元の画面メッセージ */
