@@ -234,6 +234,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 ### 現在の方式
 
 - **Google OAuth のみ**（Supabase Auth）．パスワード認証は廃止した
+- パスワードのログインはサーバー側（Supabase Auth）でも拒否する．画面に入口が無いだけでなく，`grant_type=password` によるトークンの発行を Custom Access Token Hook（`public.reject_password_login_access_token`．`20261218060334_reject_password_login_hook.sql`・`config.toml` の `[auth.hook.custom_access_token]`）が 403 で拒否する．フックを入れる前のパスワードのセッションもリフレッシュで拒否される．理由は AI クライアント（OAuth のトークン）がパスワードを設定して書き込み権限を得る抜け道を塞ぐため（本書「AI クライアント（MCP）からのアクセス」）．招待・マジックリンクのためメールのプロバイダ自体は有効のまま
 - ログイン後はかるた会一覧（`/organizations`）に着地する．所属するかるた会を選んで入るか，一覧から新規作成する（作成者が master になる．複数作成可）
 
 ### Google のみに絞った理由
@@ -253,4 +254,12 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ## AI クライアント（MCP）からのアクセス（設計中） (AI Client Access via MCP)
 
-Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を実装中である（Issue #189 の段階 2．読み取り系のツール・トークンの検証・同意画面は実装済み，書き込みを拒否する RLS と OAuth サーバーの有効化は未実装）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可する．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．OAuth で発行されたトークンからの書き込みは，段階 2 の間は DB 側（RLS）で拒否する．詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．
+Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を実装中である（Issue #189 の段階 2．読み取り系のツール・トークンの検証・同意画面・書き込みを拒否する RLS は実装済み．OAuth サーバーは `config.toml` で有効にしたが，staging・本番への反映（Config Push）は未実施）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可する．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．**OAuth で発行されたトークン（AI クライアント）は読み取り専用**とし，DB 側で書き込みを拒否する（段階 2 の間．`20261218054913_oauth_client_read_only.sql`）．
+
+- 判定: JWT に `client_id` クレームがあれば OAuth のトークン（`public.is_oauth_client_request()`．通常のログイン・anon・service role のトークンには無い）
+- public の全テーブルに INSERT・UPDATE・DELETE の RESTRICTIVE ポリシーを足し，OAuth のトークンなら拒否する（SELECT は今までどおり RLS の範囲で読める）．テーブルを足すときは同じポリシーを足す（足し忘れは `supabase/tests/oauth_client_read_only.test.ts` が検出する）
+- RLS を通らない書き込みの関数（`restore_audit_changes`）は先頭で拒否する．anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数を足すときも同じ判定を入れる（同じテストが検出する）
+- Realtime の Presence の送信も拒否する（受信は今までどおり）
+- パスワードを経由した抜け道は塞いだ: OAuth のトークンでも Supabase Auth の API（`PUT /auth/v1/user`）でパスワードを設定できるが，パスワードのログインは Custom Access Token Hook が拒否するため，書き込みできる通常のトークンは得られない（本書「認証方式」，TECH_01「パスワードのログインの拒否」）
+
+詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．

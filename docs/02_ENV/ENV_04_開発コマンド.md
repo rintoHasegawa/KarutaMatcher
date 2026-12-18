@@ -85,7 +85,7 @@ supabase start
 | `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要）．最後に `npm run test:tz` も実行する |
 | `npm run test:unit` | `supabase/tests/` と `.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ）．最後に `npm run test:tz` も実行する |
 | `npm run test:tz` | 日本時間（`TZ=Asia/Tokyo`）に固定して動かすテスト（`*.tokyo.test.ts(x)`）だけを実行する（`vitest.tz-tokyo.config.ts`）．通常の `vitest run` からは除外されている |
-| `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可） |
+| `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可）．パスワードのログインはフックで拒否されるため，テスト用ユーザーはマジックリンクでログインさせる（`supabase/tests/audit-test-helpers.ts` の `signInWithMagicLink`） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
 | `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする（`*.tokyo.test.ts(x)` は `npx vitest run -c vitest.tz-tokyo.config.ts <パス>`）．`npm run test:unit -- <パス>` は引数が最後の `test:tz` にしか渡らないので使わない．手元に `.claude/worktrees/` があるとパス指定でもその中のテストまで拾うことがあるので，`--exclude '.claude/**'` を付ける |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
