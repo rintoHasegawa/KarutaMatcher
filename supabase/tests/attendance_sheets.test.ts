@@ -11,7 +11,7 @@
  *   - 監査: attendance_sheets は登録・削除と title・source_hash の更新だけ記録し，fetched_at・source_updated_at だけの更新は記録しない
  *   - 名前と選手の対応を手で選んで覚える仕組み（attendance_name_links 等）は持たない
  *
- * 前提: `supabase start` でローカルスタックが起動し，20261217202139_attendance_sheets.sql が適用済みであること。
+ * 前提: `supabase start` でローカルスタックが起動し，20261218044442_attendance_sheets.sql が適用済みであること。
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
