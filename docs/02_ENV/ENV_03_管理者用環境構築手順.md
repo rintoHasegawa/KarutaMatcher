@@ -237,6 +237,29 @@ CREATE POLICY "Users can view own org"
 3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効）を**差分確認**する．
 4. 対象環境で **Google ログイン**が実際に通ることを確認する．
 
+### OAuth サーバーの有効化（AI 連携）
+
+AI クライアント（MCP）の認可サーバーとして，Supabase Auth の OAuth 2.1 サーバーを staging・本番で有効にする手順（Issue #189．設計は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)）．`supabase/config.toml` の `[auth.oauth_server]`（`enabled = true`・`authorization_url_path = "/oauth/consent"`・`allow_dynamic_registration = true`）はベースの値なので，Config Push で staging・本番の両方に反映される．あわせて，パスワードのログインを拒否する Custom Access Token Hook（`[auth.hook.custom_access_token]`．関数は `public.reject_password_login_access_token`）も同じ Config Push で入る（TECH_01「パスワードのログインの拒否」）．
+
+**前提**
+
+- JWT の署名鍵が非対称鍵（ES256 等）に移行済みであること（staging・本番とも 2026-12-18 に済み）
+- 書き込み拒否のマイグレーション（`20261218054913_oauth_client_read_only.sql`）が反映先に当たっていること．OAuth サーバーを先に有効にすると，その間に発行された OAuth のトークンで書き込めてしまう
+  - staging: `main` へのマージで Actions「Supabase Migration」が当てる．成功を確かめてから進む
+  - 本番: リリースタグで当たる．**本番の Config Push は，このマイグレーションを含むリリースの後に行う**
+- パスワードのログインを拒否するフックのマイグレーション（`20261218060334_reject_password_login_hook.sql`）も反映先に当たっていること．**フックの関数が無いまま Config Push すると，Google を含む全てのログイン（トークンの発行）が失敗する**．当たり方は上と同じ（staging は `main` へのマージ，本番はリリースタグ）
+  - この 2 つのマイグレーションを含む変更が `main` に入った後は，OAuth サーバーの有効化以外の目的で Config Push するときも，対象の環境に両方が当たっていることを先に確かめる（Config Push は `config.toml` の全体を反映するため）
+  - 確かめ方: Supabase のダッシュボードの Database → Functions に `reject_password_login_access_token` がある（または Actions「Supabase Migration」の該当の実行が成功している）
+
+**手順**
+
+1. 変更を `main` へマージし，staging の「Supabase Migration」の成功を確かめる
+2. 上の「⚠ 初回・変更時の手順」に従い，Actions「Supabase Config Push」を `environment=staging` で手動実行する
+3. staging で次を確かめる: Google ログインが通る（フックが効いた状態でのログインの確認を兼ねる）．ダッシュボードの Authentication → Hooks（Auth Hooks）で Customize Access Token (JWT) Claims が `public.reject_password_login_access_token` で有効．`https://<staging の project-ref>.supabase.co/auth/v1/.well-known/oauth-authorization-server` が JSON（`registration_endpoint` を含む）を返す．ダッシュボードの Authentication → OAuth Server が有効で，Authorization Path が `/oauth/consent`，Dynamic client registration が有効
+4. 本番のリリース（マイグレーションの反映）の後，Actions「Supabase Config Push」を `environment=production` で手動実行し，3 と同じことを本番で確かめる
+
+- OAuth サーバーを有効にしても，アプリの環境変数 `MCP_ENABLED` が `true` でなければ同意画面・MCP サーバーは 404 のため，認可は完了しない．`MCP_ENABLED` を Netlify に設定するのは，上の 2 つのマイグレーションと Config Push（フックを含む）が対象の環境に反映された後
+
 ### メンバーの招待
 
 - Settings > Organization > Members でチームメンバーを招待する．

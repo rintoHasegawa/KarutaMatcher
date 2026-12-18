@@ -92,7 +92,7 @@ Actions の「Supabase Migration」を手動実行する（Run workflow で ref 
 
 | 変更対象 | 反映方法 |
 | --- | --- |
-| Auth 設定（Site URL・Redirect URLs・プロバイダ） | `supabase/config.toml` を編集して `main` へマージ → Actions「Supabase Config Push」を**手動実行**（staging で確認してから production）．丸ごと上書きなので ENV_03「認証設定のコード管理」の目視確認手順に従う |
+| Auth 設定（Site URL・Redirect URLs・プロバイダ） | `supabase/config.toml` を編集して `main` へマージ → Actions「Supabase Config Push」を**手動実行**（staging で確認してから production）．丸ごと上書きなので ENV_03「認証設定のコード管理」の目視確認手順に従う．OAuth サーバー（AI 連携）の有効化は，書き込み拒否のマイグレーションが反映先に当たってから行う（ENV_03「OAuth サーバーの有効化（AI 連携）」） |
 | アプリの環境変数 | Netlify の Environment variables（Production = 本番 Supabase / Deploy Previews・Branch deploys = staging Supabase と staging 保護用の変数，のコンテキスト分けを崩さない．ENV_03 参照）．変更後は再デプロイで反映（staging は `main` に空コミットせず Actions「Deploy Staging」を手動実行する．本番は新しい patch タグ，または失敗した Release の Re-run） |
 | GitHub Secrets | `gh secret set <NAME>`（一覧と用途は ENV_03「リリース」「テーブルの作成」）．値はプロンプトで貼り付け，コマンドラインに直接書かない |
 
