@@ -80,12 +80,16 @@ export const MCP_MESSAGES = {
   unexpectedError: '予期しないエラーが発生しました。時間をおいて再度お試しください',
 } as const;
 
-/** 同意画面で表示する，要求スコープの説明（Supabase の OAuth が対応するスコープのみ） */
+/**
+ * 同意画面・AI 連携の管理画面で表示する，要求スコープの説明（Supabase の OAuth が対応するスコープのみ）．
+ * offline_access は Supabase の scopes_supported に含まれ，claude.ai が要求する（リフレッシュトークンを得るため）
+ */
 export const OAUTH_SCOPE_DESCRIPTIONS: Record<string, string> = {
   openid: 'ログインしているユーザーの識別子',
   email: 'メールアドレス',
   profile: '名前などのプロフィール',
   phone: '電話番号',
+  offline_access: 'ログインし直さずに使い続けるための権限',
 };
 
 /** 同意画面のメッセージ */

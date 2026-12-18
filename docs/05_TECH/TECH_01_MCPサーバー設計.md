@@ -60,7 +60,7 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 発行されるアクセストークンは，通常のログインと同じく**そのユーザーとして Supabase の API を直接呼べる**．つまり MCP サーバーのツールを読み取り系だけにしても，トークンを持つクライアントが Supabase の REST API を直接呼べば書き込めてしまう．段階 2 で「AI は読み取りのみ」を本当に守るため，次のどちらかを DB 側で行う．
 
 - 採用: OAuth で発行されたトークン（`auth.jwt() ->> 'client_id'` が NULL でない）からの INSERT・UPDATE・DELETE を，RLS の restrictive ポリシーで全テーブル一律に拒否する．段階 3 では，書き込みを許すテーブル・操作だけを開ける．DB 関数（RPC）で書き込むものも同じ条件で拒否する
-- 不採用: OAuth のスコープで読み取り・書き込みを分ける案．Supabase の OAuth は自前のスコープに対応しておらず（`openid`・`email`・`profile`・`phone` のみ），「OAuth のアクセストークンはユーザーのデータにすべてアクセスできる」ため，スコープでは制御できない
+- 不採用: OAuth のスコープで読み取り・書き込みを分ける案．Supabase の OAuth は自前のスコープに対応しておらず（`openid`・`email`・`profile`・`phone`・`offline_access` のみ），「OAuth のアクセストークンはユーザーのデータにすべてアクセスできる」ため，スコープでは制御できない
 
 この RLS が効いていることを DB のテストで確かめるまでは，staging・本番で MCP を有効にしない（環境変数で有効化する．既定は無効）．
 
@@ -158,7 +158,7 @@ OAuth のアクセストークンは Supabase Auth の API（`/auth/v1/*`）も�
 | 環境 | MCP サーバー | 確認方法 |
 | --- | --- | --- |
 | ローカル | 有効 | MCP Inspector（MCP の公式の確認ツール）で，認証からツールの呼び出しまでを確かめる．ローカルの Supabase で OAuth 2.1 サーバーを有効にする（`supabase/config.toml` の `[auth.oauth_server]`） |
-| staging | 有効（Netlify の Deploy Previews・Branch deploys に `MCP_ENABLED=true`） | 本番リリースの前に，実際の AI クライアント（claude.ai のカスタムコネクタに `https://staging--karuta-matcher.netlify.app/api/mcp`）から確かめる．staging はアプリ側の Basic 認証で守っているが，MCP が有効なときは `/api/mcp` と保護リソースのメタデータだけを Basic 認証から外す（AI クライアントは資格情報を送れないため．SPEC_02「staging 環境のアクセス制限」）．同意画面は Basic 認証のままなので，ブラウザでパスワードを入れてから Google ログイン・許可する |
+| staging | 有効（Netlify の Deploy Previews・Branch deploys に `MCP_ENABLED=true`） | 本番リリースの前に，実際の AI クライアント（claude.ai のカスタムコネクタに `https://staging--karuta-matcher.netlify.app/api/mcp`）から確かめる．**2026-12-18 に確かめた**: claude.ai が OAuth を検出して動的クライアント登録（DCR）で接続し，Basic 認証・Google ログイン・同意画面を経て 5 つのツールがすべて動いた．書き込みを頼むと「読み取り専用でできない」と答えた．保護リソースのメタデータの `resource` は実際のホスト名になった．claude.ai が要求したスコープは `openid`・`profile`・`email`・`phone`・`offline_access`．AI 連携の管理画面に「Claude」が表示された．staging はアプリ側の Basic 認証で守っているが，MCP が有効なときは `/api/mcp` と保護リソースのメタデータだけを Basic 認証から外す（AI クライアントは資格情報を送れないため．SPEC_02「staging 環境のアクセス制限」）．同意画面は Basic 認証のままなので，ブラウザでパスワードを入れてから Google ログイン・許可する |
 | 本番 | 有効 | staging で確かめた後，本番リリース・Config Push・`MCP_ENABLED` の設定を経て，実際の AI クライアントから確かめる |
 
 - `/api/mcp`・`/.well-known/oauth-protected-resource` は proxy のログイン判定の対象外にする（MCP サーバー自身がトークンで認証するため）．`/oauth/consent` はログイン必須
@@ -171,7 +171,7 @@ Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認�
 1. staging・本番の Supabase で OAuth 2.1 サーバーを有効にし，認可のパス（`/oauth/consent`）を設定する．`supabase/config.toml` の `[auth.oauth_server]` は `enabled = true`・`authorization_url_path = "/oauth/consent"` にした（ベースの値なので staging・本番にも反映される）．`main` へマージした後，「Supabase Config Push」ワークフロー（手動実行）で staging → production の順に反映する（手順は [ENV_03](../02_ENV/ENV_03_管理者用環境構築手順.md)「OAuth サーバーの有効化（AI 連携）」）．**staging は済み**（2026-12-18．フックを含む．Google ログイン・Auth Hooks・OAuth Server の設定を確かめた）．本番は未実施
 2. 動的クライアント登録を有効にする（Claude・ChatGPT などは自分で登録してくるため）．`allow_dynamic_registration = true` にした．1 と同じ Config Push で反映される．**staging は済み**．本番は未実施
 3. JWT の署名鍵を非対称鍵（RS256 / ES256）に移行する（**事実上必須**．AI クライアントが `openid` スコープを要求すると，HS256 のままでは ID トークンの生成でエラーになり接続できない．MCP サーバーが公開鍵だけで検証できる利点もある）．**済み**: staging・本番とも 2026-12-18 に ES256 へ移行した（Current が ECC の鍵．以前の HS256 の鍵は「Previously used」のまま残し，revoke しない）．移行後に Google ログインし直して画面が開くことを確かめた
-4. 環境変数を Netlify に設定する（`MCP_ENABLED`．公開 URL はリクエストから作るため不要）．staging は Deploy Previews・Branch deploys のコンテキストに置く（Production には置かない）．**未実施**（書き込み拒否とパスワードのログインを拒否するフックのマイグレーション，フックを含む Config Push が対象の環境に反映されてから）
+4. 環境変数を Netlify に設定する（`MCP_ENABLED`．公開 URL はリクエストから作るため不要）．**staging は済み**（2026-12-18．Deploy Previews・Branch deploys を `true`，Live app（Production）・Agent runs・Local development は `false`．Netlify の新しい画面（Keys and secrets）ではコンテキストの値を空にしにくいため `false` を置く．アプリは値がちょうど `true` のときだけ有効にする）．本番は Config Push の後に Live app を `true` にする（書き込み拒否とパスワードのログインを拒否するフックのマイグレーション，フックを含む Config Push が対象の環境に反映されてから）
 
 ## 段階 3（書き込み系）で追加すること (Stage 3)
 
@@ -252,7 +252,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | 事項 | 結果 |
 | --- | --- |
 | トークンのクレーム | OAuth で発行されたトークンには `client_id` が入る（通常のログインのトークンには無い）．RLS からは `auth.jwt() ->> 'client_id'` で読める |
-| スコープ | `openid`・`email`・`profile`・`phone` のみ．自前のスコープは未対応．スコープは ID トークン・UserInfo の中身だけを決め，DB へのアクセスは制御しない |
+| スコープ | `openid`・`email`・`profile`・`phone`・`offline_access` のみ（`offline_access` はリフレッシュトークンを得るためのもので，claude.ai が要求する）．自前のスコープは未対応．スコープは ID トークン・UserInfo の中身だけを決め，DB へのアクセスは制御しない |
 | `aud` | `authenticated` 固定（Custom Access Token Hook で変更は可能）．RFC 8707 には非対応 |
 | 連携の一覧・解除 | supabase-js の `auth.oauth.listGrants` / `auth.oauth.revokeGrant`（`GET`・`DELETE /auth/v1/user/oauth/grants`）．解除でリフレッシュトークンは即時無効（2026-12-18 にローカルで確認．下の「連携の解除後のトークン」） |
 | 期限 | 認可コード 10 分・1 回限り（PKCE 必須），アクセストークン既定 1 時間，リフレッシュトークンはローテーションあり |
@@ -274,5 +274,5 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 - `mcp-handler` が Netlify の関数でステートレスに動くか（Next.js 16.5 の Route Handler では確かめた．Netlify では応答のストリーミング（SSE 形式）が途中で切れないか・関数の実行時間の上限に掛からないか・JWKS の取得が関数の起動ごとに起きることの影響をデプロイして確かめる）
 - 連携を解除した後のアクセストークン: 期限まで使えることを確かめた（「確認済みの事項」）．AI 連携の管理画面の注意書きは，確認前に書いた断定しない文言のまま．すぐに止めたいときは，MCP サーバーでリクエストごとに `GET /auth/v1/user`（セッションの存在を確かめる）を呼ぶ方法がある（Supabase Auth への往復が 1 回増える．採用するかは未定）．REST API を直接呼ばれる分は防げない
 - staging・本番でフック（Custom Access Token Hook）を有効にした後，Google ログイン（`authentication_method` は `oauth`）が通ること（ローカルでは Google ログインを試していない）
-- 本番の Next.js（Netlify）で `request.nextUrl.origin` が実際のホスト名になるか（開発サーバーでは常に `localhost`．同意の決定の同一オリジンの確認と保護リソースのメタデータの URL に効く）
+- ~~本番の Next.js（Netlify）で `request.nextUrl.origin` が実際のホスト名になるか~~ → staging（Netlify）で確かめた（2026-12-18）: メタデータの `resource` が実際のホスト名になり，同意画面の「許可する」（同一オリジンの確認）も通った．開発サーバーでは常に `localhost` になる点は変わらない
 - Claude・ChatGPT が要求するスコープ（`openid` を要求するか）と，対応するプラン

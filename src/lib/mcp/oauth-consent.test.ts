@@ -118,8 +118,8 @@ describe('describeScopes', () => {
     ]);
   });
 
-  test('Supabase が対応するスコープ（openid・email・profile・phone）はすべて説明がある', () => {
-    for (const s of ['openid', 'email', 'profile', 'phone']) {
+  test('Supabase が対応するスコープ（openid・email・profile・phone・offline_access）はすべて説明がある', () => {
+    for (const s of ['openid', 'email', 'profile', 'phone', 'offline_access']) {
       const [d] = describeScopes(s);
       expect(d.description).not.toBe(s);
       expect(d.description.length).toBeGreaterThan(0);

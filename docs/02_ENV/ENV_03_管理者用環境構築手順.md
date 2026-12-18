@@ -275,7 +275,7 @@ AI クライアント（MCP）の認可サーバーとして，Supabase Auth の
 
 ### 環境変数の設定
 
-- Project configuration > Environment variables に以下を**デプロイコンテキストを分けて**設定する（Scopes は Builds と Functions の両方を含める）:
+- Project configuration > Environment variables（2026-12 時点の新しい画面では Manage →「Keys and secrets」．コンテキストは Live app = Production，Previews = Deploy Previews，Branches = Branch deploys と表示される）に以下を**デプロイコンテキストを分けて**設定する（Scopes は Builds と Functions の両方を含める）:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
@@ -288,7 +288,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
   - **Deploy Previews** と **Branch deploys**: staging プロジェクト（`iyqxjjopmjjnbgpsuiby`）の値（staging のデプロイは `--context deploy-preview` でビルドする）
   - **Local development**: 設定しない（ローカルは `.env.local` を使用）
 - staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
-- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，対象の環境に書き込み拒否とパスワードのログインを拒否するフックのマイグレーションが当たり，Config Push（フックを含む）が済むまで置かない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」，本書「OAuth サーバーの有効化（AI 連携）」）．staging で試すときは **Deploy Previews と Branch deploys** にだけ置き，Production には本番の Config Push の後に置く．staging で `MCP_ENABLED=true` にすると，`/api/mcp` と `/.well-known/oauth-protected-resource` だけが staging の Basic 認証から外れる（AI クライアントが資格情報を送れないため．下記「staging の保護」）．
+- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，対象の環境に書き込み拒否とパスワードのログインを拒否するフックのマイグレーションが当たり，Config Push（フックを含む）が済むまで置かない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」，本書「OAuth サーバーの有効化（AI 連携）」）．staging で試すときは **Deploy Previews と Branch deploys** を `true` にし，**Production（Netlify の新しい画面では Live app）・Agent runs・Local development は `false`** にする（新しい画面「Keys and secrets」ではコンテキストの値を空にしにくいため．アプリは値がちょうど `true` のときだけ MCP を有効にするので `false` は無効と同じ）．本番は Config Push の後に Live app を `true` に変えて再デプロイする．staging で `MCP_ENABLED=true` にすると，`/api/mcp` と `/.well-known/oauth-protected-resource` だけが staging の Basic 認証から外れる（AI クライアントが資格情報を送れないため．下記「staging の保護」）．
 
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
