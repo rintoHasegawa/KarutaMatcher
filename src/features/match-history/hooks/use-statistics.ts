@@ -6,8 +6,9 @@ import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
 import type { RealtimeTable } from '@/constants/realtime';
+import type { PlayerStatistics } from '@/types/statistics';
 
-import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
+import type { StatisticsFilter } from '../utils/types';
 
 type UseStatisticsReturn = {
   statistics: PlayerStatistics[];

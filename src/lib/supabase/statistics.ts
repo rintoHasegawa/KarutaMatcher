@@ -1,9 +1,9 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 
-import { calculateStatistics } from '@/features/match-history/utils/statistics-calculator';
-import type { PlayerStatistics } from '@/features/match-history/utils/types';
 import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
 import type { Database } from '@/types/database';
+import type { PlayerStatistics } from '@/types/statistics';
+import { calculateStatistics } from '@/utils/statistics-calculator';
 
 /** {@link fetchOrgStatistics} の絞り込み */
 export type OrgStatisticsOptions = {

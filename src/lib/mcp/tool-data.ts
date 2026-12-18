@@ -1,7 +1,6 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 
 import { MCP_MAX_HEAD_TO_HEAD } from '@/constants/mcp';
-import type { PlayerStatistics } from '@/features/match-history/utils/types';
 import { fetchMembershipRole, type UserRole } from '@/lib/auth/session';
 import { fetchNextMatchNo } from '@/lib/supabase/match';
 import { fetchUserOrganizations } from '@/lib/supabase/organization';
@@ -9,6 +8,7 @@ import { fetchOrgPlayerList } from '@/lib/supabase/player';
 import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
 import { fetchOrgStatistics } from '@/lib/supabase/statistics';
 import type { Database } from '@/types/database';
+import type { PlayerStatistics } from '@/types/statistics';
 import { isUuid } from '@/utils/uuid';
 
 type Client = SupabaseClient<Database>;
