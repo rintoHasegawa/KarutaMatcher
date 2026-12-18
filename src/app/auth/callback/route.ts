@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { ORGANIZATIONS_PATH } from '@/constants/org';
+import { safeRedirectPath } from '@/lib/auth/safe-redirect';
 import { createClient } from '@/lib/supabase/server';
 
 /**
@@ -10,7 +10,8 @@ import { createClient } from '@/lib/supabase/server';
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get('code');
-  const redirectTo = searchParams.get('redirectTo') ?? ORGANIZATIONS_PATH;
+  // 戻り先はアプリ内のパスに限る（`@host` 等で外部サイトへ飛ばされるのを防ぐ）
+  const redirectTo = safeRedirectPath(searchParams.get('redirectTo'), origin);
 
   // code が無い場合は不正・期限切れリンクとみなしログインへ戻す
   if (!code) {
