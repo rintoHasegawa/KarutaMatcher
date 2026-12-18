@@ -6,13 +6,12 @@ import { Suspense, useState } from 'react';
 
 import { HELP_PATH } from '@/constants/help';
 import { AUTH_MESSAGES } from '@/constants/messages';
-import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
+import { safeRedirectPath } from '@/lib/auth/safe-redirect';
 import { createClient } from '@/lib/supabase/client';
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') ?? ORGANIZATIONS_PATH;
 
   const [error, setError] = useState(
     searchParams.get('error') === 'auth'
@@ -28,6 +27,7 @@ function LoginForm() {
     try {
       const supabase = createClient();
       // OAuth コールバックで元の遷移先へ戻すため redirectTo を引き継ぐ
+      const redirectTo = safeRedirectPath(searchParams.get('redirectTo'), window.location.origin);
       const callbackUrl = `${window.location.origin}/auth/callback?redirectTo=${encodeURIComponent(redirectTo)}`;
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',

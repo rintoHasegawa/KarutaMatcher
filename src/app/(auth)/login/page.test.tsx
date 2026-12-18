@@ -127,4 +127,47 @@ describe('LoginPage', () => {
       expect(screen.getByText(/ログインに失敗しました/)).toBeInTheDocument();
     });
   });
+
+  // 仕様: SPEC_02「ログイン後の戻り先（redirectTo）」（Issue #265．オープンリダイレクト対策）
+  describe('callback へ引き継ぐ redirectTo はアプリ内のパスに限る', () => {
+    test('クエリ付きのアプリ内パスはそのまま引き継がれる', async () => {
+      const value = '/oauth/consent?authorization_id=abc';
+      mockSearchParams.current = new URLSearchParams({ redirectTo: value });
+      const user = userEvent.setup();
+      render(<LoginPage />);
+
+      await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
+
+      expect(mockAuth.signInWithOAuth).toHaveBeenCalledWith({
+        provider: 'google',
+        options: {
+          redirectTo: `${ORIGIN}/auth/callback?redirectTo=${encodeURIComponent(value)}`,
+        },
+      });
+    });
+
+    test.each([
+      ['@evil.example'],
+      ['.evil.example'],
+      ['//evil.example'],
+      ['/\\evil.example'],
+      ['https://evil.example'],
+      ['%2F%2Fevil.example'],
+      ['/\t/evil.example'],
+      ['/\n/evil.example'],
+    ])('不正な redirectTo %j は /organizations に置き換えて引き継ぐ', async (value) => {
+      mockSearchParams.current = new URLSearchParams({ redirectTo: value });
+      const user = userEvent.setup();
+      render(<LoginPage />);
+
+      await user.click(screen.getByRole('button', { name: /Google で続ける/ }));
+
+      expect(mockAuth.signInWithOAuth).toHaveBeenCalledTimes(1);
+      const options = mockAuth.signInWithOAuth.mock.calls[0][0].options;
+      const callbackUrl = new URL(options.redirectTo);
+      expect(callbackUrl.origin).toBe(ORIGIN);
+      expect(callbackUrl.pathname).toBe('/auth/callback');
+      expect(callbackUrl.searchParams.get('redirectTo')).toBe('/organizations');
+    });
+  });
 });

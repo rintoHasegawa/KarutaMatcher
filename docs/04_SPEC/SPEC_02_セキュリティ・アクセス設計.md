@@ -73,6 +73,8 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 | --- | --- | --- |
 | `POST /rest/v1/rpc/keepalive` | 無料プランの一時停止を防ぐ定期アクセス（GitHub Actions の `supabase-keepalive.yml` が 3 日ごとに呼ぶ．ENV_05「無料プランの一時停止」） | DB の現在時刻のみ．テーブルは読み書きしない．`SECURITY INVOKER`・`search_path` は空に固定．EXECUTE は anon だけに付ける（authenticated・service_role・`PUBLIC` からは取り上げる） |
 
+ログイン後の戻り先（`redirectTo` クエリ．proxy がログイン画面へ送るときに元のパスを入れ，ログイン画面が `/auth/callback` へ引き継ぐ）は，アプリ内のパスに限る（Issue #265．オープンリダイレクト対策）。`/` で始まり `//` で始まらず，制御文字・バックスラッシュを含まず，解決した URL のオリジンが自分のオリジンと一致し，正規化したパスが `//` で始まらない（`/.//host` 等を拒否する）値だけを受け付け，それ以外は既定の戻り先（かるた会一覧 `/organizations`）に置き換える。判定は `src/lib/auth/safe-redirect.ts` の 1 か所で，`/auth/callback` とログイン画面の両方が使う。
+
 画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
 
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
