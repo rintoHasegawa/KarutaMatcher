@@ -1,7 +1,10 @@
 import { RANK_VALUES } from '@/constants/match';
+import type { Database } from '@/types/database';
+import type { GradeStat, HeadToHead, PlayerStatistics } from '@/types/statistics';
 import { mapById } from '@/utils/collection';
 
-import type { Match, Player, PlayerStatistics, HeadToHead, GradeStat } from './types';
+type Match = Database['public']['Tables']['matches']['Row'];
+type Player = Database['public']['Tables']['players']['Row'];
 
 /**
  * 対戦データと選手データから選手ごとの統計を計算する

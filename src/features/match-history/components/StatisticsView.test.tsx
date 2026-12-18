@@ -2,8 +2,10 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+import type { PlayerStatistics } from '@/types/statistics';
+
 import { StatisticsView } from './StatisticsView';
-import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
+import type { StatisticsFilter } from '../utils/types';
 
 const defaultFilter: StatisticsFilter = { dateFrom: '', dateTo: '' };
 

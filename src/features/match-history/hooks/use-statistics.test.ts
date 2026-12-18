@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { REALTIME_REFRESH_DEBOUNCE_MS } from '@/constants/realtime';
 import { emitDbChange } from '@/test-utils/realtime';
+import type { PlayerStatistics } from '@/types/statistics';
 
 import { useStatistics } from './use-statistics';
-import type { PlayerStatistics } from '../utils/types';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
 // 目的のため、グローバル fetch へ透過するモックにする。

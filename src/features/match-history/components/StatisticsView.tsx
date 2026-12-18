@@ -8,8 +8,9 @@ import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
 import { RANK_VALUES } from '@/constants/match';
 import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
+import type { PlayerStatistics } from '@/types/statistics';
 import { localDaysAgo, localToday } from '@/utils/local-date';
-import type { PlayerStatistics, StatisticsFilter } from '../utils/types';
+import type { StatisticsFilter } from '../utils/types';
 
 type StatisticsViewProps = {
   statistics: PlayerStatistics[];
