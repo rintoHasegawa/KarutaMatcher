@@ -16,7 +16,8 @@
     "test:tz": "vitest run -c vitest.tz-tokyo.config.ts",
     "test:watch": "vitest",
     "mutation": "stryker run",
-    "db:sync": "bash scripts/db-sync.sh"
+    "db:sync": "bash scripts/db-sync.sh",
+    "staging:seed": "node scripts/staging-seed.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

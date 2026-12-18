@@ -180,6 +180,21 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 | `gh workflow run deploy-staging.yml --ref main` | `main` の先頭を staging に出し直す（配信の失敗後・Netlify の環境変数を変えた後等．通常は `main` への push で自動配信される） |
 | `gh run watch` | 直近のワークフロー実行（リリース等）の完了を待つ |
 
+## staging のデモデータ (Staging Demo Data)
+
+staging の DB には seed も `dev_autojoin` トリガーも無く，Google ログインしてもどのかるた会にも所属しない．手作業でデータを作らずに staging の画面を確かめるためのコマンド．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run staging:seed -- <メールアドレス>` | `supabase/seed.sql` の「テストかるた会」（区分・選手・対戦）を staging に入れ，指定したユーザーを master として所属させる．何度実行しても重複しない（無い行だけ入れ，既にある行は書き換えない） |
+| `npm run staging:seed -- <メールアドレス> --reset` | テストかるた会のデータ（区分・選手・対戦・休み・団体戦・操作履歴）を消してから入れ直す（staging で触って変わった行を seed の状態に戻す．かるた会の行と他のメンバーの所属は残す） |
+| `npm run staging:seed -- --dry-run` | seed.sql から取り出す件数を表示するだけ（staging に接続しない） |
+
+※ リポジトリ直下の `.env.verify.staging`（[ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」）の `NEXT_PUBLIC_SUPABASE_URL` と `SUPABASE_SERVICE_ROLE_KEY` だけを使う．URL が staging（`iyqxjjopmjjnbgpsuiby.supabase.co`）でなければ書き込まずに止まる（本番・ローカルは対象外）．ワークツリーで実行するときは元の作業ディレクトリから `.env.verify.staging` をコピーする．
+※ 指定したメールアドレスのユーザーが staging にいなければ何も書き込まずに止まる（ユーザーは作らない）．先にそのアカウントで staging（`https://staging--karuta-matcher.netlify.app`）に Google ログインしてから実行する．
+※ データは実行時に seed.sql をパースして取り出す．マイグレーションで `players`・`matches` 等の列を足したら，`scripts/staging-seed.mjs` の `TABLE_COLUMNS` にも足す（列の数が合わないと書き込む前に止まる）．
+※ かるた会の名前は `verify-` で始まらないため，staging 検証ランナーの後始末（`cleanupVerifyData`）では消えない．
+
 ## ローカル Supabase (Local Supabase)
 
 詳細な手順・トラブルシューティングは [ENV_02_環境構築手順](ENV_02_環境構築手順.md) を参照．
