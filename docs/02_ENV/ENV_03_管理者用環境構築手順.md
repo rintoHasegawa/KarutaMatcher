@@ -288,7 +288,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
   - **Deploy Previews** と **Branch deploys**: staging プロジェクト（`iyqxjjopmjjnbgpsuiby`）の値（staging のデプロイは `--context deploy-preview` でビルドする）
   - **Local development**: 設定しない（ローカルは `.env.local` を使用）
 - staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
-- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，OAuth のトークンからの書き込みを拒否する RLS が入り DB のテストで確かめるまでは，**どのコンテキストにも置かない**（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
+- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，対象の環境に書き込み拒否とパスワードのログインを拒否するフックのマイグレーションが当たり，Config Push（フックを含む）が済むまで置かない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」，本書「OAuth サーバーの有効化（AI 連携）」）．staging で試すときは **Deploy Previews と Branch deploys** にだけ置き，Production には本番の Config Push の後に置く．staging で `MCP_ENABLED=true` にすると，`/api/mcp` と `/.well-known/oauth-protected-resource` だけが staging の Basic 認証から外れる（AI クライアントが資格情報を送れないため．下記「staging の保護」）．
 
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
@@ -303,6 +303,7 @@ staging はアプリ側の Basic 認証（`src/proxy.ts` → `src/lib/auth/stagi
 
 - 値は十分に長いランダム文字列にする（例: `openssl rand -base64 32`）．Netlify では「Contains secret values」を有効にしてよい．
 - 対象は `/api` を含む全ルート（静的アセット `/_next/...` と画像・フォントを除く）．Google ログインの戻り（`/auth/callback`）は，ブラウザが入力済みの Basic 認証の資格情報を自動で付けるため通れる．
+- 例外: `MCP_ENABLED=true` のときだけ，`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）は保護しない（AI クライアントが Basic 認証の資格情報を送れないため．どちらも OAuth のトークンが無ければデータを返さない．[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md)「staging 環境のアクセス制限」）．
 - どちらか一方だけが設定されていても保護は有効のまま（設定されている側の手段でしか通れなくなる）．両方が無いと保護が外れるため，`deploy-staging.yml` はデプロイ後に staging が認証なしで 401（realm `KarutaMatcher staging`）を返すことを確認し，返さなければ失敗する．
 - 値を変えたら staging を再デプロイする（Actions「Deploy Staging」を手動実行）．
 
