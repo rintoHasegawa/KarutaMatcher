@@ -135,7 +135,9 @@ describe.skipIf(!psqlAvailable)('keepalive: 関数の属性と権限（DB で直
   });
 
   it('anon で呼んでもテーブルを読み書きしない（読み取り専用トランザクションで成功し，テーブルへのアクセスが 0）', () => {
-    // 比較用: 同じ方法でテーブルを読むと 0 にならないことを先に確かめる（検出方法の健全性）
+    // 比較用: 同じ方法でテーブルを読むと 0 にならないことを先に確かめる（検出方法の健全性）．
+    // anon には organizations に当てはまるポリシーが無く（所属判定のポリシーは TO authenticated．Issue #267），
+    // プランナーがスキャンを省くため，比較は行ごとにポリシーを評価する authenticated で読む
     const statSql = `
       SELECT 'access=' || coalesce(sum(coalesce(seq_scan, 0) + coalesce(idx_scan, 0)
                                       + n_tup_ins + n_tup_upd + n_tup_del), 0)
@@ -144,7 +146,7 @@ describe.skipIf(!psqlAvailable)('keepalive: 関数の属性と権限（DB で直
     `;
     const control = psql(`
       BEGIN READ ONLY;
-      SET LOCAL ROLE anon;
+      SET LOCAL ROLE authenticated;
       SELECT count(*) FROM public.organizations;
       RESET ROLE;
       ${statSql}
