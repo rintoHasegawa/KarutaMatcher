@@ -285,9 +285,15 @@ max_frequency = "5s"
 # uri = "pg-functions://postgres/auth/before-user-created-hook"
 
 # This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
-# [auth.hook.custom_access_token]
-# enabled = true
-# uri = "pg-functions://<database>/<schema>/<hook_name>"
+# パスワードのログインによるトークンの発行を拒否する（Issue #189．docs/05_TECH/TECH_01_MCPサーバー設計.md
+# 「パスワードのログインの拒否」）．AI クライアント（OAuth のトークン）がパスワードを設定し，パスワードのログインで
+# 書き込み拒否の効かない通常のトークンを得る抜け道を塞ぐ．
+# 関数は supabase/migrations/20261218060334_reject_password_login_hook.sql で作る．関数が無いまま有効にすると
+# 全てのログインが失敗するため，staging・本番への反映（Config Push）はこのマイグレーションが当たってから
+# （docs/02_ENV/ENV_03「OAuth サーバーの有効化（AI 連携）」）。
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/reject_password_login_access_token"
 
 # Configure one of the supported SMS providers: `twilio`, `twilio_verify`, `messagebird`, `textlocal`, `vonage`.
 [auth.sms.twilio]
@@ -383,12 +389,15 @@ enabled = false
 
 # OAuth server configuration
 [auth.oauth_server]
-# Enable OAuth server functionality
-enabled = false
+# AI 連携（MCP）の認可サーバーとして使う（Issue #189．docs/05_TECH/TECH_01_MCPサーバー設計.md）。
+# 有効にしても同意画面はアプリの MCP_ENABLED が true でなければ 404 になるため，認可は完了しない。
+# OAuth で発行したトークンからの書き込みは RLS で拒否する（supabase/migrations/20261218054913_oauth_client_read_only.sql）。
+# staging・本番への反映（Config Push）はこのマイグレーションが当たってから（docs/02_ENV/ENV_03「OAuth サーバーの有効化（AI 連携）」）。
+enabled = true
 # Path for OAuth consent flow UI
 authorization_url_path = "/oauth/consent"
-# Allow dynamic client registration
-allow_dynamic_registration = false
+# Claude・ChatGPT などの AI クライアントは自分で登録してくる（動的クライアント登録）
+allow_dynamic_registration = true
 
 [edge_runtime]
 enabled = true

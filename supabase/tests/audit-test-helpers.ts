@@ -61,10 +61,10 @@ export function opClient(user: TestUser, operationId: string): SupabaseClient {
 
 export async function createTestUser(label: string): Promise<TestUser> {
   const email = `audit-${label}-${crypto.randomUUID()}@example.test`;
-  const password = 'audit-test-password-1234';
+  // パスワードは付けない．パスワードのログインは Custom Access Token Hook が 403 で拒否する
+  // （20261218060334_reject_password_login_hook.sql）．マジックリンクの検証でログインする
   const { data: created, error } = await admin.auth.admin.createUser({
     email,
-    password,
     email_confirm: true,
   });
   expect(error).toBeNull();
@@ -72,12 +72,26 @@ export async function createTestUser(label: string): Promise<TestUser> {
   // public.users 行を用意する（dev seed のトリガーが無い環境でも成立させる）
   await admin.from('users').upsert({ id }, { onConflict: 'id' });
 
-  const { data: signIn, error: signInError } = await anonClient().auth.signInWithPassword({
-    email,
-    password,
+  const session = await signInWithMagicLink(email);
+  return { id, email, token: session.access_token };
+}
+
+/**
+ * admin の generateLink で作ったリンク（マジックリンク・招待）を検証してセッションを得る（メールは送らない）．
+ * 返すセッションの access_token / refresh_token をテストで使う
+ */
+export async function signInWithMagicLink(
+  email: string,
+  type: 'magiclink' | 'invite' = 'magiclink',
+): Promise<{ access_token: string; refresh_token: string }> {
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type, email });
+  expect(linkError).toBeNull();
+  const { data, error } = await anonClient().auth.verifyOtp({
+    type,
+    token_hash: link!.properties!.hashed_token,
   });
-  expect(signInError).toBeNull();
-  return { id, email, token: signIn!.session!.access_token };
+  expect(error).toBeNull();
+  return data!.session!;
 }
 
 export async function createOrg(label: string): Promise<string> {
@@ -90,7 +104,9 @@ export async function createOrg(label: string): Promise<string> {
 }
 
 export async function addMember(userId: string, orgId: string, role: string): Promise<void> {
-  const { error } = await admin.from('memberships').insert({ user_id: userId, org_id: orgId, role });
+  const { error } = await admin
+    .from('memberships')
+    .insert({ user_id: userId, org_id: orgId, role });
   expect(error).toBeNull();
 }
 
@@ -178,10 +194,14 @@ const DB_CONTAINER = process.env.SUPABASE_TEST_DB_CONTAINER ?? 'supabase_db_Karu
 
 function detectPsql(): boolean {
   try {
-    execFileSync('docker', ['exec', DB_CONTAINER, 'psql', '-U', 'postgres', '-At', '-c', 'select 1'], {
-      stdio: 'pipe',
-      timeout: 10000,
-    });
+    execFileSync(
+      'docker',
+      ['exec', DB_CONTAINER, 'psql', '-U', 'postgres', '-At', '-c', 'select 1'],
+      {
+        stdio: 'pipe',
+        timeout: 10000,
+      },
+    );
     return true;
   } catch {
     return false;
@@ -195,7 +215,19 @@ export function psql(sql: string): string {
   try {
     return execFileSync(
       'docker',
-      ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-At', '-v', 'ON_ERROR_STOP=1'],
+      [
+        'exec',
+        '-i',
+        DB_CONTAINER,
+        'psql',
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+        '-At',
+        '-v',
+        'ON_ERROR_STOP=1',
+      ],
       { input: sql, stdio: 'pipe', timeout: 20000 },
     )
       .toString()

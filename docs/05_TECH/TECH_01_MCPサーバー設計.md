@@ -44,7 +44,7 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 - `supabase.auth.oauth.getAuthorizationDetails` で取得した**クライアント名・戻り先（redirect URI）・要求スコープ**を必ず表示する．動的登録ではどのクライアントでも登録できるため，利用者が「自分がつなごうとしている AI か」を確かめられるようにする
 - AI に渡る範囲（所属するかるた会の選手・対戦・統計等．自分の権限で見られる範囲）を平易な日本語で示す
 - 「許可する」「拒否する」で `approveAuthorization` / `denyAuthorization` を呼ぶ．決定は POST（CSRF 対策として同一オリジンの確認を行う）
-- 一度許可したクライアントを後から外せる画面（AI 連携の管理）を用意する（段階 2 の範囲に含める）．supabase-js の `auth.oauth.listGrants` で一覧，`auth.oauth.revokeGrant` で解除する．解除するとそのクライアントのリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使える可能性があることを画面に書く
+- 一度許可したクライアントを後から外せる画面（AI 連携の管理）を用意する（段階 2 の範囲に含める）．supabase-js の `auth.oauth.listGrants` で一覧，`auth.oauth.revokeGrant` で解除する．解除するとそのクライアントのリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使えること（ローカルで確認済み）を画面に書く
 
 ### 読み取り専用の担保（重要）
 
@@ -54,6 +54,61 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 - 不採用: OAuth のスコープで読み取り・書き込みを分ける案．Supabase の OAuth は自前のスコープに対応しておらず（`openid`・`email`・`profile`・`phone` のみ），「OAuth のアクセストークンはユーザーのデータにすべてアクセスできる」ため，スコープでは制御できない
 
 この RLS が効いていることを DB のテストで確かめるまでは，staging・本番で MCP を有効にしない（環境変数で有効化する．既定は無効）．
+
+#### 実装（`20261218054913_oauth_client_read_only.sql`）
+
+| 経路 | 拒否の仕方 |
+| --- | --- |
+| public の全テーブルの INSERT・UPDATE・DELETE（PostgREST・GraphQL） | 判定のヘルパー `public.is_oauth_client_request()`（JWT の `client_id` が空でなければ true．SECURITY INVOKER・STABLE）を使う RESTRICTIVE ポリシー `oauth_client_no_insert`・`oauth_client_no_update`（USING と WITH CHECK）・`oauth_client_no_delete` を全テーブルに足した（対象ロールは public）．SELECT には足さない．INSERT は 42501，UPDATE・DELETE はエラーにならず 0 行になる |
+| 書き込む SECURITY DEFINER 関数（RLS を通らない） | anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数は `restore_audit_changes` だけだったため，その先頭で `is_oauth_client_request()` なら `oauth_client_read_only`（42501）で拒否する（プレビューも含む）．`list_audit_operations`・`is_org_member`・`current_user_role_in` は STABLE で書き込めない．`apply_attendance_snapshot` は service_role だけが実行できる |
+| トリガー（変更履歴の記録・区分の `org_id` の同期等） | RPC では呼べず，元の書き込みが拒否されれば動かないため対象外 |
+| Realtime の送信（`realtime.messages` の INSERT） | Presence の送信を RESTRICTIVE ポリシー `oauth_client_no_insert` で拒否する（Broadcast の送信は元から許していない．受信は今までどおり） |
+| Storage | バケットもポリシーも無く，今は書き込めない（バケットの作成も RLS で拒否されることを確かめた）．Storage を使い始めるときは `storage.objects` のポリシーで同じ判定を入れる |
+| Supabase Auth の API（`/auth/v1/user` 等） | DB のポリシーでは塞げない（下の「既知の制約」）．書き込み権限を得る経路になるパスワードのログインは，下の「パスワードのログインの拒否」で塞いだ |
+
+- 方式の選択: PostgREST の pre-request 関数（OAuth のトークンの GET・HEAD 以外を一律に拒否）は採らなかった．`authenticator` ロールの設定を変える必要があり Supabase のホスティングで使えるかを確かめられないこと，supabase-js の `rpc()` は読み取りの関数も POST で呼ぶため，今後 MCP のツールで RPC を使うと巻き込まれること，Realtime・Storage には効かないことによる．MCP のツール（`src/lib/mcp/`・`src/lib/supabase/`）は今 RPC を使っていない
+- 漏れの検出: `supabase/tests/oauth_client_read_only.test.ts` が，RLS が無効なテーブル・3 つの RESTRICTIVE ポリシーが揃っていない public のテーブル，`is_oauth_client_request()` を呼ばない「anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数」があると失敗する．テーブル・関数を足したときはマイグレーションに同じポリシー・判定を入れる
+- 段階 3 では，許可するテーブル・操作のポリシーだけを外す（または条件を緩める）
+
+#### 既知の制約（OAuth のトークンで呼べる Supabase Auth の API）
+
+OAuth のアクセストークンは Supabase Auth の API（`/auth/v1/*`）もそのユーザーとして呼べる．ローカル（CLI 2.117.0）で 2026-12-18 に確かめた結果は次のとおり．
+
+| API | 結果 |
+| --- | --- |
+| `GET /auth/v1/user`・`GET /auth/v1/oauth/userinfo` | 200（本人の情報を読める） |
+| `PUT /auth/v1/user`（`user_metadata`） | 200（書き換えられる） |
+| `PUT /auth/v1/user`（`password`） | 200（パスワードを設定できる）．設定したパスワードでのログイン（`grant_type=password`）は，下の「パスワードのログインの拒否」により 403 で拒否される（対策前は `client_id` の無い通常のトークンが得られ，書き込み拒否が効かなかった） |
+| `PUT /auth/v1/user`（`email`） | 200（確認メールの送信まで．`double_confirm_changes = true` のため旧・新の両方のアドレスで確認しないと変わらない） |
+| `GET /auth/v1/user/oauth/grants`・`DELETE` | 呼べる（連携の一覧・解除．本人の権限の範囲） |
+
+- 残る影響: `user_metadata` の書き換え（アプリは表示名等の判断に使っていない）・パスワードの設定（設定してもログインには使えない）・連携の解除．書き込み権限を持つトークンを得る経路は，次節で塞いだ
+
+#### パスワードのログインの拒否（解消済み）
+
+`PUT /auth/v1/user` でパスワードを設定し，パスワードのログインで `client_id` の無い通常のトークンを得る抜け道を，Supabase Auth の **Custom Access Token Hook** で塞いだ（`20261218060334_reject_password_login_hook.sql`・`supabase/config.toml` の `[auth.hook.custom_access_token]`）．
+
+- 方式: アクセストークンを発行する直前に Supabase Auth が呼ぶ DB 関数 `public.reject_password_login_access_token(event jsonb)` で，`event.authentication_method` が `password`，または `claims.amr` に `password` があれば `{"error": {"http_code": 403, "message": ...}}` を返して発行を拒否する．それ以外は event をそのまま返す（クレームを変えない．OAuth のトークンの `client_id` も残る）
+  - `amr` も見るのは，リフレッシュでは `authentication_method` が `token_refresh` になり，元の認証方式は `amr` にしか残らないため（フックを有効にする前に作られたパスワードのセッションをリフレッシュで延命させない）
+  - 関数は SECURITY INVOKER・`search_path = ''`．実行権限は `supabase_auth_admin` だけ（anon・authenticated・service_role・PUBLIC から外す．public スキーマの関数は PostgREST の RPC で見えるため）
+- 方式の選択:
+  - メールのプロバイダを無効にする案は採らなかった．招待メール・マジックリンクに必要なため
+  - Password Verification Hook は Team・Enterprise プランだけで使えない．Custom Access Token Hook は Free・Pro で使える（Supabase のドキュメント「Auth Hooks」の対応プランの表．2026-12-18 時点）
+  - `secure_password_change = true` は，OAuth で作られた直後のセッションが「最近のログイン」に当たりうるため，確実ではない
+- 確認結果（ローカル，CLI 2.117.0・Auth v2.196.0，2026-12-18）:
+
+| 経路 | 結果 |
+| --- | --- |
+| パスワードのログイン（`grant_type=password`） | 403（`Password sign-in is disabled...`）．トークンは返らない |
+| OAuth のトークンでパスワードを設定 → パスワードのログイン（抜け道） | 設定は 200 のまま，ログインは 403 |
+| フックを有効にする前のパスワードのセッションのリフレッシュ | 403（`amr` の判定で拒否） |
+| マジックリンク・招待（admin の generateLink で作ったリンクの検証） | 200（`amr` は `otp`） |
+| マジックリンクのセッションのリフレッシュ | 200 |
+| OAuth の認可コードのトークン交換・リフレッシュ | 200（`client_id` は残る．`amr` は `oauth_provider/authorization_code`） |
+
+- Google ログイン（`authentication_method` は `oauth`）は対象外の値のため通る．staging・本番の Config Push の後に Google ログインで確かめる（ENV_03）
+- 前提: フックの関数が無いまま設定を有効にすると全てのログインが失敗する．staging・本番では，このマイグレーションが当たってから Config Push する（ENV_03「OAuth サーバーの有効化（AI 連携）」）
+- DB のテストのユーザーは，パスワードではなく admin の generateLink で作ったマジックリンクの検証でログインする（`supabase/tests/audit-test-helpers.ts` の `createTestUser`）．ブラウザ検証（`scripts/browser-verify/session.mjs`）は元からマジックリンクで影響なし
 
 ### かるた会の境界
 
@@ -104,10 +159,10 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 
 Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認が必要な作業」）．
 
-1. staging・本番の Supabase で OAuth 2.1 サーバーを有効にし，認可のパス（`/oauth/consent`）を設定する．`supabase/config.toml` の `[auth.oauth_server]`（`enabled`・`authorization_url_path`・`allow_dynamic_registration`）を直し，既存の「Supabase Config Push」ワークフロー（手動実行）で反映できる
-2. 動的クライアント登録を有効にする（Claude・ChatGPT などは自分で登録してくるため）
-3. JWT の署名鍵を非対称鍵（RS256 / ES256）に移行する（**事実上必須**．AI クライアントが `openid` スコープを要求すると，HS256 のままでは ID トークンの生成でエラーになり接続できない．MCP サーバーが公開鍵だけで検証できる利点もある．移行が既存のログインに与える影響は手順を確認してから行う）
-4. 環境変数（MCP サーバーの公開 URL 等）を Netlify に設定する
+1. staging・本番の Supabase で OAuth 2.1 サーバーを有効にし，認可のパス（`/oauth/consent`）を設定する．`supabase/config.toml` の `[auth.oauth_server]` は `enabled = true`・`authorization_url_path = "/oauth/consent"` にした（ベースの値なので staging・本番にも反映される）．`main` へマージした後，「Supabase Config Push」ワークフロー（手動実行）で staging → production の順に反映する（手順は [ENV_03](../02_ENV/ENV_03_管理者用環境構築手順.md)「OAuth サーバーの有効化（AI 連携）」）．**未実施**
+2. 動的クライアント登録を有効にする（Claude・ChatGPT などは自分で登録してくるため）．`allow_dynamic_registration = true` にした．1 と同じ Config Push で反映される．**未実施**
+3. JWT の署名鍵を非対称鍵（RS256 / ES256）に移行する（**事実上必須**．AI クライアントが `openid` スコープを要求すると，HS256 のままでは ID トークンの生成でエラーになり接続できない．MCP サーバーが公開鍵だけで検証できる利点もある）．**済み**: staging・本番とも 2026-12-18 に ES256 へ移行した（Current が ECC の鍵．以前の HS256 の鍵は「Previously used」のまま残し，revoke しない）．移行後に Google ログインし直して画面が開くことを確かめた
+4. 環境変数を Netlify に設定する（`MCP_ENABLED`．公開 URL はリクエストから作るため不要）．**未実施**（書き込み拒否とパスワードのログインを拒否するフックのマイグレーション，フックを含む Config Push が対象の環境に反映されてから）
 
 ## 段階 3（書き込み系）で追加すること (Stage 3)
 
@@ -118,13 +173,13 @@ Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認�
 
 ## 実装の構成 (Implementation)
 
-段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面）の構成．書き込みを拒否する RLS・`[auth.oauth_server]` の有効化・AI 連携の管理画面は未実装．
+段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面）と第 3 弾（書き込みを拒否する RLS・`[auth.oauth_server]` の有効化．「読み取り専用の担保」）の構成．AI 連携の管理画面は別の作業で実装中．
 
 ### 環境変数
 
 | 変数 | 内容 |
 | --- | --- |
-| `MCP_ENABLED` | `true` のときだけ MCP を有効にする（未設定・それ以外は無効）．無効のときは `/api/mcp`・`/.well-known/oauth-protected-resource`（配下を含む）・`/oauth/consent`・`/oauth/consent/decision` が 404 を返し，同意画面もログインへ送らない．「読み取り専用の担保」の RLS が入るまで main・staging・本番では設定しない |
+| `MCP_ENABLED` | `true` のときだけ MCP を有効にする（未設定・それ以外は無効）．無効のときは `/api/mcp`・`/.well-known/oauth-protected-resource`（配下を含む）・`/oauth/consent`・`/oauth/consent/decision` が 404 を返し，同意画面もログインへ送らない．staging・本番では，「読み取り専用の担保」の RLS とパスワードのログインを拒否するフック（マイグレーションと Config Push）がその環境に反映されるまで設定しない |
 
 MCP サーバーの公開 URL は環境変数にせず，リクエストの URL のオリジン（`request.nextUrl.origin`）から作る（既存のログインの戻り先・招待の URL と同じ扱い．mcp-handler の既定の `X-Forwarded-Host` からの推定は使わない．ただし Next.js は `X-Forwarded-Proto` をオリジンのスキームに反映するため，スキームはホスティング（Netlify）が付けるヘッダーに依存する．ホスト名は変わらないことをローカルで確認済み）．認可サーバーの URL は `NEXT_PUBLIC_SUPABASE_URL` に `/auth/v1` を付けたもの．
 
@@ -174,7 +229,9 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 ### ローカルでの確認
 
 - ローカル Supabase（CLI 2.117.0）は既定で ES256 の鍵で署名しており，JWKS（`http://127.0.0.1:54321/auth/v1/.well-known/jwks.json`）に公開鍵がある．そのため本番と同じ検証の経路（HS256 を受け付けない）でローカルでも動く．通常のログインのトークン（ES256．`client_id` なし）は 401 になることを確かめた
-- `[auth.oauth_server]` が無効のままでは本物の OAuth のトークンを得られない．`client_id` 付きのトークンでのツールの呼び出しは，ローカルの署名鍵で手元で署名したトークンで確かめた（実際の OAuth フローでの確認は `[auth.oauth_server]` を有効にしてから MCP Inspector で行う）
+- `supabase/config.toml` の `[auth.oauth_server]` を有効にしたため，ローカルでも本物の OAuth のフロー（動的クライアント登録 → 認可 → 同意画面 → トークン交換）が通る（ローカル Supabase の再起動が必要）．2026-12-18 にスクリプトで通しで確かめた（結果は「確認済みの事項」）．DB テスト（`supabase/tests/oauth_client_read_only.test.ts`）も本物のフローでトークンを取る（同意は同意画面の代わりに Supabase Auth の同意の API を利用者のトークンで直接呼ぶ．先に認可の詳細を取得しないと同意が 404 になる）
+- 認可の後，Supabase Auth は `site_url`（ローカルは `http://127.0.0.1:3000`）＋ `authorization_url_path` の同意画面へ送る．ワークツリーの別ポートで確かめるときは，URL のホスト・ポートを開発サーバーのものに置き換えて開く
+- **同意画面は `localhost` で開く**．Next.js の開発サーバーでは `request.nextUrl.origin` が常に `http://localhost:<ポート>` になるため，`127.0.0.1` で開くと決定の POST（`/oauth/consent/decision`）が同一オリジンの確認（`Origin` との比較）で 403 になる（保護リソースのメタデータの `resource` も `localhost` になる）．本番（Netlify）は実際のホスト名になる想定だが，デプロイして確かめる
 - `.env.local` の `NEXT_PUBLIC_SUPABASE_URL` は，トークンの `iss`（ローカルは `http://127.0.0.1:54321/auth/v1`）と同じホスト名にする（`localhost` にすると `iss` が一致せず 401 になる）
 
 ## 確認済みの事項 (Verified Facts)
@@ -186,11 +243,17 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | トークンのクレーム | OAuth で発行されたトークンには `client_id` が入る（通常のログインのトークンには無い）．RLS からは `auth.jwt() ->> 'client_id'` で読める |
 | スコープ | `openid`・`email`・`profile`・`phone` のみ．自前のスコープは未対応．スコープは ID トークン・UserInfo の中身だけを決め，DB へのアクセスは制御しない |
 | `aud` | `authenticated` 固定（Custom Access Token Hook で変更は可能）．RFC 8707 には非対応 |
-| 連携の一覧・解除 | supabase-js の `auth.oauth.listGrants` / `auth.oauth.revokeGrant`．解除でリフレッシュトークンは即時無効 |
+| 連携の一覧・解除 | supabase-js の `auth.oauth.listGrants` / `auth.oauth.revokeGrant`（`GET`・`DELETE /auth/v1/user/oauth/grants`）．解除でリフレッシュトークンは即時無効（2026-12-18 にローカルで確認．下の「連携の解除後のトークン」） |
 | 期限 | 認可コード 10 分・1 回限り（PKCE 必須），アクセストークン既定 1 時間，リフレッシュトークンはローテーションあり |
 | 署名鍵 | 既定は HS256．`openid` スコープの ID トークンは非対称鍵でないと生成できない |
 | ローカル CLI | 必要なのは 2.54.11 以上（固定している 2.117.0 で可）．`config.toml` の `[auth.oauth_server]` で有効化する（ローカル Supabase の再起動が必要） |
 | MCP の SDK | `mcp-handler`（2.x．Next.js 13 以上）と `@modelcontextprotocol/server`（2.x）を使う．2026-12-17 に Next.js 16.5 の開発サーバーと `npm run build` → `next start` で，`initialize`・`tools/list`・`tools/call` がステートレスに動くことを確かめた（2025-06-18 版のプロトコル．応答は SSE 形式）．peer の `@vercel/otel` は任意のため入れていない（`@opentelemetry/api` は `@modelcontextprotocol/server` の依存として入る）．Netlify での動作はデプロイしないと確かめられない |
+| 本物の OAuth フロー（ローカル） | 2026-12-18 にローカル（CLI 2.117.0・`MCP_ENABLED=true` の開発サーバー）で通しで確かめた．保護リソースのメタデータ → 認可サーバーのメタデータ → 動的クライアント登録（201．`client_type: public`・`token_endpoint_auth_method: none`）→ 認可（PKCE・S256．302 で同意画面へ）→ 同意画面（クライアント名・戻り先・メールアドレスが出る）で「許可する」→ 303 で戻り先へ（`state` も戻る）→ トークン交換（200）→ `/api/mcp` の `initialize`・`tools/list`（5 ツール．すべて `readOnlyHint: true`）・5 ツールの `tools/call` がすべて成功．同じ認可コードの再利用は 400．通常のログインのトークンでの `/api/mcp` は 401 |
+| OAuth のトークンのクレーム | アクセストークンは ES256（`kid` 付き）．`iss` = `<SUPABASE_URL>/auth/v1`・`aud` = `authenticated`・`role` = `authenticated`・`sub`（本人）・`client_id`（OAuth クライアントの ID）・`scope`（要求したスコープ）・`session_id`・`amr` = `oauth_provider/authorization_code` 等．`exp - iat` = 3600 秒（`expires_in: 3600`）．`openid` を要求すると ID トークンも返り，その `aud` は `client_id` |
+| OAuth のトークンでの書き込み | REST API で INSERT は 42501（`oauth_client_no_insert`），UPDATE・DELETE は 0 行，`restore_audit_changes` は 42501（`oauth_client_read_only`）．SELECT は今までどおり．通常のログインのトークンでは今までどおり書き込める（DB テストで確認） |
+| リフレッシュ | リフレッシュトークンで新しい組が得られる（`client_id`・`session_id` は同じ．リフレッシュトークンはローテーションする）．古いリフレッシュトークンも `refresh_token_reuse_interval`（10 秒）の間は使える |
+| 2 回目の認可 | 同じクライアントを許可済みなら，認可の詳細の取得（`getAuthorizationDetails`）が `authorization_id` ではなく `redirect_url`（認可コード付き）を返し，同意画面を出さずに戻る |
+| 連携の解除後のトークン | 解除（`DELETE /auth/v1/user/oauth/grants?client_id=…`．204）で一覧から消え，その連携のセッション（`auth.sessions` の行）が消える．リフレッシュトークンは即時に使えなくなる（400 `refresh_token_not_found`）．**発行済みのアクセストークンは期限（最大 1 時間）まで `/api/mcp` と REST API で使える**（署名と期限だけで検証されるため）．Supabase Auth の API（`GET /auth/v1/user`）はセッションを確かめるため 403（`session_not_found`）になる |
 | AI クライアント | Claude は自作のリモート MCP をカスタムコネクタとしてつなげる（動的クライアント登録・OAuth．接続は Anthropic のクラウドから行うため公開 HTTPS が必要）．ChatGPT は開発者モードで MCP をつなげる．どちらも対応プランは資料によって食い違うため，本番での確認時に確かめる |
 
 ## 未確認事項 (Open Questions)
@@ -198,5 +261,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 実装中に確かめ，本書に反映する．
 
 - `mcp-handler` が Netlify の関数でステートレスに動くか（Next.js 16.5 の Route Handler では確かめた．Netlify では応答のストリーミング（SSE 形式）が途中で切れないか・関数の実行時間の上限に掛からないか・JWKS の取得が関数の起動ごとに起きることの影響をデプロイして確かめる）
-- 連携を解除した後，発行済みのアクセストークンが期限まで使えるか（解除後もセッションを確かめる方法があるか）
+- 連携を解除した後のアクセストークン: 期限まで使えることを確かめた（「確認済みの事項」）．すぐに止めたいときは，MCP サーバーでリクエストごとに `GET /auth/v1/user`（セッションの存在を確かめる）を呼ぶ方法がある（Supabase Auth への往復が 1 回増える．採用するかは未定）．REST API を直接呼ばれる分は防げない
+- staging・本番でフック（Custom Access Token Hook）を有効にした後，Google ログイン（`authentication_method` は `oauth`）が通ること（ローカルでは Google ログインを試していない）
+- 本番の Next.js（Netlify）で `request.nextUrl.origin` が実際のホスト名になるか（開発サーバーでは常に `localhost`．同意の決定の同一オリジンの確認と保護リソースのメタデータの URL に効く）
 - Claude・ChatGPT が要求するスコープ（`openid` を要求するか）と，対応するプラン
