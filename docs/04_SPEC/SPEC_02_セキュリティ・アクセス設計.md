@@ -88,8 +88,9 @@ staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の 
 - 有効になる条件: 環境変数 `STAGING_BASIC_AUTH_PASSWORD`（ブラウザ用の Basic 認証のパスワード。ユーザー名は問わない）または `STAGING_BYPASS_SECRET`（自動検証ツール用の通り抜けシークレット）の少なくとも一方が空でないとき。本番には置かないため本番では動かない。片方だけが消えても保護は外れない
 - 通れるリクエスト: ヘッダー `x-staging-bypass` が `STAGING_BYPASS_SECRET` と一致する、または `Authorization: Basic` のパスワードが `STAGING_BASIC_AUTH_PASSWORD` と一致するもの。比較は SHA-256 で長さを揃えてから全バイトを比べる（タイミング攻撃対策。Web Crypto のみを使い Node.js・Edge のどちらでも動く）
 - 通れないとき: 401 と `WWW-Authenticate: Basic realm="KarutaMatcher staging"`（`Cache-Control: no-store`）を返す。Supabase には問い合わせない
+- 例外（MCP の経路）: 環境変数 `MCP_ENABLED` が `true` のときに限り、`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）だけはこの保護をかけない。claude.ai 等の AI クライアントは自社のサーバーから接続し、Basic 認証の資格情報を送れないため（staging で実際の AI クライアントから確かめるため）。`/api/mcp` は OAuth のアクセストークン（Bearer）が無ければ 401 を返し、メタデータは公開前提の情報なので、staging のデータは出ない。同意画面（`/oauth/consent`・`/oauth/consent/decision`）・`/ai-connections`・その他の画面と API は人のブラウザで開くため、MCP が有効でも Basic 認証のまま。`MCP_ENABLED` を外せば 2 つの経路も保護の内側に戻る（`src/proxy.ts` の `isStagingExemptMcpRoute`）
 - Google ログインの戻り（`/auth/callback`）は、ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
-- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
+- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗。MCP の経路以外で確かめる）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
 
 ### 外部サービス（調整さん）からの取得
 

@@ -158,8 +158,8 @@ OAuth のアクセストークンは Supabase Auth の API（`/auth/v1/*`）も�
 | 環境 | MCP サーバー | 確認方法 |
 | --- | --- | --- |
 | ローカル | 有効 | MCP Inspector（MCP の公式の確認ツール）で，認証からツールの呼び出しまでを確かめる．ローカルの Supabase で OAuth 2.1 サーバーを有効にする（`supabase/config.toml` の `[auth.oauth_server]`） |
-| staging | 有効（ただし外部からは届かない） | staging はアプリ側の Basic 認証で守っているため（SPEC_02「staging 環境のアクセス制限」），外部の AI クライアントからはつながらない．自動テスト・通り抜けヘッダー付きの確認に使う |
-| 本番 | 有効 | 実際の AI クライアント（Claude・ChatGPT 等）からの確認は本番リリース後に行う |
+| staging | 有効（Netlify の Deploy Previews・Branch deploys に `MCP_ENABLED=true`） | 本番リリースの前に，実際の AI クライアント（claude.ai のカスタムコネクタに `https://staging--karuta-matcher.netlify.app/api/mcp`）から確かめる．staging はアプリ側の Basic 認証で守っているが，MCP が有効なときは `/api/mcp` と保護リソースのメタデータだけを Basic 認証から外す（AI クライアントは資格情報を送れないため．SPEC_02「staging 環境のアクセス制限」）．同意画面は Basic 認証のままなので，ブラウザでパスワードを入れてから Google ログイン・許可する |
+| 本番 | 有効 | staging で確かめた後，本番リリース・Config Push・`MCP_ENABLED` の設定を経て，実際の AI クライアントから確かめる |
 
 - `/api/mcp`・`/.well-known/oauth-protected-resource` は proxy のログイン判定の対象外にする（MCP サーバー自身がトークンで認証するため）．`/oauth/consent` はログイン必須
 - 本番で MCP を有効にする前に，「読み取り専用の担保」が DB 側で効いていることを確かめる
@@ -168,10 +168,10 @@ OAuth のアクセストークンは Supabase Auth の API（`/auth/v1/*`）も�
 
 Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認が必要な作業」）．
 
-1. staging・本番の Supabase で OAuth 2.1 サーバーを有効にし，認可のパス（`/oauth/consent`）を設定する．`supabase/config.toml` の `[auth.oauth_server]` は `enabled = true`・`authorization_url_path = "/oauth/consent"` にした（ベースの値なので staging・本番にも反映される）．`main` へマージした後，「Supabase Config Push」ワークフロー（手動実行）で staging → production の順に反映する（手順は [ENV_03](../02_ENV/ENV_03_管理者用環境構築手順.md)「OAuth サーバーの有効化（AI 連携）」）．**未実施**
-2. 動的クライアント登録を有効にする（Claude・ChatGPT などは自分で登録してくるため）．`allow_dynamic_registration = true` にした．1 と同じ Config Push で反映される．**未実施**
+1. staging・本番の Supabase で OAuth 2.1 サーバーを有効にし，認可のパス（`/oauth/consent`）を設定する．`supabase/config.toml` の `[auth.oauth_server]` は `enabled = true`・`authorization_url_path = "/oauth/consent"` にした（ベースの値なので staging・本番にも反映される）．`main` へマージした後，「Supabase Config Push」ワークフロー（手動実行）で staging → production の順に反映する（手順は [ENV_03](../02_ENV/ENV_03_管理者用環境構築手順.md)「OAuth サーバーの有効化（AI 連携）」）．**staging は済み**（2026-12-18．フックを含む．Google ログイン・Auth Hooks・OAuth Server の設定を確かめた）．本番は未実施
+2. 動的クライアント登録を有効にする（Claude・ChatGPT などは自分で登録してくるため）．`allow_dynamic_registration = true` にした．1 と同じ Config Push で反映される．**staging は済み**．本番は未実施
 3. JWT の署名鍵を非対称鍵（RS256 / ES256）に移行する（**事実上必須**．AI クライアントが `openid` スコープを要求すると，HS256 のままでは ID トークンの生成でエラーになり接続できない．MCP サーバーが公開鍵だけで検証できる利点もある）．**済み**: staging・本番とも 2026-12-18 に ES256 へ移行した（Current が ECC の鍵．以前の HS256 の鍵は「Previously used」のまま残し，revoke しない）．移行後に Google ログインし直して画面が開くことを確かめた
-4. 環境変数を Netlify に設定する（`MCP_ENABLED`．公開 URL はリクエストから作るため不要）．**未実施**（書き込み拒否とパスワードのログインを拒否するフックのマイグレーション，フックを含む Config Push が対象の環境に反映されてから）
+4. 環境変数を Netlify に設定する（`MCP_ENABLED`．公開 URL はリクエストから作るため不要）．staging は Deploy Previews・Branch deploys のコンテキストに置く（Production には置かない）．**未実施**（書き込み拒否とパスワードのログインを拒否するフックのマイグレーション，フックを含む Config Push が対象の環境に反映されてから）
 
 ## 段階 3（書き込み系）で追加すること (Stage 3)
 
