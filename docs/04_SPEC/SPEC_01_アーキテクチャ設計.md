@@ -15,6 +15,8 @@ Netlify（Next.js）
         ├── PostgreSQL（RLS でテナント分離）
         ├── Auth（認証）
         └── Realtime（変更の通知・在席表示．ブラウザと WebSocket で直接つなぐ）
+
+API Routes ──（出欠表の取り込み時のみ．取得するだけで送信しない）──▶ 調整さん（https://chouseisan.com）
 ```
 
 ## マルチテナント設計 (Multi-Tenant Design)
@@ -69,6 +71,9 @@ Netlify（Next.js）
 | `matches` | 対戦履歴 |
 | `match_rests` | 休み選手の記録 |
 | `team_matches` | 団体戦（同じ試合番号の複数のペアのまとまり） |
+| `attendance_sheets` | 出欠表（調整さんの出欠表 1 つ） |
+| `attendance_choices` | 出欠表の候補（日付・時間帯） |
+| `attendance_responses` | 出欠表の回答（調整さんの回答者 1 人ごと） |
 | `users` | ユーザー（Supabase Auth との橋渡しプロフィール） |
 | `memberships` | ユーザーとかるた会の多対多（かるた会ごとのロール） |
 | `audit_logs` | 変更履歴（閲覧・復元用．DB トリガーで自動記録） |
@@ -177,6 +182,55 @@ Netlify（Next.js）
 ※ 人数（3 対 3 等）は含めたペアの数で決まる．1 組からでもよい．最後のペアを削除したら団体戦も消す（`DELETE /api/matches/[id]`）．
 ※ 団体戦全体の勝敗は保存せず，ペアの勝敗から表示のたびに集計する．勝ち数の多いチームの勝ち，同数は引き分け，勝敗が未記録のペアがあれば「未決着」．
 
+### attendance_sheets
+
+調整さんの出欠表から取り込んだ内容（スナップショット）．取り込み直しで置き換える（Issue #208）．
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | 出欠表 ID |
+| `org_id` | UUID (FK) | かるた会 ID |
+| `source_hash` | TEXT | 調整さんの出欠表のハッシュ（`https://chouseisan.com/s?h=<これ>`．小文字の 16 進 32 桁）．URL そのものは持たない |
+| `title` | TEXT | 調整さんのイベント名（取り込みのたびに追従．200 文字以内） |
+| `source_updated_at` | TIMESTAMPTZ (NULL) | 調整さん側の最終更新日時 |
+| `fetched_at` | TIMESTAMPTZ | 最後に取り込んだ日時（取得に失敗したときは変えない） |
+| `updated_by` | UUID (FK, NULL) | 登録した人 |
+| `created_at` | TIMESTAMPTZ | 登録日時（年の書かれていない候補の年を決める基準日） |
+
+※ `UNIQUE(org_id, source_hash)`: 同じかるた会に同じ出欠表を二重に登録しない．1 つのかるた会に 50 件まで（API で確かめる）．
+
+### attendance_choices
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | 候補 ID |
+| `org_id` | UUID | かるた会 ID |
+| `sheet_id` | UUID | 出欠表 ID（`(sheet_id, org_id)` の複合外部キー．出欠表の削除で消える） |
+| `position` | INTEGER | 調整さんでの並び順（0 始まり．`attendance_responses.answers` の添字） |
+| `label` | TEXT | 候補の文字列そのまま（例: 「12/2(水) 18:00-19:30」） |
+| `date` | DATE (NULL) | 候補の日付．読み取れなかった候補は NULL（日付不明．対戦決定には出ない） |
+| `time_label` | TEXT (NULL) | 時間帯（例: 「18:00-19:30」．日付の後ろの文字列） |
+
+※ 年は書かれていないため，出欠表の名前の年・月（「2026年12月」「12月」）と登録日から決める．前年・同年・翌年のうち基準日に近いもの（曜日が書かれていれば曜日が合うもの）を選ぶ（年をまたぐ月にも対応）．
+
+### attendance_responses
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `id` | UUID (PK) | 回答 ID |
+| `org_id` | UUID | かるた会 ID |
+| `sheet_id` | UUID | 出欠表 ID（`(sheet_id, org_id)` の複合外部キー．出欠表の削除で消える） |
+| `source_member_id` | TEXT | 調整さんの回答者 ID（`UNIQUE(sheet_id, source_member_id)`．名前を変えても同じ人として追う） |
+| `position` | INTEGER | 調整さんでの並び順 |
+| `name` | TEXT | 調整さんに入力された名前 |
+| `name_key` | TEXT | 照合用に正規化した名前（NFKC・空白と中黒を除く・カタカナをひらがなに・英字を小文字に）．「選手として登録」の直後に同じ名前の回答を引くのに使う |
+| `comment` | TEXT (NULL) | コメント（1000 文字以内） |
+| `answers` | SMALLINT[] | 候補の並び順ごとの回答（0 = 未回答，1 = ○，2 = △，3 = ×．調整さんの値と同じ） |
+| `player_id` | UUID (FK, NULL) | 名前から照合した選手（照合できなければ NULL．選手の物理削除で NULL） |
+
+※ 候補ごとの行（候補 × 人数）にしないのは，取り込みのたびの書き込みと変更履歴の行数を抑えるため（38 候補 × 26 人で約 1,000 行になる）．
+※ 名前の照合: 削除されていない選手のフルネーム・読みを同じ規則で正規化し，完全一致する選手が 1 人だけのとき当てる（部分一致はしない．同じ名前の選手が複数いれば当てない）．名前と選手の対応を手で選んで覚える仕組みは持たない（同じ名前の人が月によって同じ人とは限らず，覚えた対応を次の月に当てると別の人を参加者にしうるため）．当たらない名前は，調整さん側（または選手）の名前を直して取り込み直す．
+
 ### match_rests
 
 | カラム | 型 | 説明 |
@@ -234,10 +288,10 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `restore_of` | JSONB (NULL) | 復元操作で書かれた行に，何を戻したか（`{"mode": "operation", "operation_id", "user_id"}` または `{"mode": "since", "since"}`） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
-- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
+- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）・`attendance_sheets`（登録・削除と `title`・`source_hash` の更新のみ．取り込みのたびに変わる `fetched_at`・`source_updated_at` だけの更新は記録しない）・`attendance_choices`・`attendance_responses`．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
 - 操作 ID は API ルートがリクエストごとに発行してヘッダー `x-audit-operation` で渡す（`authenticate` が `createApiClient` に付ける）．無ければトランザクション ID から決める．復元関数は GUC `app.audit_operation` で付ける
 - 保存期間は 1 年．pg_cron のジョブ `purge-expired-audit-logs` が毎日それより古いログを削除する
-- 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships` と `organizations` の他の列は記録・閲覧のみ）
+- 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships`・`organizations` の他の列・出欠表の 3 テーブルは記録・閲覧のみ．出欠の正本は調整さんにあり，取り込み直せば戻るため）
 - 書き込みはトリガーだけが行う（anon / authenticated から INSERT・UPDATE・DELETE・TRUNCATE の権限を取り上げている）．権限と公開範囲は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「変更履歴 (Audit Log)」を参照
 
 ### invitations
@@ -284,6 +338,12 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - 画面上部に今日の日付と次の試合番号を表示する
   - 「今日」はブラウザのローカル時刻の日付で決める（サーバーでは決めない．サーバーでの初期描画では日付・試合番号を出さず，ブラウザで日付が決まってから表示する．Netlify のランタイムは UTC のため，日本時間 0:00〜8:59 にサーバーで決めると前日になる）
   - 画面を開いたまま日付が変わったときに備え，1 分ごとと画面に戻ったとき（`visibilitychange`）に日付を取り直し，変わっていれば日付と試合番号の表示を更新する
+- 出欠（調整さん）の反映（Issue #208）: 今日の日付の候補を含む出欠表があれば，「参加者を選択」の上に時間帯の選択欄を出す
+  - 画面を開いたとき（日付が決まったとき）に `POST /api/attendance-sheets/day`（`refresh: 'auto'`）で，その日の候補を含む出欠表を調整さんから取り込み直してから返す．直前 1 分以内に取り込んだ出欠表は取り直さない．「最新を取り込む」は `refresh: 'force'`
+  - 時間帯（その日の候補）を選ぶと，○ の選手だけを参加者に選んだ状態にする（それまでの選択は置き換える）．△ は印を付けるだけで選ばない．× と未回答は選ばない．「使わない」は選択を変えない．時間帯を選んでいるときに「最新を取り込む」を押すと，取り込んだ回答で選び直す
+  - 調整さんにつながらない出欠表は前回の取り込み内容と取得日時を使い，理由を表示する．選手に当たらなかった名前も，「一致する選手がいない」（`unmatchedNames`）と「同じ名前の選手が複数いる」（`ambiguousNames`）に分けて表示する
+  - 選んだ時間帯は sessionStorage（`selectedAttendanceChoiceId`）に保存し，対戦決定画面から戻ったときに表示を保つ（参加者の選択は選び直さない）
+  - 一致する選手がいない名前は，それぞれ押すと選手登録（後述「出欠」の「選手として登録」）へ移る（同じ名前の選手が複数いる名前は登録の導線を出さず，名前を区別できるように直すよう案内する）．移る前に参加者の選択（`selectedParticipantIds`）・時間帯（`selectedAttendanceChoiceId`）と，その時間帯で回答が選手に当たっていた選手 ID（`attendanceRegisterKnownPlayerIds`）を sessionStorage に保存する．戻ったら，出欠と選手一覧を読み終えた時点で，保存した ID に無い（登録で新しく当たった）○ の選手だけを参加者に加える（手で外した ○ の選手は選び直さない．`useAttendancePlayerRegister`）
 1. 選手カードをクリックで選択・解除する（並べ替え・検索・アクティブフィルタあり）
 2. 2 名以上選択すると「対戦決めに進む」ボタンが有効になる
 
@@ -308,6 +368,38 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 9. 「確定・保存」ボタンを押して対戦データを保存する（休み選手も `match_rests` に記録される．団体戦は `POST /api/matches` の `teams` と各ペアの `teamIndex` で一緒に保存する）
    - 「確定・保存」を押すと日付を取り直してから確認ダイアログを開き，保存先の日付と試合番号（「YYYY-MM-DD 第N試合として対戦データを保存しますか？」）を示す．ダイアログを開いたまま日付が変わると，新しい日付・その日の次の番号に自動で更新する
    - 試合番号の取得中と日付の確定前は「保存」を押せない（何として保存されるか分からないまま保存しないため）．取得に失敗したときは「試合番号を取得できませんでした（保存時に次の番号を割り当てます）」と示して保存はできる（保存の時点で番号を取り直して割り当てる．日付バナーの案内も同じ文言にする）
+
+### 出欠（調整さんの出欠表の取り込み）
+
+練習日の出欠は外部の「調整さん」で集め，その出欠表をアプリが読み取って保存する（Issue #208．アプリ内での回答は別 Issue）．調整さんには公開の API・CSV 出力が無いため，出欠表のページ（HTML）に埋め込まれた `window.Chouseisan = {...}` を読む．取得先の制限・失敗時の扱いは [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「外部サービス（調整さん）からの取得」．
+
+- 画面: `/o/[orgId]/attendance`（一覧・登録・削除・最新を取り込む）と `/o/[orgId]/attendance/[id]`（候補 × 回答者の ○△× 表，候補ごとの ○・△ の人数，コメント，選手に当たらなかった名前の警告）．ヘッダーの「出欠」（全メンバー）
+- 読み取り（`src/lib/chouseisan/parse.ts`．純粋関数）: オブジェクトの末尾のカンマ・キーと値の間の空白の揺れがあるため，全体を JSON として読まず，トップレベルのキーごとに文字列・括弧の深さを数えて値の範囲を切り出してから `JSON.parse` する（正規表現の最長一致に頼らない）．使うのは `event`（`name`・`upd_datetime`・`members[].id/name/comment/kouho`）と `choices`（無ければ `event.choices`）．`kouho` が `choices` より短い回答者は未回答で埋める．形が想定と違えば全体を失敗にする（推測で読み進めない．`kouho` が `choices` より長い・回答者 ID（`members[].id`）が重複する場合も失敗）．使わないトップレベルのキーは，値が JSON として読めなくても読み飛ばす（ページ側の無関係な変更で失敗しないため）
+- 候補の日付: 先頭の「月/日」（「12月2日」「2027/1/6」も可．全角は NFKC で半角に）を読み，残りを時間帯にする．読めない候補は全体を失敗にせず「日付不明」にする
+- 選手に当たらなかった名前の警告（出欠表の画面と対戦決定の時間帯の欄）: 2 種類に分けて出す．保存されている `player_id` が NULL の回答を，表示のたびに今の選手で照合して分ける
+  - 一致する選手がいない: 「選手として登録」の導線と，調整さん側の名前をアプリの選手名と同じに直す案内
+  - 同じ名前の選手が複数いる: 「同じ名前の選手が複数います」と警告し，調整さんとアプリの選手名を区別できる名前に直すよう案内する（「選手として登録」は出さない．手で選手を選ぶ機能は作らない）
+  - 選手でない人（見学者等）も警告に出続ける（警告を消す設定は持たない）
+- 選手として登録: 一致する選手がいない名前から，名前を入れた状態の選手登録（`/o/[orgId]/players/new?attendanceName=<名前>&returnTo=<戻り先>`）を開く．導線は出欠表の画面の警告（editor 以上に表示）と対戦決定の時間帯の欄（画面自体が editor 以上）．選手登録と同じ editor 以上
+  - 名前の欄には調整さんの名前を空白を除いて入れる（選手名は空白を入力できない．照合は空白を区別しない）．読み等は登録画面で入力する．登録画面には「名前を変えると出欠に当たらない．その場合は調整さん側の名前も同じに直す」旨を示す（選手名の文字数の上限を超える名前で，初期値が入力エラーになるときも同じ）
+  - 登録（`POST /api/players`）に `attendanceName` を付けて送り，サーバーが登録後にその名前の回答も照合し直す（後述「選手の操作の後の照合し直し」）．当たるのは，登録した名前または読みが調整さんの名前と正規化して一致するときだけ（対応は作らない）
+  - 登録・キャンセルの後は `returnTo` に戻る．受け付けるのはアクティブなかるた会の中のパス（`/o/<orgId>/…`）だけ（`safeOrgReturnPath`．`//…`・絶対 URL・`\`・制御文字・他のかるた会は受け付けず，選手一覧に戻る．オープンリダイレクト対策）
+- 選手の操作の後の照合し直し: 回答の対応づけ（`player_id`）は取り込み時に決まるため，選手を変えただけでは次の取り込みまで変わらない．選手 API は操作の直後に，関係する名前の回答（かるた会のすべての出欠表）を今の選手で照合し直す（`rematchAttendanceResponses`）
+  - 登録（`POST /api/players`）: 登録した選手の名前・読み（`attendanceName` があればその名前も）
+  - 名前・読みの変更（`PATCH /api/players/[id]`）: 変更前後の名前・読みと，その選手に当たっている回答
+  - 削除（`DELETE /api/players/[id]`）: 削除した選手の名前・読みと，その選手に当たっていた回答（外れる．同じ名前の選手が 1 人に減ればその選手に当たる）
+  - 回答は master 以上しか書けない（RLS）ため，ロールを確かめたうえで service role で書く．照合し直しに失敗しても選手の操作は成功とする（次の取り込みで照合される）．変更履歴からの選手の復元では照合し直さない（次の取り込みで直る）
+- 取り込みの保存: DB 関数 `apply_attendance_snapshot` が候補・回答を 1 トランザクションで差分だけ書き換える（変わらない行は書かない．調整さんから消えた候補・回答者は削除）．同じ出欠表の取り込みは出欠表の行のロックで直列化する
+- API
+
+| メソッド・パス | 権限 | 内容 |
+| --- | --- | --- |
+| `GET /api/attendance-sheets` | 全メンバー | 一覧（候補の期間・人数・選手に当たらなかった人数・最終取り込み日時） |
+| `POST /api/attendance-sheets` | master 以上 | `{ url }` を登録して取り込む．先に取得・読み取りし，失敗したら登録しない．登録済みは 409 |
+| `GET /api/attendance-sheets/[id]` | 全メンバー | 詳細（候補・回答・対応の状態（`matched`・`unmatched`・`ambiguous`）） |
+| `DELETE /api/attendance-sheets/[id]` | master 以上 | 削除（候補・回答も消える．調整さん側は消えない） |
+| `POST /api/attendance-sheets/[id]/refresh` | editor 以上 | 調整さんから取り込み直す |
+| `POST /api/attendance-sheets/day` | editor 以上 | `{ date, refresh }` その日の候補（時間帯）と，選手ごとの回答．対戦決定の参加者選択で使う |
 
 ### 対戦履歴閲覧
 

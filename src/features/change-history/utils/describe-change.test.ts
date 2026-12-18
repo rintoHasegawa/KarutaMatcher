@@ -310,3 +310,114 @@ describe('団体戦（team_matches）', () => {
     expect(isRestorableChange(change({ tableName: 'team_matches', oldData: TEAM, newData: TEAM }))).toBe(true);
   });
 });
+
+/**
+ * Issue #208: 出欠表（attendance_sheets・attendance_choices・attendance_responses）の変更も記録・閲覧する．
+ * 仕様（SPEC_01「audit_logs」/ SPEC_02「変更履歴」）: 出欠表の 3 テーブルは記録・閲覧のみで復元しない
+ * （出欠の正本は調整さんにあり，取り込み直せば戻るため．確認画面に「戻せない変更」と表示する）
+ */
+describe('出欠表（attendance_*）', () => {
+  const SHEET = { id: 's1', org_id: 'o1', title: '12月練習日程', source_hash: '19da15bbf4bc4d458de22b853b266554' };
+  const CHOICE = { id: 'c1', org_id: 'o1', sheet_id: 's1', position: 0, label: '12/2(水) 18:00-19:30', date: '2026-12-02', time_label: '18:00-19:30' };
+  const RESPONSE = {
+    id: 'a1',
+    org_id: 'o1',
+    sheet_id: 's1',
+    source_member_id: 'm1',
+    position: 0,
+    name: '山田太郎',
+    name_key: '山田太郎',
+    comment: null,
+    answers: [1, 2, 3, 0],
+    player_id: null,
+  };
+
+  test('3 テーブルとも戻せない（記録・閲覧のみ）', () => {
+    for (const tableName of ['attendance_sheets', 'attendance_choices', 'attendance_responses']) {
+      for (const action of ['INSERT', 'UPDATE', 'DELETE'] as const) {
+        expect(isRestorableChange(change({ tableName, action }))).toBe(false);
+      }
+    }
+  });
+
+  test('出欠表の登録・削除は出欠表の名前で書く', () => {
+    const inserted = describeChange(change({ action: 'INSERT', tableName: 'attendance_sheets', newData: SHEET }), NAMES);
+    const deleted = describeChange(change({ action: 'DELETE', tableName: 'attendance_sheets', oldData: SHEET }), NAMES);
+    expect(inserted).toContain('12月練習日程');
+    expect(deleted).toContain('12月練習日程');
+    expect(deleted).toMatch(/削除/);
+  });
+
+  test('出欠表の名前の変更は変更前後の名前を出す', () => {
+    const text = describeChange(
+      change({ tableName: 'attendance_sheets', oldData: SHEET, newData: { ...SHEET, title: '1月練習日程' } }),
+      NAMES,
+    );
+    expect(text).toContain('12月練習日程');
+    expect(text).toContain('1月練習日程');
+  });
+
+  test('候補の追加は候補の文字列で書く', () => {
+    const text = describeChange(change({ action: 'INSERT', tableName: 'attendance_choices', newData: CHOICE }), NAMES);
+    expect(text).toContain('12/2(水) 18:00-19:30');
+  });
+
+  test('回答の変更は回答者の名前と，回答を ○△×－ の記号で示す', () => {
+    const text = describeChange(
+      change({
+        tableName: 'attendance_responses',
+        oldData: RESPONSE,
+        newData: { ...RESPONSE, answers: [3, 1, 1, 2] },
+      }),
+      NAMES,
+    );
+    expect(text).toContain('山田太郎');
+    expect(text).toContain('○△×－');
+    expect(text).toContain('×○○△');
+  });
+
+  test('回答が選手に当たったら選手名で示す（ID を出さない）', () => {
+    const text = describeChange(
+      change({
+        tableName: 'attendance_responses',
+        oldData: RESPONSE,
+        newData: { ...RESPONSE, player_id: P1 },
+      }),
+      NAMES,
+    );
+    expect(text).toContain('山田');
+    expect(text).not.toContain(P1);
+  });
+
+  test('formatValue: 回答の配列を記号の並びにする', () => {
+    expect(formatValue('attendance_responses', 'answers', [1, 2, 3, 0], NAMES)).toBe('○△×－');
+    expect(formatValue('attendance_responses', 'answers', [], NAMES)).toBe('');
+  });
+
+  test('技術的な語（テーブル名・ID・ハッシュ）を出さない', () => {
+    const texts = [
+      describeChange(change({ action: 'INSERT', tableName: 'attendance_sheets', newData: SHEET }), NAMES),
+      describeChange(change({ action: 'DELETE', tableName: 'attendance_choices', oldData: CHOICE }), NAMES),
+      describeChange(change({ action: 'INSERT', tableName: 'attendance_responses', newData: RESPONSE }), NAMES),
+    ];
+    for (const text of texts) {
+      expect(text).not.toMatch(/attendance_|s1|o1|19da15bb/);
+    }
+  });
+
+  test('diffFields: 出欠の列は日本語の名前で出し，ID・所属の列は出さない', () => {
+    const diffs = diffFields('attendance_responses', null, RESPONSE, NAMES);
+    const fields = diffs.map((d) => d.field);
+    expect(fields).not.toContain('id');
+    expect(fields).not.toContain('org_id');
+    for (const d of diffs) {
+      expect(d.label).not.toMatch(/^[a-z_]+$/);
+    }
+  });
+
+  test('復元の確認画面: 戻せない理由（not_restorable_table）は出欠も戻せないことを伝える', async () => {
+    const { RESTORE_REASON_LABELS } = await import('./describe-change');
+    expect(RESTORE_REASON_LABELS.not_restorable_table).toMatch(/出欠/);
+    expect(RESTORE_REASON_LABELS.not_restorable_table).toMatch(/メンバー/);
+  });
+});

@@ -34,6 +34,139 @@ export type Database = {
   }
   public: {
     Tables: {
+      attendance_choices: {
+        Row: {
+          date: string | null
+          id: string
+          label: string
+          org_id: string
+          position: number
+          sheet_id: string
+          time_label: string | null
+        }
+        Insert: {
+          date?: string | null
+          id?: string
+          label: string
+          org_id: string
+          position: number
+          sheet_id: string
+          time_label?: string | null
+        }
+        Update: {
+          date?: string | null
+          id?: string
+          label?: string
+          org_id?: string
+          position?: number
+          sheet_id?: string
+          time_label?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_choices_sheet_fkey"
+            columns: ["sheet_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_sheets"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
+      attendance_responses: {
+        Row: {
+          answers: number[]
+          comment: string | null
+          id: string
+          name: string
+          name_key: string
+          org_id: string
+          player_id: string | null
+          position: number
+          sheet_id: string
+          source_member_id: string
+        }
+        Insert: {
+          answers: number[]
+          comment?: string | null
+          id?: string
+          name: string
+          name_key: string
+          org_id: string
+          player_id?: string | null
+          position: number
+          sheet_id: string
+          source_member_id: string
+        }
+        Update: {
+          answers?: number[]
+          comment?: string | null
+          id?: string
+          name?: string
+          name_key?: string
+          org_id?: string
+          player_id?: string | null
+          position?: number
+          sheet_id?: string
+          source_member_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_responses_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "attendance_responses_sheet_fkey"
+            columns: ["sheet_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "attendance_sheets"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
+      attendance_sheets: {
+        Row: {
+          created_at: string
+          fetched_at: string
+          id: string
+          org_id: string
+          source_hash: string
+          source_updated_at: string | null
+          title: string
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          fetched_at?: string
+          id?: string
+          org_id: string
+          source_hash: string
+          source_updated_at?: string | null
+          title?: string
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          fetched_at?: string
+          id?: string
+          org_id?: string
+          source_hash?: string
+          source_updated_at?: string | null
+          title?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_sheets_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_logs: {
         Row: {
           action: string
@@ -504,6 +637,17 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_attendance_snapshot: {
+        Args: {
+          p_choices: Json
+          p_org_id: string
+          p_responses: Json
+          p_sheet_id: string
+          p_source_updated_at: string | null
+          p_title: string
+        }
+        Returns: undefined
+      }
       current_user_role_in: { Args: { target: string }; Returns: string }
       is_org_member: { Args: { target: string }; Returns: boolean }
       keepalive: { Args: never; Returns: string }

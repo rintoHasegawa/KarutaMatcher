@@ -15,6 +15,18 @@ vi.mock('@/lib/supabase/api', () => ({
   createApiClient: vi.fn(async () => mockApiClient.current),
 }));
 
+// 選手の操作の直後の出欠の照合し直し（SPEC_01「出欠」）は service role で行う．
+// 照合し直しそのものは src/lib/supabase/attendance.test.ts で確かめるため，ここでは呼ばれ方だけを見る
+const mockAdminClient = vi.hoisted(() => ({ current: { admin: true } as unknown }));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: vi.fn(() => mockAdminClient.current),
+}));
+vi.mock('@/lib/supabase/attendance', () => ({
+  rematchAttendanceResponses: vi.fn(async () => null),
+}));
+
+import { createAdminClient } from '@/lib/supabase/admin';
+import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
 import { GET, POST } from './route';
 
 const USER = createAuthUser();
@@ -786,5 +798,121 @@ describe('POST /api/players のよみ（ひらがな）の検証', () => {
 
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('よみは20文字以内で入力してください');
+  });
+});
+
+/**
+ * 仕様（SPEC_01「出欠」の「選手として登録」「選手の操作の後の照合し直し」，SPEC_02「外部サービス（調整さん）からの取得」）:
+ * 登録の直後に，登録した選手の名前・読み（attendanceName があればその名前も）の回答を service role で照合し直す．
+ * attendanceName は 100 文字以内の文字列（それ以外は 400）．照合し直しに失敗しても登録は成功（201）
+ */
+describe('POST /api/players の出欠の照合し直し（Issue #208）', () => {
+  const CREATED = { id: 'p-new', name: '山田太郎', name_kana: 'やまだたろう' };
+
+  function postPlayer(body: Record<string, unknown>) {
+    return POST(
+      buildRequest('http://localhost/api/players', {
+        method: 'POST',
+        body: JSON.stringify({ name: '山田太郎', nameKana: 'やまだたろう', rank: 'A', ...body }),
+      }),
+    );
+  }
+
+  test('登録の直後に，登録した名前・読みで照合し直す（service role・操作者付き）', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+
+    const res = await postPlayer({});
+
+    expect(res.status).toBe(201);
+    expect(vi.mocked(createAdminClient)).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: USER.id, operationId: expect.any(String) }),
+    );
+    expect(vi.mocked(rematchAttendanceResponses)).toHaveBeenCalledTimes(1);
+    const [admin, orgId, names, playerId] = vi.mocked(rematchAttendanceResponses).mock.calls[0];
+    expect(admin).toBe(mockAdminClient.current);
+    expect(orgId).toBe(USER.orgId);
+    expect(names).toEqual(expect.arrayContaining(['山田太郎', 'やまだたろう']));
+    expect(playerId).toBeUndefined();
+  });
+
+  test('attendanceName を付けると，その名前も照合し直す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+
+    const res = await postPlayer({ attendanceName: '山田 太郎' });
+
+    expect(res.status).toBe(201);
+    const names = vi.mocked(rematchAttendanceResponses).mock.calls[0][2];
+    expect(names).toEqual(expect.arrayContaining(['山田太郎', 'やまだたろう', '山田 太郎']));
+  });
+
+  test('attendanceName が null なら指定なしとして登録する', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+
+    const res = await postPlayer({ attendanceName: null });
+
+    expect(res.status).toBe(201);
+    expect(vi.mocked(rematchAttendanceResponses)).toHaveBeenCalledTimes(1);
+  });
+
+  test('attendanceName がちょうど 100 文字なら受け付ける', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+
+    const res = await postPlayer({ attendanceName: 'あ'.repeat(100) });
+
+    expect(res.status).toBe(201);
+  });
+
+  test.each([
+    ['101 文字', 'あ'.repeat(101)],
+    ['数値', 123],
+    ['配列', ['山田']],
+    ['オブジェクト', { name: '山田' }],
+  ])('attendanceName が %s なら 400 で登録しない', async (_label, attendanceName) => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+    mockApiClient.current = client;
+
+    const res = await postPlayer({ attendanceName });
+
+    expect(res.status).toBe(400);
+    expect(client.calls.players?.insert).toBeUndefined();
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+  });
+
+  test('照合し直しに失敗しても登録は 201 で成功し，エラーをログに出す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { players: [{ data: CREATED }] } });
+    vi.mocked(rematchAttendanceResponses).mockResolvedValueOnce({
+      message: 'rematch failed',
+    } as Awaited<ReturnType<typeof rematchAttendanceResponses>>);
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await postPlayer({ attendanceName: '山田太郎' });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual(CREATED);
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('登録に失敗したときは照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { players: [{ data: null, error: { message: 'insert failed' } }] },
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = await postPlayer({ attendanceName: '山田太郎' });
+
+    expect(res.status).toBe(500);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('viewer は 403 で照合し直さない', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
+
+    const res = await postPlayer({ attendanceName: '山田太郎' });
+
+    expect(res.status).toBe(403);
+    expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
+    expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
   });
 });

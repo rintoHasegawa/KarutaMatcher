@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { ATTENDANCE_NAME_MAX_LENGTH } from '@/constants/attendance';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
 import { isOrgGradeOption } from '@/lib/supabase/organization';
 import { fetchOrgPlayerList } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
@@ -39,15 +42,20 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(players);
 }
 
-/** 選手を新規登録する */
+/**
+ * 選手を新規登録する．
+ * 登録の直後に，選手の名前・読みと同じ名前の出欠の回答を照合し直す（次の取り込みを待たずに当てる）．
+ * ボディの attendanceName（任意）は，一致する選手がいなかった調整さんの名前（出欠表・対戦決定の「選手として登録」から来たとき）．
+ * 指定されていればその名前も照合し直す（登録した名前・読みが調整さんの名前と一致するときだけ当たる）
+ */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { supabase, session } = auth;
+  const { supabase, session, audit } = auth;
 
   const body = await request.json();
 
-  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName, attendanceName } = body;
   // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
   const nameKana = typeof rawNameKana === 'string' ? toHiragana(rawNameKana.trim()) : rawNameKana;
 
@@ -73,6 +81,14 @@ export async function POST(request: NextRequest) {
 
   if (!rank || !RANKS.includes(rank)) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
+  }
+
+  if (
+    attendanceName !== undefined &&
+    attendanceName !== null &&
+    (typeof attendanceName !== 'string' || attendanceName.length > ATTENDANCE_NAME_MAX_LENGTH)
+  ) {
+    return NextResponse.json({ error: '出欠表の名前の指定が不正です' }, { status: 400 });
   }
 
   // 未指定時は DB の既定値と同じく true（アクティブ）として扱う
@@ -120,6 +136,15 @@ export async function POST(request: NextRequest) {
   if (error) {
     return serverError(error);
   }
+
+  // 出欠の回答は master 以上しか書き換えられない（RLS）ため，選手を登録できるロールを確かめたうえで service role で書く
+  const matchError = await rematchAttendanceResponses(createAdminClient(audit), session.orgId, [
+    data.name,
+    data.name_kana,
+    ...(typeof attendanceName === 'string' ? [attendanceName] : []),
+  ]);
+  // 選手の登録は済んでいるため失敗にはしない（次の「最新を取り込む」で照合し直される）
+  if (matchError) console.error('Failed to rematch attendance responses after creating player:', matchError);
 
   return NextResponse.json(data, { status: 201 });
 }

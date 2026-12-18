@@ -4,6 +4,7 @@ import {
   RESTORABLE_AUDIT_TABLES,
   type AuditTable,
 } from '@/constants/audit';
+import { ATTENDANCE_ANSWER_MARKS, type AttendanceAnswer } from '@/constants/attendance';
 import { RANK_LABELS, type Rank } from '@/constants/rank';
 
 import { formatJstDateTime } from '@/utils/jst-time';
@@ -45,6 +46,18 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   grade_options: { label: '区分名', sort_order: '並び順', template_id: 'テンプレート' },
   memberships: { user_id: 'メンバー', role: '権限' },
   organizations: { name: 'かるた会名', grade_template_id: '区分テンプレート', sort_order: '並び順' },
+  attendance_sheets: { title: '名前', source_hash: '調整さんの出欠表', fetched_at: '取り込み日時', source_updated_at: '調整さんの更新日時' },
+  attendance_choices: { label: '候補', date: '日付', time_label: '時間帯', position: '並び順', sheet_id: '出欠表' },
+  attendance_responses: {
+    name: '名前',
+    name_key: '照合用の名前',
+    comment: 'コメント',
+    answers: '回答',
+    player_id: '選手',
+    position: '並び順',
+    source_member_id: '調整さんの回答者',
+    sheet_id: '出欠表',
+  },
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -121,6 +134,14 @@ export function formatValue(table: string, field: string, value: unknown, names:
       return '団体戦に含める';
     case 'sort_order':
       return table === 'organizations' ? formatSortOrder(value) : String(value);
+    case 'answers':
+      // 出欠の回答（候補の並び順ごとの 0〜3）を「○○×－」の形にする
+      return Array.isArray(value)
+        ? value.map((a) => ATTENDANCE_ANSWER_MARKS[a as AttendanceAnswer] ?? '?').join('')
+        : String(value);
+    case 'fetched_at':
+    case 'source_updated_at':
+      return typeof value === 'string' ? formatDateTime(value) : String(value);
   }
   if (typeof value === 'boolean') {
     if (field === 'is_active') return value ? 'アクティブ' : '非アクティブ';
@@ -186,6 +207,12 @@ function subject(table: string, data: DataRecord, names: AuditNames): string {
       return `メンバー ${userName(names, data.user_id)}`;
     case 'organizations':
       return 'かるた会の設定';
+    case 'attendance_sheets':
+      return `出欠表「${String(data.title ?? UNKNOWN)}」`;
+    case 'attendance_choices':
+      return `出欠表の候補「${String(data.label ?? UNKNOWN)}」`;
+    case 'attendance_responses':
+      return `出欠の回答（${String(data.name ?? UNKNOWN)}）`;
     default:
       return tableLabel(table);
   }
@@ -337,7 +364,7 @@ export const RESTORE_REASON_LABELS: Record<string, string> = {
   check_violation: '値が条件を満たしません',
   failed: '戻す処理に失敗しました',
   changed_after_operation: 'この操作の後に別の変更があります',
-  not_restorable_table: 'メンバーの追加・権限変更・削除は元に戻せません',
+  not_restorable_table: 'メンバーの変更・出欠（調整さんから取り込んだ内容）は元に戻せません',
   org_settings_not_restorable: 'かるた会の名前・ソート順の変更は元に戻せません（区分テンプレートの選択だけ戻せます）',
   org_other_settings_kept: 'ソート順などの設定は今のまま残ります（区分テンプレートの選択だけ戻します）',
 };

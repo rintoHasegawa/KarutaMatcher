@@ -6,6 +6,7 @@ import Link from 'next/link';
 
 import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import { SELECTED_PARTICIPANTS_STORAGE_KEY } from '@/constants/match';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
@@ -26,7 +27,7 @@ export default function MatchDecidePage() {
   // 参加者は前画面が sessionStorage に書いた値で固定されるため、初回レンダー時に一度だけ読む
   const [participantIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
-    const stored = sessionStorage.getItem('selectedParticipantIds');
+    const stored = sessionStorage.getItem(SELECTED_PARTICIPANTS_STORAGE_KEY);
     if (!stored) return [];
     return JSON.parse(stored) as string[];
   });

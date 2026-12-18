@@ -20,7 +20,15 @@ function withHonorific(name: string): string {
 }
 
 /** 操作の種類（カードのアイコン・色に使う） */
-export type OperationCategory = 'match' | 'rest' | 'player' | 'grade' | 'member' | 'settings' | 'restore';
+export type OperationCategory =
+  | 'match'
+  | 'rest'
+  | 'player'
+  | 'grade'
+  | 'member'
+  | 'attendance'
+  | 'settings'
+  | 'restore';
 
 /** 種類ごとのアイコン（絵文字）と色（Tailwind クラス） */
 export const CATEGORY_STYLES: Record<OperationCategory, { icon: string; label: string; className: string }> = {
@@ -29,6 +37,7 @@ export const CATEGORY_STYLES: Record<OperationCategory, { icon: string; label: s
   player: { icon: '👤', label: '選手', className: 'bg-green-100 text-green-700' },
   grade: { icon: '🏷️', label: '区分', className: 'bg-purple-100 text-purple-700' },
   member: { icon: '👥', label: 'メンバー', className: 'bg-orange-100 text-orange-700' },
+  attendance: { icon: '📅', label: '出欠', className: 'bg-teal-100 text-teal-700' },
   settings: { icon: '⚙️', label: '設定', className: 'bg-gray-100 text-gray-700' },
   restore: { icon: '↩️', label: '元に戻す', className: 'bg-amber-100 text-amber-800' },
 };
@@ -73,6 +82,7 @@ export function operationCategory(operation: Pick<AuditOperation, 'changes' | 't
   if (tables.has('match_rests')) return 'rest';
   if (tables.has('players')) return 'player';
   if (tables.has('memberships')) return 'member';
+  if ([...tables].some((t) => t.startsWith('attendance_'))) return 'attendance';
   return 'settings';
 }
 
@@ -190,6 +200,22 @@ export function summarizeOperation(operation: AuditOperation, names: AuditNames)
           return `区分テンプレート「${nameOf(data, 'name')}」を作成`;
         case 'grade_templates:DELETE':
           return `区分テンプレート「${nameOf(data, 'name')}」を削除`;
+        case 'attendance_sheets:INSERT':
+          return `出欠表「${nameOf(data, 'title')}」を登録`;
+        case 'attendance_sheets:UPDATE':
+          return `出欠表の名前を「${nameOf(first.oldData, 'title')}」→「${nameOf(first.newData, 'title')}」に変更`;
+        case 'attendance_sheets:DELETE':
+          return `出欠表「${nameOf(data, 'title')}」を削除`;
+        case 'attendance_choices:INSERT':
+        case 'attendance_choices:UPDATE':
+        case 'attendance_choices:DELETE':
+          return `出欠表の候補を ${n} 件${key.endsWith('INSERT') ? '取り込み' : key.endsWith('UPDATE') ? '更新' : '削除'}`;
+        case 'attendance_responses:INSERT':
+          return n === 1 ? `${nameOf(data, 'name')} の出欠を取り込み` : `出欠の回答を ${n} 人分取り込み`;
+        case 'attendance_responses:UPDATE':
+          return n === 1 ? `${nameOf(data, 'name')} の出欠を更新` : `出欠の回答を ${n} 人分更新`;
+        case 'attendance_responses:DELETE':
+          return n === 1 ? `${nameOf(data, 'name')} の出欠を削除` : `出欠の回答を ${n} 人分削除`;
         case 'memberships:INSERT':
           return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーに追加`;
         case 'memberships:UPDATE':
@@ -325,6 +351,13 @@ export function summarizeRestore(items: RestoreItem[], names: AuditNames, force:
   }
   const members = items.filter((i) => i.status === 'excluded' && i.tableName === 'memberships').length;
   if (members > 0) lines.push({ tone: 'muted', text: `メンバーの変更 ${members} 件は戻せません` });
+  const attendance = items.filter((i) => i.status === 'excluded' && i.tableName.startsWith('attendance_')).length;
+  if (attendance > 0) {
+    lines.push({
+      tone: 'muted',
+      text: `出欠（調整さんから取り込んだ内容）の変更 ${attendance} 件は戻せません（出欠表で取り込み直してください）`,
+    });
+  }
   const orgSettings = items.some(
     (i) =>
       i.tableName === 'organizations' &&

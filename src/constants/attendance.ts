@@ -1,0 +1,92 @@
+/** 調整さんのホスト（取得はこのホストにだけ行う） */
+export const CHOUSEISAN_HOST = 'chouseisan.com';
+
+/** 調整さんの出欠表のパス */
+export const CHOUSEISAN_SHEET_PATH = '/s';
+
+/** 調整さんの出欠表のハッシュ（URL の h パラメータ） */
+export const CHOUSEISAN_HASH_PATTERN = /^[0-9a-f]{32}$/i;
+
+/** 調整さんの出欠表を取得するときのタイムアウト（ミリ秒） */
+export const CHOUSEISAN_FETCH_TIMEOUT_MS = 10_000;
+
+/** 調整さんの出欠表のレスポンスの上限（バイト）．実ページは 38 候補・26 人で約 110KB */
+export const CHOUSEISAN_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/** 取得時の User-Agent（利用者やかるた会を特定できる情報は入れない） */
+export const CHOUSEISAN_USER_AGENT = 'KarutaMatcher (attendance import)';
+
+/**
+ * 対戦決定画面を開いたときの自動取り込みを省く間隔（ミリ秒）．
+ * 直前に取り込んだばかりなら調整さんへ取りに行かない（開き直すたびに取得しないため）．
+ * 「最新を取り込む」ボタンはこの間隔によらず取得する
+ */
+export const ATTENDANCE_AUTO_REFRESH_INTERVAL_MS = 60_000;
+
+/** 1 つのかるた会に登録できる出欠表の上限 */
+export const ATTENDANCE_SHEETS_MAX = 50;
+
+/** 出欠表のタイトル・候補・名前・コメントの最大文字数（DB の CHECK 制約と揃える） */
+export const ATTENDANCE_TITLE_MAX_LENGTH = 200;
+export const ATTENDANCE_CHOICE_LABEL_MAX_LENGTH = 200;
+export const ATTENDANCE_TIME_LABEL_MAX_LENGTH = 100;
+export const ATTENDANCE_NAME_MAX_LENGTH = 100;
+export const ATTENDANCE_COMMENT_MAX_LENGTH = 1000;
+
+/** 1 つの出欠表で受け付ける候補・回答者の上限（想定外に大きいページを保存しない） */
+export const ATTENDANCE_MAX_CHOICES = 200;
+export const ATTENDANCE_MAX_RESPONDENTS = 300;
+
+/** 回答の値（調整さんの値と同じ） */
+export const ATTENDANCE_ANSWER = {
+  NONE: 0,
+  YES: 1,
+  MAYBE: 2,
+  NO: 3,
+} as const;
+
+export type AttendanceAnswer = (typeof ATTENDANCE_ANSWER)[keyof typeof ATTENDANCE_ANSWER];
+
+/** 回答の表示記号 */
+export const ATTENDANCE_ANSWER_MARKS: Record<AttendanceAnswer, string> = {
+  0: '－',
+  1: '○',
+  2: '△',
+  3: '×',
+};
+
+/** 出欠表の API・画面のメッセージ */
+export const ATTENDANCE_MESSAGES = {
+  invalidUrl: '調整さんの出欠表の URL（https://chouseisan.com/s?h=… の形）を入力してください',
+  duplicate: 'この出欠表は登録済みです',
+  tooMany: `出欠表は ${ATTENDANCE_SHEETS_MAX} 件まで登録できます。使わなくなった出欠表を削除してください`,
+  notFound: '出欠表が見つかりません',
+  fetchFailed: '調整さんにつながりませんでした。時間をおいて再度お試しください',
+  parseFailed: '調整さんの出欠表を読み取れませんでした（調整さんのページの形が変わった可能性があります）',
+  sourceNotFound: '調整さんに出欠表が見つかりませんでした。URL が正しいか、調整さんで削除されていないかを確かめてください',
+  listFailed: '出欠表の取得に失敗しました',
+  saveFailed: '出欠表の保存に失敗しました',
+  deleteFailed: '出欠表の削除に失敗しました',
+  detailFailed: '出欠表の取得に失敗しました',
+  connectionFailed: 'サーバーに接続できませんでした。通信状況を確認して再度お試しください',
+} as const;
+
+/**
+ * 対戦決定の参加者選択で選んだ出欠の時間帯（候補 ID）を保存する sessionStorage のキー．
+ * 対戦決定画面から戻ったときに時間帯の表示を保つ（参加者の選択は selectedParticipantIds 側に残る）
+ */
+export const ATTENDANCE_CHOICE_STORAGE_KEY = 'selectedAttendanceChoiceId';
+
+/**
+ * 選手登録画面（/players/new）に渡すクエリ．
+ * - ATTENDANCE_NAME_PARAM: 一致する選手がいなかった調整さんの名前（名前の欄に最初から入れ，登録の直後にこの名前の回答を照合し直す）
+ * - RETURN_TO_PARAM: 登録・キャンセルの後に戻る画面（かるた会の中のパスだけ受け付ける）
+ */
+export const ATTENDANCE_NAME_PARAM = 'attendanceName';
+export const RETURN_TO_PARAM = 'returnTo';
+
+/**
+ * 対戦決定の参加者選択から選手登録へ移るときに，選んでいた時間帯で回答が選手に当たっていた選手 ID を保存する sessionStorage のキー．
+ * 戻ったときに，ここに無い（登録で新しく当たった）○ の選手だけを参加者に加える（手で変えた選択は保つ）
+ */
+export const ATTENDANCE_REGISTER_PENDING_STORAGE_KEY = 'attendanceRegisterKnownPlayerIds';

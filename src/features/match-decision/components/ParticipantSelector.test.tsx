@@ -154,3 +154,71 @@ describe('ParticipantSelector', () => {
     });
   });
 });
+
+/**
+ * 仕様（SPEC_01「対戦決定 > 出欠（調整さん）の反映」/ Issue #208）:
+ * 時間帯を選ぶと，選んだ時間帯の回答で ○・△ の印を付ける（△ は印を付けるだけで選ばない．× と未回答は印なし）
+ */
+describe('ParticipantSelector: 出欠の印（attendanceMarks）', () => {
+  const baseProps = {
+    players,
+    selectedIds: new Set<string>(),
+    onToggle: vi.fn(),
+    onSelectAll: vi.fn(),
+    onDeselectAll: vi.fn(),
+  };
+
+  function rowOf(name: string) {
+    const button = screen.getByText(name).closest('button');
+    if (!button) throw new Error(`${name} の行が見つかりません`);
+    return button;
+  }
+
+  test('時間帯を選んでいない（attendanceMarks なし）ときは ○・△ の印を出さない', () => {
+    render(<ParticipantSelector {...baseProps} />);
+    expect(screen.queryByText('○')).not.toBeInTheDocument();
+    expect(screen.queryByText('△')).not.toBeInTheDocument();
+  });
+
+  test('○ の選手に ○，△ の選手に △ を付け，× と未回答（回答なし）の選手には付けない', () => {
+    const marks = new Map<string, 0 | 1 | 2 | 3>([
+      ['p1', 1],
+      ['p2', 2],
+      ['p3', 3],
+    ]);
+    render(<ParticipantSelector {...baseProps} attendanceMarks={marks} />);
+
+    expect(rowOf('山田太郎')).toHaveTextContent('○');
+    expect(rowOf('鈴木花子')).toHaveTextContent('△');
+    expect(rowOf('佐藤一郎')).not.toHaveTextContent(/[○△×]/);
+  });
+
+  test('未回答（0）・出欠表に名前が無い選手には印を付けない', () => {
+    const marks = new Map<string, 0 | 1 | 2 | 3>([['p1', 0]]);
+    render(<ParticipantSelector {...baseProps} attendanceMarks={marks} />);
+
+    expect(rowOf('山田太郎')).not.toHaveTextContent(/[○△×－]/);
+    expect(rowOf('鈴木花子')).not.toHaveTextContent(/[○△×－]/);
+  });
+
+  test('参加パネル（選択済み）の選手にも印を付ける', () => {
+    const marks = new Map<string, 0 | 1 | 2 | 3>([
+      ['p1', 1],
+      ['p2', 2],
+    ]);
+    render(<ParticipantSelector {...baseProps} selectedIds={new Set(['p1', 'p2'])} attendanceMarks={marks} />);
+
+    expect(screen.getByText('参加（2）')).toBeInTheDocument();
+    expect(rowOf('山田太郎')).toHaveTextContent('○');
+    expect(rowOf('鈴木花子')).toHaveTextContent('△');
+  });
+
+  test('印を付けても選択は変わらない（△ の選手は未参加のまま）', () => {
+    const marks = new Map<string, 0 | 1 | 2 | 3>([['p2', 2]]);
+    const onToggle = vi.fn();
+    render(<ParticipantSelector {...baseProps} onToggle={onToggle} attendanceMarks={marks} />);
+
+    expect(screen.getByText('未参加（3）')).toBeInTheDocument();
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+});

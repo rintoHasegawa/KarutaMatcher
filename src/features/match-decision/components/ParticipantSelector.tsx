@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { ATTENDANCE_ANSWER, type AttendanceAnswer } from '@/constants/attendance';
 import { RANK_VALUES } from '@/constants/match';
 import { ACTIVE_FILTER_OPTIONS, PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
@@ -21,7 +22,20 @@ type ParticipantSelectorProps = {
   onToggle: (id: string) => void;
   onSelectAll: (ids: string[]) => void;
   onDeselectAll: () => void;
+  /** 選んだ出欠（調整さん）の時間帯での回答（選手 ID → 回答）．○・△ の印を付ける */
+  attendanceMarks?: Map<string, AttendanceAnswer>;
 };
+
+/** 出欠の回答の印（○・△ だけ出す．× と未回答は空欄．列を揃えるため幅は固定） */
+function AttendanceMark({ answer }: { answer: AttendanceAnswer | undefined }) {
+  if (answer === ATTENDANCE_ANSWER.YES) {
+    return <span className="w-[1em] text-center text-xs font-bold text-green-700" title="出欠: ○">○</span>;
+  }
+  if (answer === ATTENDANCE_ANSWER.MAYBE) {
+    return <span className="w-[1em] text-center text-xs font-bold text-amber-600" title="出欠: △">△</span>;
+  }
+  return <span className="w-[1em]" aria-hidden="true" />;
+}
 
 /** 選手リストを指定フィールドで並べ替える（元配列は変更しない） */
 function sortPlayers(list: MatchPlayer[], sortField: SortField): MatchPlayer[] {
@@ -45,6 +59,7 @@ export function ParticipantSelector({
   onToggle,
   onSelectAll,
   onDeselectAll,
+  attendanceMarks,
 }: ParticipantSelectorProps) {
   const [search, setSearch] = useState('');
   const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
@@ -164,6 +179,7 @@ export function ParticipantSelector({
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-gray-700 transition-colors hover:bg-blue-50"
                   >
                     <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    {attendanceMarks && <AttendanceMark answer={attendanceMarks.get(player.id)} />}
                     <span className="w-[5.5em] text-xs text-gray-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-blue-400">+</span>
@@ -196,6 +212,7 @@ export function ParticipantSelector({
                     className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm text-blue-800 transition-colors hover:bg-blue-100"
                   >
                     <span className="w-[8.5em] truncate font-medium">{player.name}</span>
+                    {attendanceMarks && <AttendanceMark answer={attendanceMarks.get(player.id)} />}
                     <span className="w-[5.5em] text-xs text-blue-600">{player.gradeLabel ?? ''}</span>
                     <RankBadge rank={player.rank} className="ml-auto" />
                     <span className="text-xs text-red-400">-</span>

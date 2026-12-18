@@ -30,6 +30,9 @@
 | 選手の登録・編集・削除 | o | o | o | - |
 | 対戦の決定・記録（団体戦の作成・変更・解除を含む） | o | o | o | - |
 | 選手一覧・対戦履歴・統計の閲覧 | o | o | o | o |
+| 出欠表の閲覧 | o | o | o | o |
+| 出欠表の取り込み直し（対戦決定の画面を開いたときの自動の取り込みを含む） | o | o | o | - |
+| 出欠表の登録・削除 | o | o | - | - |
 
 > API はハンドラー内で上表と同じ範囲にロールを絞り，範囲外のロールには 403 を返す（`src/lib/auth/roles.ts` の定数で指定する．メンバー管理は `MANAGE_ROLES`，かるた会の設定変更と変更履歴からの復元は `ORG_SETTINGS_ROLES`，選手・対戦・区分の変更は `WRITE_ROLES`）．かるた会の設定変更（`PATCH /api/sort-settings`・`POST /api/grade-templates/apply`・`DELETE /api/grade-templates`）は `organizations` の更新を伴い，その RLS（`org_update`）が admin / master に限られるため，API も master 以上に揃える（editor を通すと RLS で 0 行更新になり，反映されないまま成功を返していた．Issue #163）．`organizations` の更新が 0 行だった場合も成功を返さず 500 とする．
 >
@@ -84,6 +87,22 @@ staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の 
 - Google ログインの戻り（`/auth/callback`）は、ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
 - 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
 
+### 外部サービス（調整さん）からの取得
+
+出欠表の取り込み（Issue #208）では，アプリのサーバー（API Routes）が外部の「調整さん」のページを取得する．利用者が入力した URL をそのまま取得すると，サーバーから任意のホスト（内部ネットワーク・メタデータ等）へ要求を出させられる（SSRF）ため，次のように限る．
+
+- 取得先: `https://chouseisan.com/s?h=<16 進 32 桁>` だけ．登録時に入力の URL を検証し（`src/lib/chouseisan/url.ts` の `parseChouseisanUrl`: スキームは http / https，ホストは `chouseisan.com` の完全一致，ポート・ユーザー情報なし，パスは `/s`，`h` は 1 つで 16 進 32 桁），DB にはハッシュ（`attendance_sheets.source_hash`．CHECK 制約でも形を限る）だけを保存する．取得のたびに固定のホストとハッシュから URL を組み立て直す（`chouseisanSheetUrl`）．入力の URL そのものには取得しない
+- リダイレクトは追わない（`redirect: 'manual'`．200 以外は失敗．他のホストへ誘導されない）
+- タイムアウト 10 秒，本文は 2MB まで（`Content-Length` と読み込んだ量の両方で確かめ，超えたら読むのをやめる）．候補 200 件・回答者 300 人を超えるページは読み取りの失敗とする
+- Cookie・認証情報は送らない．User-Agent にはアプリ名だけを入れる（利用者・かるた会を特定できる情報を外部に送らない）
+- 失敗時の扱い:
+  - つながらない・タイムアウト・想定外の応答: 「調整さんにつながりませんでした」（502）．保存済みの内容と取得日時（`fetched_at`）は変えず，画面は前回の内容を使う
+  - 404: 「調整さんに出欠表が見つかりませんでした」（404）
+  - ページの形が想定と違う（`window.Chouseisan` が無い・必要なキーが無い・値の型が違う）: 「調整さんの出欠表を読み取れませんでした」（502）．公開仕様ではないため推測で読み進めず，詳細はサーバーログ（`console.error`）に残して変更に気付けるようにする
+  - 登録時に失敗したときは登録しない（読み取れない出欠表を作らない）
+- 取り込み直しは対戦決定の画面（editor 以上）を開いたときにも行う．取得先は登録済みのハッシュだけで editor は変えられないため，`POST /api/attendance-sheets/[id]/refresh`・`POST /api/attendance-sheets/day` は editor 以上に許し，ロールとかるた会を API で確かめてから service role で書き込む（`createAdminClient(auth.audit)`．変更履歴の操作者は利用者になる）．選手の登録・名前や読みの変更・削除（editor 以上）の直後の照合し直しも同じく service role で書くが，書き換えるのは同じ名前の回答の `player_id` を今の選手との照合結果にすることだけで，利用者が当てる選手を選ぶことはできない．直前 1 分以内に取り込んだ出欠表は自動では取り直さない（開き直すたびに調整さんへ要求しない）
+- 取り込んだ回答者の名前・コメントは調整さんで公開されている情報だが，アプリでは他のデータと同じくかるた会のメンバーだけが読める（RLS）．プライバシーポリシー（`PRIVACY.md`・`/privacy`）に記載している
+
 ## テーブル設計 (Database Schema)
 
 ### users
@@ -109,6 +128,14 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 - `UNIQUE (user_id, org_id)`：同一ユーザーが同一かるた会に二重所属しない
 - かるた会作成時、作成者を `role = 'master'` で 1 行追加する
+
+### 出欠表（attendance_sheets・attendance_choices・attendance_responses）
+
+列の定義は [SPEC_01](SPEC_01_アーキテクチャ設計.md)「attendance_sheets」以降を参照．
+
+- RLS: 閲覧（SELECT）は `is_org_member(org_id)`．INSERT・UPDATE・DELETE は `current_user_role_in(org_id)` が admin / master（3 テーブルとも）
+- 取り込み（候補・回答の置き換え）は DB 関数 `apply_attendance_snapshot` で行う．`SECURITY INVOKER`・`search_path` は空．EXECUTE は service_role だけに付け，`PUBLIC`・anon・authenticated から取り上げる（API がロールを確かめてから service role で呼ぶ）．関数内でも出欠表が引数のかるた会のものか（`id` と `org_id` の両方）を確かめ，選手 ID は対象かるた会の選手でなければ NULL にする
+- 別のかるた会の出欠表を指させない: 候補・回答は `(sheet_id, org_id)` → `attendance_sheets (id, org_id)` の複合外部キー．ID 指定の API（`/api/attendance-sheets/[id]` 等）は `org_id` でも絞り込み，別の会の ID・UUID の形でない ID は 404
 
 ### audit_logs
 
@@ -144,7 +171,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ## 変更履歴 (Audit Log)
 
-- 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
+- 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）・出欠表（登録・削除・取り込みや「選手として登録」で変わった候補と回答）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
 - 閲覧はそのかるた会の**全メンバー**（viewer を含む）．`GET /api/audit-logs`・`GET /api/audit-logs/attention`・`POST /api/audit-logs/latest`（いずれも `authenticate` + `x-org-id`．利用者の JWT で `audit_logs` を読む）と RLS（`audit_logs_select`: `is_org_member(org_id)`）で同じ範囲に限る
   - ※ viewer も PostgREST を直接叩けば `audit_logs` の生の JSON（`old_data` / `new_data`）を読める．閲覧を全メンバーに認める決定のうえで許容している（画面で見られる内容と同じ）
   - ※ 画面の操作者名は auth のユーザー情報（Google の表示名，無ければメールアドレス）から引くため，同じかるた会のメンバー間で表示名（またはメールアドレス）が見える
@@ -171,6 +198,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 - 復元は 1 トランザクションで行い，戻せない行（制約違反等）が 1 つでもあれば何も変更しない．確認画面の後に対象へ新しい変更があった場合も中止して確認し直してもらう（`pg_advisory_xact_lock` と対象行のロックの後に，確認時の最大 `seq` と比べる）
 - 復元も 1 つの操作として記録する（`restore_of` 付き）．その操作を戻せば復元を取り消せる
 - **メンバー（`memberships`）は記録・閲覧のみで復元しない**（一括復元で外したメンバーが戻る・復元した人自身の権限が変わる等の危険があるため）
+- **出欠表（`attendance_*`）も記録・閲覧のみで復元しない**（出欠の正本は調整さんにあり，取り込み直せば戻るため．確認画面に「戻せない変更」と表示する）
 - かるた会の設定（`organizations`）は**使用する区分テンプレート（`grade_template_id`）だけ**を戻す．区分テンプレートの適用は「旧テンプレートの削除・新テンプレートと区分の作成・参照の付け替え」で構成され，参照を戻さないと適用時に作られたテンプレートを削除できない（参照中のため外部キー違反になる）ためである．名前・ソート順は戻さない（確認画面に「戻せない変更」と表示する）．競合判定も `grade_template_id` だけで行う
 - 適用順は「子テーブル（対戦・休み）の削除 → 作成・更新（テンプレート → かるた会のテンプレート参照 → 区分 → 選手・団体戦 → 対戦・休み）→ 親テーブルの削除（区分 → テンプレート）」とする（元のテンプレートを作り直してから参照を付け替え，付け替えた後で適用時のテンプレートを消す）
 - 他のかるた会の行には触れない．現在の行と戻す先の値の両方で `org_id` が対象のかるた会であることを行ごとに確かめる
@@ -181,6 +209,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
   - `list_audit_operations`（一覧）: 関数内で `is_org_member` を確かめる
   - `restore_audit_changes`（復元）: 関数内で `auth.uid()` と `current_user_role_in(org)` が admin / master であることを確かめる．API は利用者の JWT（`createApiClient`）で呼ぶ
 - トリガー関数・内部用の関数（`audit_log_row_change`・`audit_restore_apply_row`・`purge_expired_audit_logs` 等）は外部から呼べない
+- 出欠表の取り込み関数 `apply_attendance_snapshot` は service_role だけが呼べる（上記「出欠表」）
 
 ## リアルタイム通信 (Realtime)
 

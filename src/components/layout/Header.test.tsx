@@ -143,7 +143,7 @@ describe('Header', () => {
       const labels = within(mobileNav)
         .getAllByRole('link')
         .map((a) => a.textContent);
-      expect(labels).toEqual(['対戦決定', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']);
+      expect(labels).toEqual(['対戦決定', '出欠', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']);
 
       expect(panel.getByRole('link', { name: 'かるた会を切り替える' })).toHaveAttribute(
         'href',
@@ -170,6 +170,10 @@ describe('Header', () => {
       expect(panel.getByRole('link', { name: '変更履歴' })).toHaveAttribute(
         'href',
         '/o/org-xyz/change-history',
+      );
+      expect(panel.getByRole('link', { name: '出欠' })).toHaveAttribute(
+        'href',
+        '/o/org-xyz/attendance',
       );
     });
 
@@ -201,6 +205,7 @@ describe('Header', () => {
       );
       expect(labels).toEqual([
         '対戦決定',
+        '出欠',
         '対戦履歴',
         '統計',
         '選手管理',
@@ -358,10 +363,10 @@ describe('Header', () => {
 
   describe('ロールに応じたナビ項目の出し分け', () => {
     test.each([
-      ['admin', ['対戦決定', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']],
-      ['master', ['対戦決定', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']],
-      ['editor', ['対戦決定', '対戦履歴', '統計', '選手管理', '設定', '変更履歴']],
-      ['viewer', ['対戦履歴', '統計', '選手管理', '設定', '変更履歴']],
+      ['admin', ['対戦決定', '出欠', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']],
+      ['master', ['対戦決定', '出欠', '対戦履歴', '統計', '選手管理', '設定', '変更履歴', 'メンバー']],
+      ['editor', ['対戦決定', '出欠', '対戦履歴', '統計', '選手管理', '設定', '変更履歴']],
+      ['viewer', ['出欠', '対戦履歴', '統計', '選手管理', '設定', '変更履歴']],
     ] as const)('%s ではパネル・デスクトップとも %j を表示する', async (role, expected) => {
       const user = userEvent.setup();
       renderWithAuth(<Header />, { session: { role } });
@@ -485,7 +490,7 @@ describe('Header', () => {
 
       const menu = await openAccountMenu(user);
 
-      expect(within(getDesktopNav()).getAllByRole('link')).toHaveLength(7);
+      expect(within(getDesktopNav()).getAllByRole('link')).toHaveLength(8);
       expect(menu.queryByRole('menuitem', { name: '対戦履歴' })).toBeNull();
     });
 

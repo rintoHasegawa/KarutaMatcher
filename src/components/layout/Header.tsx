@@ -19,6 +19,7 @@ import { AccountMenu, ACCOUNT_LINK_ITEMS } from './AccountMenu';
 // roles を指定した項目は、そのロールを持つメンバーにのみ表示する（未指定なら全員）
 const NAV_ITEMS: { path: string; label: string; roles?: UserRole[] }[] = [
   { path: '/matches', label: '対戦決定', roles: WRITE_ROLES },
+  { path: '/attendance', label: '出欠' },
   { path: '/history', label: '対戦履歴' },
   { path: '/statistics', label: '統計' },
   { path: '/players', label: '選手管理' },
@@ -33,7 +34,7 @@ const MOBILE_MENU_ID = 'header-mobile-menu';
  * アプリ共通ヘッダー（かるた会スコープのナビゲーション付き）。
  * lg 以上ではナビを並べ、ヘルプ・かるた会切り替え・ログアウトはアカウントメニューにまとめる。
  * lg 未満ではそれらをすべてメニューボタンで開閉するパネルにまとめる。
- * lg を境にするのは、ナビ項目が 7 つに増えてもロゴ・ナビ・アカウントメニューを 1 行に収められる幅のため。
+ * lg を境にするのは、ナビ項目が 8 つに増えてもロゴ・ナビ・アカウントメニューを 1 行に収められる幅のため。
  * 内側の幅・左右余白は本文と同じ PAGE_CONTAINER_CLASS にし、左右の端を本文とそろえる。
  */
 export function Header() {

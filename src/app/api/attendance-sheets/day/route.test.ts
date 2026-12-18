@@ -1,0 +1,393 @@
+/**
+ * 対戦の日の出欠 API（POST /api/attendance-sheets/day）のテスト．
+ * 仕様: SPEC_01「対戦決定」の出欠（調整さん）の反映・「出欠」の API 表（editor 以上），
+ * SPEC_02 の権限表と「外部サービス（調整さん）からの取得」（直前 1 分以内に取り込んだ出欠表は自動では取り直さない．
+ * つながらない出欠表は前回の内容と取得日時を使い，理由を返す）
+ *
+ * 調整さんへの取得（fetch）は vi.stubGlobal で必ずモックする
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+import { ATTENDANCE_ANSWER, ATTENDANCE_AUTO_REFRESH_INTERVAL_MS, ATTENDANCE_MESSAGES } from '@/constants/attendance';
+import { makeRequest } from '@/test-utils/request';
+import {
+  createAuthUser,
+  createAuthedMockClient,
+  createMockSupabaseClient,
+  type MockSupabaseClient,
+  type QueryResult,
+} from '@/test-utils/supabase-mock';
+
+const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
+const mockAdminClient = vi.hoisted(() => ({ current: null as unknown }));
+
+vi.mock('@/lib/supabase/api', () => ({
+  createApiClient: vi.fn(async () => mockApiClient.current),
+}));
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: vi.fn(() => mockAdminClient.current),
+}));
+
+import { createAdminClient } from '@/lib/supabase/admin';
+import { POST } from './route';
+
+const DATE = '2026-12-02';
+const SHEET_A = '00000000-0000-4000-8000-0000000000a1';
+const SHEET_B = '00000000-0000-4000-8000-0000000000a2';
+const HASH_A = 'a'.repeat(32);
+const HASH_B = 'b'.repeat(32);
+const EDITOR = createAuthUser({ role: 'editor', orgId: 'org-A' });
+
+const PLAYERS = [
+  { id: 'p-yamada', name: '山田太郎', name_kana: 'やまだたろう' },
+  { id: 'p-tanaka', name: '田中一郎', name_kana: 'たなかいちろう' },
+  { id: 'p-s1', name: '鈴木花子', name_kana: 'すずきはなこ' },
+  { id: 'p-s2', name: '鈴木花子', name_kana: 'すずきはなこ' },
+];
+
+const fetchMock = vi.fn<typeof fetch>();
+
+function chouseisanHtml(): string {
+  const data = {
+    event: { id: 1, name: '12月', upd_datetime: '2026-12-01 10:00:00', members: [] },
+    choices: [{ num: 0, choice: '12/2 18:00-19:30', fixed: 0 }],
+  };
+  return `<html><script>window.Chouseisan = ${JSON.stringify(data)};</script></html>`;
+}
+
+function isoAgo(ms: number): string {
+  return new Date(Date.now() - ms).toISOString();
+}
+
+type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
+
+function setAdmin(): AdminMock {
+  const admin = createMockSupabaseClient({ tables: { players: [{ data: [] }] } }) as AdminMock;
+  admin.rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+  mockAdminClient.current = admin;
+  return admin;
+}
+
+function dayRequest(body: unknown, raw = false): NextRequest {
+  return makeRequest('http://localhost/api/attendance-sheets/day', {
+    method: 'POST',
+    body: raw ? (body as string) : JSON.stringify(body),
+  });
+}
+
+type Fixture = {
+  /** 1 回目（その日の候補を含む出欠表を探す）の attendance_choices */
+  dayChoices?: QueryResult;
+  /** 取り込みの対象（attendance_sheets の 1 回目） */
+  targets?: QueryResult;
+  /** 取り込み後に読む出欠表（attendance_sheets の 2 回目） */
+  sheets?: QueryResult;
+  /** 取り込み後に読むその日の候補（attendance_choices の 2 回目） */
+  choices?: QueryResult;
+  responses?: QueryResult;
+  players?: QueryResult;
+};
+
+function setClient(fixture: Fixture, user = EDITOR): MockSupabaseClient {
+  const client = createAuthedMockClient(user, {
+    tables: {
+      attendance_choices: [fixture.dayChoices ?? { data: [] }, fixture.choices ?? { data: [] }],
+      attendance_sheets: [fixture.targets ?? { data: [] }, fixture.sheets ?? { data: [] }],
+      attendance_responses: [fixture.responses ?? { data: [] }],
+      players: [fixture.players ?? { data: PLAYERS }],
+    },
+  });
+  mockApiClient.current = client;
+  return client;
+}
+
+/** 出欠表 A（その日に 2 つの時間帯）だけがある状態 */
+function sheetAFixture(fetchedAt: string, responses: unknown[] = []): Fixture {
+  return {
+    dayChoices: { data: [{ sheet_id: SHEET_A }, { sheet_id: SHEET_A }] },
+    targets: { data: [{ id: SHEET_A, source_hash: HASH_A, created_at: '2026-11-20T00:00:00Z', fetched_at: fetchedAt }] },
+    sheets: { data: [{ id: SHEET_A, title: '12月 練習', fetched_at: fetchedAt }] },
+    choices: {
+      data: [
+        { id: 'c-early', sheet_id: SHEET_A, position: 0, label: '12/2(水) 18:00-19:30', time_label: '18:00-19:30' },
+        { id: 'c-late', sheet_id: SHEET_A, position: 1, label: '12/2(水) 19:30-21:00', time_label: '19:30-21:00' },
+      ],
+    },
+    responses: { data: responses },
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('POST /api/attendance-sheets/day の権限と入力', () => {
+  test('未ログインなら 401', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+
+    const res = await POST(dayRequest({ date: DATE }));
+
+    expect(res.status).toBe(401);
+  });
+
+  test('viewer は 403 で取得しない', async () => {
+    mockApiClient.current = createAuthedMockClient(createAuthUser({ role: 'viewer' }));
+
+    const res = await POST(dayRequest({ date: DATE }));
+
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['形が違う', '2026/12/02'],
+    ['存在しない月', '2026-13-01'],
+    ['文字列でない', 20261202],
+    ['未指定', undefined],
+  ])('日付が不正（%s）なら 400', async (_label, date) => {
+    const client = setClient({});
+
+    const res = await POST(dayRequest({ date }));
+
+    expect(res.status).toBe(400);
+    expect(client.calls.attendance_choices).toBeUndefined();
+  });
+
+  test('refresh が auto / force / none 以外なら 400', async () => {
+    setClient({});
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'always' }));
+
+    expect(res.status).toBe(400);
+  });
+
+  test('壊れた JSON は 400', async () => {
+    setClient({});
+
+    const res = await POST(dayRequest('{', true));
+
+    expect(res.status).toBe(400);
+  });
+
+  test('その日の候補を含む出欠表が無ければ（別の会の出欠表しかない場合も）空を返し，取得しない', async () => {
+    const client = setClient({ dayChoices: { data: [] } });
+
+    const res = await POST(dayRequest({ date: DATE }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ date: DATE, slots: [], sheets: [] });
+    expect(client.calls.attendance_choices.eq).toContainEqual(['org_id', 'org-A']);
+    expect(client.calls.attendance_choices.eq).toContainEqual(['date', DATE]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test.each(['master', 'admin'])('%s も使える', async (role) => {
+    setClient(sheetAFixture(isoAgo(10_000)), createAuthUser({ role, orgId: 'org-A' }));
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+
+    expect(res.status).toBe(200);
+  });
+});
+
+describe('POST /api/attendance-sheets/day の取り込み直し', () => {
+  test('auto（既定）: 1 分以内に取り込んだ出欠表は取り直さない', async () => {
+    setClient(sheetAFixture(isoAgo(ATTENDANCE_AUTO_REFRESH_INTERVAL_MS - 5_000)));
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test('auto: 1 分より前に取り込んだ出欠表は，service role（操作者付き）で取り込み直す', async () => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    setClient(sheetAFixture(isoAgo(ATTENDANCE_AUTO_REFRESH_INTERVAL_MS + 5_000)));
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'auto' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://chouseisan.com/s?h=${HASH_A}`);
+    expect(vi.mocked(createAdminClient)).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: EDITOR.id, operationId: expect.any(String) }),
+    );
+    expect(admin.rpc).toHaveBeenCalledWith(
+      'apply_attendance_snapshot',
+      expect.objectContaining({ p_org_id: 'org-A', p_sheet_id: SHEET_A }),
+    );
+    expect((await res.json()).sheets[0].refreshError).toBeNull();
+  });
+
+  test('force: 直前に取り込んだ出欠表も取り直す', async () => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    setClient(sheetAFixture(isoAgo(1_000)));
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('none: 古くても取り直さない', async () => {
+    setClient(sheetAFixture(isoAgo(24 * 60 * 60 * 1000)));
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('取り直しに失敗した出欠表は，前回の内容と取得日時を返し，refreshError に理由を入れる', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new TypeError('fetch failed'));
+    const fetchedAt = isoAgo(10 * 60 * 1000);
+    setClient(sheetAFixture(fetchedAt, [{ sheet_id: SHEET_A, name: '山田太郎', answers: [1, 3], player_id: 'p-yamada' }]));
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(admin.rpc).not.toHaveBeenCalled();
+    expect(body.sheets[0]).toMatchObject({ id: SHEET_A, fetchedAt, refreshError: ATTENDANCE_MESSAGES.fetchFailed });
+    expect(body.slots).toHaveLength(2);
+    expect(body.slots[0].answers).toEqual({ 'p-yamada': ATTENDANCE_ANSWER.YES });
+  });
+
+  test('一部の出欠表だけ失敗したときは，失敗した出欠表にだけ refreshError を付ける', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockImplementation(async (input) =>
+      String(input).includes(HASH_A) ? new Response(chouseisanHtml(), { status: 200 }) : new Response('', { status: 404 }),
+    );
+    const old = isoAgo(10 * 60 * 1000);
+    setClient({
+      dayChoices: { data: [{ sheet_id: SHEET_A }, { sheet_id: SHEET_B }] },
+      targets: {
+        data: [
+          { id: SHEET_A, source_hash: HASH_A, created_at: '2026-11-20T00:00:00Z', fetched_at: old },
+          { id: SHEET_B, source_hash: HASH_B, created_at: '2026-11-20T00:00:00Z', fetched_at: old },
+        ],
+      },
+      sheets: {
+        data: [
+          { id: SHEET_A, title: 'A', fetched_at: old },
+          { id: SHEET_B, title: 'B', fetched_at: old },
+        ],
+      },
+    });
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE }));
+    const body = await res.json();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const byId = Object.fromEntries(body.sheets.map((s: { id: string }) => [s.id, s]));
+    expect(byId[SHEET_A].refreshError).toBeNull();
+    expect(byId[SHEET_B].refreshError).toBe(ATTENDANCE_MESSAGES.sourceNotFound);
+  });
+});
+
+describe('POST /api/attendance-sheets/day の返す内容', () => {
+  test('その日の候補を時間帯ごとに返し，選手に当たった回答者の回答だけを選手 ID ごとに入れる', async () => {
+    const client = setClient(
+      sheetAFixture(isoAgo(1_000), [
+        { sheet_id: SHEET_A, name: '山田太郎', answers: [1, 2], player_id: 'p-yamada' },
+        { sheet_id: SHEET_A, name: '田中一郎', answers: [3], player_id: 'p-tanaka' },
+        { sheet_id: SHEET_A, name: '見学者', answers: [1, 1], player_id: null },
+      ]),
+    );
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.date).toBe(DATE);
+    expect(body.slots).toEqual([
+      {
+        choiceId: 'c-early',
+        sheetId: SHEET_A,
+        sheetTitle: '12月 練習',
+        label: '12/2(水) 18:00-19:30',
+        timeLabel: '18:00-19:30',
+        answers: { 'p-yamada': ATTENDANCE_ANSWER.YES, 'p-tanaka': ATTENDANCE_ANSWER.NO },
+      },
+      {
+        choiceId: 'c-late',
+        sheetId: SHEET_A,
+        sheetTitle: '12月 練習',
+        label: '12/2(水) 19:30-21:00',
+        timeLabel: '19:30-21:00',
+        // 候補より短い回答は未回答
+        answers: { 'p-yamada': ATTENDANCE_ANSWER.MAYBE, 'p-tanaka': ATTENDANCE_ANSWER.NONE },
+      },
+    ]);
+    // 対象かるた会と，その日の候補に絞り込む
+    expect(client.calls.attendance_choices.eq).toContainEqual(['org_id', 'org-A']);
+    expect(client.calls.attendance_sheets.eq).toContainEqual(['org_id', 'org-A']);
+    expect(client.calls.attendance_responses.eq).toContainEqual(['org_id', 'org-A']);
+    expect(client.calls.players.is).toContainEqual(['deleted_at', null]);
+  });
+
+  test('同じ選手に複数の回答者が当たったら ○ > △ > × > 未回答 の順で採る', async () => {
+    setClient(
+      sheetAFixture(isoAgo(1_000), [
+        // 早い時間帯: × と ○ → ○，遅い時間帯: 未回答 と △ → △
+        { sheet_id: SHEET_A, name: '山田太郎', answers: [3, 0], player_id: 'p-yamada' },
+        { sheet_id: SHEET_A, name: 'やまだたろう', answers: [1, 2], player_id: 'p-yamada' },
+        // 早い時間帯: 未回答 と × → ×
+        { sheet_id: SHEET_A, name: '田中一郎', answers: [0, 1], player_id: 'p-tanaka' },
+        { sheet_id: SHEET_A, name: 'たなかいちろう', answers: [3, 3], player_id: 'p-tanaka' },
+      ]),
+    );
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+    const body = await res.json();
+
+    expect(body.slots[0].answers).toEqual({ 'p-yamada': ATTENDANCE_ANSWER.YES, 'p-tanaka': ATTENDANCE_ANSWER.NO });
+    expect(body.slots[1].answers).toEqual({ 'p-yamada': ATTENDANCE_ANSWER.MAYBE, 'p-tanaka': ATTENDANCE_ANSWER.YES });
+  });
+
+  test('選手に当たらなかった名前を，一致する選手なし（unmatchedNames）と同姓同名（ambiguousNames）に分けて返す', async () => {
+    setClient(
+      sheetAFixture(isoAgo(1_000), [
+        { sheet_id: SHEET_A, name: '山田太郎', answers: [1, 1], player_id: 'p-yamada' },
+        { sheet_id: SHEET_A, name: '鈴木 花子', answers: [1, 1], player_id: null },
+        { sheet_id: SHEET_A, name: '見学者', answers: [1, 1], player_id: null },
+        { sheet_id: SHEET_A, name: '佐藤次郎', answers: [2, 2], player_id: null },
+      ]),
+    );
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+    const body = await res.json();
+
+    expect(body.sheets).toHaveLength(1);
+    expect(body.sheets[0]).toMatchObject({ id: SHEET_A, title: '12月 練習', refreshError: null });
+    expect(body.sheets[0].unmatchedNames).toEqual(['見学者', '佐藤次郎']);
+    expect(body.sheets[0].ambiguousNames).toEqual(['鈴木 花子']);
+    // 当たっていない回答者は時間帯の回答に入らない
+    expect(Object.keys(body.slots[0].answers)).toEqual(['p-yamada']);
+  });
+
+  test('読み込みに失敗したら 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setClient({ dayChoices: { data: null, error: { message: 'fail' } } });
+
+    const res = await POST(dayRequest({ date: DATE }));
+
+    expect(res.status).toBe(500);
+  });
+});
