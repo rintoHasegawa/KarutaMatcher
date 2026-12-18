@@ -51,6 +51,8 @@
 - 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も、対象かるた会のものかを書き込みより前に検証し、違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない。RLS は所属するどのかるた会の行も通すため、検証しないと別の会の選手・区分を参照する行が作られる。選手は対象かるた会の `org_id` で、区分は対象かるた会のテンプレートの `template_id` で確かめる。新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る。既存の対戦の更新（`PUT /api/matches/[id]` の対戦者・勝者）は、後から削除された選手を含む対戦の入れ替え・結果の再保存があるため、削除済みの選手も許す。区分 ID が null・空のときは未設定として扱う
 - 団体戦にまとめるペア（`POST /api/team-matches`・`PUT /api/team-matches/[id]` の `matchIds`）も，書き込みより前に対象かるた会の対戦であること・同じ日・同じ試合番号であること・他の団体戦に入っていないことを確かめ，違えば 400 を返す．DB 側でも `matches (team_match_id, org_id, date)` → `team_matches (id, org_id, date)` の複合外部キーで，他の会・別の日の団体戦を指せないようにしている（外部キーの検査は RLS を通らないため）
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する。ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
+  - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
+  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）
 
 ### 認証不要な公開エンドポイント
 
@@ -62,7 +64,7 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する。トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）。所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
 | `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）。AI クライアントが MCP サーバーの認可サーバーを知るために読む。**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ。CORS を許可する |
 
-Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」も参照）．
+Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」「マルチテナント」の所属判定ヘルパーも参照）．
 
 | RPC | 用途 | 返す情報 |
 | --- | --- | --- |
