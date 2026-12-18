@@ -263,3 +263,41 @@ describe('OrganizationsHub: ヘルプへのリンク（Issue #189）', () => {
     ).toBeTruthy();
   });
 });
+
+// TECH_01「AI 連携の管理画面（/ai-connections）」: かるた会一覧の右上の「AI 連携」．MCP が有効なときだけ出す
+describe('OrganizationsHub: AI 連携へのリンク', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    setupFetch();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('既定では「AI 連携」リンクを出さない', async () => {
+    render(<OrganizationsHub />);
+    await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
+
+    expect(screen.queryByRole('link', { name: 'AI 連携' })).not.toBeInTheDocument();
+  });
+
+  test('showAiConnections=false なら「AI 連携」リンクを出さない', async () => {
+    render(<OrganizationsHub showAiConnections={false} />);
+    await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
+
+    expect(screen.queryByRole('link', { name: 'AI 連携' })).not.toBeInTheDocument();
+  });
+
+  test('showAiConnections なら /ai-connections を指す「AI 連携」が ヘルプ と ログアウト の間に並ぶ', async () => {
+    render(<OrganizationsHub showAiConnections />);
+    await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
+
+    const help = screen.getByRole('link', { name: 'ヘルプ' });
+    const ai = screen.getByRole('link', { name: 'AI 連携' });
+    const logout = screen.getByRole('button', { name: 'ログアウト' });
+    expect(ai).toHaveAttribute('href', '/ai-connections');
+    expect(help.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ai.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

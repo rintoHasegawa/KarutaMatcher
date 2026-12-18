@@ -350,3 +350,54 @@ describe('AccountMenu', () => {
     );
   });
 });
+
+// TECH_01「AI 連携の管理画面（/ai-connections）」: 入口はアカウントメニューの「AI 連携」．
+// MCP が有効なとき（showAiConnections）だけ出す
+describe('AccountMenu: AI 連携の項目', () => {
+  function setupWith(showAiConnections?: boolean) {
+    const user = userEvent.setup();
+    render(<AccountMenu email={EMAIL} onLogout={onLogout} showAiConnections={showAiConnections} />);
+    return user;
+  }
+
+  test('既定（showAiConnections 未指定）では「AI 連携」を出さない', async () => {
+    const user = setupWith(undefined);
+
+    await user.click(getMenuButton());
+
+    expect(getItems().map((item) => item.textContent)).toEqual(ITEM_LABELS);
+    expect(screen.queryByRole('menuitem', { name: 'AI 連携' })).toBeNull();
+  });
+
+  test('showAiConnections=false なら「AI 連携」を出さない', async () => {
+    const user = setupWith(false);
+
+    await user.click(getMenuButton());
+
+    expect(screen.queryByRole('menuitem', { name: 'AI 連携' })).toBeNull();
+  });
+
+  test('showAiConnections=true なら ヘルプ → かるた会を切り替える → AI 連携 → ログアウト の順に並び，/ai-connections を指す', async () => {
+    const user = setupWith(true);
+
+    await user.click(getMenuButton());
+
+    expect(getItems().map((item) => item.textContent)).toEqual([
+      'ヘルプ',
+      'かるた会を切り替える',
+      'AI 連携',
+      'ログアウト',
+    ]);
+    expect(screen.getByRole('menuitem', { name: 'AI 連携' })).toHaveAttribute('href', '/ai-connections');
+  });
+
+  test('showAiConnections=true でも矢印キーで「AI 連携」を経由してログアウトまで循環する', async () => {
+    const user = setupWith(true);
+
+    await user.click(getMenuButton());
+    await user.keyboard('{End}');
+    expect(screen.getByRole('menuitem', { name: 'ログアウト' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('menuitem', { name: 'AI 連携' })).toHaveFocus();
+  });
+});

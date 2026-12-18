@@ -14,7 +14,7 @@ describe('PrivacyPolicyPage', () => {
     ).toBeInTheDocument();
   });
 
-  test('8 つの節見出しが順に表示される', () => {
+  test('9 つの節見出しが順に表示される（6 節に AI サービスとの連携（MCP）を追加）', () => {
     render(<PrivacyPolicyPage />);
 
     const headings = screen
@@ -26,9 +26,10 @@ describe('PrivacyPolicyPage', () => {
       /^3\. Cookie などの利用/,
       /^4\. 第三者への提供/,
       /^5\. 外部サービスへの委託/,
-      /^6\. データの削除・開示の求め/,
-      /^7\. 問い合わせ先/,
-      /^8\. 改定/,
+      /^6\. AI サービスとの連携（MCP）/,
+      /^7\. データの削除・開示の求め/,
+      /^8\. 問い合わせ先/,
+      /^9\. 改定/,
     ];
     expect(headings).toHaveLength(expected.length);
     expected.forEach((pattern, i) => expect(headings[i]).toMatch(pattern));
@@ -51,6 +52,30 @@ describe('PrivacyPolicyPage', () => {
     render(<PrivacyPolicyPage />);
 
     expect(screen.getByText(/制定日.*2026年12月15日/)).toBeInTheDocument();
+  });
+
+  test('改定日 2026年12月18日 が表示される（AI サービスとの連携を追記した日）', () => {
+    render(<PrivacyPolicyPage />);
+
+    expect(screen.getByText(/改定日.*2026年12月18日/)).toBeInTheDocument();
+  });
+
+  test('6 節で，提供は許可した AI サービスへの読み取りだけで，「AI 連携」画面から解除できることを示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^6\. AI サービスとの連携（MCP）/ });
+    const section = heading.parentElement!;
+    const text = section.textContent ?? '';
+    expect(text).toMatch(/読み取り/);
+    expect(text).toMatch(/「AI 連携」画面/);
+    expect(text).toMatch(/解除/);
+  });
+
+  test('4. 第三者への提供 から 6 節の AI サービスへの提供を参照する', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^4\. 第三者への提供/ });
+    expect(heading.parentElement!.textContent).toMatch(/AI サービス/);
   });
 
   test('トップページへ戻るリンクがある', () => {

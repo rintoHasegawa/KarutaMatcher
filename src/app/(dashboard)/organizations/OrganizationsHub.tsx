@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 import { HELP_PATH } from '@/constants/help';
+import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
@@ -28,7 +29,12 @@ const ROLE_LABELS: Record<string, string> = {
  * かるた会一覧ハブ。所属するかるた会に入る導線と、新規作成フォームを提供する。
  * アクティブ org には依存しないため /api/organizations を直接叩く。
  */
-export function OrganizationsHub() {
+export function OrganizationsHub({
+  showAiConnections = false,
+}: {
+  /** AI 連携の画面へのリンクを出すか（MCP が有効なときだけ true） */
+  showAiConnections?: boolean;
+} = {}) {
   const router = useRouter();
 
   const [memberships, setMemberships] = useState<Membership[]>([]);
@@ -106,6 +112,11 @@ export function OrganizationsHub() {
           <Link href={HELP_PATH} className="text-xs text-gray-500 hover:text-gray-700">
             ヘルプ
           </Link>
+          {showAiConnections && (
+            <Link href={AI_CONNECTIONS_PATH} className="text-xs text-gray-500 hover:text-gray-700">
+              AI 連携
+            </Link>
+          )}
           <button
             type="button"
             onClick={handleSignOut}

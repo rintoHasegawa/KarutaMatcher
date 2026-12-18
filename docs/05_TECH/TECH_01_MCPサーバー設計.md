@@ -45,6 +45,15 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 - AI に渡る範囲（所属するかるた会の選手・対戦・統計等．自分の権限で見られる範囲）を平易な日本語で示す
 - 「許可する」「拒否する」で `approveAuthorization` / `denyAuthorization` を呼ぶ．決定は POST（CSRF 対策として同一オリジンの確認を行う）
 - 一度許可したクライアントを後から外せる画面（AI 連携の管理）を用意する（段階 2 の範囲に含める）．supabase-js の `auth.oauth.listGrants` で一覧，`auth.oauth.revokeGrant` で解除する．解除するとそのクライアントのリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使える可能性があることを画面に書く
+- 同意画面に「許可した AI はいつでも『AI 連携』画面から解除できます」と，その画面へのリンクを出す
+
+### AI 連携の管理画面（`/ai-connections`）
+
+- 同意画面で許可した AI クライアント（OAuth の grant）の一覧を見て，連携を解除する画面．かるた会に属さないアカウント単位の画面で，ログイン必須（未ログインは `redirectTo=/ai-connections` を付けてログインへ送る）
+- 一覧はクライアント名・クライアントの URL（クライアントの申告．リンクにしない）・許可した日時（日本時間）・許可したスコープ（同意画面と同じ説明文）を出す．0 件のとき・取得に失敗したときはその旨を表示する
+- 「解除」は確認ダイアログを経て `auth.oauth.revokeGrant({ clientId })` を呼び，成功したら一覧を取り直す．解除後も発行済みのアクセストークンが期限まで使える可能性があるため，画面には「解除する前に発行された接続は，解除後も最長 1 時間ほど使える場合があります」と断定しない書き方で示す（下記「未確認事項」）
+- 一覧・解除はブラウザの Supabase クライアント（ログインのセッション）から Supabase Auth の API（`GET`・`DELETE /auth/v1/user/oauth/grants`）を直接呼ぶ．本人の grant だけが対象になるため，アプリの API を挟まない
+- 入口は，かるた会の画面のアカウントメニュー（PC）・メニューパネル（スマホ）の「AI 連携」と，かるた会一覧（`/organizations`）の右上の「AI 連携」．**`MCP_ENABLED` が `true` でないときは画面が 404 になり（未ログインでもログインへ送らない），これらの項目も出さない**（クライアントコンポーネントでは環境変数を読めないため，サーバー側のレイアウト・ページで `isMcpEnabled()` を判定して props で渡す）
 
 ### 読み取り専用の担保（重要）
 
@@ -118,13 +127,13 @@ Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認�
 
 ## 実装の構成 (Implementation)
 
-段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面）の構成．書き込みを拒否する RLS・`[auth.oauth_server]` の有効化・AI 連携の管理画面は未実装．
+段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面）と第 2 弾（AI 連携の管理画面・プライバシーポリシーへの追記）の構成．書き込みを拒否する RLS・`[auth.oauth_server]` の有効化は未実装．
 
 ### 環境変数
 
 | 変数 | 内容 |
 | --- | --- |
-| `MCP_ENABLED` | `true` のときだけ MCP を有効にする（未設定・それ以外は無効）．無効のときは `/api/mcp`・`/.well-known/oauth-protected-resource`（配下を含む）・`/oauth/consent`・`/oauth/consent/decision` が 404 を返し，同意画面もログインへ送らない．「読み取り専用の担保」の RLS が入るまで main・staging・本番では設定しない |
+| `MCP_ENABLED` | `true` のときだけ MCP を有効にする（未設定・それ以外は無効）．無効のときは `/api/mcp`・`/.well-known/oauth-protected-resource`（配下を含む）・`/oauth/consent`・`/oauth/consent/decision`・`/ai-connections` が 404 を返し，同意画面・AI 連携の管理画面もログインへ送らない（メニューの「AI 連携」も出さない）．「読み取り専用の担保」の RLS が入るまで main・staging・本番では設定しない |
 
 MCP サーバーの公開 URL は環境変数にせず，リクエストの URL のオリジン（`request.nextUrl.origin`）から作る（既存のログインの戻り先・招待の URL と同じ扱い．mcp-handler の既定の `X-Forwarded-Host` からの推定は使わない．ただし Next.js は `X-Forwarded-Proto` をオリジンのスキームに反映するため，スキームはホスティング（Netlify）が付けるヘッダーに依存する．ホスト名は変わらないことをローカルで確認済み）．認可サーバーの URL は `NEXT_PUBLIC_SUPABASE_URL` に `/auth/v1` を付けたもの．
 
@@ -141,8 +150,10 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | `src/lib/mcp/result.ts` | ツールの結果の形．データは JSON にして `<karuta-matcher-data>` タグで囲み，`<`・`>`・`&` を `\u003c` 等にエスケープする（データの中からタグを閉じられない） |
 | `src/lib/mcp/oauth-consent.ts` | 同意画面の補助（`authorization_id` の形の確認・同一オリジンの確認・戻り先の確認・スコープの説明） |
 | `src/app/oauth/consent/page.tsx`・`src/features/ai-connect/components/OAuthConsentView.tsx` | 同意画面．以前に許可済みで `getAuthorizationDetails` が `redirect_url` を返したら，同意を求めずにそのまま戻す |
+| `src/app/ai-connections/page.tsx`・`src/features/ai-connect/components/AiConnectionsView.tsx`・`src/features/ai-connect/hooks/use-oauth-grants.ts` | AI 連携の管理画面．ページは MCP の有効・無効とログインを確かめるだけで，一覧・解除はフックがブラウザの Supabase クライアントで `listGrants` / `revokeGrant` を呼ぶ．(dashboard) の外に置くのは，MCP が無効のとき未ログインでもログインへ送らず 404 にするため（(dashboard) のレイアウトはページより先にログインへ送る） |
+| `src/components/layout/AccountMenu.tsx`（`accountLinkItems`）・`Header.tsx`・`src/app/(dashboard)/organizations/OrganizationsHub.tsx` | 「AI 連携」への入口．`showAiConnections` を受け取ったときだけ出す（`src/app/(dashboard)/o/[orgId]/layout.tsx`・`src/app/(dashboard)/organizations/page.tsx` が `isMcpEnabled()` を渡す） |
 | `src/app/oauth/consent/decision/route.ts` | 許可・拒否の POST．同一オリジン（`Origin`．無ければ `Sec-Fetch-Site: same-origin`）とログインを確かめ，`approveAuthorization` / `denyAuthorization`（`skipBrowserRedirect: true`）の `redirect_url` へ 303 で送る |
-| `src/constants/mcp.ts` | パス・件数の上限・メッセージ・ツールの説明に添える注意書き |
+| `src/constants/mcp.ts` | パス（AI 連携の管理画面 `AI_CONNECTIONS_PATH` を含む）・件数の上限・メッセージ・ツールの説明に添える注意書き |
 
 既存の API と MCP で同じ結果にするため，次の取得処理を `src/lib/supabase/` に切り出し，既存の API もこれを使うようにした．
 
@@ -198,5 +209,5 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 実装中に確かめ，本書に反映する．
 
 - `mcp-handler` が Netlify の関数でステートレスに動くか（Next.js 16.5 の Route Handler では確かめた．Netlify では応答のストリーミング（SSE 形式）が途中で切れないか・関数の実行時間の上限に掛からないか・JWKS の取得が関数の起動ごとに起きることの影響をデプロイして確かめる）
-- 連携を解除した後，発行済みのアクセストークンが期限まで使えるか（解除後もセッションを確かめる方法があるか）
+- 連携を解除した後，発行済みのアクセストークンが期限まで使えるか（解除後もセッションを確かめる方法があるか）．supabase-js の `revokeGrant` の説明では「同意を取り消し，そのクライアントのセッションを削除し，リフレッシュトークンを無効にする」とあるが，MCP サーバーはトークンの署名と期限だけを確かめるため，アクセストークンは期限まで通る可能性が高い．AI 連携の管理画面ではそれを断定しない文言で示している
 - Claude・ChatGPT が要求するスコープ（`openid` を要求するか）と，対応するプラン

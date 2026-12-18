@@ -363,6 +363,51 @@ describe('proxy: MCP（AI 連携 段階 2）', () => {
     });
   });
 
+  // TECH_01「AI 連携の管理画面（/ai-connections）」「環境変数」
+  describe('AI 連携の管理画面（/ai-connections）', () => {
+    const AI_CONNECTIONS = '/ai-connections';
+
+    test('MCP が有効で未ログインなら redirectTo=/ai-connections を付けてログインへ送る', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      loggedOut();
+      expectRedirectToLogin(await proxy(buildRequest(AI_CONNECTIONS)), AI_CONNECTIONS);
+    });
+
+    test('MCP が有効でログイン済みならそのまま通る', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      loggedIn();
+      expectPassThrough(await proxy(buildRequest(AI_CONNECTIONS)));
+    });
+
+    test.each([undefined, 'false', ''])(
+      'MCP_ENABLED が %j なら未ログインでもログインへ送らない（ページが 404 を返す）',
+      async (value) => {
+        vi.stubEnv('MCP_ENABLED', value as unknown as string);
+        loggedOut();
+        expectPassThrough(await proxy(buildRequest(AI_CONNECTIONS)));
+      },
+    );
+
+    test.each(['/ai-connectionsx', '/ai-connections/other'])(
+      'MCP が無効でも完全一致でない %s は未ログインならログインへ送る',
+      async (path) => {
+        vi.stubEnv('MCP_ENABLED', 'false');
+        loggedOut();
+        expectRedirectToLogin(await proxy(buildRequest(path)), path);
+      },
+    );
+
+    test('staging の保護がかかる（資格情報なしは 401）', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', 'staging-password');
+      vi.stubEnv('STAGING_BYPASS_SECRET', 'staging-bypass-secret');
+      loggedOut();
+      const res = await proxy(buildRequest(AI_CONNECTIONS));
+      expect(res.status).toBe(401);
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+  });
+
   describe('staging の保護は MCP の経路にもかかる', () => {
     beforeEach(() => {
       vi.stubEnv('MCP_ENABLED', 'true');
