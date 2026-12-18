@@ -520,3 +520,58 @@ describe('Header', () => {
     });
   });
 });
+
+// TECH_01「AI 連携の管理画面（/ai-connections）」: 入口は PC のアカウントメニュー・スマホのメニューパネルの「AI 連携」．
+// MCP が有効なとき（サーバー側で判定した showAiConnections）だけ出す
+describe('Header: AI 連携の項目', () => {
+  beforeEach(() => {
+    navigation.pathname = '/o/test-org-id/matches';
+    navigation.push.mockReset();
+    navigation.refresh.mockReset();
+    signOutMock.mockReset();
+    signOutMock.mockResolvedValue({ error: null });
+  });
+
+  test('既定ではアカウントメニューにもモバイルのパネルにも「AI 連携」を出さない', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<Header />);
+
+    const menu = await openAccountMenu(user);
+    expect(menu.queryByRole('menuitem', { name: 'AI 連携' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    await openMenu(user);
+    expect(within(getPanel()).queryByRole('link', { name: 'AI 連携' })).toBeNull();
+  });
+
+  test('showAiConnections のときアカウントメニューに /ai-connections を指す「AI 連携」が かるた会を切り替える の後に出る', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<Header showAiConnections />);
+
+    const menu = await openAccountMenu(user);
+
+    expect(menu.getAllByRole('menuitem').map((el) => el.textContent)).toEqual([
+      'ヘルプ',
+      'かるた会を切り替える',
+      'AI 連携',
+      'ログアウト',
+    ]);
+    expect(menu.getByRole('menuitem', { name: 'AI 連携' })).toHaveAttribute('href', '/ai-connections');
+  });
+
+  test('showAiConnections のときモバイルのパネルは ヘルプ → かるた会を切り替える → AI 連携 → ログアウト で終わる', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<Header showAiConnections />, { session: { role: 'admin' } });
+
+    await openMenu(user);
+
+    const labels = Array.from(getPanel().querySelectorAll('a, button')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(labels.slice(-4)).toEqual(['ヘルプ', 'かるた会を切り替える', 'AI 連携', 'ログアウト']);
+    expect(within(getPanel()).getByRole('link', { name: 'AI 連携' })).toHaveAttribute(
+      'href',
+      '/ai-connections',
+    );
+  });
+});

@@ -78,6 +78,14 @@ describe('OAuthConsentView', () => {
     expect(screen.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', '/privacy');
   });
 
+  // TECH_01「AI 連携の管理画面（/ai-connections）」: 許可した AI は「AI 連携」画面から解除できる
+  test('許可した AI を「AI 連携」画面（/ai-connections）から解除できることを示すリンクがある', () => {
+    render(<OAuthConsentView {...props} />);
+
+    expect(screen.getByRole('link', { name: /AI 連携/ })).toHaveAttribute('href', '/ai-connections');
+    expect(screen.getByText(/いつでも/).textContent).toMatch(/解除できます/);
+  });
+
   test('許可・拒否は authorization_id 付きで /oauth/consent/decision に POST する', () => {
     render(<OAuthConsentView {...props} />);
 

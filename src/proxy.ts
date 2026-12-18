@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { HELP_PATH, isHelpSectionPath, LLMS_TXT_PATH } from '@/constants/help';
 import {
+  AI_CONNECTIONS_PATH,
   OAUTH_CONSENT_DECISION_PATH,
   OAUTH_CONSENT_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
@@ -66,9 +67,10 @@ export async function proxy(request: NextRequest) {
     pathname === PROTECTED_RESOURCE_METADATA_PATH ||
     pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PATH}/`);
 
-  // 同意画面はログイン必須．ただし MCP が無効のときはログインへ送らず，ページに 404 を返させる
+  // 同意画面・AI 連携の管理画面はログイン必須．ただし MCP が無効のときはログインへ送らず，ページに 404 を返させる
   const isOAuthConsent = pathname === OAUTH_CONSENT_PATH;
-  const isDisabledMcpRoute = isOAuthConsent && !isMcpEnabled();
+  const isAiConnections = pathname === AI_CONNECTIONS_PATH;
+  const isDisabledMcpRoute = (isOAuthConsent || isAiConnections) && !isMcpEnabled();
 
   // 同意の決定（POST）は API と同じくハンドラー内で認証・同一オリジンを確かめる（ログインへの転送で POST を送り直させない）
   const isOAuthConsentDecision = pathname === OAUTH_CONSENT_DECISION_PATH;

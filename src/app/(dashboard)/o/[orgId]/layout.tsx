@@ -7,6 +7,7 @@ import { AuthProvider } from '@/contexts/auth-context';
 import { OrgProvider } from '@/contexts/org-context';
 import { RealtimeProvider } from '@/contexts/realtime-context';
 import { fetchMembershipRole } from '@/lib/auth/session';
+import { isMcpEnabled } from '@/lib/mcp/config';
 import { createClient } from '@/lib/supabase/server';
 
 /**
@@ -58,7 +59,7 @@ export default async function OrgLayout({
     <AuthProvider session={session}>
       <OrgProvider orgId={orgId}>
         <RealtimeProvider orgId={orgId} userId={user.id} displayName={displayName}>
-          <Header />
+          <Header showAiConnections={isMcpEnabled()} />
           <PresenceBar />
           <main className="flex-1">{children}</main>
         </RealtimeProvider>

@@ -96,3 +96,14 @@ export const OAUTH_CONSENT_MESSAGES = {
   fetchFailed:
     '認可リクエストを確認できませんでした。期限が切れている可能性があります。AI クライアントからもう一度接続し直してください',
 } as const;
+
+/** AI 連携の管理画面（許可した AI クライアントの一覧・解除）のパス */
+export const AI_CONNECTIONS_PATH = '/ai-connections';
+
+/** AI 連携の管理画面のメッセージ */
+export const AI_CONNECTIONS_MESSAGES = {
+  /** 許可した AI クライアントの一覧の取得に失敗した */
+  listFailed: 'AI 連携の一覧を取得できませんでした。時間をおいて再読み込みしてください',
+  /** 連携の解除に失敗した */
+  revokeFailed: '連携を解除できませんでした。時間をおいて再度お試しください',
+} as const;

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 
 import { HELP_PATH } from '@/constants/help';
+import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 
 /**
@@ -15,16 +16,37 @@ export const ACCOUNT_LINK_ITEMS: { href: string; label: string }[] = [
   { href: ORGANIZATIONS_PATH, label: 'かるた会を切り替える' },
 ];
 
+/** AI 連携の管理画面へのリンク項目（MCP が有効なときだけ出す） */
+const AI_CONNECTIONS_LINK_ITEM = { href: AI_CONNECTIONS_PATH, label: 'AI 連携' };
+
+/**
+ * アカウントメニュー・モバイルのメニューパネルに並べるリンク項目。
+ * MCP が無効のときは AI 連携の画面が 404 になるため，項目も出さない
+ * @param showAiConnections - AI 連携の項目を出すか（サーバー側で `isMcpEnabled()` を判定して渡す）
+ */
+export function accountLinkItems(showAiConnections: boolean): { href: string; label: string }[] {
+  return showAiConnections ? [...ACCOUNT_LINK_ITEMS, AI_CONNECTIONS_LINK_ITEM] : ACCOUNT_LINK_ITEMS;
+}
+
 const MENU_ITEM_CLASS =
   'block w-full whitespace-nowrap px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 focus:outline-none';
 
 /**
  * ヘッダー右側のアカウントメニュー（lg 以上で表示）。
- * メールアドレスのボタンで開閉し、ヘルプ・かるた会の切り替え・ログアウトをまとめる。
+ * メールアドレスのボタンで開閉し、ヘルプ・かるた会の切り替え・AI 連携（MCP が有効なときだけ）・ログアウトをまとめる。
  * WAI-ARIA の Menu Button パターンに沿い、矢印キー・Home/End で項目を移動し、
  * Esc・Tab・外側のクリックで閉じる
  */
-export function AccountMenu({ email, onLogout }: { email: string; onLogout: () => void }) {
+export function AccountMenu({
+  email,
+  onLogout,
+  showAiConnections = false,
+}: {
+  email: string;
+  onLogout: () => void;
+  /** AI 連携の項目を出すか（MCP が有効なときだけ true） */
+  showAiConnections?: boolean;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -147,7 +169,7 @@ export function AccountMenu({ email, onLogout }: { email: string; onLogout: () =
           aria-labelledby={buttonId}
           onKeyDown={handleMenuKeyDown}
         >
-          {ACCOUNT_LINK_ITEMS.map((item) => (
+          {accountLinkItems(showAiConnections).map((item) => (
             <Link
               key={item.href}
               href={item.href}
