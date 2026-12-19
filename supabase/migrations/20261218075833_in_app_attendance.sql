@@ -77,6 +77,16 @@ CREATE POLICY "attendance_answer_links_delete" ON public.attendance_answer_links
   FOR DELETE TO authenticated
   USING (public.current_user_role_in(org_id) IN ('admin', 'master'));
 
+-- AI クライアント（OAuth のトークン）からの書き込みを拒否する（20261218054913_oauth_client_read_only.sql と同じ 3 つ．
+-- public にテーブルを足すときは必ず足す．足し忘れは supabase/tests/oauth_client_read_only.test.ts が検出する）
+CREATE POLICY oauth_client_no_insert ON public.attendance_answer_links AS RESTRICTIVE FOR INSERT TO public
+  WITH CHECK (NOT (SELECT public.is_oauth_client_request()));
+CREATE POLICY oauth_client_no_update ON public.attendance_answer_links AS RESTRICTIVE FOR UPDATE TO public
+  USING (NOT (SELECT public.is_oauth_client_request()))
+  WITH CHECK (NOT (SELECT public.is_oauth_client_request()));
+CREATE POLICY oauth_client_no_delete ON public.attendance_answer_links AS RESTRICTIVE FOR DELETE TO public
+  USING (NOT (SELECT public.is_oauth_client_request()));
+
 -- 変更履歴（audit_logs）には記録しない．audit_logs はかるた会の全メンバー（viewer を含む）が読めるため，
 -- 記録するとトークン（回答用 URL）が viewer に見えてしまう（invitations と同じ扱い）．
 

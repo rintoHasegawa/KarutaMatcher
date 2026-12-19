@@ -175,7 +175,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 MCP_ENABLED=true
 ```
 
-※ OAuth のトークンからの書き込みを拒否する RLS が入るまで，staging・本番では `MCP_ENABLED` を設定しない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
+※ OAuth のトークンからの書き込みを拒否する RLS とパスワードのログインを拒否するフックがその環境に反映されるまで，staging・本番では `MCP_ENABLED` を設定しない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
 
 ### staging 検証用の環境変数 (Environment Variables for Staging Verification)
 

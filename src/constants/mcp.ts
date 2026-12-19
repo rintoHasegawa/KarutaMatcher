@@ -80,12 +80,16 @@ export const MCP_MESSAGES = {
   unexpectedError: '予期しないエラーが発生しました。時間をおいて再度お試しください',
 } as const;
 
-/** 同意画面で表示する，要求スコープの説明（Supabase の OAuth が対応するスコープのみ） */
+/**
+ * 同意画面・AI 連携の管理画面で表示する，要求スコープの説明（Supabase の OAuth が対応するスコープのみ）．
+ * offline_access は Supabase の scopes_supported に含まれ，claude.ai が要求する（リフレッシュトークンを得るため）
+ */
 export const OAUTH_SCOPE_DESCRIPTIONS: Record<string, string> = {
   openid: 'ログインしているユーザーの識別子',
   email: 'メールアドレス',
   profile: '名前などのプロフィール',
   phone: '電話番号',
+  offline_access: 'ログインし直さずに使い続けるための権限',
 };
 
 /** 同意画面のメッセージ */
@@ -95,4 +99,15 @@ export const OAUTH_CONSENT_MESSAGES = {
   /** 認可リクエストの取得・許可・拒否に失敗した（期限切れ等） */
   fetchFailed:
     '認可リクエストを確認できませんでした。期限が切れている可能性があります。AI クライアントからもう一度接続し直してください',
+} as const;
+
+/** AI 連携の管理画面（許可した AI クライアントの一覧・解除）のパス */
+export const AI_CONNECTIONS_PATH = '/ai-connections';
+
+/** AI 連携の管理画面のメッセージ */
+export const AI_CONNECTIONS_MESSAGES = {
+  /** 許可した AI クライアントの一覧の取得に失敗した */
+  listFailed: 'AI 連携の一覧を取得できませんでした。時間をおいて再読み込みしてください',
+  /** 連携の解除に失敗した */
+  revokeFailed: '連携を解除できませんでした。時間をおいて再度お試しください',
 } as const;

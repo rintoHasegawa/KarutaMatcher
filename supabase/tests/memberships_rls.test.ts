@@ -11,6 +11,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { signInWithMagicLink } from './audit-test-helpers';
+
 const SUPABASE_URL = process.env.SUPABASE_TEST_URL ?? 'http://127.0.0.1:54321';
 const ANON_KEY =
   process.env.SUPABASE_TEST_ANON_KEY ??
@@ -50,7 +52,6 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
 
     const { data: created, error: userError } = await admin.auth.admin.createUser({
       email: attackerEmail,
-      password: 'attacker-password-1234',
       email_confirm: true,
     });
     expect(userError).toBeNull();
@@ -59,15 +60,8 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
     // public.users 行を用意する（dev seed のトリガーが無い環境でも成立させる）
     await admin.from('users').upsert({ id: attackerId }, { onConflict: 'id' });
 
-    const anon = createClient(SUPABASE_URL, ANON_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    const { data: signIn, error: signInError } = await anon.auth.signInWithPassword({
-      email: attackerEmail,
-      password: 'attacker-password-1234',
-    });
-    expect(signInError).toBeNull();
-    attackerToken = signIn!.session!.access_token;
+    // パスワードのログインはフックで拒否されるため，マジックリンクの検証でログインする
+    attackerToken = (await signInWithMagicLink(attackerEmail)).access_token;
   });
 
   // UNIQUE(user_id, org_id) があるため、前のテストが残した行があると

@@ -14,7 +14,7 @@ import { MANAGE_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import type { UserRole } from '@/lib/auth/roles';
 import { createClient } from '@/lib/supabase/client';
 
-import { AccountMenu, ACCOUNT_LINK_ITEMS } from './AccountMenu';
+import { AccountMenu, accountLinkItems } from './AccountMenu';
 
 // roles を指定した項目は、そのロールを持つメンバーにのみ表示する（未指定なら全員）
 const NAV_ITEMS: { path: string; label: string; roles?: UserRole[] }[] = [
@@ -37,7 +37,12 @@ const MOBILE_MENU_ID = 'header-mobile-menu';
  * lg を境にするのは、ナビ項目が 8 つに増えてもロゴ・ナビ・アカウントメニューを 1 行に収められる幅のため。
  * 内側の幅・左右余白は本文と同じ PAGE_CONTAINER_CLASS にし、左右の端を本文とそろえる。
  */
-export function Header() {
+export function Header({
+  showAiConnections = false,
+}: {
+  /** アカウントメニューに AI 連携の項目を出すか（MCP が有効なときだけ true．サーバー側で判定して渡す） */
+  showAiConnections?: boolean;
+} = {}) {
   const pathname = usePathname();
   const router = useRouter();
   const session = useSession();
@@ -113,7 +118,11 @@ export function Header() {
           })}
         </nav>
         <div className="hidden shrink-0 lg:block">
-          <AccountMenu email={session.email} onLogout={handleLogout} />
+          <AccountMenu
+            email={session.email}
+            onLogout={handleLogout}
+            showAiConnections={showAiConnections}
+          />
         </div>
         <button
           ref={menuButtonRef}
@@ -149,7 +158,7 @@ export function Header() {
           })}
         </nav>
         <div className="mt-2 flex flex-col border-t pt-2">
-          {ACCOUNT_LINK_ITEMS.map((item) => (
+          {accountLinkItems(showAiConnections).map((item) => (
             <Link
               key={item.href}
               href={item.href}

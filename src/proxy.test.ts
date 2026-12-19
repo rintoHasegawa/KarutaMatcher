@@ -343,13 +343,15 @@ describe('proxy: MCP（AI 連携 段階 2）', () => {
       expectRedirectToLogin(res, '/organizations');
     });
 
-    test.each(['/.well-known/oauth-protected-resourcex', '/.well-known/other', '/oauth/consentx', '/oauth/other'])(
-      '公開の対象は完全一致・配下だけのため %s は未ログインならログインへ送る',
-      async (path) => {
-        loggedOut();
-        expectRedirectToLogin(await proxy(buildRequest(path)), path);
-      },
-    );
+    test.each([
+      '/.well-known/oauth-protected-resourcex',
+      '/.well-known/other',
+      '/oauth/consentx',
+      '/oauth/other',
+    ])('公開の対象は完全一致・配下だけのため %s は未ログインならログインへ送る', async (path) => {
+      loggedOut();
+      expectRedirectToLogin(await proxy(buildRequest(path)), path);
+    });
   });
 
   describe('MCP が無効', () => {
@@ -363,20 +365,103 @@ describe('proxy: MCP（AI 連携 段階 2）', () => {
     });
   });
 
-  describe('staging の保護は MCP の経路にもかかる', () => {
-    beforeEach(() => {
+  // TECH_01「AI 連携の管理画面（/ai-connections）」「環境変数」
+  describe('AI 連携の管理画面（/ai-connections）', () => {
+    const AI_CONNECTIONS = '/ai-connections';
+
+    test('MCP が有効で未ログインなら redirectTo=/ai-connections を付けてログインへ送る', async () => {
       vi.stubEnv('MCP_ENABLED', 'true');
+      loggedOut();
+      expectRedirectToLogin(await proxy(buildRequest(AI_CONNECTIONS)), AI_CONNECTIONS);
+    });
+
+    test('MCP が有効でログイン済みならそのまま通る', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      loggedIn();
+      expectPassThrough(await proxy(buildRequest(AI_CONNECTIONS)));
+    });
+
+    test.each([undefined, 'false', ''])(
+      'MCP_ENABLED が %j なら未ログインでもログインへ送らない（ページが 404 を返す）',
+      async (value) => {
+        vi.stubEnv('MCP_ENABLED', value as unknown as string);
+        loggedOut();
+        expectPassThrough(await proxy(buildRequest(AI_CONNECTIONS)));
+      },
+    );
+
+    test.each(['/ai-connectionsx', '/ai-connections/other'])(
+      'MCP が無効でも完全一致でない %s は未ログインならログインへ送る',
+      async (path) => {
+        vi.stubEnv('MCP_ENABLED', 'false');
+        loggedOut();
+        expectRedirectToLogin(await proxy(buildRequest(path)), path);
+      },
+    );
+
+    test('staging の保護がかかる（資格情報なしは 401）', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', 'staging-password');
+      vi.stubEnv('STAGING_BYPASS_SECRET', 'staging-bypass-secret');
+      loggedOut();
+      const res = await proxy(buildRequest(AI_CONNECTIONS));
+      expect(res.status).toBe(401);
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+  });
+
+  // SPEC_02「staging 環境のアクセス制限」: AI クライアントが直接呼ぶ 2 つの経路だけ，MCP が有効なときに外す
+  describe('staging の保護と MCP の経路', () => {
+    beforeEach(() => {
       vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', 'staging-password');
       vi.stubEnv('STAGING_BYPASS_SECRET', 'staging-bypass-secret');
       loggedOut();
     });
 
-    test.each(['/api/mcp', ...METADATA_PATHS, CONSENT, DECISION])(
-      '資格情報なしの %s は 401（Basic）',
+    test.each(['/api/mcp', ...METADATA_PATHS])(
+      'MCP が有効なら資格情報なしの %s は Basic 認証を求めずに通る（ハンドラーが Bearer で認証する）',
       async (path) => {
+        vi.stubEnv('MCP_ENABLED', 'true');
+        const res = await proxy(buildRequest(path));
+        expect(res.status).not.toBe(401);
+        expect(res.headers.get('www-authenticate')).toBeNull();
+        expect(res.headers.get('location')).toBeNull();
+      },
+    );
+
+    test('MCP が有効なら Bearer トークン付きの /api/mcp も Basic 認証を求めない', async () => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      const res = await proxy(buildRequest('/api/mcp', { authorization: 'Bearer some-token' }));
+      expect(res.status).not.toBe(401);
+      expect(res.headers.get('www-authenticate')).toBeNull();
+    });
+
+    test.each([
+      CONSENT,
+      DECISION,
+      '/ai-connections',
+      '/api/mcpx',
+      '/api/mcp/other',
+      '/api/players',
+      '/',
+      '/help',
+    ])('MCP が有効でも %s は資格情報なしなら 401（Basic）', async (path) => {
+      vi.stubEnv('MCP_ENABLED', 'true');
+      const res = await proxy(buildRequest(path));
+      expect(res.status).toBe(401);
+      expect(res.headers.get('www-authenticate')).toContain('Basic realm="KarutaMatcher staging"');
+      expect(mockGetUser).not.toHaveBeenCalled();
+    });
+
+    test.each(['/api/mcp', ...METADATA_PATHS, CONSENT, DECISION])(
+      'MCP が無効なら %s は資格情報なしで 401（Basic）',
+      async (path) => {
+        vi.stubEnv('MCP_ENABLED', 'false');
         const res = await proxy(buildRequest(path));
         expect(res.status).toBe(401);
-        expect(res.headers.get('www-authenticate')).toContain('Basic realm="KarutaMatcher staging"');
+        expect(res.headers.get('www-authenticate')).toContain(
+          'Basic realm="KarutaMatcher staging"',
+        );
         expect(mockGetUser).not.toHaveBeenCalled();
       },
     );

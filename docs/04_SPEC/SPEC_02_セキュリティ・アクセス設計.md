@@ -83,7 +83,7 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
 
-MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）。署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める。通常のログインのトークンは 401 になる。DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み（service role キーは使わない），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）。保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている。OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる。どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない。staging の Basic 認証は従来どおりこれらにもかかる。
+MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）。署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める。通常のログインのトークンは 401 になる。DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み（service role キーは使わない），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）。保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている。OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる。どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない。AI 連携の管理画面 `/ai-connections`（許可した AI クライアントの一覧・解除）も同じ扱いで，ログイン必須・`MCP_ENABLED` が `true` でなければ 404（ログインへ送らない）とし，アカウントメニュー等の「AI 連携」の項目も出さない。一覧・解除はブラウザのログインのセッションで Supabase Auth の API（`listGrants`・`revokeGrant`）を直接呼ぶため，本人の連携だけが対象になる。解除でリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使える可能性があり，画面にその旨を示す。staging の Basic 認証は従来どおりこれらにもかかる。
 
 ### staging 環境のアクセス制限
 
@@ -92,8 +92,9 @@ staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の 
 - 有効になる条件: 環境変数 `STAGING_BASIC_AUTH_PASSWORD`（ブラウザ用の Basic 認証のパスワード。ユーザー名は問わない）または `STAGING_BYPASS_SECRET`（自動検証ツール用の通り抜けシークレット）の少なくとも一方が空でないとき。本番には置かないため本番では動かない。片方だけが消えても保護は外れない
 - 通れるリクエスト: ヘッダー `x-staging-bypass` が `STAGING_BYPASS_SECRET` と一致する、または `Authorization: Basic` のパスワードが `STAGING_BASIC_AUTH_PASSWORD` と一致するもの。比較は SHA-256 で長さを揃えてから全バイトを比べる（タイミング攻撃対策。Web Crypto のみを使い Node.js・Edge のどちらでも動く）
 - 通れないとき: 401 と `WWW-Authenticate: Basic realm="KarutaMatcher staging"`（`Cache-Control: no-store`）を返す。Supabase には問い合わせない
+- 例外（MCP の経路）: 環境変数 `MCP_ENABLED` が `true` のときに限り、`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）だけはこの保護をかけない。claude.ai 等の AI クライアントは自社のサーバーから接続し、Basic 認証の資格情報を送れないため（staging で実際の AI クライアントから確かめるため）。`/api/mcp` は OAuth のアクセストークン（Bearer）が無ければ 401 を返し、メタデータは公開前提の情報なので、staging のデータは出ない。同意画面（`/oauth/consent`・`/oauth/consent/decision`）・`/ai-connections`・その他の画面と API は人のブラウザで開くため、MCP が有効でも Basic 認証のまま。`MCP_ENABLED` を外せば 2 つの経路も保護の内側に戻る（`src/proxy.ts` の `isStagingExemptMcpRoute`）
 - Google ログインの戻り（`/auth/callback`）は、ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
-- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
+- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗。MCP の経路以外で確かめる）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
 
 ### 外部サービス（調整さん）からの取得
 
@@ -254,6 +255,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 ### 現在の方式
 
 - **Google OAuth のみ**（Supabase Auth）．パスワード認証は廃止した
+- パスワードのログインはサーバー側（Supabase Auth）でも拒否する．画面に入口が無いだけでなく，`grant_type=password` によるトークンの発行を Custom Access Token Hook（`public.reject_password_login_access_token`．`20261218060334_reject_password_login_hook.sql`・`config.toml` の `[auth.hook.custom_access_token]`）が 403 で拒否する．フックを入れる前のパスワードのセッションもリフレッシュで拒否される．理由は AI クライアント（OAuth のトークン）がパスワードを設定して書き込み権限を得る抜け道を塞ぐため（本書「AI クライアント（MCP）からのアクセス」）．招待・マジックリンクのためメールのプロバイダ自体は有効のまま
 - ログイン後はかるた会一覧（`/organizations`）に着地する．所属するかるた会を選んで入るか，一覧から新規作成する（作成者が master になる．複数作成可）
 
 ### Google のみに絞った理由
@@ -273,4 +275,12 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ## AI クライアント（MCP）からのアクセス（設計中） (AI Client Access via MCP)
 
-Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を実装中である（Issue #189 の段階 2．読み取り系のツール・トークンの検証・同意画面は実装済み，書き込みを拒否する RLS と OAuth サーバーの有効化は未実装）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可する．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．OAuth で発行されたトークンからの書き込みは，段階 2 の間は DB 側（RLS）で拒否する．詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．
+Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読めるようにするリモート MCP サーバー（`/api/mcp`）を実装中である（Issue #189 の段階 2．読み取り系のツール・トークンの検証・同意画面・書き込みを拒否する RLS・AI 連携の管理画面は実装済み．OAuth サーバーは `config.toml` で有効にしたが，staging・本番への反映（Config Push）は未実施）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可し，AI 連携の管理画面（`/ai-connections`）でいつでも解除できる．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．**OAuth で発行されたトークン（AI クライアント）は読み取り専用**とし，DB 側で書き込みを拒否する（段階 2 の間．`20261218054913_oauth_client_read_only.sql`）．
+
+- 判定: JWT に `client_id` クレームがあれば OAuth のトークン（`public.is_oauth_client_request()`．通常のログイン・anon・service role のトークンには無い）
+- public の全テーブルに INSERT・UPDATE・DELETE の RESTRICTIVE ポリシーを足し，OAuth のトークンなら拒否する（SELECT は今までどおり RLS の範囲で読める）．テーブルを足すときは同じポリシーを足す（足し忘れは `supabase/tests/oauth_client_read_only.test.ts` が検出する）
+- RLS を通らない書き込みの関数（`restore_audit_changes`）は先頭で拒否する．anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数を足すときも同じ判定を入れる（同じテストが検出する）
+- Realtime の Presence の送信も拒否する（受信は今までどおり）
+- パスワードを経由した抜け道は塞いだ: OAuth のトークンでも Supabase Auth の API（`PUT /auth/v1/user`）でパスワードを設定できるが，パスワードのログインは Custom Access Token Hook が拒否するため，書き込みできる通常のトークンは得られない（本書「認証方式」，TECH_01「パスワードのログインの拒否」）
+
+詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．

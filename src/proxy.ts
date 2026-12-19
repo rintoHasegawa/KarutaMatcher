@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { isAttendanceAnswerPath } from '@/constants/attendance';
 import { HELP_PATH, isHelpSectionPath, LLMS_TXT_PATH } from '@/constants/help';
 import {
+  AI_CONNECTIONS_PATH,
+  MCP_PATH,
   OAUTH_CONSENT_DECISION_PATH,
   OAUTH_CONSENT_PATH,
   PROTECTED_RESOURCE_METADATA_PATH,
@@ -13,11 +15,33 @@ import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { guardStagingAccess } from '@/lib/auth/staging-protection';
 import { isMcpEnabled } from '@/lib/mcp/config';
 
+/** 保護リソースのメタデータ（配下のパスを含む）か */
+function isProtectedResourceMetadataPath(pathname: string): boolean {
+  return (
+    pathname === PROTECTED_RESOURCE_METADATA_PATH ||
+    pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PATH}/`)
+  );
+}
+
+/**
+ * staging の保護（Basic 認証）から外す MCP の経路か．
+ * claude.ai 等の AI クライアントは自社のサーバーから接続し Basic 認証の資格情報を送れないため，
+ * MCP が有効なときに限り，AI クライアントが直接呼ぶ 2 つの経路だけを外す．
+ * /api/mcp は Bearer トークン（OAuth）が無ければ 401 を返し，メタデータは公開前提の情報なので，
+ * 外しても staging のデータは出ない．同意画面・アプリの画面は人のブラウザで開くため Basic 認証のまま
+ */
+function isStagingExemptMcpRoute(pathname: string): boolean {
+  if (!isMcpEnabled()) return false;
+  return pathname === MCP_PATH || isProtectedResourceMetadataPath(pathname);
+}
+
 export async function proxy(request: NextRequest) {
   // staging の保護は公開ルート・API を含む全ルートに先にかける（本番・ローカルでは何もしない）．
   // 未認証のリクエストで Supabase に問い合わせないよう，ログイン判定より前に行う
-  const stagingDenied = await guardStagingAccess(request);
-  if (stagingDenied) return stagingDenied;
+  if (!isStagingExemptMcpRoute(request.nextUrl.pathname)) {
+    const stagingDenied = await guardStagingAccess(request);
+    if (stagingDenied) return stagingDenied;
+  }
 
   let supabaseResponse = NextResponse.next({ request });
 
@@ -65,13 +89,12 @@ export async function proxy(request: NextRequest) {
   const isApiRoute = pathname.startsWith('/api/');
 
   // 保護リソースのメタデータは Cookie を持たない AI クライアントが読むため公開する（MCP が無効ならルートが 404 を返す）
-  const isProtectedResourceMetadata =
-    pathname === PROTECTED_RESOURCE_METADATA_PATH ||
-    pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PATH}/`);
+  const isProtectedResourceMetadata = isProtectedResourceMetadataPath(pathname);
 
-  // 同意画面はログイン必須．ただし MCP が無効のときはログインへ送らず，ページに 404 を返させる
+  // 同意画面・AI 連携の管理画面はログイン必須．ただし MCP が無効のときはログインへ送らず，ページに 404 を返させる
   const isOAuthConsent = pathname === OAUTH_CONSENT_PATH;
-  const isDisabledMcpRoute = isOAuthConsent && !isMcpEnabled();
+  const isAiConnections = pathname === AI_CONNECTIONS_PATH;
+  const isDisabledMcpRoute = (isOAuthConsent || isAiConnections) && !isMcpEnabled();
 
   // 同意の決定（POST）は API と同じくハンドラー内で認証・同一オリジンを確かめる（ログインへの転送で POST を送り直させない）
   const isOAuthConsentDecision = pathname === OAUTH_CONSENT_DECISION_PATH;
@@ -88,7 +111,10 @@ export async function proxy(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     // 同意画面は authorization_id（クエリ）を失うと認可を続けられないため，クエリごと戻り先にする
-    url.searchParams.set('redirectTo', isOAuthConsent ? `${pathname}${request.nextUrl.search}` : pathname);
+    url.searchParams.set(
+      'redirectTo',
+      isOAuthConsent ? `${pathname}${request.nextUrl.search}` : pathname,
+    );
     return NextResponse.redirect(url);
   }
 

@@ -2,7 +2,11 @@ import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
 import { HELP_PATH } from '@/constants/help';
-import { OAUTH_AUTHORIZATION_ID_PARAM, OAUTH_CONSENT_DECISION_PATH } from '@/constants/mcp';
+import {
+  AI_CONNECTIONS_PATH,
+  OAUTH_AUTHORIZATION_ID_PARAM,
+  OAUTH_CONSENT_DECISION_PATH,
+} from '@/constants/mcp';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { describeScopes } from '@/lib/mcp/oauth-consent';
 
@@ -100,6 +104,13 @@ export function OAuthConsentView({
             使い方ガイド
           </Link>
           を確かめてください。
+        </p>
+        <p>
+          許可した AI はいつでも
+          <Link href={AI_CONNECTIONS_PATH} className="mx-1 underline hover:text-gray-900">
+            「AI 連携」画面
+          </Link>
+          から解除できます。
         </p>
       </div>
 

@@ -237,6 +237,29 @@ CREATE POLICY "Users can view own org"
 3. 実行後，ダッシュボードで `config.toml` の意図どおりに反映されたか（Site URL・Redirect URLs・Google 有効）を**差分確認**する．
 4. 対象環境で **Google ログイン**が実際に通ることを確認する．
 
+### OAuth サーバーの有効化（AI 連携）
+
+AI クライアント（MCP）の認可サーバーとして，Supabase Auth の OAuth 2.1 サーバーを staging・本番で有効にする手順（Issue #189．設計は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)）．`supabase/config.toml` の `[auth.oauth_server]`（`enabled = true`・`authorization_url_path = "/oauth/consent"`・`allow_dynamic_registration = true`）はベースの値なので，Config Push で staging・本番の両方に反映される．あわせて，パスワードのログインを拒否する Custom Access Token Hook（`[auth.hook.custom_access_token]`．関数は `public.reject_password_login_access_token`）も同じ Config Push で入る（TECH_01「パスワードのログインの拒否」）．
+
+**前提**
+
+- JWT の署名鍵が非対称鍵（ES256 等）に移行済みであること（staging・本番とも 2026-12-18 に済み）
+- 書き込み拒否のマイグレーション（`20261218054913_oauth_client_read_only.sql`）が反映先に当たっていること．OAuth サーバーを先に有効にすると，その間に発行された OAuth のトークンで書き込めてしまう
+  - staging: `main` へのマージで Actions「Supabase Migration」が当てる．成功を確かめてから進む
+  - 本番: リリースタグで当たる．**本番の Config Push は，このマイグレーションを含むリリースの後に行う**
+- パスワードのログインを拒否するフックのマイグレーション（`20261218060334_reject_password_login_hook.sql`）も反映先に当たっていること．**フックの関数が無いまま Config Push すると，Google を含む全てのログイン（トークンの発行）が失敗する**．当たり方は上と同じ（staging は `main` へのマージ，本番はリリースタグ）
+  - この 2 つのマイグレーションを含む変更が `main` に入った後は，OAuth サーバーの有効化以外の目的で Config Push するときも，対象の環境に両方が当たっていることを先に確かめる（Config Push は `config.toml` の全体を反映するため）
+  - 確かめ方: Supabase のダッシュボードの Database → Functions に `reject_password_login_access_token` がある（または Actions「Supabase Migration」の該当の実行が成功している）
+
+**手順**
+
+1. 変更を `main` へマージし，staging の「Supabase Migration」の成功を確かめる
+2. 上の「⚠ 初回・変更時の手順」に従い，Actions「Supabase Config Push」を `environment=staging` で手動実行する
+3. staging で次を確かめる: Google ログインが通る（フックが効いた状態でのログインの確認を兼ねる）．ダッシュボードの Authentication → Hooks（Auth Hooks）で Customize Access Token (JWT) Claims が `public.reject_password_login_access_token` で有効．`https://<staging の project-ref>.supabase.co/auth/v1/.well-known/oauth-authorization-server` が JSON（`registration_endpoint` を含む）を返す．ダッシュボードの Authentication → OAuth Server が有効で，Authorization Path が `/oauth/consent`，Dynamic client registration が有効
+4. 本番のリリース（マイグレーションの反映）の後，Actions「Supabase Config Push」を `environment=production` で手動実行し，3 と同じことを本番で確かめる
+
+- OAuth サーバーを有効にしても，アプリの環境変数 `MCP_ENABLED` が `true` でなければ同意画面・MCP サーバーは 404 のため，認可は完了しない．`MCP_ENABLED` を Netlify に設定するのは，上の 2 つのマイグレーションと Config Push（フックを含む）が対象の環境に反映された後
+
 ### メンバーの招待
 
 - Settings > Organization > Members でチームメンバーを招待する．
@@ -252,7 +275,7 @@ CREATE POLICY "Users can view own org"
 
 ### 環境変数の設定
 
-- Project configuration > Environment variables に以下を**デプロイコンテキストを分けて**設定する（Scopes は Builds と Functions の両方を含める）:
+- Project configuration > Environment variables（2026-12 時点の新しい画面では Manage →「Keys and secrets」．コンテキストは Live app = Production，Previews = Deploy Previews，Branches = Branch deploys と表示される）に以下を**デプロイコンテキストを分けて**設定する（Scopes は Builds と Functions の両方を含める）:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
@@ -265,7 +288,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
   - **Deploy Previews** と **Branch deploys**: staging プロジェクト（`iyqxjjopmjjnbgpsuiby`）の値（staging のデプロイは `--context deploy-preview` でビルドする）
   - **Local development**: 設定しない（ローカルは `.env.local` を使用）
 - staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
-- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，OAuth のトークンからの書き込みを拒否する RLS が入り DB のテストで確かめるまでは，**どのコンテキストにも置かない**（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」）．
+- MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，対象の環境に書き込み拒否とパスワードのログインを拒否するフックのマイグレーションが当たり，Config Push（フックを含む）が済むまで置かない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」，本書「OAuth サーバーの有効化（AI 連携）」）．staging で試すときは **Deploy Previews と Branch deploys** を `true` にし，**Production（Netlify の新しい画面では Live app）・Agent runs・Local development は `false`** にする（新しい画面「Keys and secrets」ではコンテキストの値を空にしにくいため．アプリは値がちょうど `true` のときだけ MCP を有効にするので `false` は無効と同じ）．本番は Config Push の後に Live app を `true` に変えて再デプロイする．staging で `MCP_ENABLED=true` にすると，`/api/mcp` と `/.well-known/oauth-protected-resource` だけが staging の Basic 認証から外れる（AI クライアントが資格情報を送れないため．下記「staging の保護」）．
 
 ※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
 
@@ -280,6 +303,7 @@ staging はアプリ側の Basic 認証（`src/proxy.ts` → `src/lib/auth/stagi
 
 - 値は十分に長いランダム文字列にする（例: `openssl rand -base64 32`）．Netlify では「Contains secret values」を有効にしてよい．
 - 対象は `/api` を含む全ルート（静的アセット `/_next/...` と画像・フォントを除く）．Google ログインの戻り（`/auth/callback`）は，ブラウザが入力済みの Basic 認証の資格情報を自動で付けるため通れる．
+- 例外: `MCP_ENABLED=true` のときだけ，`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）は保護しない（AI クライアントが Basic 認証の資格情報を送れないため．どちらも OAuth のトークンが無ければデータを返さない．[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md)「staging 環境のアクセス制限」）．
 - どちらか一方だけが設定されていても保護は有効のまま（設定されている側の手段でしか通れなくなる）．両方が無いと保護が外れるため，`deploy-staging.yml` はデプロイ後に staging が認証なしで 401（realm `KarutaMatcher staging`）を返すことを確認し，返さなければ失敗する．
 - 値を変えたら staging を再デプロイする（Actions「Deploy Staging」を手動実行）．
 
