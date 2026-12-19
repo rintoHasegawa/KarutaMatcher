@@ -243,4 +243,36 @@ describe('AttendanceSlotSelector', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.queryByText(/選手ではない/)).not.toBeInTheDocument();
   });
+  describe('アプリの出欠表（Issue #274）', () => {
+    test('アプリの出欠表には最終取り込み日時を出さない', () => {
+      renderSelector({ day: day({ sheets: [sheet({ source: 'app' })] }) });
+      expect(screen.queryByText(/最終取り込み/)).not.toBeInTheDocument();
+    });
+
+    test('調整さんとアプリの出欠表が混ざるときは，調整さんの出欠表にだけ最終取り込み日時を出す', () => {
+      renderSelector({
+        day: day({
+          sheets: [
+            sheet({ id: 's1', title: '調整さんの表', source: 'chouseisan' }),
+            sheet({ id: 's2', title: 'アプリの表', source: 'app' }),
+          ],
+        }),
+      });
+      const lines = screen.getAllByText(/最終取り込み/);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toHaveTextContent('調整さんの表');
+    });
+
+    test('source を省略した出欠表は調整さんとして扱い，最終取り込み日時を出す', () => {
+      renderSelector({ day: day({ sheets: [sheet({ source: undefined })] }) });
+      expect(screen.getByText(/最終取り込み/)).toBeInTheDocument();
+    });
+
+    test('アプリの出欠表の一致しない名前には，調整さんではなく出欠表の回答の名前を直す案内を出す', () => {
+      renderSelector({ day: day({ sheets: [sheet({ source: 'app', unmatchedNames: ['田中一郎'] })] }) });
+      expect(screen.queryByText(/調整さんの名前/)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '田中一郎' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '出欠表で確認' })).toHaveAttribute('href', `/o/${ORG_ID}/attendance/s1`);
+    });
+  });
 });

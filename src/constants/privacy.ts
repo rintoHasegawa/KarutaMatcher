@@ -10,5 +10,5 @@ export const PRIVACY_CONTACT_EMAIL = 'karutamatcher@gmail.com';
 /** プライバシーポリシーの制定日（表示用） */
 export const PRIVACY_POLICY_ENACTED_DATE = '2026年12月15日';
 
-/** プライバシーポリシーの最終改定日（表示用．調整さんからの出欠の取り込みを追記した日） */
-export const PRIVACY_POLICY_REVISED_DATE = '2026年12月17日';
+/** プライバシーポリシーの最終改定日（表示用．アプリ内での出欠の回答（回答用 URL）を追記した日） */
+export const PRIVACY_POLICY_REVISED_DATE = '2026年12月18日';

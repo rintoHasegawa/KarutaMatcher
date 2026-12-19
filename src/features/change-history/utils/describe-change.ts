@@ -46,7 +46,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   grade_options: { label: '区分名', sort_order: '並び順', template_id: 'テンプレート' },
   memberships: { user_id: 'メンバー', role: '権限' },
   organizations: { name: 'かるた会名', grade_template_id: '区分テンプレート', sort_order: '並び順' },
-  attendance_sheets: { title: '名前', source_hash: '調整さんの出欠表', fetched_at: '取り込み日時', source_updated_at: '調整さんの更新日時' },
+  attendance_sheets: { title: '名前', source: '取り込み元', source_hash: '調整さんの出欠表', fetched_at: '取り込み日時', source_updated_at: '調整さんの更新日時' },
   attendance_choices: { label: '候補', date: '日付', time_label: '時間帯', position: '並び順', sheet_id: '出欠表' },
   attendance_responses: {
     name: '名前',
@@ -364,7 +364,7 @@ export const RESTORE_REASON_LABELS: Record<string, string> = {
   check_violation: '値が条件を満たしません',
   failed: '戻す処理に失敗しました',
   changed_after_operation: 'この操作の後に別の変更があります',
-  not_restorable_table: 'メンバーの変更・出欠（調整さんから取り込んだ内容）は元に戻せません',
+  not_restorable_table: 'メンバーの変更・出欠は元に戻せません',
   org_settings_not_restorable: 'かるた会の名前・ソート順の変更は元に戻せません（区分テンプレートの選択だけ戻せます）',
   org_other_settings_kept: 'ソート順などの設定は今のまま残ります（区分テンプレートの選択だけ戻します）',
 };

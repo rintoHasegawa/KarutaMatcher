@@ -391,3 +391,86 @@ describe('POST /api/attendance-sheets/day の返す内容', () => {
     expect(res.status).toBe(500);
   });
 });
+
+describe('POST /api/attendance-sheets/day のアプリの出欠表（Issue #274）', () => {
+  const SHEET_APP = '00000000-0000-4000-8000-0000000000a3';
+  const OLD = isoAgo(ATTENDANCE_AUTO_REFRESH_INTERVAL_MS * 10);
+
+  /** 調整さんの出欠表 A とアプリの出欠表がどちらもその日の候補を持つ状態 */
+  function mixedFixture(): Fixture {
+    return {
+      dayChoices: { data: [{ sheet_id: SHEET_A }, { sheet_id: SHEET_APP }] },
+      targets: {
+        data: [
+          { id: SHEET_A, source: 'chouseisan', source_hash: HASH_A, created_at: '2026-11-20T00:00:00Z', fetched_at: OLD },
+          { id: SHEET_APP, source: 'app', source_hash: null, created_at: '2026-11-20T00:00:00Z', fetched_at: OLD },
+        ],
+      },
+      sheets: {
+        data: [
+          { id: SHEET_A, source: 'chouseisan', title: '12月 練習', fetched_at: OLD },
+          { id: SHEET_APP, source: 'app', title: '2026年12月の練習', fetched_at: OLD },
+        ],
+      },
+      choices: {
+        data: [
+          { id: 'c-a', sheet_id: SHEET_A, position: 0, label: '12/2(水) 18:00-19:30', time_label: '18:00-19:30' },
+          { id: 'c-app', sheet_id: SHEET_APP, position: 3, label: '12/2(水)', time_label: null },
+        ],
+      },
+      responses: {
+        data: [
+          // アプリの出欠表の回答も position を添字にした配列
+          { sheet_id: SHEET_APP, name: '田中一郎', answers: [0, 0, 0, ATTENDANCE_ANSWER.YES], player_id: 'p-tanaka' },
+          { sheet_id: SHEET_APP, name: '見学者', answers: [0, 0, 0, ATTENDANCE_ANSWER.YES], player_id: null },
+        ],
+      },
+    };
+  }
+
+  test.each(['auto', 'force'])('%s でもアプリの出欠表は取り込み直さない（調整さんの出欠表だけ取り込む）', async (refresh) => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    setClient(mixedFixture());
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://chouseisan.com/s?h=${HASH_A}`);
+    expect(admin.rpc).toHaveBeenCalledTimes(1);
+    expect(admin.rpc.mock.calls[0][1]).toMatchObject({ p_sheet_id: SHEET_A });
+  });
+
+  test('アプリの出欠表だけなら調整さんへ取りに行かない', async () => {
+    const fixture = mixedFixture();
+    setClient({
+      ...fixture,
+      dayChoices: { data: [{ sheet_id: SHEET_APP }] },
+      targets: { data: [(fixture.targets!.data as unknown[])[1]] },
+    });
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
+  });
+
+  test('出欠表ごとに取り込み元（source）を返し，アプリの出欠表の保存済みの回答を時間帯に反映する', async () => {
+    setClient(mixedFixture());
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    const sheetById = Object.fromEntries(body.sheets.map((s: { id: string }) => [s.id, s]));
+    expect(sheetById[SHEET_A]).toMatchObject({ source: 'chouseisan' });
+    expect(sheetById[SHEET_APP]).toMatchObject({ source: 'app', refreshError: null, unmatchedNames: ['見学者'] });
+    const appSlot = body.slots.find((s: { choiceId: string }) => s.choiceId === 'c-app');
+    expect(appSlot).toMatchObject({ sheetId: SHEET_APP, sheetTitle: '2026年12月の練習', timeLabel: null });
+    expect(appSlot.answers).toEqual({ 'p-tanaka': ATTENDANCE_ANSWER.YES });
+  });
+});

@@ -178,3 +178,34 @@ describe('POST /api/attendance-sheets/[id]/refresh', () => {
     expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.saveFailed);
   });
 });
+
+describe('POST /api/attendance-sheets/[id]/refresh（アプリの出欠表．Issue #274）', () => {
+  test('アプリの出欠表は取り込み元が無いため 400 で，調整さんへ取りに行かず保存もしない', async () => {
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: {
+        attendance_sheets: [{ data: { id: SHEET_ID, source: 'app', source_hash: null, created_at: '2026-11-20T00:00:00Z' } }],
+      },
+    });
+    const admin = setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.notChouseisanSheet);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test('調整さんの出欠表（source が chouseisan）は取り込み直せる', async () => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: { attendance_sheets: [{ data: { ...SHEET_ROW, source: 'chouseisan' } }] },
+    });
+    const admin = setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(admin.rpc).toHaveBeenCalledWith('apply_attendance_snapshot', expect.anything());
+  });
+});

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
-import { ATTENDANCE_ANSWER } from '@/constants/attendance';
+import { ATTENDANCE_ANSWER, ATTENDANCE_SOURCE } from '@/constants/attendance';
 import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
 import type { AttendanceDay, AttendanceDaySlot } from '@/types/attendance';
@@ -72,9 +72,12 @@ export function AttendanceSlotSelector({
       {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
       {day.sheets.map((sheet) => (
         <div key={sheet.id} className="mt-1 text-xs">
-          <p className="text-gray-500">
-            {showSheet && `${sheet.title}: `}最終取り込み {formatJstDateTime(sheet.fetchedAt)}
-          </p>
+          {/* アプリの出欠表は回答がそのまま保存されるため，取り込み日時を出さない */}
+          {sheet.source !== ATTENDANCE_SOURCE.APP && (
+            <p className="text-gray-500">
+              {showSheet && `${sheet.title}: `}最終取り込み {formatJstDateTime(sheet.fetchedAt)}
+            </p>
+          )}
           {sheet.refreshError && (
             <p className="text-amber-700">{sheet.refreshError}（前回取り込んだ内容を使っています）</p>
           )}
@@ -99,7 +102,10 @@ export function AttendanceSlotSelector({
                   )}
                 </span>
               ))}
-              （名前を押すと選手として登録できます。登録済みの人は、調整さんの名前をアプリの選手名と同じに直してください。
+              （名前を押すと選手として登録できます。登録済みの人は、
+              {sheet.source !== ATTENDANCE_SOURCE.APP
+                ? '調整さんの名前をアプリの選手名と同じに直してください。'
+                : '出欠表の回答の名前をアプリの選手名と同じに直してください。'}
               <Link href={orgPath(orgId, `/attendance/${sheet.id}`)} className="underline">
                 出欠表で確認
               </Link>

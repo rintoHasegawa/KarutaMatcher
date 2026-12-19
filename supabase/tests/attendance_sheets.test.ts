@@ -496,3 +496,83 @@ describe('名前と選手の対応を覚える仕組みは持たない', () => {
     expect(psql(`select to_regclass('public.attendance_name_links') is null;`)).toBe('t');
   });
 });
+
+describe('取り込み元（source）とアプリの出欠表（Issue #274）', () => {
+  it('source を省くと調整さん（chouseisan）になる', async () => {
+    const { data } = await admin.from('attendance_sheets').select('source').eq('id', sheetA).single();
+    expect(data!.source).toBe('chouseisan');
+  });
+
+  it('調整さんの出欠表はハッシュが無ければ保存できない（CHECK 制約）', async () => {
+    const { error } = await admin
+      .from('attendance_sheets')
+      .insert({ org_id: orgA, source: 'chouseisan', source_hash: null, title: 'ハッシュ無し' });
+    expect(error?.code).toBe('23514');
+  });
+
+  it('アプリの出欠表はハッシュを持てない（CHECK 制約）', async () => {
+    const { error } = await admin
+      .from('attendance_sheets')
+      .insert({ org_id: orgA, source: 'app', source_hash: '99999999999999999999999999999999', title: 'ハッシュ付き' });
+    expect(error?.code).toBe('23514');
+  });
+
+  it('source は chouseisan・app 以外を受け付けない（CHECK 制約）', async () => {
+    const { error } = await admin
+      .from('attendance_sheets')
+      .insert({ org_id: orgA, source: 'other', source_hash: null, title: '不明' });
+    expect(error?.code).toBe('23514');
+  });
+
+  it('既存の調整さんの出欠表のハッシュを消してアプリに変えることはできない（両方を揃えないと CHECK で落ちる）', async () => {
+    const { error } = await admin.from('attendance_sheets').update({ source_hash: null }).eq('id', sheetA);
+    expect(error?.code).toBe('23514');
+  });
+
+  it('アプリの出欠表はハッシュ無しで同じ会に複数作れる', async () => {
+    const ids: string[] = [];
+    for (const title of ['アプリ1', 'アプリ2']) {
+      const { data, error } = await admin
+        .from('attendance_sheets')
+        .insert({ org_id: orgA, source: 'app', title })
+        .select('id')
+        .single();
+      expect(error).toBeNull();
+      ids.push(data!.id as string);
+    }
+    await admin.from('attendance_sheets').delete().in('id', ids);
+  });
+
+  it('apply_attendance_snapshot はアプリの出欠表を拒み（attendance_sheet_not_chouseisan），何も変えない', async () => {
+    const { data: sheet, error: insertError } = await admin
+      .from('attendance_sheets')
+      .insert({ org_id: orgA, source: 'app', title: 'アプリの出欠表' })
+      .select('id, fetched_at')
+      .single();
+    expect(insertError).toBeNull();
+    const id = sheet!.id as string;
+    await admin
+      .from('attendance_choices')
+      .insert({ org_id: orgA, sheet_id: id, position: 0, label: '1/6(水)', date: '2027-01-06' });
+
+    const { error } = await applySnapshot(admin, orgA, id, '上書き', [choice(3)], [respondent('m1', '紛れ込み', null)]);
+    expect(error?.message).toContain('attendance_sheet_not_chouseisan');
+
+    const { data: after } = await admin.from('attendance_sheets').select('title, fetched_at').eq('id', id).single();
+    expect(after!.title).toBe('アプリの出欠表');
+    expect(after!.fetched_at).toBe(sheet!.fetched_at);
+    const { data: choices } = await admin.from('attendance_choices').select('position, label').eq('sheet_id', id);
+    expect(choices).toEqual([{ position: 0, label: '1/6(水)' }]);
+    const { count } = await admin
+      .from('attendance_responses')
+      .select('id', { count: 'exact', head: true })
+      .eq('sheet_id', id);
+    expect(count).toBe(0);
+    await admin.from('attendance_sheets').delete().eq('id', id);
+  });
+
+  it('apply_attendance_snapshot の実行権限は変わらず service_role だけ', async () => {
+    const { error } = await applySnapshot(userClient(master), orgA, sheetA, '乗っ取り', [], []);
+    expect(error?.code).toBe('42501');
+  });
+});

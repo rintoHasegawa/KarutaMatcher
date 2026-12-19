@@ -7,12 +7,15 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { RoleGuard } from '@/components/ui/RoleGuard';
+import { ATTENDANCE_SOURCE, type AttendanceSource } from '@/constants/attendance';
 import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
 import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import { formatJstDateTime } from '@/utils/jst-time';
 
 import { useAttendanceSheets } from '../hooks/use-attendance-sheets';
+
+import { AppAttendanceSheetForm, type AppAttendanceSheetFormValue } from './AppAttendanceSheetForm';
 
 function formatPeriod(first: string | null, last: string | null): string {
   if (!first || !last) return '日付不明';
@@ -21,17 +24,25 @@ function formatPeriod(first: string | null, last: string | null): string {
   return f === l ? f : `${f}〜${l}`;
 }
 
-/** 出欠表の一覧（調整さんの出欠表の登録・削除・取り込み直し） */
+/** 出欠表の一覧（アプリの出欠表の作成・調整さんの出欠表の登録・削除・取り込み直し） */
 export function AttendanceSheetsView() {
   const orgId = useOrgId();
-  const { sheets, loading, error, actionError, busyId, register, remove, refresh } = useAttendanceSheets();
+  const { sheets, loading, error, actionError, busyId, register, createApp, remove, refresh } = useAttendanceSheets();
   const [url, setUrl] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string; source?: AttendanceSource } | null>(
+    null,
+  );
 
   const handleRegister = async (e: FormEvent) => {
     e.preventDefault();
     if (busyId) return;
     if (await register(url)) setUrl('');
+  };
+
+  const handleCreate = async ({ title, choices }: AppAttendanceSheetFormValue) => {
+    if (busyId) return;
+    if (await createApp(title, choices)) setCreating(false);
   };
 
   const handleDelete = async () => {
@@ -46,11 +57,34 @@ export function AttendanceSheetsView() {
       <div>
         <h1 className="text-xl font-bold text-gray-900">出欠</h1>
         <p className="mt-1 text-sm text-gray-600">
-          調整さんの出欠表を登録すると、対戦決定の参加者選択で ○ の選手が最初から選ばれます。
+          アプリで出欠表を作って回答用 URL を共有するか、調整さんの出欠表を登録すると、対戦決定の参加者選択で ○ の選手が最初から選ばれます。
         </p>
       </div>
 
       <RoleGuard roles={ORG_SETTINGS_ROLES}>
+        <div className="rounded-lg border border-gray-200 bg-white p-4">
+          {creating ? (
+            <>
+              <h2 className="mb-3 text-base font-semibold text-gray-800">アプリで出欠表を作る</h2>
+              <AppAttendanceSheetForm
+                submitLabel="作成して回答用 URL を発行"
+                submitting={busyId === 'new-app'}
+                onSubmit={handleCreate}
+                onCancel={() => setCreating(false)}
+              />
+            </>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-gray-700">
+                練習の日付を候補にした出欠表を作り、回答用 URL を LINE 等で共有します（回答する人はログイン不要）。
+              </p>
+              <Button onClick={() => setCreating(true)} disabled={busyId !== null}>
+                アプリで出欠表を作る
+              </Button>
+            </div>
+          )}
+        </div>
+
         <form onSubmit={handleRegister} className="rounded-lg border border-gray-200 bg-white p-4">
           <label htmlFor="chouseisan-url" className="text-sm font-medium text-gray-700">
             調整さんの出欠表の URL
@@ -108,26 +142,34 @@ export function AttendanceSheetsView() {
                       選手に当たっていない名前が {sheet.unmatchedCount} 人あります
                     </p>
                   )}
-                  <p className="mt-1 text-xs text-gray-500">最終取り込み: {formatJstDateTime(sheet.fetchedAt)}</p>
+                  {sheet.source === ATTENDANCE_SOURCE.APP ? (
+                    <p className="mt-1 text-xs text-gray-500">アプリで回答を集める出欠表</p>
+                  ) : (
+                    <p className="mt-1 text-xs text-gray-500">最終取り込み: {formatJstDateTime(sheet.fetchedAt)}</p>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
-                  <a
-                    href={sheet.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="rounded-md px-3 py-2 text-sm text-blue-600 hover:bg-blue-50"
-                  >
-                    調整さんで開く
-                  </a>
-                  <RoleGuard roles={WRITE_ROLES}>
-                    <Button variant="secondary" onClick={() => refresh(sheet.id)} disabled={busyId !== null}>
-                      {busyId === sheet.id ? '取り込み中...' : '最新を取り込む'}
-                    </Button>
-                  </RoleGuard>
+                  {sheet.sourceUrl && (
+                    <>
+                      <a
+                        href={sheet.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-md px-3 py-2 text-sm text-blue-600 hover:bg-blue-50"
+                      >
+                        調整さんで開く
+                      </a>
+                      <RoleGuard roles={WRITE_ROLES}>
+                        <Button variant="secondary" onClick={() => refresh(sheet.id)} disabled={busyId !== null}>
+                          {busyId === sheet.id ? '取り込み中...' : '最新を取り込む'}
+                        </Button>
+                      </RoleGuard>
+                    </>
+                  )}
                   <RoleGuard roles={ORG_SETTINGS_ROLES}>
                     <Button
                       variant="ghost"
-                      onClick={() => setDeleteTarget({ id: sheet.id, title: sheet.title })}
+                      onClick={() => setDeleteTarget({ id: sheet.id, title: sheet.title, source: sheet.source })}
                       disabled={busyId !== null}
                     >
                       削除
@@ -143,7 +185,11 @@ export function AttendanceSheetsView() {
       <ConfirmDialog
         open={deleteTarget !== null}
         title="出欠表を削除"
-        message={`「${deleteTarget?.title ?? ''}」をこのアプリから削除します（調整さんの出欠表は消えません）。`}
+        message={
+          deleteTarget?.source === ATTENDANCE_SOURCE.APP
+            ? `「${deleteTarget.title}」と、集めた回答を削除します。回答用 URL も使えなくなります。`
+            : `「${deleteTarget?.title ?? ''}」をこのアプリから削除します（調整さんの出欠表は消えません）。`
+        }
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />

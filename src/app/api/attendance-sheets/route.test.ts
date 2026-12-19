@@ -5,6 +5,8 @@
  *
  * 調整さんへの取得（fetch）は vi.stubGlobal で必ずモックする
  */
+import { createHash } from 'node:crypto';
+
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
@@ -385,5 +387,254 @@ describe('POST /api/attendance-sheets', () => {
     expect(res.status).toBe(500);
     expect(client.calls.attendance_sheets.delete).toHaveLength(1);
     expect(client.calls.attendance_sheets.eq).toContainEqual(['id', SHEET_ID]);
+  });
+});
+
+describe('GET /api/attendance-sheets の取り込み元（Issue #274）', () => {
+  test('取り込み元を返し，アプリの出欠表は調整さんの URL を持たない（sourceUrl は null）', async () => {
+    const APP = '00000000-0000-4000-8000-0000000000c1';
+    const CHOU = '00000000-0000-4000-8000-0000000000c2';
+    mockApiClient.current = createAuthedMockClient(createAuthUser({ role: 'viewer' }), {
+      tables: {
+        attendance_sheets: [
+          {
+            data: [
+              { id: APP, source: 'app', source_hash: null, title: '2027年1月の練習', fetched_at: '2026-12-10T00:00:00Z', created_at: '2026-12-10T00:00:00Z' },
+              { id: CHOU, source: 'chouseisan', source_hash: HASH, title: '12月', fetched_at: '2026-12-01T00:00:00Z', created_at: '2026-12-01T00:00:00Z' },
+            ],
+          },
+        ],
+        attendance_choices: [{ data: [{ sheet_id: APP, date: '2027-01-06' }, { sheet_id: CHOU, date: '2026-12-02' }] }],
+        attendance_responses: [{ data: [{ sheet_id: APP, player_id: null }] }],
+      },
+    });
+
+    const res = await GET();
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.find((s: { id: string }) => s.id === APP)).toMatchObject({
+      source: 'app',
+      sourceUrl: null,
+      choiceCount: 1,
+      respondentCount: 1,
+      unmatchedCount: 1,
+    });
+    expect(body.find((s: { id: string }) => s.id === CHOU)).toMatchObject({
+      source: 'chouseisan',
+      sourceUrl: URL_OK,
+    });
+    // アプリの出欠表は回答用 URL を一覧に出さない（viewer にも返るため）
+    expect(JSON.stringify(body)).not.toContain('/a/');
+  });
+});
+
+describe('POST /api/attendance-sheets（アプリの出欠表．Issue #274）', () => {
+  const APP_BODY = {
+    source: 'app',
+    title: '  2027年1月の練習  ',
+    // 時間帯の空白だけは「時間帯なし」（null）
+    choices: [{ date: '2027-01-13', timeLabel: '18:00-19:30' }, { date: '2027-01-06', timeLabel: '  ' }],
+  };
+
+  /** 件数の確認 → 作成 → （失敗時の）取り消し の順に attendance_sheets を読む */
+  function appClient(user = MASTER, linkResult: { data?: unknown; error?: { message: string } | null } = { data: null }) {
+    const client = createAuthedMockClient(user, {
+      tables: {
+        attendance_sheets: [{ data: null }, { data: { id: SHEET_ID } }, { data: null }],
+        attendance_answer_links: [linkResult],
+      },
+    });
+    mockApiClient.current = client;
+    return client;
+  }
+
+  test.each(['editor', 'viewer'])('%s は 403 で作らない', async (role) => {
+    const client = createAuthedMockClient(createAuthUser({ role }));
+    mockApiClient.current = client;
+    const admin = setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(403);
+    expect(client.calls.attendance_sheets).toBeUndefined();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test.each(['master', 'admin'])('%s は作成でき，候補を保存して回答用 URL を発行する（201 と ID）', async (role) => {
+    const user = createAuthUser({ role });
+    const client = appClient(user);
+    const admin = setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ id: SHEET_ID });
+    expect(fetchMock).not.toHaveBeenCalled();
+    // 出欠表は app・調整さんのハッシュ無し・名前は前後の空白を除く
+    const inserted = client.calls.attendance_sheets.insert[0][0] as Record<string, unknown>;
+    expect(inserted).toMatchObject({
+      org_id: user.orgId,
+      source: 'app',
+      source_hash: null,
+      title: '2027年1月の練習',
+      updated_by: user.id,
+    });
+    // 候補は操作者付きの service role で DB 関数に渡す
+    expect(vi.mocked(createAdminClient)).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: user.id, operationId: expect.any(String) }),
+    );
+    expect(admin.rpc).toHaveBeenCalledTimes(1);
+    const [fn, args] = admin.rpc.mock.calls[0];
+    expect(fn).toBe('save_app_attendance_choices');
+    expect(args).toMatchObject({ p_org_id: user.orgId, p_sheet_id: SHEET_ID, p_title: '2027年1月の練習' });
+    expect(args.p_choices).toEqual([
+      { id: null, label: '1/6(水)', date: '2027-01-06', time_label: null },
+      { id: null, label: '1/13(水) 18:00-19:30', date: '2027-01-13', time_label: '18:00-19:30' },
+    ]);
+    // 回答用 URL: 32 バイトの base64url（43 文字）と SHA-256
+    const link = client.calls.attendance_answer_links.insert[0][0] as Record<string, string>;
+    expect(link.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(link).toMatchObject({
+      sheet_id: SHEET_ID,
+      org_id: user.orgId,
+      token_hash: createHash('sha256').update(link.token, 'utf8').digest('hex'),
+      created_by: user.id,
+    });
+    // 作り終えたら取り消さない
+    expect(client.calls.attendance_sheets.delete).toBeUndefined();
+  });
+
+  test.each([
+    ['名前が無い', { source: 'app', choices: [{ date: '2027-01-06' }] }, ATTENDANCE_MESSAGES.titleRequired],
+    ['名前が空白だけ', { source: 'app', title: '  ', choices: [{ date: '2027-01-06' }] }, ATTENDANCE_MESSAGES.titleRequired],
+    ['名前が 201 文字', { source: 'app', title: 'あ'.repeat(201), choices: [{ date: '2027-01-06' }] }, ATTENDANCE_MESSAGES.titleTooLong],
+    ['候補が無い', { source: 'app', title: 't', choices: [] }, ATTENDANCE_MESSAGES.choicesRequired],
+    ['候補が配列でない', { source: 'app', title: 't', choices: 'x' }, ATTENDANCE_MESSAGES.choicesRequired],
+    ['日付が実在しない', { source: 'app', title: 't', choices: [{ date: '2027-02-30' }] }, ATTENDANCE_MESSAGES.invalidChoice],
+    ['日付の形が違う', { source: 'app', title: 't', choices: [{ date: '2027/01/06' }] }, ATTENDANCE_MESSAGES.invalidChoice],
+    ['時間帯が文字列でない', { source: 'app', title: 't', choices: [{ date: '2027-01-06', timeLabel: 1 }] }, ATTENDANCE_MESSAGES.invalidChoice],
+    [
+      '同じ日付・時間帯が重なる',
+      { source: 'app', title: 't', choices: [{ date: '2027-01-06', timeLabel: '18:00' }, { date: '2027-01-06', timeLabel: ' 18:00 ' }] },
+      ATTENDANCE_MESSAGES.duplicateChoice,
+    ],
+    [
+      '候補が 201 件',
+      {
+        source: 'app',
+        title: 't',
+        choices: Array.from({ length: 201 }, (_, i) => ({ date: '2027-01-06', timeLabel: `枠${i}` })),
+      },
+      ATTENDANCE_MESSAGES.tooManyChoices,
+    ],
+  ])('入力が正しくない（%s）と 400 で作らない', async (_label, body, message) => {
+    const client = createAuthedMockClient(MASTER);
+    mockApiClient.current = client;
+    const admin = setAdmin();
+
+    const res = await POST(postRequest(body));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    expect(client.calls.attendance_sheets?.insert).toBeUndefined();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test('候補の保存に失敗したら，作った出欠表を消して 500（回答用 URL も作らない）', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = appClient();
+    setAdmin({ message: 'rpc failed' });
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(500);
+    expect(client.calls.attendance_sheets.delete).toHaveLength(1);
+    expect(client.calls.attendance_sheets.eq).toContainEqual(['id', SHEET_ID]);
+    expect(client.calls.attendance_answer_links).toBeUndefined();
+  });
+
+  test('回答用 URL の発行に失敗したら，作った出欠表を消して 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = appClient(MASTER, { data: null, error: { message: 'link failed' } });
+    setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(500);
+    expect(client.calls.attendance_sheets.delete).toHaveLength(1);
+    expect(client.calls.attendance_sheets.eq).toContainEqual(['id', SHEET_ID]);
+    expect(client.calls.attendance_sheets.eq).toContainEqual(['org_id', MASTER.orgId]);
+  });
+
+  test('出欠表の作成に失敗したら 500 で候補を保存しない', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockApiClient.current = createAuthedMockClient(MASTER, {
+      tables: { attendance_sheets: [{ data: null }, { data: null, error: { message: 'insert failed' } }] },
+    });
+    const admin = setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(500);
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  /**
+   * 件数の確認（select の count）の応答を差し替える．共通モックは count を返せないため，
+   * attendance_sheets の最初の from() だけ { count } を返すビルダーにする
+   */
+  function withSheetCount(client: MockSupabaseClient, count: number) {
+    const original = client.from.getMockImplementation() as (table: string) => unknown;
+    let first = true;
+    client.from.mockImplementation((table: string) => {
+      if (table === 'attendance_sheets' && first) {
+        first = false;
+        // キューの 1 つ目（件数の確認の分）を消費して，作成以降の応答の順を保つ
+        original(table);
+        const result = { data: null, count, error: null };
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          eq: () => builder,
+          then: (resolve: (v: typeof result) => unknown) => Promise.resolve(result).then(resolve),
+        };
+        return builder;
+      }
+      return original(table);
+    });
+  }
+
+  test(`${ATTENDANCE_SHEETS_MAX} 件登録済みなら 400 で作らない（調整さんの出欠表と合わせて数える）`, async () => {
+    const client = appClient();
+    withSheetCount(client, ATTENDANCE_SHEETS_MAX);
+    const admin = setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.tooMany);
+    expect(client.calls.attendance_sheets?.insert).toBeUndefined();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test(`${ATTENDANCE_SHEETS_MAX - 1} 件までなら作れる`, async () => {
+    const client = appClient();
+    withSheetCount(client, ATTENDANCE_SHEETS_MAX - 1);
+    setAdmin();
+
+    const res = await POST(postRequest(APP_BODY));
+
+    expect(res.status).toBe(201);
+  });
+
+  test('source が app でなければ調整さんの登録として扱う（URL が無ければ 400）', async () => {
+    mockApiClient.current = createAuthedMockClient(MASTER);
+    const admin = setAdmin();
+
+    const res = await POST(postRequest({ ...APP_BODY, source: 'chouseisan' }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.invalidUrl);
+    expect(admin.rpc).not.toHaveBeenCalled();
   });
 });

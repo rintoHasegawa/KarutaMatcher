@@ -1,13 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { ATTENDANCE_MESSAGES, ATTENDANCE_SHEETS_MAX } from '@/constants/attendance';
-import { authenticate } from '@/lib/auth/authenticate';
+import {
+  ATTENDANCE_MESSAGES,
+  ATTENDANCE_SHEETS_MAX,
+  ATTENDANCE_SOURCE,
+  type AttendanceSource,
+} from '@/constants/attendance';
+import { attendanceRpcErrorResponse } from '@/lib/api/attendance-error';
+import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { generateAnswerToken, hashAnswerToken } from '@/lib/attendance/answer-token';
 import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 import { chouseisanSheetUrl, parseChouseisanUrl } from '@/lib/chouseisan/url';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { loadChouseisanSheet, saveAttendanceSnapshot } from '@/lib/supabase/attendance';
+import { saveAppAttendanceChoices } from '@/lib/supabase/attendance-app';
 import type { AttendanceSheetSummary } from '@/types/attendance';
+import { parseAppSheetInput } from '@/utils/attendance-choice';
 import { jstDateKey } from '@/utils/jst-time';
 
 /** 出欠表の一覧（候補の日付の新しい順．閲覧はかるた会の全メンバー） */
@@ -19,7 +28,7 @@ export async function GET() {
   const [sheetsRes, choicesRes, responsesRes] = await Promise.all([
     supabase
       .from('attendance_sheets')
-      .select('id, source_hash, title, fetched_at, created_at')
+      .select('id, source, source_hash, title, fetched_at, created_at')
       .eq('org_id', session.orgId)
       .order('created_at', { ascending: false }),
     supabase.from('attendance_choices').select('sheet_id, date').eq('org_id', session.orgId),
@@ -35,7 +44,8 @@ export async function GET() {
     return {
       id: sheet.id,
       title: sheet.title,
-      sourceUrl: chouseisanSheetUrl(sheet.source_hash),
+      source: sheet.source as AttendanceSource,
+      sourceUrl: sheet.source_hash ? chouseisanSheetUrl(sheet.source_hash) : null,
       fetchedAt: sheet.fetched_at,
       firstDate: dates[0] ?? null,
       lastDate: dates[dates.length - 1] ?? null,
@@ -51,16 +61,22 @@ export async function GET() {
 }
 
 /**
- * 調整さんの出欠表を登録して取り込む（master 以上）．
- * ボディ: { url: string }（https://chouseisan.com/s?h=<32 桁の 16 進>）
- * 取り込みに失敗したときは登録しない
+ * 出欠表を登録する（master 以上）．
+ * - 調整さん: { url: string }（https://chouseisan.com/s?h=<32 桁の 16 進>）．取り込みに失敗したときは登録しない
+ * - アプリ（Issue #274）: { source: 'app', title, choices: [{ date, timeLabel? }] }．回答用 URL も発行する
  */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(ORG_SETTINGS_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { supabase, session, audit } = auth;
 
   const body = await request.json().catch(() => null);
+  if (body?.source === ATTENDANCE_SOURCE.APP) return createAppSheet(auth, body);
+  return registerChouseisanSheet(auth, body);
+}
+
+/** 調整さんの出欠表を登録して取り込む */
+async function registerChouseisanSheet(auth: AuthResult, body: { url?: unknown } | null) {
+  const { supabase, session, audit } = auth;
   const hash = parseChouseisanUrl(body?.url);
   if (!hash) {
     return NextResponse.json({ error: ATTENDANCE_MESSAGES.invalidUrl }, { status: 400 });
@@ -109,6 +125,63 @@ export async function POST(request: NextRequest) {
     // 候補・回答の無い出欠表を残さない（DB 関数の外で作った行のため，失敗時に取り消す）
     await supabase.from('attendance_sheets').delete().eq('id', sheet.id).eq('org_id', session.orgId);
     return serverError(saveError);
+  }
+
+  return NextResponse.json({ id: sheet.id }, { status: 201 });
+}
+
+/** アプリの出欠表を作り，候補を保存して回答用 URL を発行する */
+async function createAppSheet(auth: AuthResult, body: unknown) {
+  const { supabase, session, audit } = auth;
+  const parsed = parseAppSheetInput(body);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.message }, { status: 400 });
+  const { title, choices } = parsed.value;
+  if (choices.some((c) => c.id !== null)) {
+    return NextResponse.json({ error: ATTENDANCE_MESSAGES.invalidChoice }, { status: 400 });
+  }
+
+  const { count, error: countError } = await supabase
+    .from('attendance_sheets')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', session.orgId);
+  if (countError) return serverError(countError);
+  if ((count ?? 0) >= ATTENDANCE_SHEETS_MAX) {
+    return NextResponse.json({ error: ATTENDANCE_MESSAGES.tooMany }, { status: 400 });
+  }
+
+  const { data: sheet, error: insertError } = await supabase
+    .from('attendance_sheets')
+    .insert({
+      org_id: session.orgId,
+      source: ATTENDANCE_SOURCE.APP,
+      source_hash: null,
+      title,
+      updated_by: session.userId,
+    })
+    .select('id')
+    .single();
+  if (insertError) return serverError(insertError);
+
+  // 候補の無い出欠表・URL の無い出欠表を残さない（DB 関数の外で作った行のため，失敗時に取り消す）
+  const rollback = () => supabase.from('attendance_sheets').delete().eq('id', sheet.id).eq('org_id', session.orgId);
+
+  const saveError = await saveAppAttendanceChoices(createAdminClient(audit), session.orgId, sheet.id, title, choices);
+  if (saveError) {
+    await rollback();
+    return attendanceRpcErrorResponse(saveError);
+  }
+
+  const token = generateAnswerToken();
+  const { error: linkError } = await supabase.from('attendance_answer_links').insert({
+    sheet_id: sheet.id,
+    org_id: session.orgId,
+    token,
+    token_hash: hashAnswerToken(token),
+    created_by: session.userId,
+  });
+  if (linkError) {
+    await rollback();
+    return serverError(linkError);
   }
 
   return NextResponse.json({ id: sheet.id }, { status: 201 });

@@ -1,12 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { ATTENDANCE_MESSAGES, type AttendanceAnswer } from '@/constants/attendance';
+import {
+  ATTENDANCE_MESSAGES,
+  ATTENDANCE_SOURCE,
+  attendanceAnswerPath,
+  type AttendanceAnswer,
+  type AttendanceSource,
+} from '@/constants/attendance';
+import { attendanceRpcErrorResponse } from '@/lib/api/attendance-error';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
-import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
+import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/session';
 import { chouseisanSheetUrl } from '@/lib/chouseisan/url';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { attendanceResponseStatus, loadAttendanceNameMatcher } from '@/lib/supabase/attendance';
-import type { AttendanceSheetDetail } from '@/types/attendance';
+import { saveAppAttendanceChoices } from '@/lib/supabase/attendance-app';
+import type { AttendanceChoice, AttendanceSheetDetail } from '@/types/attendance';
+import { parseAppSheetInput, sortAppAttendanceChoices } from '@/utils/attendance-choice';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -26,14 +36,18 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
   const { data: sheet, error: sheetError } = await supabase
     .from('attendance_sheets')
-    .select('id, source_hash, title, fetched_at')
+    .select('id, source, source_hash, title, fetched_at')
     .eq('id', id)
     .eq('org_id', session.orgId)
     .maybeSingle();
   if (sheetError) return serverError(sheetError);
   if (!sheet) return notFound();
 
-  const [choicesRes, responsesRes, matcherRes] = await Promise.all([
+  const isApp = sheet.source === ATTENDANCE_SOURCE.APP;
+  // 回答用 URL は editor 以上にだけ返す（RLS も editor 以上に限っている）
+  const canSeeLink = isApp && WRITE_ROLES.includes(session.role);
+
+  const [choicesRes, responsesRes, matcherRes, linkRes] = await Promise.all([
     supabase
       .from('attendance_choices')
       .select('id, position, label, date, time_label')
@@ -47,23 +61,32 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       .eq('sheet_id', id)
       .order('position', { ascending: true }),
     loadAttendanceNameMatcher(supabase, session.orgId),
+    canSeeLink
+      ? supabase.from('attendance_answer_links').select('token').eq('sheet_id', id).eq('org_id', session.orgId).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
-  const error = choicesRes.error ?? responsesRes.error ?? matcherRes.error;
+  const error = choicesRes.error ?? responsesRes.error ?? matcherRes.error ?? linkRes.error;
   if (error) return serverError(error);
   const { match } = matcherRes;
+
+  const choices: AttendanceChoice[] = (choicesRes.data ?? []).map((c) => ({
+    id: c.id,
+    position: c.position,
+    label: c.label,
+    date: c.date,
+    timeLabel: c.time_label,
+  }));
 
   const detail: AttendanceSheetDetail = {
     id: sheet.id,
     title: sheet.title,
-    sourceUrl: chouseisanSheetUrl(sheet.source_hash),
+    source: sheet.source as AttendanceSource,
+    sourceUrl: sheet.source_hash ? chouseisanSheetUrl(sheet.source_hash) : null,
     fetchedAt: sheet.fetched_at,
-    choices: (choicesRes.data ?? []).map((c) => ({
-      id: c.id,
-      position: c.position,
-      label: c.label,
-      date: c.date,
-      timeLabel: c.time_label,
-    })),
+    // 回答用 URL はアプリの出欠表だけが持つ（調整さんの出欠表には項目自体を付けない）
+    ...(isApp ? { answerPath: linkRes.data ? attendanceAnswerPath(linkRes.data.token) : null } : {}),
+    // アプリの出欠表は position を並べ替えないため，日付・時間帯の順に並べて返す
+    choices: isApp ? sortAppAttendanceChoices(choices) : choices,
     responses: (responsesRes.data ?? []).map((r) => ({
       id: r.id,
       name: r.name,
@@ -76,7 +99,36 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return NextResponse.json(detail);
 }
 
-/** 出欠表を削除する（master 以上．候補・回答も消える．調整さん側の出欠表は消えない） */
+/**
+ * アプリの出欠表の名前・候補を変更する（master 以上．Issue #274）．
+ * ボディ: { title, choices: [{ id?, date, timeLabel? }] }（id のある候補は変更，無い候補は追加，載っていない候補は削除）．
+ * 候補を消すと，その候補への回答も消える．調整さんの出欠表は 400（調整さんで編集する）
+ */
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
+  const { id } = await params;
+  const auth = await authenticate(ORG_SETTINGS_ROLES);
+  if (auth instanceof NextResponse) return auth;
+  const { session, audit } = auth;
+
+  if (!isUuid(id)) return notFound();
+
+  const body = await request.json().catch(() => null);
+  const parsed = parseAppSheetInput(body);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.message }, { status: 400 });
+
+  // 出欠表のかるた会・取り込み元は DB 関数が（id と org_id の両方で）確かめる
+  const error = await saveAppAttendanceChoices(
+    createAdminClient(audit),
+    session.orgId,
+    id,
+    parsed.value.title,
+    parsed.value.choices,
+  );
+  if (error) return attendanceRpcErrorResponse(error);
+  return NextResponse.json({ success: true });
+}
+
+/** 出欠表を削除する（master 以上．候補・回答・回答用 URL も消える．調整さん側の出欠表は消えない） */
 export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(ORG_SETTINGS_ROLES);

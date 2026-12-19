@@ -32,7 +32,10 @@
 | 選手一覧・対戦履歴・統計の閲覧 | o | o | o | o |
 | 出欠表の閲覧 | o | o | o | o |
 | 出欠表の取り込み直し（対戦決定の画面を開いたときの自動の取り込みを含む） | o | o | o | - |
-| 出欠表の登録・削除 | o | o | - | - |
+| 出欠表の登録・削除（調整さんの出欠表の登録，アプリの出欠表の作成・編集） | o | o | - | - |
+| アプリの出欠表の回答用 URL の表示・コピー | o | o | o | - |
+| アプリの出欠表の回答用 URL の作り直し・回答の修正・削除 | o | o | - | - |
+| アプリの出欠表への回答（回答用 URL を知っている人なら，ログインしていない人を含め誰でも．下記「出欠の回答用 URL（ログインしない回答）」） | o | o | o | o |
 
 > API はハンドラー内で上表と同じ範囲にロールを絞り，範囲外のロールには 403 を返す（`src/lib/auth/roles.ts` の定数で指定する．メンバー管理は `MANAGE_ROLES`，かるた会の設定変更と変更履歴からの復元は `ORG_SETTINGS_ROLES`，選手・対戦・区分の変更は `WRITE_ROLES`）．かるた会の設定変更（`PATCH /api/sort-settings`・`POST /api/grade-templates/apply`・`DELETE /api/grade-templates`）は `organizations` の更新を伴い，その RLS（`org_update`）が admin / master に限られるため，API も master 以上に揃える（editor を通すと RLS で 0 行更新になり，反映されないまま成功を返していた．Issue #163）．`organizations` の更新が 0 行だった場合も成功を返さず 500 とする．
 >
@@ -65,6 +68,7 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | --- | --- | --- |
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印、リリースのワークフローが本番への反映を確かめる目印。ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`。無ければ `null`）と `env`（`APP_ENV`。無ければ `local`）のみ。どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）。秘密情報・設定値・DB の内容は返さない |
 | `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する。トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）。所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
+| `GET /api/attendance-answer/[token]`・`POST /api/attendance-answer/[token]` | 出欠の回答用 URL（Issue #274）．アカウントを持たないメンバーが出欠を回答する．アプリで初めての**ログインしない書き込み**．トークンの扱い・入力の検証は下記「出欠の回答用 URL（ログインしない回答）」 | GET: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・選手の名前（削除されていない選手．読み・区分・級は返さない）．POST: 1 人分の回答を保存して `{ success: true }`．トークンが形違い・未発行・作り直し前・アプリの出欠表でないときは 404．`Cache-Control: no-store` |
 | `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）。AI クライアントが MCP サーバーの認可サーバーを知るために読む。**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ。CORS を許可する |
 
 Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」「マルチテナント」の所属判定ヘルパーも参照）．
@@ -75,7 +79,7 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 
 ログイン後の戻り先（`redirectTo` クエリ．proxy がログイン画面へ送るときに元のパスを入れ，ログイン画面が `/auth/callback` へ引き継ぐ）は，アプリ内のパスに限る（Issue #265．オープンリダイレクト対策）。`/` で始まり `//` で始まらず，制御文字・バックスラッシュを含まず，解決した URL のオリジンが自分のオリジンと一致し，正規化したパスが `//` で始まらない（`/.//host` 等を拒否する）値だけを受け付け，それ以外は既定の戻り先（かるた会一覧 `/organizations`）に置き換える。判定は `src/lib/auth/safe-redirect.ts` の 1 か所で，`/auth/callback` とログイン画面の両方が使う。
 
-画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy` で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
+画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy`・`/a/<トークン>`（出欠の回答用ページ．トークンの形（base64url 43 文字）のパスだけ．`isAttendanceAnswerPath`）で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
 
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
 
@@ -106,6 +110,19 @@ staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の 
   - 登録時に失敗したときは登録しない（読み取れない出欠表を作らない）
 - 取り込み直しは対戦決定の画面（editor 以上）を開いたときにも行う．取得先は登録済みのハッシュだけで editor は変えられないため，`POST /api/attendance-sheets/[id]/refresh`・`POST /api/attendance-sheets/day` は editor 以上に許し，ロールとかるた会を API で確かめてから service role で書き込む（`createAdminClient(auth.audit)`．変更履歴の操作者は利用者になる）．選手の登録・名前や読みの変更・削除（editor 以上）の直後の照合し直しも同じく service role で書くが，書き換えるのは同じ名前の回答の `player_id` を今の選手との照合結果にすることだけで，利用者が当てる選手を選ぶことはできない．直前 1 分以内に取り込んだ出欠表は自動では取り直さない（開き直すたびに調整さんへ要求しない）
 - 取り込んだ回答者の名前・コメントは調整さんで公開されている情報だが，アプリでは他のデータと同じくかるた会のメンバーだけが読める（RLS）．プライバシーポリシー（`PRIVACY.md`・`/privacy`）に記載している
+
+### 出欠の回答用 URL（ログインしない回答）
+
+アプリで作った出欠表（Issue #274）は，出欠表ごとの回答用 URL（`/a/<トークン>`）を LINE 等で共有して回答を集める．回答する人はアカウントを持たないことが多いため，URL を知っている人はログインせずに回答・閲覧できる（調整さんと同じ考え方）．
+
+- トークン: `crypto.randomBytes(32)` の base64url（43 文字．`src/lib/attendance/answer-token.ts`）．出欠表ごとに 1 つ（`attendance_answer_links`）．作成時に発行し，master が作り直すと前のトークンは使えなくなる（行を置き換える）．DB にはトークンと SHA-256（`token_hash`）を持ち，公開の経路は `token_hash` で引く（生のトークンを索引で引かないことで，比較時間の差からトークンを推測させない）
+- トークンを見られる人: `attendance_answer_links` の SELECT は editor 以上（RLS）．`GET /api/attendance-sheets/[id]` もアプリの出欠表で editor 以上のときだけ `answerPath` を返す．viewer には見せない（知っていれば誰でも回答できるため）．`attendance_answer_links` は変更履歴の対象外（`audit_logs` は viewer も読めるため，記録するとトークンが見える．`invitations` と同じ）
+- 経路: anon 向けの RLS ポリシーは足さない．API（`/api/attendance-answer/[token]`）と回答用ページ（Server Component）がトークンの形を確かめ（形が違えば DB に問い合わせずに 404），`token_hash` で出欠表を引き，アプリの出欠表であることを確かめてから service role で読み書きする．書き込みは DB 関数 `save_attendance_response` だけで行い，関数内でも出欠表のかるた会・取り込み元（`app`）・候補 ID が出欠表の候補であることを確かめる
+- 返す情報: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・名前の入力候補に出す選手の名前だけ．選手の読み・区分・級・対戦・他の出欠表は返さない．回答用ページは `robots: noindex, nofollow`・`referrer: no-referrer`（URL のトークンを Referer で外部に渡さない）
+- 入力の検証（`parseAnswerInput`）: 名前は必須・100 文字以内，コメントは 1000 文字以内，回答は `{ <候補 ID（UUID）>: 0〜3 }` の形で 200 件まで．回答者は 1 つの出欠表に 300 人まで（DB 関数で確かめる）．回答の画面を開いた後に候補が変わり，今の候補にない ID が来たら 409（読み込み直してもらう）
+- なりすまし: 同じ名前（正規化した `name_key`）の回答は上書きする（調整さんと同じく，URL を知っている人は誰の回答でも直せる）．他人の名前での回答は防げないことを受け入れ，代わりに回答を変更履歴に記録し（操作者は無し＝「システム」），master が出欠表の画面で回答を直す・消せるようにする（`PUT`・`DELETE /api/attendance-sheets/[id]/responses/[responseId]`）
+- 回数の制限（レート制限）は持たない（ホスティングに仕組みが無いため．回答者の上限 300 人で行数の増加を抑える）
+- CSRF: 公開の経路は Cookie を使わない（認証が無い）ため，他サイトからの送信で利用者の権限を使われることはない
 
 ## テーブル設計 (Database Schema)
 
@@ -138,6 +155,9 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 列の定義は [SPEC_01](SPEC_01_アーキテクチャ設計.md)「attendance_sheets」以降を参照．
 
 - RLS: 閲覧（SELECT）は `is_org_member(org_id)`．INSERT・UPDATE・DELETE は `current_user_role_in(org_id)` が admin / master（3 テーブルとも）
+- 回答用 URL のトークン（`attendance_answer_links`．Issue #274）: SELECT は editor 以上，INSERT・UPDATE・DELETE は admin / master（いずれも `TO authenticated`）．anon 向けのポリシーは無い（上記「出欠の回答用 URL」）
+- 取り込み元（`attendance_sheets.source`）: `chouseisan`（`source_hash` が必須）と `app`（`source_hash` は NULL）．CHECK 制約で揃える．`apply_attendance_snapshot` はアプリの出欠表を拒み，アプリの出欠表の関数（下記）は調整さんの出欠表を拒む（アプリの出欠表を調整さんの取り込みで上書きしない）
+- アプリの出欠表の名前・候補の保存は `save_app_attendance_choices`，回答の保存は `save_attendance_response`（いずれも `SECURITY INVOKER`・`search_path` 空・EXECUTE は service_role だけ）．API がロール（master 以上）またはトークンを確かめてから service role で呼ぶ
 - 取り込み（候補・回答の置き換え）は DB 関数 `apply_attendance_snapshot` で行う．`SECURITY INVOKER`・`search_path` は空．EXECUTE は service_role だけに付け，`PUBLIC`・anon・authenticated から取り上げる（API がロールを確かめてから service role で呼ぶ）．関数内でも出欠表が引数のかるた会のものか（`id` と `org_id` の両方）を確かめ，選手 ID は対象かるた会の選手でなければ NULL にする
 - 別のかるた会の出欠表を指させない: 候補・回答は `(sheet_id, org_id)` → `attendance_sheets (id, org_id)` の複合外部キー．ID 指定の API（`/api/attendance-sheets/[id]` 等）は `org_id` でも絞り込み，別の会の ID・UUID の形でない ID は 404
 
@@ -175,7 +195,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ## 変更履歴 (Audit Log)
 
-- 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）・出欠表（登録・削除・取り込みや「選手として登録」で変わった候補と回答）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
+- 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）・出欠表（登録・作成・編集・削除・取り込みや「選手として登録」で変わった候補と回答・回答用 URL からの回答）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
 - 閲覧はそのかるた会の**全メンバー**（viewer を含む）．`GET /api/audit-logs`・`GET /api/audit-logs/attention`・`POST /api/audit-logs/latest`（いずれも `authenticate` + `x-org-id`．利用者の JWT で `audit_logs` を読む）と RLS（`audit_logs_select`: `is_org_member(org_id)`）で同じ範囲に限る
   - ※ viewer も PostgREST を直接叩けば `audit_logs` の生の JSON（`old_data` / `new_data`）を読める．閲覧を全メンバーに認める決定のうえで許容している（画面で見られる内容と同じ）
   - ※ 画面の操作者名は auth のユーザー情報（Google の表示名，無ければメールアドレス）から引くため，同じかるた会のメンバー間で表示名（またはメールアドレス）が見える
@@ -202,7 +222,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 - 復元は 1 トランザクションで行い，戻せない行（制約違反等）が 1 つでもあれば何も変更しない．確認画面の後に対象へ新しい変更があった場合も中止して確認し直してもらう（`pg_advisory_xact_lock` と対象行のロックの後に，確認時の最大 `seq` と比べる）
 - 復元も 1 つの操作として記録する（`restore_of` 付き）．その操作を戻せば復元を取り消せる
 - **メンバー（`memberships`）は記録・閲覧のみで復元しない**（一括復元で外したメンバーが戻る・復元した人自身の権限が変わる等の危険があるため）
-- **出欠表（`attendance_*`）も記録・閲覧のみで復元しない**（出欠の正本は調整さんにあり，取り込み直せば戻るため．確認画面に「戻せない変更」と表示する）
+- **出欠表（`attendance_*`）も記録・閲覧のみで復元しない**（調整さんの出欠表は正本が調整さんにあり，取り込み直せば戻るため．アプリの出欠表は master が出欠表の画面で直せるため．確認画面に「戻せない変更」と表示する）．回答用 URL からの回答（ログインしない書き込み）は操作者無し（「システム」）で記録する．回答用 URL のトークン（`attendance_answer_links`）は記録しない
 - かるた会の設定（`organizations`）は**使用する区分テンプレート（`grade_template_id`）だけ**を戻す．区分テンプレートの適用は「旧テンプレートの削除・新テンプレートと区分の作成・参照の付け替え」で構成され，参照を戻さないと適用時に作られたテンプレートを削除できない（参照中のため外部キー違反になる）ためである．名前・ソート順は戻さない（確認画面に「戻せない変更」と表示する）．競合判定も `grade_template_id` だけで行う
 - 適用順は「子テーブル（対戦・休み）の削除 → 作成・更新（テンプレート → かるた会のテンプレート参照 → 区分 → 選手・団体戦 → 対戦・休み）→ 親テーブルの削除（区分 → テンプレート）」とする（元のテンプレートを作り直してから参照を付け替え，付け替えた後で適用時のテンプレートを消す）
 - 他のかるた会の行には触れない．現在の行と戻す先の値の両方で `org_id` が対象のかるた会であることを行ごとに確かめる
@@ -213,7 +233,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
   - `list_audit_operations`（一覧）: 関数内で `is_org_member` を確かめる
   - `restore_audit_changes`（復元）: 関数内で `auth.uid()` と `current_user_role_in(org)` が admin / master であることを確かめる．API は利用者の JWT（`createApiClient`）で呼ぶ
 - トリガー関数・内部用の関数（`audit_log_row_change`・`audit_restore_apply_row`・`purge_expired_audit_logs` 等）は外部から呼べない
-- 出欠表の取り込み関数 `apply_attendance_snapshot` は service_role だけが呼べる（上記「出欠表」）
+- 出欠表の取り込み関数 `apply_attendance_snapshot`・アプリの出欠表の関数 `save_app_attendance_choices`・`save_attendance_response` は service_role だけが呼べる（上記「出欠表」）
 
 ## リアルタイム通信 (Realtime)
 
