@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   ATTENDANCE_ANSWER,
   ATTENDANCE_AUTO_REFRESH_INTERVAL_MS,
+  ATTENDANCE_SOURCE,
   type AttendanceAnswer,
+  type AttendanceSource,
 } from '@/constants/attendance';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
@@ -30,7 +32,7 @@ const ANSWER_PRIORITY: Record<AttendanceAnswer, number> = {
  * 対戦の日の出欠を返す（対戦決定の参加者選択で使う．editor 以上）．
  * ボディ: { date: 'YYYY-MM-DD', refresh?: 'auto' | 'force' | 'none' }
  *
- * その日の候補を含む出欠表を調整さんから取り込み直してから返す．
+ * その日の候補を含む出欠表を調整さんから取り込み直してから返す（アプリで作った出欠表は取り込み直さない）．
  * - auto（既定）: 直前（ATTENDANCE_AUTO_REFRESH_INTERVAL_MS 以内）に取り込んだ出欠表は取り直さない
  * - force: 必ず取り直す（「最新を取り込む」ボタン）
  * - none: 取り直さない
@@ -64,7 +66,7 @@ export async function POST(request: NextRequest) {
 
   const { data: targets, error: targetsError } = await supabase
     .from('attendance_sheets')
-    .select('id, source_hash, created_at, fetched_at')
+    .select('id, source, source_hash, created_at, fetched_at')
     .eq('org_id', session.orgId)
     .in('id', sheetIds);
   if (targetsError) return serverError(targetsError);
@@ -72,9 +74,12 @@ export async function POST(request: NextRequest) {
   const refreshErrors = new Map<string, string>();
   if (refresh !== 'none') {
     const now = Date.now();
-    const stale = (targets ?? []).filter(
-      (t) => refresh === 'force' || now - Date.parse(t.fetched_at) >= ATTENDANCE_AUTO_REFRESH_INTERVAL_MS,
-    );
+    const stale = (targets ?? [])
+      .filter(
+        (t): t is typeof t & { source_hash: string } =>
+          t.source !== ATTENDANCE_SOURCE.APP && t.source_hash !== null,
+      )
+      .filter((t) => refresh === 'force' || now - Date.parse(t.fetched_at) >= ATTENDANCE_AUTO_REFRESH_INTERVAL_MS);
     if (stale.length > 0) {
       const admin = createAdminClient(audit);
       const results = await Promise.all(stale.map((t) => refreshAttendanceSheet(admin, session.orgId, t)));
@@ -88,7 +93,7 @@ export async function POST(request: NextRequest) {
   const [sheetsRes, choicesRes, responsesRes, matcherRes] = await Promise.all([
     supabase
       .from('attendance_sheets')
-      .select('id, title, fetched_at')
+      .select('id, source, title, fetched_at')
       .eq('org_id', session.orgId)
       .in('id', sheetIds),
     supabase
@@ -141,6 +146,7 @@ export async function POST(request: NextRequest) {
     return {
       id: s.id,
       title: s.title,
+      source: s.source as AttendanceSource,
       fetchedAt: s.fetched_at,
       refreshError: refreshErrors.get(s.id) ?? null,
       unmatchedNames: namesWith('unmatched'),

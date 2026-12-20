@@ -7,17 +7,20 @@ import { RoleGuard } from '@/components/ui/RoleGuard';
 import {
   ATTENDANCE_ANSWER,
   ATTENDANCE_ANSWER_MARKS,
+  ATTENDANCE_SOURCE,
   type AttendanceAnswer,
 } from '@/constants/attendance';
 import { orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { useOrgId } from '@/contexts/org-context';
-import { WRITE_ROLES } from '@/lib/auth/roles';
+import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import type { AttendanceResponse } from '@/types/attendance';
 import { newPlayerFromAttendancePath } from '@/utils/attendance-name';
 import { formatJstDateTime } from '@/utils/jst-time';
 
 import { useAttendanceSheet } from '../hooks/use-attendance-sheet';
+
+import { AppAttendanceSheetTools } from './AppAttendanceSheetTools';
 
 const ANSWER_CLASSES: Record<AttendanceAnswer, string> = {
   [ATTENDANCE_ANSWER.NONE]: 'text-gray-300',
@@ -36,7 +39,8 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
   const session = useSession();
   // 選手登録と同じ権限（editor 以上）のときだけ「選手として登録」を出す
   const canRegisterPlayer = WRITE_ROLES.includes(session.role);
-  const { sheet, loading, error, actionError, busy, refresh } = useAttendanceSheet(sheetId);
+  const { sheet, loading, error, actionError, busy, refresh, update, regenerateLink, saveResponse, deleteResponse } =
+    useAttendanceSheet(sheetId);
 
   const backLink = (
     <Link href={orgPath(orgId, '/attendance')} className="text-sm text-blue-600 hover:underline">
@@ -56,6 +60,8 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
   const unmatched = sheet.responses.filter((r) => r.status === 'unmatched');
   const ambiguous = sheet.responses.filter((r) => r.status === 'ambiguous');
   const comments = sheet.responses.filter((r) => r.comment);
+  // アプリの出欠表（Issue #274）は回答が直接保存されるため，調整さんの取り込みの操作・案内を出さない
+  const isApp = sheet.source === ATTENDANCE_SOURCE.APP;
 
   return (
     <div className="space-y-6">
@@ -64,23 +70,25 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-gray-900">{sheet.title || '（名前なし）'}</h1>
-          <p className="mt-1 text-xs text-gray-500">最終取り込み: {formatJstDateTime(sheet.fetchedAt)}</p>
+          {!isApp && <p className="mt-1 text-xs text-gray-500">最終取り込み: {formatJstDateTime(sheet.fetchedAt)}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={sheet.sourceUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md px-3 py-2 text-sm text-blue-600 hover:bg-blue-50"
-          >
-            調整さんで開く
-          </a>
-          <RoleGuard roles={WRITE_ROLES}>
-            <Button variant="secondary" onClick={refresh} disabled={busy}>
-              {busy ? '処理中...' : '最新を取り込む'}
-            </Button>
-          </RoleGuard>
-        </div>
+        {sheet.sourceUrl && (
+          <div className="flex flex-wrap gap-2">
+            <a
+              href={sheet.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-md px-3 py-2 text-sm text-blue-600 hover:bg-blue-50"
+            >
+              調整さんで開く
+            </a>
+            <RoleGuard roles={WRITE_ROLES}>
+              <Button variant="secondary" onClick={refresh} disabled={busy}>
+                {busy ? '処理中...' : '最新を取り込む'}
+              </Button>
+            </RoleGuard>
+          </div>
+        )}
       </div>
 
       {actionError && (
@@ -89,12 +97,25 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
         </p>
       )}
 
+      {isApp && (
+        <AppAttendanceSheetTools
+          sheet={sheet}
+          busy={busy}
+          canManage={ORG_SETTINGS_ROLES.includes(session.role)}
+          update={update}
+          regenerateLink={regenerateLink}
+          saveResponse={saveResponse}
+          deleteResponse={deleteResponse}
+        />
+      )}
+
       {unmatched.length > 0 && (
         <div role="status" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <p className="font-medium">一致する選手がいない名前があります: {unmatched.map((r) => r.name).join('、')}</p>
           <p className="mt-1">
-            これらの人は対戦決定の参加者に反映されません。調整さんの名前は、選手のフルネーム（または読み）と同じときだけ選手に当たります。
-            調整さんで名前をアプリの選手名と同じに直してから「最新を取り込む」を押してください。
+            {isApp
+              ? 'これらの人は対戦決定の参加者に反映されません。回答の名前は、選手のフルネーム（または読み）と同じときだけ選手に当たります。登録済みの選手なら、回答の名前を選手名と同じに直してください。'
+              : 'これらの人は対戦決定の参加者に反映されません。調整さんの名前は、選手のフルネーム（または読み）と同じときだけ選手に当たります。調整さんで名前をアプリの選手名と同じに直してから「最新を取り込む」を押してください。'}
             {canRegisterPlayer && 'まだ選手に登録していない人は、下の「選手として登録」から登録できます。'}
           </p>
           {canRegisterPlayer && (
@@ -121,7 +142,9 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
           <p className="font-medium">同じ名前の選手が複数います: {ambiguous.map((r) => r.name).join('、')}</p>
           <p className="mt-1">
             どの選手か決められないため、これらの人は対戦決定の参加者に反映されません。
-            調整さんの名前とアプリの選手名を、区別できる名前（例: 名前のあとに所属や学年を付ける）に直してから「最新を取り込む」を押してください。
+            {isApp
+              ? '回答の名前とアプリの選手名を、区別できる名前（例: 名前のあとに所属や学年を付ける）に直してください。'
+              : '調整さんの名前とアプリの選手名を、区別できる名前（例: 名前のあとに所属や学年を付ける）に直してから「最新を取り込む」を押してください。'}
           </p>
         </div>
       )}

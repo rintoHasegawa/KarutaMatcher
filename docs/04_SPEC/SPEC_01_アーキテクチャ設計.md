@@ -71,9 +71,10 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `matches` | 対戦履歴 |
 | `match_rests` | 休み選手の記録 |
 | `team_matches` | 団体戦（同じ試合番号の複数のペアのまとまり） |
-| `attendance_sheets` | 出欠表（調整さんの出欠表 1 つ） |
+| `attendance_sheets` | 出欠表（調整さんの出欠表 1 つ，またはアプリで作った出欠表 1 つ） |
 | `attendance_choices` | 出欠表の候補（日付・時間帯） |
-| `attendance_responses` | 出欠表の回答（調整さんの回答者 1 人ごと） |
+| `attendance_responses` | 出欠表の回答（回答者 1 人ごと） |
+| `attendance_answer_links` | アプリの出欠表の回答用 URL のトークン（出欠表ごとに 1 つ） |
 | `users` | ユーザー（Supabase Auth との橋渡しプロフィール） |
 | `memberships` | ユーザーとかるた会の多対多（かるた会ごとのロール） |
 | `audit_logs` | 変更履歴（閲覧・復元用．DB トリガーで自動記録） |
@@ -184,16 +185,17 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 
 ### attendance_sheets
 
-調整さんの出欠表から取り込んだ内容（スナップショット）．取り込み直しで置き換える（Issue #208）．
+調整さんの出欠表から取り込んだ内容（スナップショット．取り込み直しで置き換える．Issue #208），またはアプリで作った出欠表（Issue #274）．
 
 | カラム | 型 | 説明 |
 | --- | --- | --- |
 | `id` | UUID (PK) | 出欠表 ID |
 | `org_id` | UUID (FK) | かるた会 ID |
-| `source_hash` | TEXT | 調整さんの出欠表のハッシュ（`https://chouseisan.com/s?h=<これ>`．小文字の 16 進 32 桁）．URL そのものは持たない |
-| `title` | TEXT | 調整さんのイベント名（取り込みのたびに追従．200 文字以内） |
+| `source` | TEXT | 取り込み元．`chouseisan`（調整さん）/ `app`（アプリで作った出欠表）．既定は `chouseisan` |
+| `source_hash` | TEXT (NULL) | 調整さんの出欠表のハッシュ（`https://chouseisan.com/s?h=<これ>`．小文字の 16 進 32 桁）．URL そのものは持たない．アプリの出欠表は NULL（`source` と揃うことを CHECK 制約で確かめる） |
+| `title` | TEXT | 調整さんのイベント名（取り込みのたびに追従），またはアプリの出欠表の名前（200 文字以内） |
 | `source_updated_at` | TIMESTAMPTZ (NULL) | 調整さん側の最終更新日時 |
-| `fetched_at` | TIMESTAMPTZ | 最後に取り込んだ日時（取得に失敗したときは変えない） |
+| `fetched_at` | TIMESTAMPTZ | 最後に取り込んだ日時（取得に失敗したときは変えない．アプリの出欠表は作成日時のまま） |
 | `updated_by` | UUID (FK, NULL) | 登録した人 |
 | `created_at` | TIMESTAMPTZ | 登録日時（年の書かれていない候補の年を決める基準日） |
 
@@ -206,11 +208,12 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `id` | UUID (PK) | 候補 ID |
 | `org_id` | UUID | かるた会 ID |
 | `sheet_id` | UUID | 出欠表 ID（`(sheet_id, org_id)` の複合外部キー．出欠表の削除で消える） |
-| `position` | INTEGER | 調整さんでの並び順（0 始まり．`attendance_responses.answers` の添字） |
+| `position` | INTEGER | 調整さんでの並び順（0 始まり．`attendance_responses.answers` の添字）．アプリの出欠表では付けた後に変えない（下記） |
 | `label` | TEXT | 候補の文字列そのまま（例: 「12/2(水) 18:00-19:30」） |
 | `date` | DATE (NULL) | 候補の日付．読み取れなかった候補は NULL（日付不明．対戦決定には出ない） |
 | `time_label` | TEXT (NULL) | 時間帯（例: 「18:00-19:30」．日付の後ろの文字列） |
 
+※ アプリの出欠表の候補: `label` はアプリが日付と時間帯から「12/2(水) 18:00-19:30」の形で作る．`date` は必須．`position` は回答の配列の添字として一度付けたら変えない（並べ替えると全員の回答の配列を書き換えることになり，変更履歴が回答者の数だけ出るため）．新しい候補は今ある最後の `position` の後ろに足し，表示の順は日付 → 時間帯 → 足した順でアプリが並べる（`sortAppAttendanceChoices`）．候補を消すときは，その添字の回答を未回答（0）に戻してから消す（後で同じ添字に足した候補に古い回答が出ないように）．途中の候補を消した添字は空き（未回答のまま）になる．
 ※ 年は書かれていないため，出欠表の名前の年・月（「2026年12月」「12月」）と登録日から決める．前年・同年・翌年のうち基準日に近いもの（曜日が書かれていれば曜日が合うもの）を選ぶ（年をまたぐ月にも対応）．
 
 ### attendance_responses
@@ -220,9 +223,9 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `id` | UUID (PK) | 回答 ID |
 | `org_id` | UUID | かるた会 ID |
 | `sheet_id` | UUID | 出欠表 ID（`(sheet_id, org_id)` の複合外部キー．出欠表の削除で消える） |
-| `source_member_id` | TEXT | 調整さんの回答者 ID（`UNIQUE(sheet_id, source_member_id)`．名前を変えても同じ人として追う） |
-| `position` | INTEGER | 調整さんでの並び順 |
-| `name` | TEXT | 調整さんに入力された名前 |
+| `source_member_id` | TEXT | 調整さんの回答者 ID（`UNIQUE(sheet_id, source_member_id)`．名前を変えても同じ人として追う）．アプリの出欠表の回答は `app:` + 乱数 |
+| `position` | INTEGER | 調整さんでの並び順（アプリの出欠表は最初に回答した順） |
+| `name` | TEXT | 調整さん・回答用 URL で入力された名前 |
 | `name_key` | TEXT | 照合用に正規化した名前（NFKC・空白と中黒を除く・カタカナをひらがなに・英字を小文字に）．「選手として登録」の直後に同じ名前の回答を引くのに使う |
 | `comment` | TEXT (NULL) | コメント（1000 文字以内） |
 | `answers` | SMALLINT[] | 候補の並び順ごとの回答（0 = 未回答，1 = ○，2 = △，3 = ×．調整さんの値と同じ） |
@@ -230,6 +233,21 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 
 ※ 候補ごとの行（候補 × 人数）にしないのは，取り込みのたびの書き込みと変更履歴の行数を抑えるため（38 候補 × 26 人で約 1,000 行になる）．
 ※ 名前の照合: 削除されていない選手のフルネーム・読みを同じ規則で正規化し，完全一致する選手が 1 人だけのとき当てる（部分一致はしない．同じ名前の選手が複数いれば当てない）．名前と選手の対応を手で選んで覚える仕組みは持たない（同じ名前の人が月によって同じ人とは限らず，覚えた対応を次の月に当てると別の人を参加者にしうるため）．当たらない名前は，調整さん側（または選手）の名前を直して取り込み直す．
+
+### attendance_answer_links
+
+アプリの出欠表の回答用 URL（`/a/<token>`）のトークン（Issue #274）．出欠表ごとに 1 行．作り直しで行を置き換える．
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `sheet_id` | UUID (PK) | 出欠表 ID（`(sheet_id, org_id)` の複合外部キー．出欠表の削除で消える） |
+| `org_id` | UUID | かるた会 ID |
+| `token` | TEXT | トークン（暗号論的乱数 32 バイトの base64url．43 文字）．editor 以上が URL を表示・コピーするために持つ |
+| `token_hash` | TEXT (UNIQUE) | トークンの SHA-256（16 進 64 桁）．回答用 URL の API はこちらで引く |
+| `created_by` | UUID (FK, NULL) | 発行した人 |
+| `created_at` | TIMESTAMPTZ | 発行日時 |
+
+※ RLS・公開の経路は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「出欠の回答用 URL（ログインしない回答）」．変更履歴の対象外（`audit_logs` は viewer も読めるため）．
 
 ### match_rests
 
@@ -288,10 +306,10 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `restore_of` | JSONB (NULL) | 復元操作で書かれた行に，何を戻したか（`{"mode": "operation", "operation_id", "user_id"}` または `{"mode": "since", "since"}`） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
-- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）・`attendance_sheets`（登録・削除と `title`・`source_hash` の更新のみ．取り込みのたびに変わる `fetched_at`・`source_updated_at` だけの更新は記録しない）・`attendance_choices`・`attendance_responses`．`invitations` はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
+- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）・`attendance_sheets`（登録・削除と `title`・`source_hash` の更新のみ．取り込みのたびに変わる `fetched_at`・`source_updated_at` だけの更新は記録しない）・`attendance_choices`・`attendance_responses`．`invitations`・`attendance_answer_links`（回答用 URL）はトークンを含むため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
 - 操作 ID は API ルートがリクエストごとに発行してヘッダー `x-audit-operation` で渡す（`authenticate` が `createApiClient` に付ける）．無ければトランザクション ID から決める．復元関数は GUC `app.audit_operation` で付ける
 - 保存期間は 1 年．pg_cron のジョブ `purge-expired-audit-logs` が毎日それより古いログを削除する
-- 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships`・`organizations` の他の列・出欠表の 3 テーブルは記録・閲覧のみ．出欠の正本は調整さんにあり，取り込み直せば戻るため）
+- 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships`・`organizations` の他の列・出欠表の 3 テーブルは記録・閲覧のみ．調整さんの出欠表は取り込み直せば戻り，アプリの出欠表は master が出欠表の画面で直せるため）
 - 書き込みはトリガーだけが行う（anon / authenticated から INSERT・UPDATE・DELETE・TRUNCATE の権限を取り上げている）．権限と公開範囲は [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「変更履歴 (Audit Log)」を参照
 
 ### invitations
@@ -369,11 +387,11 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
    - 「確定・保存」を押すと日付を取り直してから確認ダイアログを開き，保存先の日付と試合番号（「YYYY-MM-DD 第N試合として対戦データを保存しますか？」）を示す．ダイアログを開いたまま日付が変わると，新しい日付・その日の次の番号に自動で更新する
    - 試合番号の取得中と日付の確定前は「保存」を押せない（何として保存されるか分からないまま保存しないため）．取得に失敗したときは「試合番号を取得できませんでした（保存時に次の番号を割り当てます）」と示して保存はできる（保存の時点で番号を取り直して割り当てる．日付バナーの案内も同じ文言にする）
 
-### 出欠（調整さんの出欠表の取り込み）
+### 出欠（調整さんの出欠表の取り込み・アプリ内での回答）
 
-練習日の出欠は外部の「調整さん」で集め，その出欠表をアプリが読み取って保存する（Issue #208．アプリ内での回答は別 Issue）．調整さんには公開の API・CSV 出力が無いため，出欠表のページ（HTML）に埋め込まれた `window.Chouseisan = {...}` を読む．取得先の制限・失敗時の扱いは [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「外部サービス（調整さん）からの取得」．
+練習日の出欠は，外部の「調整さん」で集めた出欠表をアプリが読み取って保存する（Issue #208）か，アプリで作った出欠表に回答用 URL から回答してもらう（Issue #274．後述「アプリの出欠表」）．データの形（出欠表・候補・回答）と，出欠表の画面・対戦決定画面への反映は共通．調整さんには公開の API・CSV 出力が無いため，出欠表のページ（HTML）に埋め込まれた `window.Chouseisan = {...}` を読む．取得先の制限・失敗時の扱いは [SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「外部サービス（調整さん）からの取得」．
 
-- 画面: `/o/[orgId]/attendance`（一覧・登録・削除・最新を取り込む）と `/o/[orgId]/attendance/[id]`（候補 × 回答者の ○△× 表，候補ごとの ○・△ の人数，コメント，選手に当たらなかった名前の警告）．ヘッダーの「出欠」（全メンバー）
+- 画面: `/o/[orgId]/attendance`（一覧・アプリの出欠表の作成・調整さんの出欠表の登録・削除・最新を取り込む）と `/o/[orgId]/attendance/[id]`（候補 × 回答者の ○△× 表，候補ごとの ○・△ の人数，コメント，選手に当たらなかった名前の警告）．ヘッダーの「出欠」（全メンバー）．アプリの出欠表の回答用ページは `/a/[token]`（ログイン不要）
 - 読み取り（`src/lib/chouseisan/parse.ts`．純粋関数）: オブジェクトの末尾のカンマ・キーと値の間の空白の揺れがあるため，全体を JSON として読まず，トップレベルのキーごとに文字列・括弧の深さを数えて値の範囲を切り出してから `JSON.parse` する（正規表現の最長一致に頼らない）．使うのは `event`（`name`・`upd_datetime`・`members[].id/name/comment/kouho`）と `choices`（無ければ `event.choices`）．`kouho` が `choices` より短い回答者は未回答で埋める．形が想定と違えば全体を失敗にする（推測で読み進めない．`kouho` が `choices` より長い・回答者 ID（`members[].id`）が重複する場合も失敗）．使わないトップレベルのキーは，値が JSON として読めなくても読み飛ばす（ページ側の無関係な変更で失敗しないため）
 - 候補の日付: 先頭の「月/日」（「12月2日」「2027/1/6」も可．全角は NFKC で半角に）を読み，残りを時間帯にする．読めない候補は全体を失敗にせず「日付不明」にする
 - 選手に当たらなかった名前の警告（出欠表の画面と対戦決定の時間帯の欄）: 2 種類に分けて出す．保存されている `player_id` が NULL の回答を，表示のたびに今の選手で照合して分ける
@@ -394,12 +412,30 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 | メソッド・パス | 権限 | 内容 |
 | --- | --- | --- |
-| `GET /api/attendance-sheets` | 全メンバー | 一覧（候補の期間・人数・選手に当たらなかった人数・最終取り込み日時） |
-| `POST /api/attendance-sheets` | master 以上 | `{ url }` を登録して取り込む．先に取得・読み取りし，失敗したら登録しない．登録済みは 409 |
-| `GET /api/attendance-sheets/[id]` | 全メンバー | 詳細（候補・回答・対応の状態（`matched`・`unmatched`・`ambiguous`）） |
-| `DELETE /api/attendance-sheets/[id]` | master 以上 | 削除（候補・回答も消える．調整さん側は消えない） |
-| `POST /api/attendance-sheets/[id]/refresh` | editor 以上 | 調整さんから取り込み直す |
-| `POST /api/attendance-sheets/day` | editor 以上 | `{ date, refresh }` その日の候補（時間帯）と，選手ごとの回答．対戦決定の参加者選択で使う |
+| `GET /api/attendance-sheets` | 全メンバー | 一覧（取り込み元・候補の期間・人数・選手に当たらなかった人数・最終取り込み日時） |
+| `POST /api/attendance-sheets` | master 以上 | `{ url }` を登録して取り込む．先に取得・読み取りし，失敗したら登録しない．登録済みは 409．`{ source: 'app', title, choices: [{ date, timeLabel? }] }` ならアプリの出欠表を作り，回答用 URL も発行する |
+| `GET /api/attendance-sheets/[id]` | 全メンバー | 詳細（取り込み元・候補・回答・対応の状態（`matched`・`unmatched`・`ambiguous`））．アプリの出欠表は `answerPath`（回答用ページのパス．editor 以上にだけ値を返し，viewer には null）を付け，候補を日付・時間帯の順に並べる |
+| `PATCH /api/attendance-sheets/[id]` | master 以上 | アプリの出欠表の `{ title, choices: [{ id?, date, timeLabel? }] }` を保存する（id のある候補は変更，無い候補は追加，載っていない候補は削除）．調整さんの出欠表は 400 |
+| `DELETE /api/attendance-sheets/[id]` | master 以上 | 削除（候補・回答・回答用 URL も消える．調整さん側は消えない） |
+| `POST /api/attendance-sheets/[id]/refresh` | editor 以上 | 調整さんから取り込み直す（アプリの出欠表は 400） |
+| `POST /api/attendance-sheets/[id]/answer-link` | master 以上 | アプリの出欠表の回答用 URL を作り直す（前の URL は使えなくなる）．`{ answerPath }` を返す |
+| `PUT /api/attendance-sheets/[id]/responses/[responseId]` | master 以上 | アプリの出欠表の回答を直す（`{ name, comment?, answers }`．名前を別の回答と同じにすると 409） |
+| `DELETE /api/attendance-sheets/[id]/responses/[responseId]` | master 以上 | アプリの出欠表の回答を消す |
+| `GET /api/attendance-answer/[token]` | ログイン不要（トークン） | 回答用ページの出欠表（かるた会名・出欠表の名前・候補・全員の回答・選手の名前） |
+| `POST /api/attendance-answer/[token]` | ログイン不要（トークン） | 回答する（`{ name, comment?, answers: { <候補 ID>: 0〜3 } }`．同じ名前の回答は上書き） |
+| `POST /api/attendance-sheets/day` | editor 以上 | `{ date, refresh }` その日の候補（時間帯）と，選手ごとの回答（アプリの出欠表は取り込み直さずに保存済みの回答を使う）．対戦決定の参加者選択で使う |
+
+#### アプリの出欠表（Issue #274）
+
+調整さんを使わないかるた会向けに，アプリの中で月ごとの出欠表を作り，回答用 URL で回答を集める．
+
+- 作成（master 以上）: 「出欠」の画面の「アプリで出欠表を作る」．月を選ぶと名前（「2027年1月の練習」）が入り，「候補を追加」で日付と時間帯（任意）を足す（続けて足すと前の候補の翌日・同じ時間帯が入る）．作成と同時に回答用 URL を発行する
+- 出欠表の画面（アプリの出欠表）: 回答用 URL（editor 以上．コピー・開く，master は「URL を作り直す」），「出欠表を編集」（master．名前・候補の変更．候補を消すとその候補への回答も消える），「回答の修正・削除」（master）．「調整さんで開く」「最新を取り込む」・最終取り込み日時は出さない
+- 回答用ページ `/a/<token>`（ログイン不要．`src/app/a/[token]/page.tsx`）: かるた会名・出欠表の名前・回答フォーム・全員の回答の表・コメント．名前は入力欄に入れると，入力した文字を含む選手の名前が候補に出る（ひらがな・カタカナ・全角半角・空白の違いは無視して部分一致．最大 8 件）．一覧にない名前もそのまま回答できる（「選手の一覧にない名前です」と添える）．同じ名前で回答し直すと上書き．表の名前を押すとその人の回答をフォームに入れて直せる．回答のあとは全員の回答を読み直す
+- 名前と選手の対応: 調整さんの取り込みと同じ照合（正規化した名前・読みの完全一致）で保存時に `player_id` を決める．一覧から選んだ名前は選手名そのものなので当たる．当たらない名前は同じ警告（「選手として登録」）に出る．選手の操作の後の照合し直しもアプリの出欠表に効く
+- 対戦決定画面への反映: 調整さんの出欠表と同じ（時間帯を選ぶと ○ の選手を選ぶ）．アプリの出欠表は取り込み直さず，最終取り込み日時も出さない
+- 保存: 名前・候補は DB 関数 `save_app_attendance_choices`，回答は `save_attendance_response`（いずれも出欠表の行のロックで直列化．内容の変わらない行は書かない）
+- 変更履歴: 回答用 URL からの回答は操作者無し（「システム」）で「（名前） の出欠を回答」と出る（回答者 ID の `app:` で調整さんの取り込みと書き分ける）
 
 ### 対戦履歴閲覧
 

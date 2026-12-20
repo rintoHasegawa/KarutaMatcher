@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { isAttendanceAnswerPath } from '@/constants/attendance';
 import { HELP_PATH, isHelpSectionPath, LLMS_TXT_PATH } from '@/constants/help';
 import {
   AI_CONNECTIONS_PATH,
@@ -71,7 +72,8 @@ export async function proxy(request: NextRequest) {
 
   // 認証不要なルート（プライバシーポリシーは OAuth 同意画面から未ログインで参照されるため公開する。
   // 使い方ガイドと AI 向けテキストは Cookie を持たない AI クライアントからも取得されるため公開する。
-  // ガイドの節のページは実在する節のパスだけを公開し、それ以外の /help/* は未ログインならログインへ送る）
+  // ガイドの節のページは実在する節のパスだけを公開し、それ以外の /help/* は未ログインならログインへ送る。
+  // 出欠の回答用ページ /a/<トークン> はアカウントを持たないメンバーが回答するため公開する．Issue #274）
   const isPublicRoute =
     pathname === '/' ||
     pathname === '/login' ||
@@ -80,6 +82,7 @@ export async function proxy(request: NextRequest) {
     pathname === HELP_PATH ||
     isHelpSectionPath(pathname) ||
     pathname === LLMS_TXT_PATH ||
+    isAttendanceAnswerPath(pathname) ||
     pathname.startsWith('/auth/');
 
   // API ルートは各ハンドラー内で認証チェックする（MCP サーバー /api/mcp も Bearer トークンで自ら認証する）

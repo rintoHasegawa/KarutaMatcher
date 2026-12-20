@@ -467,3 +467,65 @@ describe('proxy: MCP（AI 連携 段階 2）', () => {
     );
   });
 });
+
+/**
+ * Issue #274: 出欠の回答用ページ /a/<トークン> はログインせずに開ける．
+ * 仕様（SPEC_01「アプリの出欠表」，SPEC_02「出欠の回答用 URL（ログインしない回答）」）:
+ * トークンは base64url 43 文字．トークンの形でない /a/* は公開しない
+ */
+describe('proxy: 出欠の回答用ページ（Issue #274）', () => {
+  const TOKEN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+
+  describe('未ログイン', () => {
+    beforeEach(loggedOut);
+
+    test('/a/<トークンの形> はリダイレクトされない', async () => {
+      expectPassThrough(await proxy(buildRequest(`/a/${TOKEN}`)));
+    });
+
+    test('/a/<トークンの形> にクエリが付いていても閲覧できる', async () => {
+      expectPassThrough(await proxy(buildRequest(`/a/${TOKEN}?from=line`)));
+    });
+
+    test.each([
+      '/a',
+      '/a/short',
+      `/a/${TOKEN.slice(1)}`,
+      `/a/${TOKEN}x`,
+      `/a/${TOKEN}/edit`,
+      `/ab/${TOKEN}`,
+    ])('トークンの形でない %s はログイン画面へリダイレクトされる', async (path) => {
+      const res = await proxy(buildRequest(path));
+      expectRedirectToLogin(res, new URL(path, BASE).pathname);
+    });
+
+    // 末尾が / のパスはリダイレクト先にも末尾の / が付くため，ログイン画面へ送ることだけを確かめる
+    test.each(['/a/', `/a/${TOKEN}/`])('末尾が / の %s もログイン画面へリダイレクトされる', async (path) => {
+      const res = await proxy(buildRequest(path));
+      expect(res.status).toBeGreaterThanOrEqual(300);
+      expect(res.status).toBeLessThan(400);
+      expect(new URL(res.headers.get('location')!).pathname.replace(/\/$/, '')).toBe('/login');
+    });
+  });
+
+  describe('ログイン済み', () => {
+    beforeEach(loggedIn);
+
+    test('/a/<トークンの形> はそのまま通る（ログイン画面・かるた会一覧へ送らない）', async () => {
+      expectPassThrough(await proxy(buildRequest(`/a/${TOKEN}`)));
+    });
+  });
+
+  describe('staging の保護は回答用ページにもかかる', () => {
+    beforeEach(() => {
+      loggedOut();
+      vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', 'staging-password');
+      vi.stubEnv('STAGING_BYPASS_SECRET', 'staging-bypass-secret');
+    });
+
+    test('Basic 認証が無ければ 401', async () => {
+      const res = await proxy(buildRequest(`/a/${TOKEN}`));
+      expect(res.status).toBe(401);
+    });
+  });
+});

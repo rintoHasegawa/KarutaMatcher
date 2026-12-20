@@ -69,7 +69,68 @@ export const ATTENDANCE_MESSAGES = {
   deleteFailed: '出欠表の削除に失敗しました',
   detailFailed: '出欠表の取得に失敗しました',
   connectionFailed: 'サーバーに接続できませんでした。通信状況を確認して再度お試しください',
+  // アプリ内の出欠表（Issue #274）
+  titleRequired: '出欠表の名前を入力してください',
+  titleTooLong: `出欠表の名前は ${ATTENDANCE_TITLE_MAX_LENGTH} 文字以内で入力してください`,
+  choicesRequired: '候補（日付）を 1 つ以上追加してください',
+  tooManyChoices: `候補は ${ATTENDANCE_MAX_CHOICES} 件までです`,
+  invalidChoice: '候補の日付・時間帯が正しくありません',
+  duplicateChoice: '同じ日付・時間帯の候補が重なっています',
+  notAppSheet: 'この出欠表はアプリでは編集できません（調整さんで編集してください）',
+  notChouseisanSheet: 'この出欠表は調整さんの出欠表ではありません',
+  choiceNotFound: '候補が見つかりません。画面を読み込み直してください',
+  linkFailed: '回答用 URL の発行に失敗しました',
+  answerLinkNotFound: '回答用 URL が正しくないか、作り直されて使えなくなっています。共有した人に新しい URL を確かめてください',
+  nameRequired: '名前を入力してください',
+  nameTooLong: `名前は ${ATTENDANCE_NAME_MAX_LENGTH} 文字以内で入力してください`,
+  commentTooLong: `コメントは ${ATTENDANCE_COMMENT_MAX_LENGTH} 文字以内で入力してください`,
+  invalidAnswers: '回答の内容が正しくありません',
+  choicesChanged: '候補が変わりました。画面を読み込み直してから回答してください',
+  tooManyResponses: `この出欠表に回答できるのは ${ATTENDANCE_MAX_RESPONDENTS} 人までです`,
+  nameTaken: '同じ名前の回答がすでにあります',
+  responseNotFound: '回答が見つかりません',
+  responseSaveFailed: '回答の保存に失敗しました',
+  responseDeleteFailed: '回答の削除に失敗しました',
 } as const;
+
+/** 出欠表の取り込み元（attendance_sheets.source） */
+export const ATTENDANCE_SOURCE = {
+  /** 調整さんから取り込んだ出欠表（回答は調整さんで行う） */
+  CHOUSEISAN: 'chouseisan',
+  /** アプリで作った出欠表（回答用 URL で回答を集める） */
+  APP: 'app',
+} as const;
+
+export type AttendanceSource = (typeof ATTENDANCE_SOURCE)[keyof typeof ATTENDANCE_SOURCE];
+
+/**
+ * アプリの出欠表の回答者 ID（attendance_responses.source_member_id）の接頭辞．
+ * DB 関数 save_attendance_response が 'app:' + 乱数で付ける（調整さんの回答者 ID と区別する）
+ */
+export const APP_RESPONSE_ID_PREFIX = 'app:';
+
+/** 回答用ページのパス（/a/<トークン>．ログイン不要） */
+export const ATTENDANCE_ANSWER_PAGE_PREFIX = '/a/';
+
+/** 回答用 URL のトークンのバイト数（暗号論的乱数．base64url で 43 文字になる） */
+export const ATTENDANCE_ANSWER_TOKEN_BYTES = 32;
+
+/** 回答用 URL のトークンの形（base64url 43 文字．DB の CHECK 制約と揃える） */
+export const ATTENDANCE_ANSWER_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * パスが回答用ページ（/a/<トークンの形>）かを判定する（proxy でログイン不要にするページ）．
+ * トークンの形でない /a/* は公開しない（未ログインならログインへ送る）
+ */
+export function isAttendanceAnswerPath(pathname: string): boolean {
+  if (!pathname.startsWith(ATTENDANCE_ANSWER_PAGE_PREFIX)) return false;
+  return ATTENDANCE_ANSWER_TOKEN_PATTERN.test(pathname.slice(ATTENDANCE_ANSWER_PAGE_PREFIX.length));
+}
+
+/** 回答用ページのパスを作る */
+export function attendanceAnswerPath(token: string): string {
+  return `${ATTENDANCE_ANSWER_PAGE_PREFIX}${token}`;
+}
 
 /**
  * 対戦決定の参加者選択で選んだ出欠の時間帯（候補 ID）を保存する sessionStorage のキー．

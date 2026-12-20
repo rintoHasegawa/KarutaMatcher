@@ -7,6 +7,7 @@ import {
   sameValue,
   teamMatchLabel,
 } from './describe-change';
+import { APP_RESPONSE_ID_PREFIX } from '@/constants/attendance';
 import { formatJstDateTime } from '@/utils/jst-time';
 import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
 
@@ -69,6 +70,11 @@ function templateChange(change: AuditChange): { before: unknown; after: unknown 
   if (change.tableName !== 'organizations' || change.action !== 'UPDATE') return null;
   if (sameValue(change.oldData?.grade_template_id, change.newData?.grade_template_id)) return null;
   return { before: change.oldData?.grade_template_id, after: change.newData?.grade_template_id };
+}
+
+/** アプリの出欠表への回答か（回答者 ID が 'app:' で始まる．調整さんの回答者 ID と区別する．Issue #274） */
+function isAppAttendanceResponse(data: Record<string, unknown> | null | undefined): boolean {
+  return typeof data?.source_member_id === 'string' && data.source_member_id.startsWith(APP_RESPONSE_ID_PREFIX);
 }
 
 /** 操作の主な種類 */
@@ -210,8 +216,11 @@ export function summarizeOperation(operation: AuditOperation, names: AuditNames)
         case 'attendance_choices:UPDATE':
         case 'attendance_choices:DELETE':
           return `出欠表の候補を ${n} 件${key.endsWith('INSERT') ? '取り込み' : key.endsWith('UPDATE') ? '更新' : '削除'}`;
-        case 'attendance_responses:INSERT':
-          return n === 1 ? `${nameOf(data, 'name')} の出欠を取り込み` : `出欠の回答を ${n} 人分取り込み`;
+        case 'attendance_responses:INSERT': {
+          // アプリの出欠表の回答（回答用 URL・Issue #274）は取り込みではないため書き分ける
+          const verb = isAppAttendanceResponse(data) ? '回答' : '取り込み';
+          return n === 1 ? `${nameOf(data, 'name')} の出欠を${verb}` : `出欠の回答を ${n} 人分${verb}`;
+        }
         case 'attendance_responses:UPDATE':
           return n === 1 ? `${nameOf(data, 'name')} の出欠を更新` : `出欠の回答を ${n} 人分更新`;
         case 'attendance_responses:DELETE':
@@ -355,7 +364,7 @@ export function summarizeRestore(items: RestoreItem[], names: AuditNames, force:
   if (attendance > 0) {
     lines.push({
       tone: 'muted',
-      text: `出欠（調整さんから取り込んだ内容）の変更 ${attendance} 件は戻せません（出欠表で取り込み直してください）`,
+      text: `出欠の変更 ${attendance} 件は戻せません（調整さんの出欠表は取り込み直し、アプリの出欠表は出欠表の画面で直してください）`,
     });
   }
   const orgSettings = items.some(

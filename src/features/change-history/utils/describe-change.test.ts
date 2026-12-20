@@ -421,3 +421,64 @@ describe('出欠表（attendance_*）', () => {
     expect(RESTORE_REASON_LABELS.not_restorable_table).toMatch(/メンバー/);
   });
 });
+
+/**
+ * Issue #274: アプリの出欠表．
+ * 仕様（SPEC_01「attendance_sheets」「アプリの出欠表」）: 出欠表に取り込み元（source: chouseisan / app）を持つ．
+ * 回答用 URL からの回答の操作者は無し（「システム」）．出欠の変更は（アプリの出欠表も）戻せない
+ */
+describe('アプリの出欠表（Issue #274）', () => {
+  const APP_SHEET = { id: 's2', org_id: 'o1', title: '2027年1月の練習', source: 'app', source_hash: null };
+  const APP_RESPONSE = {
+    id: 'a2',
+    org_id: 'o1',
+    sheet_id: 's2',
+    source_member_id: 'app:5f0c2a7e-1111-4111-8111-111111111111',
+    position: 0,
+    name: '佐藤花子',
+    name_key: 'さとうはなこ',
+    comment: null,
+    answers: [1, 3],
+    player_id: null,
+  };
+
+  test('取り込み元（source）の列は日本語の名前で出す', () => {
+    const diffs = diffFields('attendance_sheets', null, APP_SHEET, NAMES);
+    const source = diffs.find((d) => d.field === 'source');
+    expect(source).toBeDefined();
+    expect(source?.label).toBe('取り込み元');
+  });
+
+  test('出欠表の列はすべて日本語の名前で出す（アプリの出欠表）', () => {
+    for (const d of diffFields('attendance_sheets', null, APP_SHEET, NAMES)) {
+      expect(d.label).not.toMatch(/^[a-z_]+$/);
+    }
+  });
+
+  test('アプリの出欠表も 3 テーブルとも戻せない', () => {
+    expect(isRestorableChange(change({ action: 'INSERT', tableName: 'attendance_sheets', newData: APP_SHEET }))).toBe(false);
+    expect(isRestorableChange(change({ action: 'INSERT', tableName: 'attendance_responses', newData: APP_RESPONSE }))).toBe(false);
+    expect(
+      isRestorableChange(
+        change({ action: 'UPDATE', tableName: 'attendance_responses', oldData: APP_RESPONSE, newData: { ...APP_RESPONSE, answers: [2, 2] } }),
+      ),
+    ).toBe(false);
+  });
+
+  test('回答用 URL からの回答（操作者無し）の操作者は「システム」', () => {
+    expect(actorLabel({ userId: null, actorType: 'system' }, NAMES)).toBe('システム');
+  });
+
+  test('アプリの回答の追加は回答者の名前で書き，回答者 ID を出さない', () => {
+    const text = describeChange(change({ action: 'INSERT', tableName: 'attendance_responses', newData: APP_RESPONSE }), NAMES);
+    expect(text).toContain('佐藤花子');
+    expect(text).not.toMatch(/app:|5f0c2a7e|attendance_/);
+  });
+
+  test('復元の確認画面: 戻せない理由（not_restorable_table）は「調整さんから取り込んだ内容」に限らず出欠を戻せないと伝える', async () => {
+    const { RESTORE_REASON_LABELS } = await import('./describe-change');
+    expect(RESTORE_REASON_LABELS.not_restorable_table).toMatch(/出欠/);
+    expect(RESTORE_REASON_LABELS.not_restorable_table).toMatch(/戻せません/);
+    expect(RESTORE_REASON_LABELS.not_restorable_table).not.toMatch(/調整さんから取り込んだ/);
+  });
+});

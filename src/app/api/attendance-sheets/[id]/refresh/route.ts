@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
+import { ATTENDANCE_MESSAGES, ATTENDANCE_SOURCE } from '@/constants/attendance';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
@@ -32,14 +32,22 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
 
   const { data: sheet, error } = await supabase
     .from('attendance_sheets')
-    .select('id, source_hash, created_at')
+    .select('id, source, source_hash, created_at')
     .eq('id', id)
     .eq('org_id', session.orgId)
     .maybeSingle();
   if (error) return serverError(error);
   if (!sheet) return notFound();
+  // アプリの出欠表（Issue #274）は取り込み元が無い
+  if (sheet.source === ATTENDANCE_SOURCE.APP || !sheet.source_hash) {
+    return NextResponse.json({ error: ATTENDANCE_MESSAGES.notChouseisanSheet }, { status: 400 });
+  }
 
-  const result = await refreshAttendanceSheet(createAdminClient(audit), session.orgId, sheet);
+  const result = await refreshAttendanceSheet(createAdminClient(audit), session.orgId, {
+    id: sheet.id,
+    source_hash: sheet.source_hash,
+    created_at: sheet.created_at,
+  });
   if (!result.ok) {
     return NextResponse.json({ error: result.message }, { status: result.status });
   }

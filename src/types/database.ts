@@ -34,6 +34,41 @@ export type Database = {
   }
   public: {
     Tables: {
+      attendance_answer_links: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          org_id: string
+          sheet_id: string
+          token: string
+          token_hash: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          org_id: string
+          sheet_id: string
+          token: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          org_id?: string
+          sheet_id?: string
+          token?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "attendance_answer_links_sheet_fkey"
+            columns: ["sheet_id", "org_id"]
+            isOneToOne: true
+            referencedRelation: "attendance_sheets"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
       attendance_choices: {
         Row: {
           date: string | null
@@ -132,7 +167,8 @@ export type Database = {
           fetched_at: string
           id: string
           org_id: string
-          source_hash: string
+          source: string
+          source_hash: string | null
           source_updated_at: string | null
           title: string
           updated_by: string | null
@@ -142,7 +178,8 @@ export type Database = {
           fetched_at?: string
           id?: string
           org_id: string
-          source_hash: string
+          source?: string
+          source_hash?: string | null
           source_updated_at?: string | null
           title?: string
           updated_by?: string | null
@@ -152,7 +189,8 @@ export type Database = {
           fetched_at?: string
           id?: string
           org_id?: string
-          source_hash?: string
+          source?: string
+          source_hash?: string | null
           source_updated_at?: string | null
           title?: string
           updated_by?: string | null
@@ -674,6 +712,29 @@ export type Database = {
           tables: string[]
           user_id: string | null
         }[]
+      }
+      save_app_attendance_choices: {
+        Args: {
+          p_choices: Json
+          p_org_id: string
+          p_sheet_id: string
+          p_title: string
+        }
+        Returns: undefined
+      }
+      save_attendance_response: {
+        Args: {
+          p_answers: Json
+          p_comment: string | null
+          p_max_respondents: number
+          p_name: string
+          p_name_key: string
+          p_org_id: string
+          p_player_id: string | null
+          p_response_id: string | null
+          p_sheet_id: string
+        }
+        Returns: string
       }
       restore_audit_changes: {
         Args: {

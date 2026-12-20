@@ -267,4 +267,179 @@ describe('AttendanceSheetView', () => {
       expect(screen.getByRole('table')).toBeInTheDocument();
     });
   });
+  describe('アプリの出欠表（Issue #274）', () => {
+    const TOKEN = 'C'.repeat(43);
+
+    function appDetail(overrides: Partial<AttendanceSheetDetail> = {}) {
+      return detail({
+        source: 'app',
+        sourceUrl: null,
+        answerPath: `/a/${TOKEN}`,
+        choices: [
+          { id: 'c1', position: 0, label: '12/2(水) 18:00-19:30', date: '2026-12-02', timeLabel: '18:00-19:30' },
+          { id: 'c2', position: 1, label: '12/9(水)', date: '2026-12-09', timeLabel: null },
+        ],
+        responses: [
+          response({ id: 'r1', name: '山田太郎', answers: [1, 3], playerId: 'p1', status: 'matched' }),
+          response({ id: 'r3', name: '田中 一郎', answers: [2, 0], status: 'unmatched' }),
+          response({ id: 'r4', name: '鈴木次郎', answers: [3, 1], status: 'ambiguous' }),
+        ],
+        ...overrides,
+      });
+    }
+
+    test('「調整さんで開く」「最新を取り込む」・最終取り込み日時を出さない', async () => {
+      setupFetch(appDetail());
+      await renderView('admin');
+
+      expect(screen.queryByRole('link', { name: '調整さんで開く' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '最新を取り込む' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/最終取り込み/)).not.toBeInTheDocument();
+    });
+
+    test('候補 × 回答者の表は調整さんの出欠表と同じく出す', async () => {
+      setupFetch(appDetail());
+      await renderView('viewer');
+
+      const row = within(screen.getByRole('table')).getByRole('row', { name: /12\/2\(水\) 18:00-19:30/ });
+      expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '1', '○', '△', '×']);
+    });
+
+    test.each(['admin', 'master'] as const)('%s には回答用 URL・作り直し・出欠表の編集・回答の修正を出す', async (role) => {
+      setupFetch(appDetail());
+      await renderView(role);
+
+      expect(screen.getByLabelText('回答用 URL')).toHaveValue(`${window.location.origin}/a/${TOKEN}`);
+      expect(screen.getByRole('button', { name: 'URL を作り直す' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '出欠表を編集' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '回答の修正・削除' })).toBeInTheDocument();
+    });
+
+    test('editor には回答用 URL（コピー・開く）だけ出す', async () => {
+      setupFetch(appDetail());
+      await renderView('editor');
+
+      expect(screen.getByLabelText('回答用 URL')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'コピー' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'URL を作り直す' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '出欠表を編集' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: '回答の修正・削除' })).not.toBeInTheDocument();
+    });
+
+    test('viewer には回答用 URL を出さない（API が null を返す）', async () => {
+      setupFetch(appDetail({ answerPath: null }));
+      await renderView('viewer');
+
+      expect(screen.queryByLabelText('回答用 URL')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '出欠表を編集' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '回答用 URL を発行' })).not.toBeInTheDocument();
+    });
+
+    test('一致しない名前・同姓同名の警告は，調整さんではなく回答の名前を直す案内にする', async () => {
+      setupFetch(appDetail());
+      await renderView('editor');
+
+      expect(screen.getByText(/一致する選手がいない名前があります/)).toHaveTextContent('田中 一郎');
+      expect(screen.getByText(/同じ名前の選手が複数います/)).toHaveTextContent('鈴木次郎');
+      expect(screen.queryByText(/調整さん/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/「最新を取り込む」/)).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: '田中 一郎 を選手として登録' })).toBeInTheDocument();
+    });
+
+    test('master が「URL を作り直す」を確定すると answer-link を POST して表示を取り直す', async () => {
+      const fetchMock = setupFetch(appDetail());
+      const user = userEvent.setup();
+      await renderView('master');
+
+      await user.click(screen.getByRole('button', { name: 'URL を作り直す' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '作り直す' }));
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) =>
+              String(c[0]) === `/api/attendance-sheets/${SHEET_ID}/answer-link` &&
+              (c[1] as RequestInit)?.method === 'POST',
+          ),
+        ).toBe(true),
+      );
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.filter((c) => String(c[0]) === `/api/attendance-sheets/${SHEET_ID}`).length,
+        ).toBeGreaterThanOrEqual(2),
+      );
+    });
+
+    test('master が出欠表を編集すると PATCH に { title, choices } を送る', async () => {
+      const fetchMock = setupFetch(appDetail());
+      const user = userEvent.setup();
+      await renderView('master');
+
+      await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
+      await user.click(screen.getByRole('button', { name: '候補 2 を削除' }));
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) => String(c[0]) === `/api/attendance-sheets/${SHEET_ID}` && (c[1] as RequestInit)?.method === 'PATCH',
+          ),
+        ).toBe(true),
+      );
+      const call = fetchMock.mock.calls.find(
+        (c) => String(c[0]) === `/api/attendance-sheets/${SHEET_ID}` && (c[1] as RequestInit)?.method === 'PATCH',
+      );
+      expect(JSON.parse(String((call?.[1] as RequestInit).body))).toEqual({
+        title: '12月練習日程',
+        choices: [{ id: 'c1', date: '2026-12-02', timeLabel: '18:00-19:30' }],
+      });
+    });
+
+    test('master が回答を削除すると responses/<id> を DELETE する', async () => {
+      const fetchMock = setupFetch(appDetail());
+      const user = userEvent.setup();
+      await renderView('master');
+
+      const section = screen.getByRole('heading', { name: '回答の修正・削除' }).closest('section');
+      if (!section) throw new Error('回答の修正・削除の欄が見つかりません');
+      await user.click(within(section).getAllByRole('button', { name: '削除' })[0]);
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '削除' }));
+
+      await waitFor(() =>
+        expect(
+          fetchMock.mock.calls.some(
+            (c) =>
+              String(c[0]) === `/api/attendance-sheets/${SHEET_ID}/responses/r1` &&
+              (c[1] as RequestInit)?.method === 'DELETE',
+          ),
+        ).toBe(true),
+      );
+    });
+
+    test('操作に失敗したら API のメッセージを出す', async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+        if (String(url).endsWith('/answer-link')) {
+          return Promise.resolve({ ok: false, status: 500, json: async () => ({ error: '回答用 URL の発行に失敗しました' }) });
+        }
+        if (String(url) === `/api/attendance-sheets/${SHEET_ID}`) return Promise.resolve(okRes(appDetail()));
+        return Promise.resolve(okRes([]));
+      });
+      const user = userEvent.setup();
+      await renderView('master');
+
+      await user.click(screen.getByRole('button', { name: 'URL を作り直す' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '作り直す' }));
+
+      expect(await screen.findByText('回答用 URL の発行に失敗しました')).toBeInTheDocument();
+    });
+  });
+
+  test('調整さんの出欠表には回答用 URL・出欠表の編集を出さない', async () => {
+    setupFetch();
+    await renderView('admin');
+
+    expect(screen.queryByLabelText('回答用 URL')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '出欠表を編集' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '回答の修正・削除' })).not.toBeInTheDocument();
+  });
 });

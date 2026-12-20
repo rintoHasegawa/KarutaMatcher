@@ -594,3 +594,91 @@ describe('出欠表（attendance_*）の要約', () => {
     expect(s.lines.some((l) => l.tone === 'muted' && l.text.includes('出欠'))).toBe(true);
   });
 });
+
+/**
+ * Issue #274: アプリの出欠表の回答（回答用 URL）は「出欠を回答」と書き，調整さんの取り込みと書き分ける．
+ * 仕様（SPEC_01「アプリの出欠表」）: 回答用 URL からの回答は操作者無し（「システム」）で
+ * 「（名前） の出欠を回答」と出る（回答者 ID の app: で調整さんの取り込みと書き分ける）
+ */
+describe('アプリの出欠表の回答の要約（Issue #274）', () => {
+  function appResponse(name: string) {
+    return { id: crypto.randomUUID(), name, answers: [1, 2], player_id: null, source_member_id: `app:${crypto.randomUUID()}` };
+  }
+  function chouseisanResponse(name: string) {
+    return { id: crypto.randomUUID(), name, answers: [1, 2], player_id: null, source_member_id: '12345678' };
+  }
+
+  test('回答用 URL からの回答 1 人分は「（名前） の出欠を回答」', () => {
+    const text = summarizeOperation(
+      operation([change({ tableName: 'attendance_responses', newData: appResponse('山田太郎') })], {
+        userId: null,
+        actorType: 'system',
+      }),
+      NAMES,
+    );
+    expect(text).toBe('山田太郎 の出欠を回答');
+    expect(text).not.toMatch(/取り込み/);
+  });
+
+  test('調整さんの回答 1 人分は従来どおり「取り込み」', () => {
+    const text = summarizeOperation(
+      operation([change({ tableName: 'attendance_responses', newData: chouseisanResponse('山田太郎') })]),
+      NAMES,
+    );
+    expect(text).toContain('山田太郎');
+    expect(text).toMatch(/取り込み/);
+    expect(text).not.toMatch(/回答$/);
+  });
+
+  test('回答者 ID が無い（古い記録）回答は取り込みとして書く', () => {
+    const text = summarizeOperation(
+      operation([change({ tableName: 'attendance_responses', newData: { name: '山田太郎', answers: [1] } })]),
+      NAMES,
+    );
+    expect(text).toMatch(/取り込み/);
+  });
+
+  test('「app:」を含むが先頭でない回答者 ID は取り込みとして書く', () => {
+    const text = summarizeOperation(
+      operation([
+        change({ tableName: 'attendance_responses', newData: { ...chouseisanResponse('山田太郎'), source_member_id: 'x-app:1' } }),
+      ]),
+      NAMES,
+    );
+    expect(text).toMatch(/取り込み/);
+  });
+
+  test('アプリの回答の更新は「出欠を更新」（回答者 ID の接頭辞を出さない）', () => {
+    const before = appResponse('山田太郎');
+    const text = summarizeOperation(
+      operation([
+        change({
+          tableName: 'attendance_responses',
+          action: 'UPDATE',
+          oldData: before,
+          newData: { ...before, answers: [3, 3] },
+        }),
+      ]),
+      NAMES,
+    );
+    expect(text).toContain('山田太郎');
+    expect(text).toMatch(/更新/);
+    expect(text).not.toMatch(/app:/);
+  });
+
+  test('復元の確認画面: 出欠の戻せない理由は，アプリの出欠表は出欠表の画面で直すよう案内する', () => {
+    const s = summarizeRestore(
+      [item({ tableName: 'attendance_responses', status: 'excluded', reason: 'not_restorable_table', current: appResponse('山田太郎') })],
+      NAMES,
+      false,
+    );
+    const line = s.lines.find((l) => l.text.includes('出欠'));
+    expect(line?.tone).toBe('muted');
+    expect(line?.text).toMatch(/1 件/);
+    expect(line?.text).toMatch(/戻せません/);
+    expect(line?.text).toMatch(/アプリの出欠表/);
+    expect(line?.text).toMatch(/調整さん/);
+    // 「調整さんから取り込んだ内容」だけに限った言い方をしない（アプリの出欠表の回答も戻せないため）
+    expect(line?.text).not.toMatch(/調整さんから取り込んだ内容/);
+  });
+});
