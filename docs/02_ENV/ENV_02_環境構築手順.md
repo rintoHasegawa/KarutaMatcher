@@ -104,6 +104,7 @@ git clone git@github.com:<org>/<repo>.git
 - npm
 - Supabase CLI
 - GitHub CLI（`gh`）
+- Google Cloud CLI（`gcloud`）
 - Claude Code CLI
 - VSCode 拡張機能: ESLint / Prettier / Claude Code for VSCode
 
@@ -136,8 +137,11 @@ claude
 
 - `/home/node/.claude` — Claude Code の認証情報・MCP 認証・設定
 - `/home/node/.config/gh` — GitHub CLI（`gh`）の認証情報
+- `/home/node/.config/gcloud` — Google Cloud CLI（`gcloud`）の認証情報・設定
 
 ※ GitHub CLI は初回のみ `gh auth login` が必要．認証後は上記 volume に保存され，再構築後の再認証は不要．
+
+※ Google Cloud CLI は `.devcontainer/post-create.sh` で導入される（認証は自動では行わない）．`gcloud auth login` 等で認証した場合，認証情報は上記 volume に保存され，再構築後も保持される．
 
 ### ライブラリの追加・削除について
 
