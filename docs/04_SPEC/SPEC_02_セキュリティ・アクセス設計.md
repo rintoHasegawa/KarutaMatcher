@@ -46,6 +46,7 @@
 - かるた会の新規作成は自由（認証済みユーザーが作成者＝master になる）．1 ユーザーが複数のかるた会を作成・所属できる
 - ログイン後はかるた会一覧（`/organizations`）から対象のかるた会を選んで入る．所属が 0 件なら一覧から新規作成する
 - マスターが編集権限を持つメンバーを招待・管理する
+- アプリから付与・変更・削除できるのは editor / viewer のメンバーだけである．master / admin の行はアプリから変更・削除できない（`PATCH`・`DELETE /api/members/[id]` は 403）．master への昇格・master の譲渡の手段はアプリに無く，SQL コンソールで行う
 - メンバーをかるた会から外す操作は，そのかるた会の所属（`memberships` 行）のみを解除する．認証アカウント本体や他かるた会の所属には影響しない
 
 ### マルチテナント（多対多）と「アクティブなかるた会」
@@ -150,6 +151,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 - `UNIQUE (user_id, org_id)`：同一ユーザーが同一かるた会に二重所属しない
 - かるた会作成時，作成者を `role = 'master'` で 1 行追加する
+- RLS: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは常に拒否される．書き込みは service role の API ルート（かるた会の作成・メンバーの招待・権限変更・削除）だけで行う
 
 ### 出欠表（attendance_sheets・attendance_choices・attendance_responses）
 

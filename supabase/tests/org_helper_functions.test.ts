@@ -47,10 +47,10 @@ const ORG_TABLES = [
   'invitations',
 ] as const;
 
-/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 33 件）．すべて TO authenticated であること */
+/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 31 件）．すべて TO authenticated であること */
 const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number], string[]> = {
   organizations: ['org_select', 'org_update'],
-  memberships: ['memberships_select', 'memberships_update', 'memberships_delete'],
+  memberships: ['memberships_select'],
   grade_templates: ['grade_templates_select', 'grade_templates_insert', 'grade_templates_update', 'grade_templates_delete'],
   grade_options: ['grade_options_select', 'grade_options_insert', 'grade_options_update', 'grade_options_delete'],
   players: ['players_select', 'players_insert', 'players_update', 'players_delete'],

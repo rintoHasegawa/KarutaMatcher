@@ -6,6 +6,7 @@ import {
   createAuthUser,
   createAuthedMockClient,
   createMockSupabaseClient,
+  type QueryResult,
 } from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -32,6 +33,16 @@ function buildRequest(id: string, init?: RequestInit): NextRequest {
 
 function makeParams(id: string) {
   return { params: Promise.resolve({ id }) };
+}
+
+/** 対象行の先読み（maybeSingle）の結果: 指定ロールの editor / viewer 行が自分の会にある */
+function targetRow(role: string = 'editor'): QueryResult {
+  return { data: { role }, error: null };
+}
+
+/** 先読みの結果のあと，更新・削除の結果を返す service role クライアント */
+function adminWith(mutateResult: QueryResult, target: QueryResult = targetRow()) {
+  return createMockSupabaseClient({ tables: { memberships: [target, mutateResult] } });
 }
 
 beforeEach(() => {
@@ -76,9 +87,7 @@ describe('PATCH /api/members/[id]', () => {
 
   test('正常時は success を返し、その org の membership を更新する', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    const admin = createMockSupabaseClient({
-      tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
-    });
+    const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
     mockAdminClient.current = admin;
     const res = await PATCH(
       buildRequest(MEMBER_ID, { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
@@ -93,9 +102,7 @@ describe('PATCH /api/members/[id]', () => {
 
   test('membership 更新エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: { memberships: [{ data: null, error: { message: 'fail' } }] },
-    });
+    mockAdminClient.current = adminWith({ data: null, error: { message: 'fail' } });
     const res = await PATCH(
       buildRequest(MEMBER_ID, { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
       makeParams(MEMBER_ID),
@@ -120,9 +127,7 @@ describe('DELETE /api/members/[id]', () => {
 
   test('正常時はその org の membership のみ削除し、auth ユーザーは削除しない', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    const admin = createMockSupabaseClient({
-      tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
-    });
+    const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
     mockAdminClient.current = admin;
     const res = await DELETE(buildRequest(MEMBER_ID, { method: 'DELETE' }), makeParams(MEMBER_ID));
     expect(res.status).toBe(200);
@@ -137,9 +142,7 @@ describe('DELETE /api/members/[id]', () => {
 
   test('membership 削除エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: { memberships: [{ data: null, error: { message: 'fail' } }] },
-    });
+    mockAdminClient.current = adminWith({ data: null, error: { message: 'fail' } });
     const res = await DELETE(buildRequest(MEMBER_ID, { method: 'DELETE' }), makeParams(MEMBER_ID));
     expect(res.status).toBe(500);
   });
@@ -148,6 +151,7 @@ describe('DELETE /api/members/[id]', () => {
 /**
  * 仕様（SPEC_02「マルチテナント」）: メンバーの権限変更・削除（/api/members/[id]）は対象かるた会の org_id で絞り込み，
  * 対象が 0 件（別の会のメンバー・存在しない・既に外された）・パスのユーザー ID が UUID の形でないときは 404．
+ * 仕様（SPEC_02「権限」）: アプリから変更・削除できるのは editor / viewer のメンバーだけで，master / admin の行は 403．
  */
 describe('/api/members/[id] の対象 0 件・ID の形式', () => {
   const patchCall = (id: string) =>
@@ -179,9 +183,7 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
     test('大文字の UUID も UUID の形として受け付ける', async () => {
       const upper = MEMBER_ID.toUpperCase();
       mockApiClient.current = createAuthedMockClient(USER);
-      const admin = createMockSupabaseClient({
-        tables: { memberships: [{ data: [{ user_id: upper }], error: null }] },
-      });
+      const admin = adminWith({ data: [{ user_id: upper }], error: null });
       mockAdminClient.current = admin;
 
       const res = await call(upper);
@@ -193,11 +195,10 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
     test.each([
       ['空配列', []],
       ['null', null],
-    ])('対象が 0 件（data が %s）なら 404「メンバーが見つかりません」', async (_desc, data) => {
+    ])('先読みで対象が見つかっても，更新・削除が 0 件（data が %s）なら 404「メンバーが見つかりません」', async (_desc, data) => {
+      // 先読みと更新・削除の間に外された・master に昇格された場合
       mockApiClient.current = createAuthedMockClient(USER);
-      const admin = createMockSupabaseClient({
-        tables: { memberships: [{ data, error: null }] },
-      });
+      const admin = adminWith({ data, error: null });
       mockAdminClient.current = admin;
 
       const res = await call(MEMBER_ID);
@@ -209,30 +210,116 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
       expect(admin.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
     });
 
+    test('先読みで対象が自分の会に無い（存在しない）なら 404 で，更新・削除しない', async () => {
+      mockApiClient.current = createAuthedMockClient(USER);
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null }, { data: null, error: null });
+      mockAdminClient.current = admin;
+
+      const res = await call(MEMBER_ID);
+
+      expect(res.status).toBe(404);
+      expect((await res.json()).error).toBe('メンバーが見つかりません');
+      expect(admin.from).toHaveBeenCalledTimes(1);
+      expect(admin.calls.memberships.update).toBeUndefined();
+      expect(admin.calls.memberships.delete).toBeUndefined();
+      // 先読みも対象かるた会で絞り込む
+      expect(admin.calls.memberships.eq).toEqual([
+        ['user_id', MEMBER_ID],
+        ['org_id', USER.orgId],
+      ]);
+    });
+
     test('別の会のメンバーの ID（自分の会では 0 件）は存在を明かさず 404', async () => {
       const otherOrgMember = '00000000-0000-4000-8000-0000000000f9';
       mockApiClient.current = createAuthedMockClient(USER);
-      mockAdminClient.current = createMockSupabaseClient({
-        tables: { memberships: [{ data: [], error: null }] },
-      });
+      const admin = adminWith({ data: [{ user_id: otherOrgMember }], error: null }, { data: null, error: null });
+      mockAdminClient.current = admin;
 
       const res = await call(otherOrgMember);
 
       expect(res.status).toBe(404);
       expect((await res.json()).error).toBe('メンバーが見つかりません');
+      expect(admin.from).toHaveBeenCalledTimes(1);
     });
 
-    test('更新・削除した行を返させる（件数で 0 件を判定するため select を付ける）', async () => {
+    test.each(['master', 'admin'])(
+      '対象が %s なら 403「マスター・管理者の権限は変更・削除できません」で更新・削除しない',
+      async (role) => {
+        mockApiClient.current = createAuthedMockClient(USER);
+        const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null }, targetRow(role));
+        mockAdminClient.current = admin;
+
+        const res = await call(MEMBER_ID);
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).error).toBe('マスター・管理者の権限は変更・削除できません');
+        expect(admin.from).toHaveBeenCalledTimes(1);
+        expect(admin.calls.memberships.update).toBeUndefined();
+        expect(admin.calls.memberships.delete).toBeUndefined();
+        expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+      },
+    );
+
+    test.each(['master', 'admin'])('操作者が admin でも対象が %s なら 403', async (role) => {
+      mockApiClient.current = createAuthedMockClient({ ...USER, role: 'admin' });
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null }, targetRow(role));
+      mockAdminClient.current = admin;
+
+      const res = await call(MEMBER_ID);
+
+      expect(res.status).toBe(403);
+      expect(admin.calls.memberships.update).toBeUndefined();
+      expect(admin.calls.memberships.delete).toBeUndefined();
+    });
+
+    test.each(['editor', 'viewer'])('対象が %s なら成功する', async (role) => {
       mockApiClient.current = createAuthedMockClient(USER);
-      const admin = createMockSupabaseClient({
-        tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
-      });
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null }, targetRow(role));
       mockAdminClient.current = admin;
 
       const res = await call(MEMBER_ID);
 
       expect(res.status).toBe(200);
-      expect(admin.calls.memberships.select).toEqual([['user_id']]);
+      expect(await res.json()).toEqual({ success: true });
+      expect(admin.from).toHaveBeenCalledTimes(2);
+    });
+
+    test('更新・削除もロールを editor / viewer に絞る（先読み後に master へ昇格された行を変えない）', async () => {
+      mockApiClient.current = createAuthedMockClient(USER);
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
+      mockAdminClient.current = admin;
+
+      const res = await call(MEMBER_ID);
+
+      expect(res.status).toBe(200);
+      expect(admin.calls.memberships.in).toHaveLength(1);
+      const [column, roles] = admin.calls.memberships.in[0] as [string, string[]];
+      expect(column).toBe('role');
+      expect([...roles].sort()).toEqual(['editor', 'viewer']);
+    });
+
+    test('先読みでエラーなら 500 で，更新・削除しない', async () => {
+      mockApiClient.current = createAuthedMockClient(USER);
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null }, { data: null, error: { message: 'fail' } });
+      mockAdminClient.current = admin;
+
+      const res = await call(MEMBER_ID);
+
+      expect(res.status).toBe(500);
+      expect(admin.calls.memberships.update).toBeUndefined();
+      expect(admin.calls.memberships.delete).toBeUndefined();
+    });
+
+    test('更新・削除した行を返させる（件数で 0 件を判定するため select を付ける）', async () => {
+      mockApiClient.current = createAuthedMockClient(USER);
+      const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
+      mockAdminClient.current = admin;
+
+      const res = await call(MEMBER_ID);
+
+      expect(res.status).toBe(200);
+      // 1 回目は先読み（role），2 回目は更新・削除した行（user_id）
+      expect(admin.calls.memberships.select).toEqual([['role'], ['user_id']]);
     });
   });
 
@@ -271,9 +358,7 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
 
   test('PATCH: editor への変更も受け付け，その role で更新する', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    const admin = createMockSupabaseClient({
-      tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
-    });
+    const admin = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
     mockAdminClient.current = admin;
 
     const res = await PATCH(
@@ -299,9 +384,7 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
 
   test('DELETE: 0 件のときも auth ユーザーは削除しない', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
-    const admin = createMockSupabaseClient({
-      tables: { memberships: [{ data: [], error: null }] },
-    });
+    const admin = adminWith({ data: [], error: null });
     mockAdminClient.current = admin;
 
     const res = await deleteCall(MEMBER_ID);
@@ -314,9 +397,7 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
 describe('/api/members/[id] の変更履歴の操作者', () => {
   test.each(['PATCH', 'DELETE'] as const)('%s は service role のクライアントに操作者（自分）と操作 ID を渡す', async (method) => {
     mockApiClient.current = createAuthedMockClient(USER);
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: { memberships: [{ data: [{ user_id: MEMBER_ID }], error: null }] },
-    });
+    mockAdminClient.current = adminWith({ data: [{ user_id: MEMBER_ID }], error: null });
     const res =
       method === 'PATCH'
         ? await PATCH(

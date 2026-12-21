@@ -1,0 +1,38 @@
+-- ============================================================
+-- memberships の UPDATE / DELETE ポリシーを削除し，master / admin 行を保護する．
+-- ============================================================
+-- 背景:
+--   20260702000000_multi_org_memberships.sql の memberships_update・memberships_delete
+--   ポリシーは USING (current_user_role_in(org_id) IN ('admin', 'master')) のみで，
+--   対象行のロールにも，更新後のロールにも制約が無かった（WITH CHECK も無い）．
+--   20260701090000_grant_role_privileges.sql により authenticated ロールには
+--   public 全テーブルへの GRANT ALL があるため，master はブラウザから PostgREST を
+--   直叩きして
+--     PATCH  /rest/v1/memberships?org_id=eq.<会>&user_id=eq.<別の master> {"role":"viewer"}
+--     DELETE /rest/v1/memberships?org_id=eq.<会>&user_id=eq.<サービス管理者>
+--   のように，同じ会の別の master や admin を降格・除名できた．さらに
+--     PATCH  /rest/v1/memberships?org_id=eq.<会>&user_id=eq.<editor> {"role":"admin"}
+--   で任意のメンバーを admin に昇格させることもできた．
+--   API（src/app/api/members/[id]/route.ts）は付与できるロールを editor / viewer に
+--   限っているが，RLS がこれを素通りさせていた．
+--
+-- 対処:
+--   memberships への正規の書き込み経路はいずれも service role（RLS バイパス）である．
+--     - メンバーの権限変更・削除: src/app/api/members/[id]/route.ts（createAdminClient）
+--     - メンバー招待:             src/app/api/members/route.ts（createAdminClient）
+--     - かるた会の新規作成:       src/app/api/organizations/route.ts（createAdminClient）
+--   したがって authenticated 向けの UPDATE・DELETE ポリシーは不要であり，削除しても
+--   アプリケーションの機能には影響しない．ポリシーが 1 つも無い UPDATE・DELETE は
+--   RLS により常に拒否されるため，これがそのまま最終防衛線となる
+--   （INSERT は 20260805000000_drop_memberships_self_insert_policy.sql で同様に削除済み）．
+--   master / admin 行の変更・削除の禁止は API 側（対象行のロールを確かめて 403）で行う．
+--
+-- 注意:
+--   master / admin の昇格・譲渡はアプリからは行えない（SQL コンソールで運用する）．
+--   将来アプリで譲渡等を行う場合は，このポリシーを復活させるのではなく，
+--   ロールの正当性を検証したうえで service role の API ルート，
+--   または SECURITY DEFINER 関数を経由させること．
+-- ============================================================
+
+DROP POLICY IF EXISTS "memberships_update" ON public.memberships;
+DROP POLICY IF EXISTS "memberships_delete" ON public.memberships;
