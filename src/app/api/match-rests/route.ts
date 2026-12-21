@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateString, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { applyDateRange } from '@/lib/supabase/query';
@@ -16,11 +17,16 @@ type RestTarget = { date: string; matchNo: number };
  * .eq('match_no', ...) が空振りして誤成功するため弾く）。
  * 検証を通れば正規化した値を、失敗すれば 400 レスポンスを返す。
  */
-function parseRestTarget(body: unknown): RestTarget | NextResponse {
-  const { date, matchNo } = (body ?? {}) as { date?: unknown; matchNo?: unknown };
+function parseRestTarget(body: Record<string, unknown>): RestTarget | NextResponse {
+  const { date, matchNo } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
+  }
+
+  // 存在しない日付を date 列に渡すと 500 になるため，形式と実在を確かめる
+  if (!isDateString(date)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
   }
 
   if (typeof matchNo !== 'number' || !Number.isInteger(matchNo) || matchNo < 1) {
@@ -74,7 +80,11 @@ export async function PUT(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const target = parseRestTarget(body);
   if (target instanceof NextResponse) return target;
   const { date, matchNo } = target;
@@ -130,7 +140,11 @@ export async function DELETE(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const target = parseRestTarget(body);
   if (target instanceof NextResponse) return target;
   const { date, matchNo } = target;

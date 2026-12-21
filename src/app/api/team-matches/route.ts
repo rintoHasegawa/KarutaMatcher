@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateString, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { applyDateRange } from '@/lib/supabase/query';
@@ -47,18 +48,26 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
-  const { date, matchNo, matchIds } = body ?? {};
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
+  const { date, matchNo, matchIds } = body;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
+  }
+  // 存在しない日付を date 列に渡すと 500 になるため，形式と実在を確かめる
+  if (!isDateString(date)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
   }
   if (typeof matchNo !== 'number' || !Number.isInteger(matchNo) || matchNo < 1) {
     return NextResponse.json({ error: '試合番号が不正です' }, { status: 400 });
   }
 
-  const team1Name = normalizeTeamName(body?.team1Name);
-  const team2Name = normalizeTeamName(body?.team2Name);
+  const team1Name = normalizeTeamName(body.team1Name);
+  const team2Name = normalizeTeamName(body.team2Name);
   if (!team1Name || !team2Name) {
     return NextResponse.json({ error: TEAM_MATCH_MESSAGES.invalidTeamName }, { status: 400 });
   }

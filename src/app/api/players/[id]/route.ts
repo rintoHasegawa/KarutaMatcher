@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
-import { RANKS } from '@/constants/rank';
+import { INVALID_GUEST_MESSAGE, isRank, parseGuestOrgName } from '@/lib/api/player-validation';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
@@ -57,7 +58,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
 
   const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
   // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
@@ -83,12 +88,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: 'よみはひらがなで入力してください' }, { status: 400 });
   }
 
-  if (rank !== undefined && !RANKS.includes(rank)) {
+  if (rank !== undefined && !isRank(rank)) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
   if (isActive !== undefined && typeof isActive !== 'boolean') {
     return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
+  }
+
+  if (isGuest !== undefined && typeof isGuest !== 'boolean') {
+    return NextResponse.json({ error: INVALID_GUEST_MESSAGE }, { status: 400 });
+  }
+
+  // 所属かるた会名は，ゲストにする更新か，ゲストを指定せず会名だけ変える更新のときに保存する
+  // （ゲストでなくす更新では送られてきても捨てるため，形は問わない）
+  const savesGuestOrgName = isGuest === true || (isGuest === undefined && guestOrgName !== undefined);
+  const guestOrg = savesGuestOrgName ? parseGuestOrgName(guestOrgName) : { value: null };
+  if ('error' in guestOrg) {
+    return NextResponse.json({ error: guestOrg.error }, { status: 400 });
   }
 
   // 区分は null・空なら未設定に戻す。指定されていれば、この会のテンプレートの区分かを確かめる
@@ -116,13 +133,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   if (rank !== undefined) updateData.rank = rank;
   if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId || null;
   if (isActive !== undefined) updateData.is_active = isActive;
-  if (isGuest !== undefined) {
-    updateData.is_guest = isGuest;
-    updateData.guest_org_name = isGuest ? guestOrgName?.trim() || null : null;
-  }
-  if (guestOrgName !== undefined && isGuest === undefined) {
-    updateData.guest_org_name = guestOrgName?.trim() || null;
-  }
+  if (isGuest !== undefined) updateData.is_guest = isGuest;
+  if (isGuest !== undefined || guestOrgName !== undefined) updateData.guest_org_name = guestOrg.value;
 
   // 名前・読みを変えると出欠の照合が変わるため，変更前の名前を控えておく（照合し直しに使うだけで，読めなくても更新は進める）
   const renaming = name !== undefined || nameKana !== undefined;

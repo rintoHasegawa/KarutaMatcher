@@ -670,3 +670,153 @@ describe('/api/players/[id] の出欠の照合し直し（Issue #208）', () => 
     expect(vi.mocked(rematchAttendanceResponses)).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 期待（入力検証）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」．
+ * isGuest は boolean のみ（違えば 400「ゲストの指定が不正です」）．
+ * guestOrgName は保存されるとき（isGuest=true か，isGuest 未指定で guestOrgName だけ指定）だけ検証する．
+ * isGuest=false なら形を問わず捨て，guest_org_name は null にする．
+ * 不正な入力では選手を update せず，出欠の照合し直しもしない
+ */
+describe('PATCH /api/players/[id] の入力検証', () => {
+  function patch(raw: string): NextRequest {
+    return buildRequest({ method: 'PATCH', body: raw });
+  }
+
+  /** 認証（memberships）以外のテーブルに触れず，照合し直しもしていない */
+  function expectNoWrites(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(Object.keys(client.calls).filter((t) => t !== 'memberships')).toEqual([]);
+    expect(rematchAttendanceResponses).not.toHaveBeenCalled();
+  }
+
+  function updatePayload(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(client.calls.players.update).toHaveLength(1);
+    return client.calls.players.update[0][0] as Record<string, unknown>;
+  }
+
+  test.each([
+    ['壊れた JSON', '{"name":'],
+    ['null', 'null'],
+    ['配列', '[{"name":"山田"}]'],
+    ['数値', '1'],
+  ])('ボディが %s なら 400 で更新しない', async (_label, raw) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(raw), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expectNoWrites(client);
+  });
+
+  test.each([
+    ['文字列の "true"', 'true'],
+    ['数値の 1', 1],
+    ['null', null],
+  ])('isGuest が %s なら 400 で更新しない', async (_label, isGuest) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ isGuest })), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('ゲストの指定が不正です');
+    expectNoWrites(client);
+  });
+
+  test.each([
+    ['isGuest=true', { isGuest: true }],
+    ['isGuest 未指定', {}],
+  ])('%s で guestOrgName が数値なら 400 で更新しない', async (_label, base) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ ...base, guestOrgName: 123 })), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('所属かるた会の指定が不正です');
+    expectNoWrites(client);
+  });
+
+  test.each([
+    ['isGuest=true', { isGuest: true }],
+    ['isGuest 未指定', {}],
+  ])('%s で guestOrgName が 7 文字なら 400 で更新しない', async (_label, base) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ ...base, guestOrgName: 'あいうえおかき' })), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('所属かるた会は6文字以内で入力してください');
+    expectNoWrites(client);
+  });
+
+  test('isGuest=true なら is_guest と trim した guest_org_name を保存する', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ isGuest: true, guestOrgName: '  あいうえおか  ' })), makeParams());
+    expect(res.status).toBe(200);
+    expect(updatePayload(client)).toMatchObject({ is_guest: true, guest_org_name: 'あいうえおか' });
+  });
+
+  test('isGuest=true で guestOrgName 未指定なら guest_org_name は null', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ isGuest: true })), makeParams());
+    expect(res.status).toBe(200);
+    expect(updatePayload(client)).toMatchObject({ is_guest: true, guest_org_name: null });
+  });
+
+  test('isGuest 未指定で guestOrgName だけ指定なら guest_org_name だけ更新する（is_guest は変えない）', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ guestOrgName: ' 他会 ' })), makeParams());
+    expect(res.status).toBe(200);
+    const payload = updatePayload(client);
+    expect(payload.guest_org_name).toBe('他会');
+    expect(payload).not.toHaveProperty('is_guest');
+  });
+
+  test.each([
+    ['null', null],
+    ['空白だけ', '   '],
+  ])('isGuest 未指定で guestOrgName が %s なら guest_org_name を null にする', async (_label, guestOrgName) => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ guestOrgName })), makeParams());
+    expect(res.status).toBe(200);
+    const payload = updatePayload(client);
+    expect(payload.guest_org_name).toBeNull();
+    expect(payload).not.toHaveProperty('is_guest');
+  });
+
+  test.each([
+    ['数値', 123],
+    ['7 文字', 'あいうえおかき'],
+    ['未指定', undefined],
+  ])('isGuest=false なら guestOrgName が %s でも更新でき，guest_org_name は null', async (_label, guestOrgName) => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ isGuest: false, guestOrgName })), makeParams());
+    expect(res.status).toBe(200);
+    expect(updatePayload(client)).toMatchObject({ is_guest: false, guest_org_name: null });
+  });
+
+  test('isGuest も guestOrgName も未指定なら guest_org_name・is_guest に触れない', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: PLAYER_ID } }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ isActive: false })), makeParams());
+    expect(res.status).toBe(200);
+    const payload = updatePayload(client);
+    expect(payload).toMatchObject({ is_active: false });
+    expect(payload).not.toHaveProperty('is_guest');
+    expect(payload).not.toHaveProperty('guest_org_name');
+  });
+
+  test.each([
+    ['数値', 1],
+    ['null', null],
+    ['範囲外', 'G'],
+  ])('rank が %s なら 400 で更新しない', async (_label, rank) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ rank })), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('級が不正です');
+    expectNoWrites(client);
+  });
+});
