@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
+import { INVALID_CARD_DIFF_MESSAGE, isValidCardDiff } from '@/lib/api/match-validation';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { RANKS } from '@/constants/rank';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { normalizeTeamName } from '@/utils/team-match';
 import { isUuid } from '@/utils/uuid';
@@ -16,11 +18,19 @@ type PairInput = {
   player1Rank?: string;
   player2Rank?: string;
   note?: string;
+  /** 勝者（未指定・null は未記録）。player1Id か player2Id のどちらか */
+  winnerId?: string | null;
+  /** 枚数差（未指定・null は未記録）。0〜MAX_CARD_DIFF の整数 */
+  cardDiff?: number | null;
   /** 団体戦に入れるペアは，ボディの teams の添字（入れないペアは省略） */
   teamIndex?: number;
 };
 
 type TeamInput = { team1Name: string; team2Name: string };
+
+const INVALID_BODY_MESSAGE = 'リクエストの形式が不正です';
+const INVALID_PLAYER_MESSAGE = '選手の指定が不正です';
+const INVALID_RANK_MESSAGE = '級が不正です';
 
 /**
  * 団体戦の指定（teams と各ペアの teamIndex）を検証し，チーム名を整えた一覧を返す（不正ならエラーメッセージ）。
@@ -55,6 +65,17 @@ function hasPlayerIds(pair: unknown): pair is PairInput {
   if (!pair || typeof pair !== 'object') return false;
   const { player1Id, player2Id } = pair as Record<string, unknown>;
   return isUuid(player1Id) && isUuid(player2Id);
+}
+
+/** 勝者は未記録（未指定・null）か，そのペアの選手のどちらか（統計は勝者を対戦者の一方として数えるため） */
+function hasValidWinner(pair: PairInput): boolean {
+  const { winnerId } = pair;
+  return winnerId === undefined || winnerId === null || winnerId === pair.player1Id || winnerId === pair.player2Id;
+}
+
+/** 対戦時の級は未指定（未指定・null はサーバーで選手の今の級を補う）か RANKS のいずれか */
+function isOptionalRank(rank: unknown): boolean {
+  return rank === undefined || rank === null || (RANKS as readonly unknown[]).includes(rank);
 }
 
 /**
@@ -139,18 +160,25 @@ export async function GET(request: NextRequest) {
 
 /**
  * 対戦データを一括保存する
- * ボディ: { date: string, matchNo: number, pairs: { player1Id, player2Id, note, teamIndex? }[],
+ * ボディ: { date: string, matchNo: number,
+ *          pairs: { player1Id, player2Id, player1Rank?, player2Rank?, note, winnerId?, cardDiff?, teamIndex? }[],
  *          teams?: { team1Name, team2Name }[] }
- * teams を渡すと団体戦を作り，teamIndex を持つペアをその団体戦に入れる（対戦決定画面の保存）
+ * teams を渡すと団体戦を作り，teamIndex を持つペアをその団体戦に入れる（対戦決定画面の保存）。
+ * winnerId・cardDiff を渡すと結果も同じ insert で保存する（対戦履歴の手入力追加。
+ * 作成と結果更新を分けると，作成済みで結果の無い対戦や，再送による重複作成が起こりうるため）
  */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(WRITE_ROLES);
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body: unknown = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
 
-  const { date, matchNo, pairs, shiftExisting, restPlayerId, teams } = body;
+  const { date, matchNo, pairs, shiftExisting, restPlayerId, teams } = body as Record<string, unknown>;
 
   if (!date || typeof date !== 'string') {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
@@ -165,7 +193,21 @@ export async function POST(request: NextRequest) {
   }
 
   if (!pairs.every(hasPlayerIds)) {
-    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+  }
+
+  // 結果（勝者・枚数差）と級は，繰り下げ・作成より前に検証する
+  // （書き込みの後で拒否すると，試合番号だけずれた・結果の無い対戦が残るため）
+  if (!pairs.every(hasValidWinner)) {
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+  }
+
+  if (!pairs.every((pair) => pair.cardDiff === undefined || isValidCardDiff(pair.cardDiff))) {
+    return NextResponse.json({ error: INVALID_CARD_DIFF_MESSAGE }, { status: 400 });
+  }
+
+  if (!pairs.every((pair) => isOptionalRank(pair.player1Rank) && isOptionalRank(pair.player2Rank))) {
+    return NextResponse.json({ error: INVALID_RANK_MESSAGE }, { status: 400 });
   }
 
   const teamInputs = parseTeams(teams, pairs);
@@ -177,7 +219,7 @@ export async function POST(request: NextRequest) {
   // 未指定（undefined・null・空文字）は休みなし．それ以外は UUID の形でなければ不正
   const hasRest = restPlayerId !== undefined && restPlayerId !== null && restPlayerId !== '';
   if (hasRest && !isUuid(restPlayerId)) {
-    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
   }
 
   const restId = hasRest ? (restPlayerId as string) : null;
@@ -200,7 +242,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!referencedIds.every((id) => players.get(id)?.deleted === false)) {
-    return NextResponse.json({ error: '選手の指定が不正です' }, { status: 400 });
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
   }
 
   // 明示的に要求された場合のみ、途中挿入のため既存レコードの試合番号をずらす
@@ -236,6 +278,8 @@ export async function POST(request: NextRequest) {
     player1_rank: pair.player1Rank ?? players.get(pair.player1Id)?.rank ?? 'F',
     player2_rank: pair.player2Rank ?? players.get(pair.player2Id)?.rank ?? 'F',
     note: pair.note ?? '',
+    winner_id: pair.winnerId ?? null,
+    card_diff: pair.cardDiff ?? null,
     team_match_id:
       pair.teamIndex === undefined || pair.teamIndex === null ? null : teamRows[pair.teamIndex].id,
     updated_by: session.userId,

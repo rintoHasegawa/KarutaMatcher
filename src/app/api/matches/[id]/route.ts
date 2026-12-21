@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import type { AuthResult } from '@/lib/auth/authenticate';
+import { INVALID_CARD_DIFF_MESSAGE, isValidCardDiff } from '@/lib/api/match-validation';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { deleteTeamMatchIfEmpty } from '@/lib/supabase/team-match';
 import { WRITE_ROLES } from '@/lib/auth/session';
-import { MAX_CARD_DIFF } from '@/constants/match';
 import type { TablesUpdate } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
@@ -16,12 +16,6 @@ type RouteParams = { params: Promise<{ id: string }> };
 const INVALID_PLAYER_MESSAGE = '選手の指定が不正です';
 const NOT_FOUND_MESSAGE = '対戦データが見つかりません';
 const SWAP_CONFLICT_MESSAGE = '対戦データが他の操作で変更されました。読み込み直してください';
-const INVALID_CARD_DIFF_MESSAGE = `枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`;
-
-/** 枚数差は未記録（null）か 0〜MAX_CARD_DIFF の整数（画面の入力検証と同じ範囲） */
-function isValidCardDiff(value: unknown): boolean {
-  return value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_CARD_DIFF);
-}
 
 /**
  * 対戦の左右（player1 と player2）を，対戦時の級ごと入れ替える。

@@ -678,3 +678,267 @@ describe('POST /api/matches の団体戦（teams・teamIndex）', () => {
     expect(client.calls.team_matches.eq).toContainEqual(['org_id', 'org-1']);
   });
 });
+
+/**
+ * 仕様（SPEC_01「対戦履歴の手入力追加」）: 勝敗・枚差は対戦の作成と同じリクエスト（各ペアの winnerId・cardDiff）で
+ * 保存する．未指定・null は未記録．勝者（ペアの選手のどちらか）・枚数差（0〜MAX_CARD_DIFF の整数）・
+ * 対戦時の級（未指定・null は選手の今の級で補い，指定するなら RANKS）・JSON の形式は，番号の繰り下げ・
+ * 書き込みより前に検証し，不正なら 400 を返して何も書き込まない．
+ */
+describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディの検証', () => {
+  const URL = 'http://localhost/api/matches';
+  const THIRD = '00000000-0000-4000-8000-00000000000c';
+
+  /** 繰り下げで既存試合が見つかる状況を仕込んだクライアント（検証を抜けると update・insert が起きる） */
+  function shiftableClient() {
+    // 全員この会の選手にしておき，400 が選手の所属の検証ではなく結果・級・ボディの検証で返ることを確かめる
+    return createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P_A }, { id: P_B }, { id: THIRD }, { id: P_REST })],
+        matches: [
+          { data: [{ match_no: 1 }] },
+          { data: [{ id: 'x1', match_no: 1 }] },
+          { data: null, error: null },
+          { data: [{ id: 'm1' }] },
+        ],
+        match_rests: [{ data: null, error: null }],
+      },
+    });
+  }
+
+  /** 繰り下げ（matches の select・update）・作成（insert）・休みの記録が一切起きていない */
+  function expectNoShiftOrWrites(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(client.calls.matches).toBeUndefined();
+    expect(client.calls.match_rests).toBeUndefined();
+    expect(client.calls.team_matches).toBeUndefined();
+    // 選手の問い合わせより前に拒否する
+    expect(client.calls.players).toBeUndefined();
+  }
+
+  async function postWith(client: ReturnType<typeof createAuthedMockClient>, pair: Record<string, unknown>) {
+    mockApiClient.current = client;
+    return POST(
+      buildRequest(
+        URL,
+        postBody({ date: '2026-04-01', matchNo: 1, pairs: [pair], shiftExisting: true, restPlayerId: P_REST }),
+      ),
+    );
+  }
+
+  test.each([
+    ['ペアにいない第三者の選手', THIRD],
+    ['数値', 1],
+    ['空文字', ''],
+    ['オブジェクト', { id: P_A }],
+  ])('winnerId が %s なら 400「選手の指定が不正です」で繰り下げ・作成をしない', async (_label, winnerId) => {
+    const client = shiftableClient();
+    const res = await postWith(client, { ...PAIR, winnerId });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('選手の指定が不正です');
+    expectNoShiftOrWrites(client);
+  });
+
+  test('2 組目のペアの winnerId だけ不正でも 400 で 1 組目も作成しない', async () => {
+    const client = shiftableClient();
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({
+          date: '2026-04-01',
+          matchNo: 1,
+          shiftExisting: true,
+          pairs: [
+            { ...PAIR, winnerId: P_A, cardDiff: 3 },
+            { player1Id: THIRD, player2Id: P_REST, winnerId: P_A },
+          ],
+        }),
+      ),
+    );
+    expect(res.status).toBe(400);
+    expectNoShiftOrWrites(client);
+  });
+
+  test.each([
+    ['負数', -1],
+    ['上限 + 1', 51],
+    ['小数', 1.5],
+    ['数字の文字列', '5'],
+    ['空文字', ''],
+    ['真偽値', true],
+    ['NaN 相当（文字列）', 'abc'],
+  ])('cardDiff が %s なら 400（枚数差のメッセージ）で繰り下げ・作成をしない', async (_label, cardDiff) => {
+    const client = shiftableClient();
+    const res = await postWith(client, { ...PAIR, winnerId: P_A, cardDiff });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('枚数差は0〜50の整数で入力してください');
+    expectNoShiftOrWrites(client);
+  });
+
+  test.each([
+    ['空文字', { player1Rank: '' }],
+    ['小文字', { player1Rank: 'a' }],
+    ['RANKS にない文字', { player2Rank: 'G' }],
+    ['数値', { player2Rank: 1 }],
+    ['級名の表示文字列', { player1Rank: 'A級' }],
+  ])('級が %s なら 400「級が不正です」で繰り下げ・作成をしない', async (_label, ranks) => {
+    const client = shiftableClient();
+    const res = await postWith(client, { ...PAIR, ...ranks });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('級が不正です');
+    expectNoShiftOrWrites(client);
+  });
+
+  test('級が null なら選手の今の級で補う', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P_A, rank: 'C' }, { id: P_B, rank: 'E' })],
+        matches: [{ data: [{ id: 'm1' }] }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ player1Id: P_A, player2Id: P_B, player1Rank: null, player2Rank: 'A' }] }),
+      ),
+    );
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0]).toMatchObject({ player1_rank: 'C', player2_rank: 'A' });
+  });
+
+  test.each([
+    ['壊れた JSON', '{"date": "2026-04-01",'],
+    ['JSON の null', 'null'],
+    ['JSON の数値', '123'],
+    ['JSON の文字列', '"text"'],
+    ['空のボディ', ''],
+  ])('ボディが %s なら 400「リクエストの形式が不正です」で何も書き込まない', async (_label, raw) => {
+    const client = shiftableClient();
+    mockApiClient.current = client;
+    const res = await POST(buildRequest(URL, { method: 'POST', body: raw }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expectNoShiftOrWrites(client);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test('winnerId・cardDiff が未指定なら winner_id・card_diff を null で作成する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [PAIR] })));
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0].winner_id).toBeNull();
+    expect(inserted[0].card_diff).toBeNull();
+  });
+
+  test('winnerId・cardDiff が null なら winner_id・card_diff を null で作成する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ ...PAIR, winnerId: null, cardDiff: null }] })),
+    );
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0]).toMatchObject({ winner_id: null, card_diff: null });
+  });
+
+  test('指定した勝者・枚数差はペアごとに同じ insert の winner_id・card_diff に入り，結果更新（update）は行わない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P_A }, { id: P_B }, { id: THIRD }, { id: P_REST })],
+        matches: [{ data: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [
+            { ...PAIR, winnerId: P_A, cardDiff: 7 },
+            { player1Id: THIRD, player2Id: P_REST, winnerId: P_REST },
+            { player1Id: THIRD, player2Id: P_B, cardDiff: 2 },
+          ],
+        }),
+      ),
+    );
+    expect(res.status).toBe(201);
+    expect(client.calls.matches.insert).toHaveLength(1);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted.map((m) => [m.winner_id, m.card_diff])).toEqual([
+      [P_A, 7],
+      [P_REST, null],
+      [null, 2],
+    ]);
+    expect(client.calls.matches.update).toBeUndefined();
+  });
+
+  test.each([
+    ['下限 0', 0],
+    ['上限 MAX_CARD_DIFF', 50],
+  ])('枚数差が境界（%s）なら作成できる', async (_label, cardDiff) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ ...PAIR, winnerId: P_B, cardDiff }] })),
+    );
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0]).toMatchObject({ winner_id: P_B, card_diff: cardDiff });
+  });
+
+  test('有効な結果つきで shiftExisting なら，検証を通った後に繰り下げてから作成する', async () => {
+    const client = shiftableClient();
+    const res = await postWith(client, { ...PAIR, winnerId: P_A, cardDiff: 0 });
+    expect(res.status).toBe(201);
+    expect(client.calls.matches.update).toHaveLength(1);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0]).toMatchObject({ winner_id: P_A, card_diff: 0 });
+  });
+
+  // 対戦決定画面の保存は勝者・枚数差を送らない（級は選手の級，休み・団体戦つき）．従来どおり作成できる
+  test('対戦決定画面の形のボディ（勝者・枚数差なし，級・休み・団体戦つき）は従来どおり作成し，結果は未記録', async () => {
+    const P_D = '00000000-0000-4000-8000-00000000000d';
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P_A }, { id: P_B }, { id: THIRD }, { id: P_D }, { id: P_REST })],
+        team_matches: [{ data: null }],
+        matches: [{ data: [{ id: 'm1' }, { id: 'm2' }] }],
+        match_rests: [{ data: null, error: null }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({
+          date: '2026-04-01',
+          matchNo: 1,
+          pairs: [
+            { player1Id: P_A, player2Id: P_B, player1Rank: 'A', player2Rank: 'F', note: '', teamIndex: 0 },
+            { player1Id: THIRD, player2Id: P_D, player1Rank: 'C', player2Rank: 'D', note: 'メモ' },
+          ],
+          restPlayerId: P_REST,
+          teams: [{ team1Name: '東京', team2Name: '大阪' }],
+        }),
+      ),
+    );
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted).toHaveLength(2);
+    expect(inserted[0]).toMatchObject({ player1_rank: 'A', player2_rank: 'F', winner_id: null, card_diff: null });
+    expect(inserted[1]).toMatchObject({ player1_rank: 'C', player2_rank: 'D', note: 'メモ', winner_id: null, card_diff: null });
+    expect(client.calls.match_rests.upsert).toHaveLength(1);
+  });
+});
