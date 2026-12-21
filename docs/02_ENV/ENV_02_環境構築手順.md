@@ -99,7 +99,7 @@ git clone git@github.com:<org>/<repo>.git
 
 ### 自動的にセットアップされるもの
 
-- Node.js 22（LTS．22.22.2 以上が必要．テスト環境の jsdom 30 の要件）
+- Node.js 22（LTS．22.22.2 以上が必要．テスト環境の jsdom 31 の要件）
   - ※ Node のメジャーは devcontainer のイメージ（`typescript-node:22`）・`package.json` の `engines.node`・`.github/workflows/`（`ci.yml`・`deploy-staging.yml`・`release.yml`）の `node-version`・`@types/node` の 4 か所で揃え，ランタイムを上げるときは同時に上げる（`.github/dependabot.yml` で `@types/node` のメジャー更新は除外している）．Netlify へのデプロイは GitHub Actions のランナー（Node 22）でビルドする
 - npm
 - Supabase CLI
