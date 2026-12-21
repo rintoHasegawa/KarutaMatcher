@@ -6,9 +6,10 @@ import { emitDbChange } from '@/test-utils/realtime';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは送るクエリの検証が目的のため、
 // グローバル fetch へ引数をそのまま透過するモックにする（ヘッダ付与は src/lib/api/client.test.ts で検証する）
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
   apiFetch: (...args: Parameters<typeof fetch>) => (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
 }));
 vi.mock(
   '@/contexts/realtime-context',
@@ -219,5 +220,73 @@ describe('usePlayers の search パラメータ', () => {
 
     expect(listFetchCount()).toBe(before + 1);
     expect(lastQuery().get('search')).toBe('たなか');
+  });
+});
+
+/**
+ * 取得失敗時: 通信エラー（apiFetch が reject）や本文が JSON でない失敗応答でも
+ * 「読み込み中」のまま固まらず，定型のエラーメッセージを出す．
+ * また，条件を変えた後に古い条件の応答本文が遅れて届いても，新しい一覧を上書きしない．
+ */
+describe('usePlayers: 取得失敗と古い応答', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test('通信エラーで取得できないと読み込み中を解除し，エラーを表示する', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe('選手の取得に失敗しました');
+  });
+
+  test('失敗応答の本文が JSON でなくても読み込み中を解除し，定型のエラーを表示する', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('<html>Bad Gateway</html>', { status: 502 })),
+    );
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBe('選手の取得に失敗しました');
+  });
+
+  test('refetch が通信エラーになっても読み込み中を解除し，エラーを表示する', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([])));
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    fetchMock().mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => {
+      await result.current.refetch();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBe('選手の取得に失敗しました');
+  });
+
+  test('古い条件の応答本文が後から届いても，新しい条件の一覧を上書きしない', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([])));
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let releaseOld!: (data: unknown) => void;
+    fetchMock().mockResolvedValueOnce({
+      ok: true,
+      json: () =>
+        new Promise((r) => {
+          releaseOld = r;
+        }),
+    } as Response);
+    act(() => result.current.setSearch('古い'));
+    await waitFor(() => expect(releaseOld).toBeDefined());
+
+    fetchMock().mockResolvedValueOnce(okRes([{ id: 'new', name: '新しい' }]));
+    act(() => result.current.setSearch('新しい'));
+    await waitFor(() => expect(result.current.players).toEqual([{ id: 'new', name: '新しい' }]));
+
+    await act(async () => releaseOld([{ id: 'old', name: '古い' }]));
+    expect(result.current.players).toEqual([{ id: 'new', name: '新しい' }]);
   });
 });
