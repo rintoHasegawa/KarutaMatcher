@@ -9,7 +9,9 @@ import { useMatchAdd } from './use-match-add';
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
 // 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
 // （x-org-id 付与自体は src/lib/api/client.test.ts で検証する）。
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  // エラー本文の整形は実物を使う（非 JSON 応答の扱いも含めて検証するため）
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
   apiFetch: (...args: Parameters<typeof fetch>) =>
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
@@ -464,6 +466,68 @@ describe('useMatchAdd', () => {
       expect(ok).toBe(false);
       expect(result.current.error).toBe('試合番号が不正です');
       expect(result.current.saving).toBe(false);
+    });
+
+    // 結果更新 API（PUT）は枚数差 0〜MAX_CARD_DIFF 以外を 400 で拒否する。対戦を作成した後に
+    // 拒否されると結果だけが失われるため，結果編集（useMatchEdit）と同じ検証を作成前に行う
+    test('枚数差が上限を超えると対戦を作成せずエラーで false を返す', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.updatePair(0, 'winnerId', 'p1'));
+      act(() => result.current.updatePair(0, 'cardDiff', '51'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe('枚数差は0〜50の整数で入力してください');
+      expect(result.current.saving).toBe(false);
+      expect(postBodies(fetchMock)).toHaveLength(0);
+      expect(putCalls(fetchMock)).toHaveLength(0);
+    });
+
+    test('枚数差が上限ちょうどなら保存される', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.updatePair(0, 'cardDiff', '50'));
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(true);
+      expect(putCalls(fetchMock)[0][1]).toEqual({ card_diff: 50 });
+    });
+
+    test('保存 API の失敗応答が JSON でなくても定型のエラーメッセージを表示する', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
+      act(() => result.current.addPair('p1', 'p2'));
+
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url) === '/api/matches' && init?.method === 'POST') {
+          return Promise.resolve({
+            ok: false,
+            json: async () => {
+              throw new SyntaxError('Unexpected token < in JSON at position 0');
+            },
+          } as unknown as Response);
+        }
+        return Promise.resolve(okRes([]));
+      });
+
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(false);
+      expect(result.current.error).toBe('保存に失敗しました');
     });
   });
 

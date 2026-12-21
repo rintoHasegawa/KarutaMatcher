@@ -5,7 +5,9 @@ import { useMatchAdd } from './use-match-add';
 
 // 仕様（Issue #196）: 対戦の追加の初期の日付は利用者のローカル時刻の今日．
 // 本ファイルは TZ=Asia/Tokyo 固定（vitest.config.ts の tz-tokyo プロジェクト）で実行される．
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  // エラー本文の整形は実物を使う（非 JSON 応答の扱いも含めて検証するため）
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
   apiFetch: (...args: Parameters<typeof fetch>) =>
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
