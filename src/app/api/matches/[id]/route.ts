@@ -6,6 +6,7 @@ import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { deleteTeamMatchIfEmpty } from '@/lib/supabase/team-match';
 import { WRITE_ROLES } from '@/lib/auth/session';
+import { MAX_CARD_DIFF } from '@/constants/match';
 import type { TablesUpdate } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
@@ -15,6 +16,12 @@ type RouteParams = { params: Promise<{ id: string }> };
 const INVALID_PLAYER_MESSAGE = '選手の指定が不正です';
 const NOT_FOUND_MESSAGE = '対戦データが見つかりません';
 const SWAP_CONFLICT_MESSAGE = '対戦データが他の操作で変更されました。読み込み直してください';
+const INVALID_CARD_DIFF_MESSAGE = `枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`;
+
+/** 枚数差は未記録（null）か 0〜MAX_CARD_DIFF の整数（画面の入力検証と同じ範囲） */
+function isValidCardDiff(value: unknown): boolean {
+  return value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_CARD_DIFF);
+}
 
 /**
  * 対戦の左右（player1 と player2）を，対戦時の級ごと入れ替える。
@@ -102,6 +109,18 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
   }
 
+  if (card_diff !== undefined && !isValidCardDiff(card_diff)) {
+    return NextResponse.json({ error: INVALID_CARD_DIFF_MESSAGE }, { status: 400 });
+  }
+
+  // 勝者はその対戦の（更新後の）選手のどちらかに限る（統計は勝者を対戦者の一方として数えるため）。
+  // 両方の選手を同時に指定したときはここで確かめ，それ以外は更新後も残る側の選手を更新の条件にする
+  // （読んでから更新する間に選手が変わっても，対戦者でない勝者を書き込まない）
+  const winnerToCheck = isUuid(winner_id) && winner_id !== player1_id && winner_id !== player2_id ? winner_id : null;
+  if (winnerToCheck && player1_id !== undefined && player2_id !== undefined) {
+    return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+  }
+
   const updateData: TablesUpdate<'matches'> = { updated_by: session.userId };
   if (winner_id !== undefined) updateData.winner_id = winner_id;
   if (card_diff !== undefined) updateData.card_diff = card_diff;
@@ -136,20 +155,35 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (player1_id) updateData.player1_rank = players.get(player1_id)?.rank;
   if (player2_id) updateData.player2_rank = players.get(player2_id)?.rank;
 
-  const { data, error } = await supabase
-    .from('matches')
-    .update(updateData)
-    .eq('id', id)
-    .eq('org_id', session.orgId)
-    .select('*')
-    .maybeSingle();
+  let query = supabase.from('matches').update(updateData).eq('id', id).eq('org_id', session.orgId);
+  if (winnerToCheck) {
+    if (player1_id !== undefined) query = query.eq('player2_id', winnerToCheck);
+    else if (player2_id !== undefined) query = query.eq('player1_id', winnerToCheck);
+    else query = query.or(`player1_id.eq.${winnerToCheck},player2_id.eq.${winnerToCheck}`);
+  }
+  const { data, error } = await query.select('*').maybeSingle();
 
   if (error) {
     return serverError(error);
   }
 
-  // 0 件（別の会の対戦・存在しない）は 404
   if (!data) {
+    // 勝者の条件で 0 件になったのか，対戦が無いのかを見分ける
+    if (winnerToCheck) {
+      const { data: existing, error: existsError } = await supabase
+        .from('matches')
+        .select('id')
+        .eq('id', id)
+        .eq('org_id', session.orgId)
+        .maybeSingle();
+      if (existsError) {
+        return serverError(existsError);
+      }
+      if (existing) {
+        return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
+      }
+    }
+    // 0 件（別の会の対戦・存在しない）は 404
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
