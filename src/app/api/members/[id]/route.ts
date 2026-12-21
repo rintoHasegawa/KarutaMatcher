@@ -4,11 +4,51 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
+import type { UserRole } from '@/lib/auth/roles';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
 
 const NOT_FOUND_MESSAGE = 'メンバーが見つかりません';
+
+/**
+ * アプリから権限変更・削除できるロール（付与できるロールも同じ）。
+ * master / admin の行は変更・削除させない（master が別の master やサービス管理者を
+ * 降格・除名して会を乗っ取れてしまうため）。昇格・譲渡は SQL コンソールで運用する。
+ */
+const MUTABLE_ROLES: UserRole[] = ['editor', 'viewer'];
+
+const PROTECTED_ROLE_MESSAGE = 'マスター・管理者の権限は変更・削除できません';
+
+type TargetCheck = { ok: true } | { ok: false; response: NextResponse };
+
+/**
+ * 対象メンバーがこのかるた会に所属し、変更・削除してよいロールかを確かめる。
+ * 別の会のメンバー・存在しないメンバーは存在を明かさないよう 404、master / admin は 403。
+ */
+async function checkTarget(
+  adminClient: ReturnType<typeof createAdminClient>,
+  userId: string,
+  orgId: string,
+): Promise<TargetCheck> {
+  const { data, error } = await adminClient
+    .from('memberships')
+    .select('role')
+    .eq('user_id', userId)
+    .eq('org_id', orgId)
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, response: serverError(error) };
+  }
+  if (!data) {
+    return { ok: false, response: NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 }) };
+  }
+  if (!MUTABLE_ROLES.includes(data.role as UserRole)) {
+    return { ok: false, response: NextResponse.json({ error: PROTECTED_ROLE_MESSAGE }, { status: 403 }) };
+  }
+  return { ok: true };
+}
 
 /** メンバーの権限を変更する */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -25,7 +65,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const body = await request.json();
   const { role } = body;
 
-  if (!role || !['editor', 'viewer'].includes(role)) {
+  if (!role || !MUTABLE_ROLES.includes(role)) {
     return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
   }
 
@@ -36,18 +76,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const adminClient = createAdminClient(audit);
 
+  const target = await checkTarget(adminClient, id, session.orgId);
+  if (!target.ok) return target.response;
+
+  // 読み取りと更新の間に対象が master に昇格された場合に備え、更新でもロールで絞る
   const { data, error } = await adminClient
     .from('memberships')
     .update({ role })
     .eq('user_id', id)
     .eq('org_id', session.orgId)
+    .in('role', MUTABLE_ROLES)
     .select('user_id');
 
   if (error) {
     return serverError(error);
   }
 
-  // 0 件（別の会のメンバー・存在しない・既に外された）は 404
+  // 0 件（読み取り後に外された・ロールが変わった）は 404
   if (!data || data.length === 0) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
@@ -74,20 +119,25 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   const adminClient = createAdminClient(audit);
 
+  const target = await checkTarget(adminClient, id, session.orgId);
+  if (!target.ok) return target.response;
+
   // このかるた会の membership のみ削除する。
   // 他のかるた会に所属している可能性があるため auth ユーザー自体は削除しない。
+  // 読み取りと削除の間に対象が master に昇格された場合に備え、削除でもロールで絞る。
   const { data, error: membershipError } = await adminClient
     .from('memberships')
     .delete()
     .eq('user_id', id)
     .eq('org_id', session.orgId)
+    .in('role', MUTABLE_ROLES)
     .select('user_id');
 
   if (membershipError) {
     return serverError(membershipError);
   }
 
-  // 0 件（別の会のメンバー・存在しない・既に外された）は 404
+  // 0 件（読み取り後に外された・ロールが変わった）は 404
   if (!data || data.length === 0) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }

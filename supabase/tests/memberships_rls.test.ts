@@ -148,3 +148,192 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
     expect(data).toEqual([{ role: 'master' }]);
   });
 });
+
+/**
+ * 仕様（SPEC_02「memberships」）: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは
+ * 常に拒否される．master であっても PostgREST の直叩きで他人の role を昇格させたり，別の master を
+ * 降格・除名したり，所属の user_id を書き換えたりできない（RLS により 0 行となり，行は変わらない）．
+ * 正規の書き込みは service role の API ルートだけで行う．
+ */
+describe('memberships の RLS: master による UPDATE・DELETE の直叩き', () => {
+  const suffix = crypto.randomUUID();
+  const orgId = crypto.randomUUID();
+
+  type Member = { id: string; email: string };
+  const attacker: Member = { id: '', email: `rls-master-attacker-${suffix}@example.test` };
+  const otherMaster: Member = { id: '', email: `rls-master-other-${suffix}@example.test` };
+  const editor: Member = { id: '', email: `rls-editor-${suffix}@example.test` };
+  const outsider: Member = { id: '', email: `rls-outsider-${suffix}@example.test` };
+
+  let attackerToken = '';
+
+  async function createMember(member: Member): Promise<void> {
+    const { data, error } = await admin.auth.admin.createUser({ email: member.email, email_confirm: true });
+    expect(error).toBeNull();
+    member.id = data!.user!.id;
+    await admin.from('users').upsert({ id: member.id }, { onConflict: 'id' });
+  }
+
+  /** org 内の所属を service role で読む（RLS の影響を受けない真の状態） */
+  async function membershipsOfOrg(): Promise<{ user_id: string; role: string }[]> {
+    const { data, error } = await admin
+      .from('memberships')
+      .select('user_id, role')
+      .eq('org_id', orgId)
+      .order('user_id');
+    expect(error).toBeNull();
+    return data ?? [];
+  }
+
+  function expectedMemberships(): { user_id: string; role: string }[] {
+    return [
+      { user_id: attacker.id, role: 'master' },
+      { user_id: otherMaster.id, role: 'master' },
+      { user_id: editor.id, role: 'editor' },
+    ].sort((a, b) => (a.user_id < b.user_id ? -1 : 1));
+  }
+
+  beforeAll(async () => {
+    const { error: orgError } = await admin.from('organizations').insert({ id: orgId, name: `rls-org-${suffix}` });
+    expect(orgError).toBeNull();
+    for (const m of [attacker, otherMaster, editor, outsider]) {
+      await createMember(m);
+    }
+    attackerToken = (await signInWithMagicLink(attacker.email)).access_token;
+  });
+
+  // 各テストの前に所属を初期状態（attacker・otherMaster が master，editor が editor）に戻す
+  beforeEach(async () => {
+    await admin.from('memberships').delete().eq('org_id', orgId);
+    const { error } = await admin.from('memberships').insert([
+      { user_id: attacker.id, org_id: orgId, role: 'master' },
+      { user_id: otherMaster.id, org_id: orgId, role: 'master' },
+      { user_id: editor.id, org_id: orgId, role: 'editor' },
+    ]);
+    expect(error).toBeNull();
+  });
+
+  afterAll(async () => {
+    await admin.from('memberships').delete().eq('org_id', orgId);
+    await admin.from('organizations').delete().eq('id', orgId);
+    for (const m of [attacker, otherMaster, editor, outsider]) {
+      if (m.id) {
+        await admin.from('memberships').delete().eq('user_id', m.id);
+        await admin.auth.admin.deleteUser(m.id);
+      }
+    }
+  });
+
+  it('(a) master は他人の role を master に昇格できない（0 行で行は変わらない）', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .update({ role: 'master' })
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('(a) master は他人の role を admin に昇格できない', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .update({ role: 'admin' })
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('(b) master は別の master を降格できない', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .update({ role: 'viewer' })
+      .eq('org_id', orgId)
+      .eq('user_id', otherMaster.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('(b) master は別の master を削除できない', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .delete()
+      .eq('org_id', orgId)
+      .eq('user_id', otherMaster.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('(b) master は editor の所属も直叩きでは削除できない（削除は service role の API だけ）', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .delete()
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('(c) master は所属の user_id を書き換えられない', async () => {
+    const client = createAuthedClient(attackerToken);
+
+    const { data, error } = await client
+      .from('memberships')
+      .update({ user_id: outsider.id })
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id');
+
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+    expect(await membershipsOfOrg()).toEqual(expectedMemberships());
+  });
+
+  it('正規経路（service role）からの権限変更・削除は成功する', async () => {
+    const { data: updated, error: updateError } = await admin
+      .from('memberships')
+      .update({ role: 'viewer' })
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id, role');
+    expect(updateError).toBeNull();
+    expect(updated).toEqual([{ user_id: editor.id, role: 'viewer' }]);
+
+    const { data: deleted, error: deleteError } = await admin
+      .from('memberships')
+      .delete()
+      .eq('org_id', orgId)
+      .eq('user_id', editor.id)
+      .select('user_id');
+    expect(deleteError).toBeNull();
+    expect(deleted).toEqual([{ user_id: editor.id }]);
+
+    const rows = await membershipsOfOrg();
+    expect(rows.map((r) => r.user_id)).not.toContain(editor.id);
+  });
+});
