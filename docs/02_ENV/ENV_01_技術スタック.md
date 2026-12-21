@@ -67,7 +67,7 @@
 - **MCP 連携**: Supabase の MCP サーバを `.mcp.json` で環境ごとに登録（staging は書き込み可，本番は読み取り専用．詳細は ENV_03「Supabase MCP による直接書き込みについて」）
   - Claude Code から DB スキーマ・RLS・ログ・advisors の確認等を直接実行できる
   - 有効にする機能（URL の `features`）は，staging が `database,debugging,development,docs`，本番が `database,debugging,docs`（`development` は staging だけで有効）．`read_only=true` を付けるのは本番だけで，staging は `read_only` を指定しない
-- **ブラウザ検証**: Playwright（ヘッドレス Chromium．`postCreateCommand` で自動導入）
-  - verifier エージェントがローカルのアプリを操作し，エッジケース等を確認する（`/verify`・`/implement` の Phase 1b）．対象はローカル環境のみ．コマンドは [ENV_04_開発コマンド](ENV_04_開発コマンド.md)「ブラウザ検証」
   - 接続は HTTP 型．初回のみ OAuth 認証が必要（ENV_02 参照）
   - Supabase は `read_only=false`（書き込み可）で登録
+- **ブラウザ検証**: Playwright（ヘッドレス Chromium．`postCreateCommand` で自動導入）
+  - verifier エージェントがローカルのアプリを操作し，エッジケース等を確認する（`/verify`・`/implement` の Phase 1b）．対象はローカル環境のみ．コマンドは [ENV_04_開発コマンド](ENV_04_開発コマンド.md)「ブラウザ検証」
