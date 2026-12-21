@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
+import { INVALID_CARD_DIFF_MESSAGE } from '@/lib/api/match-validation';
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
@@ -144,7 +145,7 @@ export function useMatchAdd(): UseMatchAddReturn {
     // 範囲外の枚数差はサーバーも拒否するが、送信前に結果編集（useMatchEdit）と同じ範囲で
     // 検証し、具体的なメッセージをすぐ出す
     if (pairs.some((p) => p.cardDiff && Number(p.cardDiff) > MAX_CARD_DIFF)) {
-      setError(`枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`);
+      setError(INVALID_CARD_DIFF_MESSAGE);
       return false;
     }
 

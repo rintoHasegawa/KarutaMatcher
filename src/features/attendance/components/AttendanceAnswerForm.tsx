@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import {
@@ -63,6 +63,14 @@ export function AttendanceAnswerForm({
   const [nameInput, setNameInput] = useState(initial?.name ?? '');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const suggestionListId = useId();
+  // 候補を閉じる遅延タイマー．アンマウント後に発火して state を更新しないよう，アンマウント時に止める
+  const hideSuggestionsTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (hideSuggestionsTimer.current !== null) clearTimeout(hideSuggestionsTimer.current);
+    },
+    [],
+  );
   const [answers, setAnswers] = useState<Record<string, AttendanceAnswer>>(initial?.answers ?? {});
   const [comment, setComment] = useState(initial?.comment ?? '');
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +135,13 @@ export function AttendanceAnswerForm({
             }}
             onFocus={() => setShowSuggestions(true)}
             // 候補を押す前に閉じないよう，閉じるのを少し遅らせる
-            onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+            onBlur={() => {
+              if (hideSuggestionsTimer.current !== null) clearTimeout(hideSuggestionsTimer.current);
+              hideSuggestionsTimer.current = setTimeout(() => {
+                hideSuggestionsTimer.current = null;
+                setShowSuggestions(false);
+              }, 150);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setShowSuggestions(false);
             }}

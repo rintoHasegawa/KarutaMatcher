@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   ATTENDANCE_ANSWER,
   ATTENDANCE_AUTO_REFRESH_INTERVAL_MS,
+  ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS,
   ATTENDANCE_SOURCE,
   type AttendanceAnswer,
   type AttendanceSource,
@@ -34,7 +35,8 @@ const ANSWER_PRIORITY: Record<AttendanceAnswer, number> = {
  *
  * その日の候補を含む出欠表を調整さんから取り込み直してから返す（アプリで作った出欠表は取り込み直さない）．
  * - auto（既定）: 直前（ATTENDANCE_AUTO_REFRESH_INTERVAL_MS 以内）に取り込んだ出欠表は取り直さない
- * - force: 必ず取り直す（「最新を取り込む」ボタン）
+ * - force: 取り直す（「最新を取り込む」ボタン）．ただし ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS 以内に
+ *   取り込んだ出欠表は取り直さず，保存済みの内容を返す
  * - none: 取り直さない
  * 調整さんにつながらない出欠表は，前回の取り込み内容と取得時刻を返す（refreshError に理由）．
  */
@@ -74,12 +76,16 @@ export async function POST(request: NextRequest) {
   const refreshErrors = new Map<string, string>();
   if (refresh !== 'none') {
     const now = Date.now();
+    // force でも直前に取り込んだ出欠表は取り直さない（連打・同時操作で調整さんへの取得が増えないように）
+    const minInterval =
+      refresh === 'force' ? ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS : ATTENDANCE_AUTO_REFRESH_INTERVAL_MS;
     const stale = (targets ?? [])
       .filter(
         (t): t is typeof t & { source_hash: string } =>
           t.source !== ATTENDANCE_SOURCE.APP && t.source_hash !== null,
       )
-      .filter((t) => refresh === 'force' || now - Date.parse(t.fetched_at) >= ATTENDANCE_AUTO_REFRESH_INTERVAL_MS);
+      // 取得日時が読めない(NaN)ときは取りこぼさないよう取りに行く（[id]/refresh と同じ向き）
+      .filter((t) => !(now - Date.parse(t.fetched_at) < minInterval));
     if (stale.length > 0) {
       const admin = createAdminClient(audit);
       const results = await Promise.all(stale.map((t) => refreshAttendanceSheet(admin, session.orgId, t)));

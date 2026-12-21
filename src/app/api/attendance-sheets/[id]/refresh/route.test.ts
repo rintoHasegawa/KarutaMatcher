@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
+import { ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS, ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
@@ -176,6 +176,105 @@ describe('POST /api/attendance-sheets/[id]/refresh', () => {
 
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.saveFailed);
+  });
+});
+
+describe('POST /api/attendance-sheets/[id]/refresh の最短の間隔（15 秒）', () => {
+  function isoAgo(ms: number): string {
+    return new Date(Date.now() - ms).toISOString();
+  }
+
+  test('前回の取り込みから間隔が経っていなければ，調整さんへ取りに行かず保存もせずに成功を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: {
+        attendance_sheets: [{ data: { ...SHEET_ROW, fetched_at: isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS - 5_000) } }],
+      },
+    });
+    const admin = setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+  });
+
+  test('前回の取り込みから間隔が経っていれば取り込み直す', async () => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: {
+        attendance_sheets: [{ data: { ...SHEET_ROW, fetched_at: isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS + 1_000) } }],
+      },
+    });
+    const admin = setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(admin.rpc).toHaveBeenCalledWith('apply_attendance_snapshot', expect.objectContaining({ p_sheet_id: SHEET_ID }));
+  });
+
+  test('間隔の境界ちょうど（15 秒前）なら取り込み直す', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    try {
+      fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+      mockApiClient.current = createAuthedMockClient(EDITOR, {
+        tables: { attendance_sheets: [{ data: { ...SHEET_ROW, fetched_at: isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS) } }] },
+      });
+      setAdmin();
+
+      const res = await POST(buildRequest(), makeParams());
+
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('取得日時が日時として読めなければ取り込み直す', async () => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: { attendance_sheets: [{ data: { ...SHEET_ROW, fetched_at: 'not-a-date' } }] },
+    });
+    setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('アプリの出欠表は間隔内でも 400（取り込み元が無いことを先に返す）', async () => {
+    mockApiClient.current = createAuthedMockClient(EDITOR, {
+      tables: {
+        attendance_sheets: [
+          { data: { id: SHEET_ID, source: 'app', source_hash: null, created_at: '2026-11-20T00:00:00Z', fetched_at: isoAgo(1_000) } },
+        ],
+      },
+    });
+    setAdmin();
+
+    const res = await POST(buildRequest(), makeParams());
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.notChouseisanSheet);
+  });
+
+  test('select に取得日時（fetched_at）を含めて読む', async () => {
+    const client = createAuthedMockClient(EDITOR, {
+      tables: { attendance_sheets: [{ data: { ...SHEET_ROW, fetched_at: isoAgo(1_000) } }] },
+    });
+    mockApiClient.current = client;
+    setAdmin();
+
+    await POST(buildRequest(), makeParams());
+
+    expect(String(client.calls.attendance_sheets.select)).toContain('fetched_at');
   });
 });
 

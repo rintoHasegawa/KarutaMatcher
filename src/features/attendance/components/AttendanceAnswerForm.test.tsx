@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import type { AnswerInput } from '@/utils/attendance-choice';
 
@@ -170,6 +170,92 @@ describe('AttendanceAnswerForm', () => {
       expect(suggestionNames()).not.toEqual([]);
       await user.keyboard('{Escape}');
 
+      expect(suggestionNames()).toEqual([]);
+    });
+  });
+
+  // 候補を押す前に閉じないよう，名前の欄から離れてから少し遅れて閉じる（150ms）．
+  // 遅延のタイマーはアンマウントで止め，連続で離れたときは前のタイマーを止めてから張り直す
+  describe('名前の欄から離れたときの候補の閉じ方（タイマー）', () => {
+    const HIDE_DELAY_MS = 150;
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    function openSuggestions() {
+      fireEvent.focus(nameInput());
+      fireEvent.change(nameInput(), { target: { value: '山田' } });
+      expect(suggestionNames()).not.toEqual([]);
+    }
+
+    test('離れてもすぐには閉じず，150ms 後に閉じる', () => {
+      vi.useFakeTimers();
+      renderForm();
+      openSuggestions();
+
+      fireEvent.blur(nameInput());
+      act(() => {
+        vi.advanceTimersByTime(HIDE_DELAY_MS - 1);
+      });
+      expect(suggestionNames()).not.toEqual([]);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(suggestionNames()).toEqual([]);
+    });
+
+    test('離れた直後にアンマウントしても，タイマーが残らずエラーも出ない', () => {
+      vi.useFakeTimers();
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { unmount } = render(
+        <AttendanceAnswerForm
+          choices={CHOICES}
+          playerNames={PLAYERS}
+          submitLabel="回答する"
+          submitting={false}
+          onSubmit={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      openSuggestions();
+
+      fireEvent.blur(nameInput());
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(() => vi.advanceTimersByTime(HIDE_DELAY_MS * 2)).not.toThrow();
+      expect(consoleError).not.toHaveBeenCalled();
+    });
+
+    test('続けて離れたときは前のタイマーを止め，最後に離れてから 150ms 後に閉じる', () => {
+      vi.useFakeTimers();
+      const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+      renderForm();
+      openSuggestions();
+
+      fireEvent.blur(nameInput());
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      // 戻ってきて（候補を開き直して）もう一度離れる
+      fireEvent.focus(nameInput());
+      fireEvent.blur(nameInput());
+      expect(clearSpy).toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(1);
+
+      // 1 回目のタイマーの時刻（最初に離れてから 150ms）を過ぎても閉じない
+      act(() => {
+        vi.advanceTimersByTime(HIDE_DELAY_MS - 1);
+      });
+      expect(suggestionNames()).not.toEqual([]);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
       expect(suggestionNames()).toEqual([]);
     });
   });
