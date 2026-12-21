@@ -118,129 +118,151 @@ function describePlayerEdit(change: AuditChange, names: AuditNames): string {
   return `${name}の情報（${diffs.map((d) => d.label).join('・')}）を変更`;
 }
 
+/** 元に戻す操作の要約（日時指定・元の操作・元の操作が引けないときの 3 通り） */
+function summarizeRestoreOperation(
+  operation: AuditOperation,
+  restore: NonNullable<AuditOperation['restoreOf']>,
+  names: AuditNames,
+): string {
+  const since = restore.mode === 'since' && typeof restore.since === 'string' ? restore.since : null;
+  if (since) return `${formatJstDateTime(since)} 以降の変更を元に戻しました（${operation.changeCount} 件）`;
+  const original = operation.restoredOperation;
+  if (original) {
+    return `${withHonorific(actorLabel(original, names))}の「${summarizeOperation(original, names)}」を元に戻しました`;
+  }
+  // 元の操作のログが引けない（保存期間切れ等）ときは，この操作で変わった内容で示す
+  return `元に戻しました（${summarizeOperation({ ...operation, restoreOf: null }, names)}）`;
+}
+
+/** テンプレートの付け替えを含む操作は，区分の作り直し等をまとめて 1 文にする（含まなければ null） */
+function summarizeTemplateChange(operation: AuditOperation, names: AuditNames): string | null {
+  const template = operation.changes.map(templateChange).find((t) => t !== null);
+  if (!template) return null;
+  const after = formatValue('organizations', 'grade_template_id', template.after, names);
+  return template.after ? `区分テンプレートを『${after}』に変更` : '区分テンプレートを「なし」に変更';
+}
+
+/** 変更を「テーブル:種類」で分ける（選手・対戦の更新は動詞ごとに分ける） */
+function groupChanges(changes: AuditChange[]): Map<string, AuditChange[]> {
+  const groups = new Map<string, AuditChange[]>();
+  const add = (key: string, change: AuditChange) => groups.set(key, [...(groups.get(key) ?? []), change]);
+  for (const c of changes) {
+    if (c.tableName === 'players' && c.action === 'UPDATE') add(`players:${playerUpdateKind(c)}`, c);
+    else if (c.tableName === 'matches' && c.action === 'UPDATE') add(`matches:${matchUpdateKind(c)}`, c);
+    else add(`${c.tableName}:${c.action}`, c);
+  }
+  return groups;
+}
+
+/**
+ * 1 つの種類の変更を 1 文にする
+ * @param key - groupChanges の分類キー（例: `players:INSERT`）
+ * @param changes - その種類の変更（1 件以上）
+ * @param n - 文に書く件数（changes が操作の一部だけのときは操作全体の件数）
+ */
+function describeGroup(key: string, changes: AuditChange[], n: number, names: AuditNames): string {
+  const first = changes[0];
+  const data = first.newData ?? first.oldData;
+  const people = changes.map((c) => personName(c.newData ?? c.oldData));
+  switch (key) {
+    case 'players:INSERT':
+      return `${namedOrCount(people, '選手 {n} 人')}を登録`;
+    case 'players:delete':
+      return `${namedOrCount(people, '選手 {n} 人')}を削除`;
+    case 'players:undelete':
+      return `${namedOrCount(people, '選手 {n} 人')}の削除を取り消し`;
+    case 'players:edit':
+      return n === 1 ? describePlayerEdit(first, names) : `選手 ${n} 人の情報を変更`;
+    case 'players:DELETE':
+      return `${namedOrCount(people, '選手 {n} 人')}を完全に削除`;
+    case 'matches:INSERT':
+      return n === 1 ? `${matchLabel(data, names)} を作成` : `対戦を ${n} 件作成`;
+    case 'matches:record':
+      return n === 1 ? `${matchLabel(data, names)} の結果を記録` : `対戦結果を ${n} 件記録`;
+    case 'matches:fix':
+      return n === 1 ? `${matchLabel(data, names)} の結果を修正` : `対戦結果を ${n} 件修正`;
+    case 'matches:edit':
+      return n === 1 ? `${matchLabel(data, names)} を変更` : `対戦を ${n} 件変更`;
+    case 'matches:DELETE':
+      return n === 1 ? `${matchLabel(data, names)} を削除` : `対戦を ${n} 件削除`;
+    case 'team_matches:INSERT':
+      return n === 1 ? `${teamMatchLabel(data ?? {})} を作成` : `団体戦を ${n} 件作成`;
+    case 'team_matches:UPDATE':
+      return n === 1 ? `${teamMatchLabel(data ?? {})} を変更` : `団体戦を ${n} 件変更`;
+    case 'team_matches:DELETE':
+      return n === 1 ? `${teamMatchLabel(data ?? {})} を解除` : `団体戦を ${n} 件解除`;
+    case 'match_rests:INSERT':
+      return n === 1 ? `${matchSlot(data ?? {})} の休みに ${playerName(names, data?.player_id)} を設定` : `休みを ${n} 件設定`;
+    case 'match_rests:UPDATE':
+      return n === 1
+        ? `${matchSlot(data ?? {})} の休みを ${playerName(names, first.oldData?.player_id)}→${playerName(names, first.newData?.player_id)} に変更`
+        : `休みを ${n} 件変更`;
+    case 'match_rests:DELETE':
+      return n === 1 ? `${matchSlot(data ?? {})} の休みを解除` : `休みを ${n} 件解除`;
+    case 'grade_options:INSERT':
+      return n === 1 ? `区分「${nameOf(data, 'label')}」を追加` : `区分を ${n} 件追加`;
+    case 'grade_options:UPDATE':
+      return n === 1 ? `区分「${nameOf(data, 'label')}」を変更` : `区分を ${n} 件変更（並べ替え等）`;
+    case 'grade_options:DELETE':
+      return n === 1 ? `区分「${nameOf(data, 'label')}」を削除` : `区分を ${n} 件削除`;
+    case 'grade_templates:INSERT':
+      return `区分テンプレート「${nameOf(data, 'name')}」を作成`;
+    case 'grade_templates:DELETE':
+      return `区分テンプレート「${nameOf(data, 'name')}」を削除`;
+    case 'attendance_sheets:INSERT':
+      return `出欠表「${nameOf(data, 'title')}」を登録`;
+    case 'attendance_sheets:UPDATE':
+      return `出欠表の名前を「${nameOf(first.oldData, 'title')}」→「${nameOf(first.newData, 'title')}」に変更`;
+    case 'attendance_sheets:DELETE':
+      return `出欠表「${nameOf(data, 'title')}」を削除`;
+    case 'attendance_choices:INSERT':
+    case 'attendance_choices:UPDATE':
+    case 'attendance_choices:DELETE':
+      return `出欠表の候補を ${n} 件${key.endsWith('INSERT') ? '取り込み' : key.endsWith('UPDATE') ? '更新' : '削除'}`;
+    case 'attendance_responses:INSERT': {
+      // アプリの出欠表の回答（回答用 URL・Issue #274）は取り込みではないため書き分ける
+      const verb = isAppAttendanceResponse(data) ? '回答' : '取り込み';
+      return n === 1 ? `${nameOf(data, 'name')} の出欠を${verb}` : `出欠の回答を ${n} 人分${verb}`;
+    }
+    case 'attendance_responses:UPDATE':
+      return n === 1 ? `${nameOf(data, 'name')} の出欠を更新` : `出欠の回答を ${n} 人分更新`;
+    case 'attendance_responses:DELETE':
+      return n === 1 ? `${nameOf(data, 'name')} の出欠を削除` : `出欠の回答を ${n} 人分削除`;
+    case 'memberships:INSERT':
+      return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーに追加`;
+    case 'memberships:UPDATE':
+      return `${formatValue('memberships', 'user_id', data?.user_id, names)} の権限を ${formatValue('memberships', 'role', first.oldData?.role, names)}→${formatValue('memberships', 'role', first.newData?.role, names)} に変更`;
+    case 'memberships:DELETE':
+      return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーから外す`;
+    case 'organizations:UPDATE': {
+      const diffs = diffFields('organizations', first.oldData, first.newData, names);
+      const sort = diffs.find((d) => d.field === 'sort_order');
+      if (sort && diffs.length === 1) return `並び順を${sort.before}から${sort.after}に変更`;
+      return `かるた会の設定（${diffs.map((d) => d.label).join('・')}）を変更`;
+    }
+    default:
+      return `${n} 件を変更`;
+  }
+}
+
 /**
  * 操作の要約（カードの 1 行）．
  * 種類ごとに数え，1〜3 件なら名前で，それより多ければ件数で書く．多い順に 2 種類まで出し，残りは「ほか」とする．
  * 例: 「対戦を 20 件作成」「山田さんの級を B級→A級 に変更」「区分テンプレートを『かるた会用』に変更」
  */
 export function summarizeOperation(operation: AuditOperation, names: AuditNames): string {
-  const restore = operation.restoreOf;
-  if (restore) {
-    const since = restore.mode === 'since' && typeof restore.since === 'string' ? restore.since : null;
-    if (since) return `${formatJstDateTime(since)} 以降の変更を元に戻しました（${operation.changeCount} 件）`;
-    const original = operation.restoredOperation;
-    if (original) {
-      return `${withHonorific(actorLabel(original, names))}の「${summarizeOperation(original, names)}」を元に戻しました`;
-    }
-    // 元の操作のログが引けない（保存期間切れ等）ときは，この操作で変わった内容で示す
-    return `元に戻しました（${summarizeOperation({ ...operation, restoreOf: null }, names)}）`;
-  }
+  if (operation.restoreOf) return summarizeRestoreOperation(operation, operation.restoreOf, names);
 
-  // テンプレートの付け替えを含む操作は，区分の作り直し等をまとめて 1 文にする
-  const template = operation.changes.map(templateChange).find((t) => t !== null);
-  if (template) {
-    const after = formatValue('organizations', 'grade_template_id', template.after, names);
-    return template.after ? `区分テンプレートを『${after}』に変更` : '区分テンプレートを「なし」に変更';
-  }
+  const template = summarizeTemplateChange(operation, names);
+  if (template) return template;
 
-  const groups = new Map<string, AuditChange[]>();
-  const add = (key: string, change: AuditChange) => groups.set(key, [...(groups.get(key) ?? []), change]);
-  for (const c of operation.changes) {
-    if (c.tableName === 'players' && c.action === 'UPDATE') add(`players:${playerUpdateKind(c)}`, c);
-    else if (c.tableName === 'matches' && c.action === 'UPDATE') add(`matches:${matchUpdateKind(c)}`, c);
-    else add(`${c.tableName}:${c.action}`, c);
-  }
-
+  const groups = groupChanges(operation.changes);
   const total = operation.changeCount;
   const scale = (n: number) => (operation.changes.length < total && groups.size === 1 ? total : n);
 
   const sentences = [...groups.entries()]
     .sort((a, b) => b[1].length - a[1].length)
-    .map(([key, changes]) => {
-      const n = scale(changes.length);
-      const first = changes[0];
-      const data = first.newData ?? first.oldData;
-      const people = changes.map((c) => personName(c.newData ?? c.oldData));
-      switch (key) {
-        case 'players:INSERT':
-          return `${namedOrCount(people, '選手 {n} 人')}を登録`;
-        case 'players:delete':
-          return `${namedOrCount(people, '選手 {n} 人')}を削除`;
-        case 'players:undelete':
-          return `${namedOrCount(people, '選手 {n} 人')}の削除を取り消し`;
-        case 'players:edit':
-          return n === 1 ? describePlayerEdit(first, names) : `選手 ${n} 人の情報を変更`;
-        case 'players:DELETE':
-          return `${namedOrCount(people, '選手 {n} 人')}を完全に削除`;
-        case 'matches:INSERT':
-          return n === 1 ? `${matchLabel(data, names)} を作成` : `対戦を ${n} 件作成`;
-        case 'matches:record':
-          return n === 1 ? `${matchLabel(data, names)} の結果を記録` : `対戦結果を ${n} 件記録`;
-        case 'matches:fix':
-          return n === 1 ? `${matchLabel(data, names)} の結果を修正` : `対戦結果を ${n} 件修正`;
-        case 'matches:edit':
-          return n === 1 ? `${matchLabel(data, names)} を変更` : `対戦を ${n} 件変更`;
-        case 'matches:DELETE':
-          return n === 1 ? `${matchLabel(data, names)} を削除` : `対戦を ${n} 件削除`;
-        case 'team_matches:INSERT':
-          return n === 1 ? `${teamMatchLabel(data ?? {})} を作成` : `団体戦を ${n} 件作成`;
-        case 'team_matches:UPDATE':
-          return n === 1 ? `${teamMatchLabel(data ?? {})} を変更` : `団体戦を ${n} 件変更`;
-        case 'team_matches:DELETE':
-          return n === 1 ? `${teamMatchLabel(data ?? {})} を解除` : `団体戦を ${n} 件解除`;
-        case 'match_rests:INSERT':
-          return n === 1 ? `${matchSlot(data ?? {})} の休みに ${playerName(names, data?.player_id)} を設定` : `休みを ${n} 件設定`;
-        case 'match_rests:UPDATE':
-          return n === 1
-            ? `${matchSlot(data ?? {})} の休みを ${playerName(names, first.oldData?.player_id)}→${playerName(names, first.newData?.player_id)} に変更`
-            : `休みを ${n} 件変更`;
-        case 'match_rests:DELETE':
-          return n === 1 ? `${matchSlot(data ?? {})} の休みを解除` : `休みを ${n} 件解除`;
-        case 'grade_options:INSERT':
-          return n === 1 ? `区分「${nameOf(data, 'label')}」を追加` : `区分を ${n} 件追加`;
-        case 'grade_options:UPDATE':
-          return n === 1 ? `区分「${nameOf(data, 'label')}」を変更` : `区分を ${n} 件変更（並べ替え等）`;
-        case 'grade_options:DELETE':
-          return n === 1 ? `区分「${nameOf(data, 'label')}」を削除` : `区分を ${n} 件削除`;
-        case 'grade_templates:INSERT':
-          return `区分テンプレート「${nameOf(data, 'name')}」を作成`;
-        case 'grade_templates:DELETE':
-          return `区分テンプレート「${nameOf(data, 'name')}」を削除`;
-        case 'attendance_sheets:INSERT':
-          return `出欠表「${nameOf(data, 'title')}」を登録`;
-        case 'attendance_sheets:UPDATE':
-          return `出欠表の名前を「${nameOf(first.oldData, 'title')}」→「${nameOf(first.newData, 'title')}」に変更`;
-        case 'attendance_sheets:DELETE':
-          return `出欠表「${nameOf(data, 'title')}」を削除`;
-        case 'attendance_choices:INSERT':
-        case 'attendance_choices:UPDATE':
-        case 'attendance_choices:DELETE':
-          return `出欠表の候補を ${n} 件${key.endsWith('INSERT') ? '取り込み' : key.endsWith('UPDATE') ? '更新' : '削除'}`;
-        case 'attendance_responses:INSERT': {
-          // アプリの出欠表の回答（回答用 URL・Issue #274）は取り込みではないため書き分ける
-          const verb = isAppAttendanceResponse(data) ? '回答' : '取り込み';
-          return n === 1 ? `${nameOf(data, 'name')} の出欠を${verb}` : `出欠の回答を ${n} 人分${verb}`;
-        }
-        case 'attendance_responses:UPDATE':
-          return n === 1 ? `${nameOf(data, 'name')} の出欠を更新` : `出欠の回答を ${n} 人分更新`;
-        case 'attendance_responses:DELETE':
-          return n === 1 ? `${nameOf(data, 'name')} の出欠を削除` : `出欠の回答を ${n} 人分削除`;
-        case 'memberships:INSERT':
-          return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーに追加`;
-        case 'memberships:UPDATE':
-          return `${formatValue('memberships', 'user_id', data?.user_id, names)} の権限を ${formatValue('memberships', 'role', first.oldData?.role, names)}→${formatValue('memberships', 'role', first.newData?.role, names)} に変更`;
-        case 'memberships:DELETE':
-          return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーから外す`;
-        case 'organizations:UPDATE': {
-          const diffs = diffFields('organizations', first.oldData, first.newData, names);
-          const sort = diffs.find((d) => d.field === 'sort_order');
-          if (sort && diffs.length === 1) return `並び順を${sort.before}から${sort.after}に変更`;
-          return `かるた会の設定（${diffs.map((d) => d.label).join('・')}）を変更`;
-        }
-        default:
-          return `${n} 件を変更`;
-      }
-    });
+    .map(([key, changes]) => describeGroup(key, changes, scale(changes.length), names));
 
   if (sentences.length === 0) return `${total} 件の変更`;
   const shown = sentences.slice(0, 2).join('、');
