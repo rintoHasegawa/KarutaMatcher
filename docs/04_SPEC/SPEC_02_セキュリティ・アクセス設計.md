@@ -7,11 +7,11 @@
 | 権限 | ロール値 | 説明 |
 | --- | --- | --- |
 | サービス管理者 | `admin` | システム全体の管理者 |
-| かるた会マスター | `master` | かるた会の管理者（作成者が自動で master。通常各かるた会に 1 名） |
+| かるた会マスター | `master` | かるた会の管理者（作成者が自動で master．通常各かるた会に 1 名） |
 | 編集メンバー | `editor` | マスターから権限を付与されたメンバー |
 | 閲覧メンバー | `viewer` | 閲覧のみ |
 
-> ロールは**かるた会ごと**に `memberships` テーブルで保持する（[テーブル設計](#テーブル設計-database-schema) 参照）。同一ユーザーが会 A では master、会 B では viewer のように、所属するかるた会ごとに異なるロールを持てる。
+> ロールは**かるた会ごと**に `memberships` テーブルで保持する（[テーブル設計](#テーブル設計-database-schema) 参照）．同一ユーザーが会 A では master，会 B では viewer のように，所属するかるた会ごとに異なるロールを持てる．
 
 ### 権限ごとの操作範囲
 
@@ -20,7 +20,7 @@
 | かるた会の新規作成 | o | o | o | o |
 | マスターアカウントの発行 | o | - | - | - |
 
-> かるた会の新規作成は**認証済みユーザーであれば誰でも**行える（上表のロールは既存かるた会内での操作範囲を表す）。作成者はそのかるた会の master になる。
+> かるた会の新規作成は**認証済みユーザーであれば誰でも**行える（上表のロールは既存かるた会内での操作範囲を表す）．作成者はそのかるた会の master になる．
 | データの完全復元 | o | - | - | - |
 | メンバーの招待・権限管理 | o | o | - | - |
 | かるた会の設定変更（ソート順・区分テンプレートの選択・変更・削除） | o | o | - | - |
@@ -43,33 +43,33 @@
 
 ### 運用ルール
 
-- かるた会の新規作成は自由（認証済みユーザーが作成者＝master になる）。1 ユーザーが複数のかるた会を作成・所属できる
-- ログイン後はかるた会一覧（`/organizations`）から対象のかるた会を選んで入る。所属が 0 件なら一覧から新規作成する
+- かるた会の新規作成は自由（認証済みユーザーが作成者＝master になる）．1 ユーザーが複数のかるた会を作成・所属できる
+- ログイン後はかるた会一覧（`/organizations`）から対象のかるた会を選んで入る．所属が 0 件なら一覧から新規作成する
 - マスターが編集権限を持つメンバーを招待・管理する
-- メンバーをかるた会から外す操作は、そのかるた会の所属（`memberships` 行）のみを解除する。認証アカウント本体や他かるた会の所属には影響しない
+- メンバーをかるた会から外す操作は，そのかるた会の所属（`memberships` 行）のみを解除する．認証アカウント本体や他かるた会の所属には影響しない
 
 ### マルチテナント（多対多）と「アクティブなかるた会」
 
-- ユーザーとかるた会は `memberships` テーブルによる**多対多**。1 ユーザーが複数のかるた会に所属し、かるた会ごとに異なるロールを持つ
-- 「今どのかるた会を操作しているか（アクティブ org）」は **URL パス**で表現する（`/o/[orgId]/...`）。DB やセッションに可変状態を持たせないため、別タブで別のかるた会を同時に開ける・ブックマークできる
-- 画面（Server Component）は URL の `orgId` から、API（Route Handler）はクライアントが付与する `x-org-id` ヘッダから対象かるた会を解決し、いずれも `memberships` で所属を検証する
-- ID 指定の取得・更新・削除（`/api/players/[id]` 等）も、クエリを対象かるた会で絞り込む（`org_id` を持つテーブルは `org_id`、持たない `grade_options` は対象かるた会のテンプレートの `template_id`）。RLS は所属するどのかるた会の行も通すため、RLS だけに頼ると別の会の ID を指定して読み書きできてしまう。別の会の行は存在を明かさないよう「見つからない」として 404 を返し、更新・削除で対象が 0 件のとき、パスの ID が UUID の形でないときも 404 とする。RLS を通らない admin client で `memberships` を操作するメンバーの権限変更・削除（`/api/members/[id]`）も同じく、対象かるた会の `org_id` で絞り込み、対象が 0 件・パスのユーザー ID が UUID の形でないときは 404 とする
-- 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も、対象かるた会のものかを書き込みより前に検証し、違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない。RLS は所属するどのかるた会の行も通すため、検証しないと別の会の選手・区分を参照する行が作られる。選手は対象かるた会の `org_id` で、区分は対象かるた会のテンプレートの `template_id` で確かめる。新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る。既存の対戦の更新（`PUT /api/matches/[id]` の対戦者・勝者）は、後から削除された選手を含む対戦の入れ替え・結果の再保存があるため、削除済みの選手も許す。区分 ID が null・空のときは未設定として扱う
+- ユーザーとかるた会は `memberships` テーブルによる**多対多**．1 ユーザーが複数のかるた会に所属し，かるた会ごとに異なるロールを持つ
+- 「今どのかるた会を操作しているか（アクティブ org）」は **URL パス**で表現する（`/o/[orgId]/...`）．DB やセッションに可変状態を持たせないため，別タブで別のかるた会を同時に開ける・ブックマークできる
+- 画面（Server Component）は URL の `orgId` から，API（Route Handler）はクライアントが付与する `x-org-id` ヘッダから対象かるた会を解決し，いずれも `memberships` で所属を検証する
+- ID 指定の取得・更新・削除（`/api/players/[id]` 等）も，クエリを対象かるた会で絞り込む（`org_id` を持つテーブルは `org_id`，持たない `grade_options` は対象かるた会のテンプレートの `template_id`）．RLS は所属するどのかるた会の行も通すため，RLS だけに頼ると別の会の ID を指定して読み書きできてしまう．別の会の行は存在を明かさないよう「見つからない」として 404 を返し，更新・削除で対象が 0 件のとき，パスの ID が UUID の形でないときも 404 とする．RLS を通らない admin client で `memberships` を操作するメンバーの権限変更・削除（`/api/members/[id]`）も同じく，対象かるた会の `org_id` で絞り込み，対象が 0 件・パスのユーザー ID が UUID の形でないときは 404 とする
+- 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も，対象かるた会のものかを書き込みより前に検証し，違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない．RLS は所属するどのかるた会の行も通すため，検証しないと別の会の選手・区分を参照する行が作られる．選手は対象かるた会の `org_id` で，区分は対象かるた会のテンプレートの `template_id` で確かめる．新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る．既存の対戦の更新（`PUT /api/matches/[id]` の対戦者・勝者）は，後から削除された選手を含む対戦の入れ替え・結果の再保存があるため，削除済みの選手も許す．区分 ID が null・空のときは未設定として扱う
 - 団体戦にまとめるペア（`POST /api/team-matches`・`PUT /api/team-matches/[id]` の `matchIds`）も，書き込みより前に対象かるた会の対戦であること・同じ日・同じ試合番号であること・他の団体戦に入っていないことを確かめ，違えば 400 を返す．DB 側でも `matches (team_match_id, org_id, date)` → `team_matches (id, org_id, date)` の複合外部キーで，他の会・別の日の団体戦を指せないようにしている（外部キーの検査は RLS を通らないため）
-- RLS は「そのユーザーが対象かるた会のメンバーか」で判定する。ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
+- RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
   - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）
 
 ### 認証不要な公開エンドポイント
 
-API ルートは原則としてハンドラー内で認証（`requireAuth`）と `x-org-id` による所属検証を行う。例外は次のとおりで、追加する場合は本節に記載する。
+API ルートは原則としてハンドラー内で認証（`requireAuth`）と `x-org-id` による所属検証を行う．例外は次のとおりで，追加する場合は本節に記載する．
 
 | エンドポイント | 用途 | 返す情報 |
 | --- | --- | --- |
-| `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印、リリースのワークフローが本番への反映を確かめる目印。ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`。無ければ `null`）と `env`（`APP_ENV`。無ければ `local`）のみ。どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）。秘密情報・設定値・DB の内容は返さない |
-| `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する。トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）。所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
+| `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印，リリースのワークフローが本番への反映を確かめる目印．ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`．無ければ `null`）と `env`（`APP_ENV`．無ければ `local`）のみ．どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）．秘密情報・設定値・DB の内容は返さない |
+| `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）．**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する．トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）．所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
 | `GET /api/attendance-answer/[token]`・`POST /api/attendance-answer/[token]` | 出欠の回答用 URL（Issue #274）．アカウントを持たないメンバーが出欠を回答する．アプリで初めての**ログインしない書き込み**．トークンの扱い・入力の検証は下記「出欠の回答用 URL（ログインしない回答）」 | GET: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・選手の名前（削除されていない選手．読み・区分・級は返さない）．POST: 1 人分の回答を保存して `{ success: true }`．トークンが形違い・未発行・作り直し前・アプリの出欠表でないときは 404．`Cache-Control: no-store` |
-| `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）。AI クライアントが MCP サーバーの認可サーバーを知るために読む。**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ。CORS を許可する |
+| `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）．AI クライアントが MCP サーバーの認可サーバーを知るために読む．**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ．CORS を許可する |
 
 Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」「マルチテナント」の所属判定ヘルパーも参照）．
 
@@ -77,24 +77,24 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 | --- | --- | --- |
 | `POST /rest/v1/rpc/keepalive` | 無料プランの一時停止を防ぐ定期アクセス（GitHub Actions の `supabase-keepalive.yml` が 3 日ごとに呼ぶ．ENV_05「無料プランの一時停止」） | DB の現在時刻のみ．テーブルは読み書きしない．`SECURITY INVOKER`・`search_path` は空に固定．EXECUTE は anon だけに付ける（authenticated・service_role・`PUBLIC` からは取り上げる） |
 
-ログイン後の戻り先（`redirectTo` クエリ．proxy がログイン画面へ送るときに元のパスを入れ，ログイン画面が `/auth/callback` へ引き継ぐ）は，アプリ内のパスに限る（Issue #265．オープンリダイレクト対策）。`/` で始まり `//` で始まらず，制御文字・バックスラッシュを含まず，解決した URL のオリジンが自分のオリジンと一致し，正規化したパスが `//` で始まらない（`/.//host` 等を拒否する）値だけを受け付け，それ以外は既定の戻り先（かるた会一覧 `/organizations`）に置き換える。判定は `src/lib/auth/safe-redirect.ts` の 1 か所で，`/auth/callback` とログイン画面の両方が使う。
+ログイン後の戻り先（`redirectTo` クエリ．proxy がログイン画面へ送るときに元のパスを入れ，ログイン画面が `/auth/callback` へ引き継ぐ）は，アプリ内のパスに限る（Issue #265．オープンリダイレクト対策）．`/` で始まり `//` で始まらず，制御文字・バックスラッシュを含まず，解決した URL のオリジンが自分のオリジンと一致し，正規化したパスが `//` で始まらない（`/.//host` 等を拒否する）値だけを受け付け，それ以外は既定の戻り先（かるた会一覧 `/organizations`）に置き換える．判定は `src/lib/auth/safe-redirect.ts` の 1 か所で，`/auth/callback` とログイン画面の両方が使う．
 
-画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy`・`/a/<トークン>`（出欠の回答用ページ．トークンの形（base64url 43 文字）のパスだけ．`isAttendanceAnswerPath`）で、`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致。`/privacy/xxx` 等はログイン画面へリダイレクトする）。`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している。本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり、取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す。
+画面（ページ）のうち未ログインで開けるのは `/`・`/login`・`/signup`・`/auth/*`・`/privacy`・`/a/<トークン>`（出欠の回答用ページ．トークンの形（base64url 43 文字）のパスだけ．`isAttendanceAnswerPath`）で，`src/proxy.ts` の `isPublicRoute` で判定する（`/privacy` は完全一致．`/privacy/xxx` 等はログイン画面へリダイレクトする）．`/privacy`（プライバシーポリシー）は Google の OAuth 同意画面から未ログインで参照されるため公開している．本文は `src/app/privacy/page.tsx` とリポジトリ直下の `PRIVACY.md` の 2 か所にあり，取得するデータ・外部サービス・Cookie の扱いを変えたときは両方を見直す．
 
-使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト、`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189。AI クライアントは Cookie を持たずに取得するため）。ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており、節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する。`isPublicRoute` は `/help`・`/llms.txt` を完全一致で、節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し、任意の `/help/*` は公開しない（存在しない節のパスは、未ログインならログイン画面へリダイレクトし、ログイン済みなら 404 になる）。本文は `src/features/help/content/guide.md` の 1 か所で、`/help` の各ページはこの Markdown を H2 見出しで分割して、`/llms.txt` は分割せず全文を、いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）。内容はアプリの使い方だけで、ユーザーのデータ（かるた会・選手・対戦）は含めない。データを含める変更をするときは公開をやめ、認証を通す経路にする。
+使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト，`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189．AI クライアントは Cookie を持たずに取得するため）．ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており，節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する．`isPublicRoute` は `/help`・`/llms.txt` を完全一致で，節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し，任意の `/help/*` は公開しない（存在しない節のパスは，未ログインならログイン画面へリダイレクトし，ログイン済みなら 404 になる）．本文は `src/features/help/content/guide.md` の 1 か所で，`/help` の各ページはこの Markdown を H2 見出しで分割して，`/llms.txt` は分割せず全文を，いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）．内容はアプリの使い方だけで，ユーザーのデータ（かるた会・選手・対戦）は含めない．データを含める変更をするときは公開をやめ，認証を通す経路にする．
 
-MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）。署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める。通常のログインのトークンは 401 になる。DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み（service role キーは使わない），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）。保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている。OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる。どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない。AI 連携の管理画面 `/ai-connections`（許可した AI クライアントの一覧・解除）も同じ扱いで，ログイン必須・`MCP_ENABLED` が `true` でなければ 404（ログインへ送らない）とし，アカウントメニュー等の「AI 連携」の項目も出さない。一覧・解除はブラウザのログインのセッションで Supabase Auth の API（`listGrants`・`revokeGrant`）を直接呼ぶため，本人の連携だけが対象になる。解除でリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使える可能性があり，画面にその旨を示す。staging の Basic 認証は従来どおりこれらにもかかる。
+MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）．署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める．通常のログインのトークンは 401 になる．DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み（service role キーは使わない），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）．保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている．OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる．どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない．AI 連携の管理画面 `/ai-connections`（許可した AI クライアントの一覧・解除）も同じ扱いで，ログイン必須・`MCP_ENABLED` が `true` でなければ 404（ログインへ送らない）とし，アカウントメニュー等の「AI 連携」の項目も出さない．一覧・解除はブラウザのログインのセッションで Supabase Auth の API（`listGrants`・`revokeGrant`）を直接呼ぶため，本人の連携だけが対象になる．解除でリフレッシュトークンは無効になるが，発行済みのアクセストークンは期限（既定 1 時間）まで使える可能性があり，画面にその旨を示す．staging の Basic 認証は従来どおりこれらにもかかる．
 
 ### staging 環境のアクセス制限
 
-staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の Basic 認証で全ルート（`/api` と上記の公開ページ・公開エンドポイントを含む。`src/proxy.ts` の `matcher` が除外する静的アセットは対象外）を保護する。ホスティング（Netlify の無料プラン）に自動ツール向けの通り抜けが無く、パスワード保護が有料のため。実装は `src/lib/auth/staging-protection.ts`、Proxy のログイン判定より前に行う。
+staging（`https://staging--karuta-matcher.netlify.app`）は，アプリ側の Basic 認証で全ルート（`/api` と上記の公開ページ・公開エンドポイントを含む．`src/proxy.ts` の `matcher` が除外する静的アセットは対象外）を保護する．ホスティング（Netlify の無料プラン）に自動ツール向けの通り抜けが無く，パスワード保護が有料のため．実装は `src/lib/auth/staging-protection.ts`，Proxy のログイン判定より前に行う．
 
-- 有効になる条件: 環境変数 `STAGING_BASIC_AUTH_PASSWORD`（ブラウザ用の Basic 認証のパスワード。ユーザー名は問わない）または `STAGING_BYPASS_SECRET`（自動検証ツール用の通り抜けシークレット）の少なくとも一方が空でないとき。本番には置かないため本番では動かない。片方だけが消えても保護は外れない
-- 通れるリクエスト: ヘッダー `x-staging-bypass` が `STAGING_BYPASS_SECRET` と一致する、または `Authorization: Basic` のパスワードが `STAGING_BASIC_AUTH_PASSWORD` と一致するもの。比較は SHA-256 で長さを揃えてから全バイトを比べる（タイミング攻撃対策。Web Crypto のみを使い Node.js・Edge のどちらでも動く）
-- 通れないとき: 401 と `WWW-Authenticate: Basic realm="KarutaMatcher staging"`（`Cache-Control: no-store`）を返す。Supabase には問い合わせない
-- 例外（MCP の経路）: 環境変数 `MCP_ENABLED` が `true` のときに限り、`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）だけはこの保護をかけない。claude.ai 等の AI クライアントは自社のサーバーから接続し、Basic 認証の資格情報を送れないため（staging で実際の AI クライアントから確かめるため）。`/api/mcp` は OAuth のアクセストークン（Bearer）が無ければ 401 を返し、メタデータは公開前提の情報なので、staging のデータは出ない。同意画面（`/oauth/consent`・`/oauth/consent/decision`）・`/ai-connections`・その他の画面と API は人のブラウザで開くため、MCP が有効でも Basic 認証のまま。`MCP_ENABLED` を外せば 2 つの経路も保護の内側に戻る（`src/proxy.ts` の `isStagingExemptMcpRoute`）
-- Google ログインの戻り（`/auth/callback`）は、ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
-- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗。MCP の経路以外で確かめる）、本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
+- 有効になる条件: 環境変数 `STAGING_BASIC_AUTH_PASSWORD`（ブラウザ用の Basic 認証のパスワード．ユーザー名は問わない）または `STAGING_BYPASS_SECRET`（自動検証ツール用の通り抜けシークレット）の少なくとも一方が空でないとき．本番には置かないため本番では動かない．片方だけが消えても保護は外れない
+- 通れるリクエスト: ヘッダー `x-staging-bypass` が `STAGING_BYPASS_SECRET` と一致する，または `Authorization: Basic` のパスワードが `STAGING_BASIC_AUTH_PASSWORD` と一致するもの．比較は SHA-256 で長さを揃えてから全バイトを比べる（タイミング攻撃対策．Web Crypto のみを使い Node.js・Edge のどちらでも動く）
+- 通れないとき: 401 と `WWW-Authenticate: Basic realm="KarutaMatcher staging"`（`Cache-Control: no-store`）を返す．Supabase には問い合わせない
+- 例外（MCP の経路）: 環境変数 `MCP_ENABLED` が `true` のときに限り，`/api/mcp` と `/.well-known/oauth-protected-resource`（配下を含む）だけはこの保護をかけない．claude.ai 等の AI クライアントは自社のサーバーから接続し，Basic 認証の資格情報を送れないため（staging で実際の AI クライアントから確かめるため）．`/api/mcp` は OAuth のアクセストークン（Bearer）が無ければ 401 を返し，メタデータは公開前提の情報なので，staging のデータは出ない．同意画面（`/oauth/consent`・`/oauth/consent/decision`）・`/ai-connections`・その他の画面と API は人のブラウザで開くため，MCP が有効でも Basic 認証のまま．`MCP_ENABLED` を外せば 2 つの経路も保護の内側に戻る（`src/proxy.ts` の `isStagingExemptMcpRoute`）
+- Google ログインの戻り（`/auth/callback`）は，ブラウザが入力済みの Basic 認証の資格情報を同じオリジンへ自動で付けるため通れる
+- 保護が外れていないことは `deploy-staging.yml` がデプロイ後に確かめ（認証なしで上記の 401 が返らなければ失敗．MCP の経路以外で確かめる），本番で誤って有効になっていないことは `release.yml` が確かめる（本番の `/api/health` がタグのコミットを返さなければ失敗）
 
 ### 外部サービス（調整さん）からの取得
 
@@ -129,7 +129,7 @@ staging（`https://staging--karuta-matcher.netlify.app`）は、アプリ側の 
 
 ### users
 
-Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロールは持たず、`memberships` で管理する。
+Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロールは持たず，`memberships` で管理する．
 
 | カラム | 型 | 説明 |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 
 ### memberships
 
-ユーザーとかるた会の多対多を表す。かるた会ごとのロールをここで保持する。
+ユーザーとかるた会の多対多を表す．かるた会ごとのロールをここで保持する．
 
 | カラム | 型 | 説明 |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行。所属・ロ
 | `created_at` | TIMESTAMPTZ | 作成日時 |
 
 - `UNIQUE (user_id, org_id)`：同一ユーザーが同一かるた会に二重所属しない
-- かるた会作成時、作成者を `role = 'master'` で 1 行追加する
+- かるた会作成時，作成者を `role = 'master'` で 1 行追加する
 
 ### 出欠表（attendance_sheets・attendance_choices・attendance_responses）
 
