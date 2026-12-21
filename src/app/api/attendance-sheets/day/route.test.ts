@@ -4,12 +4,19 @@
  * SPEC_02 の権限表と「外部サービス（調整さん）からの取得」（直前 1 分以内に取り込んだ出欠表は自動では取り直さない．
  * つながらない出欠表は前回の内容と取得日時を使い，理由を返す）
  *
+ * 「最新を取り込む」（force）でも，最短の間隔（15 秒）以内に取り込んだ出欠表は取り直さず保存済みの内容を返す
+ *
  * 調整さんへの取得（fetch）は vi.stubGlobal で必ずモックする
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-import { ATTENDANCE_ANSWER, ATTENDANCE_AUTO_REFRESH_INTERVAL_MS, ATTENDANCE_MESSAGES } from '@/constants/attendance';
+import {
+  ATTENDANCE_ANSWER,
+  ATTENDANCE_AUTO_REFRESH_INTERVAL_MS,
+  ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS,
+  ATTENDANCE_MESSAGES,
+} from '@/constants/attendance';
 import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
@@ -230,15 +237,73 @@ describe('POST /api/attendance-sheets/day の取り込み直し', () => {
     expect((await res.json()).sheets[0].refreshError).toBeNull();
   });
 
-  test('force: 直前に取り込んだ出欠表も取り直す', async () => {
+  test('force: 1 分以内でも，最短の間隔（15 秒）より前に取り込んだ出欠表は取り直す', async () => {
     fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
-    setClient(sheetAFixture(isoAgo(1_000)));
+    setClient(sheetAFixture(isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS + 1_000)));
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(admin.rpc).toHaveBeenCalledWith('apply_attendance_snapshot', expect.objectContaining({ p_sheet_id: SHEET_A }));
+    expect((await res.json()).sheets[0].refreshError).toBeNull();
+  });
+
+  test('force: 最短の間隔（15 秒）以内に取り込んだ出欠表は取り直さず，保存済みの内容をエラーなしで返す', async () => {
+    const fetchedAt = isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS - 5_000);
+    setClient(sheetAFixture(fetchedAt, [{ sheet_id: SHEET_A, name: '山田太郎', answers: [1, 3], player_id: 'p-yamada' }]));
+    const admin = setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+    expect(body.sheets[0]).toMatchObject({ id: SHEET_A, fetchedAt, refreshError: null });
+    expect(body.slots[0].answers).toEqual({ 'p-yamada': ATTENDANCE_ANSWER.YES });
+  });
+
+  test('force: 間隔の境界ちょうど（15 秒前）に取り込んだ出欠表は取り直す', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    try {
+      fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+      setClient(sheetAFixture(isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS)));
+      setAdmin();
+
+      const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
+
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test.each([
+    ['無い', undefined],
+    ['日時として読めない', 'not-a-date'],
+  ])('force: 取得日時が%s出欠表は取りに行く', async (_label, fetchedAt) => {
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    setClient(sheetAFixture(fetchedAt as string));
     setAdmin();
 
     const res = await POST(dayRequest({ date: DATE, refresh: 'force' }));
 
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('auto: 最短の間隔（15 秒）より前でも 1 分以内なら取り直さない（auto の間隔は 1 分のまま）', async () => {
+    setClient(sheetAFixture(isoAgo(ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS + 5_000)));
+    setAdmin();
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'auto' }));
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('none: 古くても取り直さない', async () => {

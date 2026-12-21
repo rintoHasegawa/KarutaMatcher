@@ -19,9 +19,16 @@ export const CHOUSEISAN_USER_AGENT = 'KarutaMatcher (attendance import)';
 /**
  * 対戦決定画面を開いたときの自動取り込みを省く間隔（ミリ秒）．
  * 直前に取り込んだばかりなら調整さんへ取りに行かない（開き直すたびに取得しないため）．
- * 「最新を取り込む」ボタンはこの間隔によらず取得する
+ * 「最新を取り込む」ボタンはこの間隔によらず取得する（ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS だけ空ける）
  */
 export const ATTENDANCE_AUTO_REFRESH_INTERVAL_MS = 60_000;
+
+/**
+ * 「最新を取り込む」（強制の取り込み）でも空ける最短の間隔（ミリ秒）．
+ * 連打や複数の利用者の同時操作で調整さんへの取得が増えないよう，前回の取り込みからこの間隔が
+ * 経っていない出欠表は取りに行かず，保存済みの内容をそのまま返す（エラーにはしない）
+ */
+export const ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS = 15_000;
 
 /** 1 つのかるた会に登録できる出欠表の上限 */
 export const ATTENDANCE_SHEETS_MAX = 50;
