@@ -121,7 +121,7 @@ describe('PUT /api/matches/shift', () => {
     const res = await PUT(buildRequest({ date: '2026-04-01' }));
     expect(res.status).toBe(200);
 
-    expect(client.calls.match_rests.delete).toBeDefined();
+    expect(client.calls.match_rests.delete).toEqual([[]]);
     // delete().in('id', [...]) に孤児 id のみが渡る
     const inArgs = client.calls.match_rests.in[0];
     expect(inArgs[0]).toBe('id');

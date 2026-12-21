@@ -241,7 +241,7 @@ describe('POST /api/matches', () => {
       buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [PAIR], restPlayerId: P_REST })),
     );
 
-    expect(client.calls.match_rests?.upsert).toBeDefined();
+    expect(client.calls.match_rests?.upsert).toHaveLength(1);
     const restUpsert = client.calls.match_rests.upsert[0][0] as Record<string, unknown>;
     expect(restUpsert).toMatchObject({
       org_id: 'org-1',

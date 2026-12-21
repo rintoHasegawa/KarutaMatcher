@@ -7,6 +7,7 @@ import {
   MCP_MESSAGES,
   MCP_UNTRUSTED_DATA_NOTICE,
 } from '@/constants/mcp';
+import { isValidDateKey } from '@/utils/attendance-choice';
 import { isUuid } from '@/utils/uuid';
 
 import { toolData, toolError } from './result';
@@ -22,15 +23,6 @@ import {
   resolveOrgRole,
 } from './tool-data';
 import type { McpAuthExtra } from './verify-token';
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/** YYYY-MM-DD の形で，実在する日付か */
-function isDateKey(value: string): boolean {
-  if (!DATE_PATTERN.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
-}
 
 const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
@@ -67,7 +59,7 @@ function authOf(ctx: ServerContext): { token: string; userId: string } | null {
 
 /** 期間の指定を確かめる（不正ならエラーの文言） */
 function validateDateRange(dateFrom?: string, dateTo?: string): string | null {
-  if ((dateFrom && !isDateKey(dateFrom)) || (dateTo && !isDateKey(dateTo))) return MCP_MESSAGES.invalidDate;
+  if ((dateFrom && !isValidDateKey(dateFrom)) || (dateTo && !isValidDateKey(dateTo))) return MCP_MESSAGES.invalidDate;
   if (dateFrom && dateTo && dateFrom > dateTo) return MCP_MESSAGES.invalidDateRange;
   return null;
 }
@@ -280,7 +272,7 @@ export function registerReadTools(server: McpServer): void {
     },
     async ({ org_id, date }, ctx) =>
       runOrgTool('get_next_match_number', ctx, org_id, async (supabase) => {
-        if (!isDateKey(date)) return toolError(MCP_MESSAGES.invalidDate);
+        if (!isValidDateKey(date)) return toolError(MCP_MESSAGES.invalidDate);
         return toolData('次の試合番号です。', await getNextMatchNumber(supabase, org_id, date));
       }),
   );

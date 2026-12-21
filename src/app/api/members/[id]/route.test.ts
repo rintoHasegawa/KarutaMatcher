@@ -128,7 +128,7 @@ describe('DELETE /api/members/[id]', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
     // 削除は対象ユーザー かつ アクティブ org の membership に限定される
-    expect(admin.calls.memberships.delete).toBeDefined();
+    expect(admin.calls.memberships.delete).toEqual([[]]);
     expect(admin.calls.memberships.eq).toContainEqual(['user_id', MEMBER_ID]);
     expect(admin.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
     // 多所属対応のため auth ユーザー自体（＝他 org の membership）は削除しない
@@ -232,7 +232,7 @@ describe('/api/members/[id] の対象 0 件・ID の形式', () => {
       const res = await call(MEMBER_ID);
 
       expect(res.status).toBe(200);
-      expect(admin.calls.memberships.select).toBeDefined();
+      expect(admin.calls.memberships.select).toEqual([['user_id']]);
     });
   });
 

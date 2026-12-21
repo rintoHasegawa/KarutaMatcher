@@ -101,7 +101,7 @@ describe('updateOrganization', () => {
     expect(mock.calls.organizations.update[0][0]).toEqual({ sort_order: ['rank', 'name', 'grade'] });
     expect(mock.calls.organizations.eq).toEqual([['id', 'org-A']]);
     // 更新件数を確認するため，更新した行を返させる
-    expect(mock.calls.organizations.select).toBeDefined();
+    expect(mock.calls.organizations.select).toEqual([['id']]);
   });
 
   test('0 行更新（空配列）なら error を返す', async () => {

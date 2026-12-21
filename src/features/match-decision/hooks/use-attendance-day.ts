@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import type { AttendanceDay } from '@/types/attendance';
+import { formatErrorMessage } from '@/utils/error-message';
 
 type RefreshMode = 'auto' | 'force';
 
@@ -47,7 +48,7 @@ export function useAttendanceDay(date: string | null) {
         const result = await fetchAttendanceDay(d, 'auto');
         if (!cancelled) setDay(result);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : ATTENDANCE_MESSAGES.listFailed);
+        if (!cancelled) setError(formatErrorMessage(e, ATTENDANCE_MESSAGES.listFailed));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -71,7 +72,7 @@ export function useAttendanceDay(date: string | null) {
       setDay(result);
       return result;
     } catch (e) {
-      setError(e instanceof Error ? e.message : ATTENDANCE_MESSAGES.listFailed);
+      setError(formatErrorMessage(e, ATTENDANCE_MESSAGES.listFailed));
       return null;
     } finally {
       setRefreshing(false);

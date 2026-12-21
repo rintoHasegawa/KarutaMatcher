@@ -196,7 +196,7 @@ describe('POST /api/organizations', () => {
 
     expect(res.status).toBe(500);
     // 作成済みの org を削除してロールバックする
-    expect(admin.calls.organizations.delete).toBeDefined();
+    expect(admin.calls.organizations.delete).toEqual([[]]);
     expect(admin.calls.organizations.eq).toContainEqual(['id', 'org-new']);
   });
 });
