@@ -1,0 +1,176 @@
+import { describe, expect, test } from 'vitest';
+
+import { REFERENCE_PERIOD_TYPES } from '@/constants/match';
+
+import type { MatchPair, MatchPlayer } from '../utils/types';
+import type { RestRecord } from '../utils/rest-scoring';
+
+import type { MatchDecisionState, PlayerSelection } from './use-match-decision';
+import { computeDecision } from './match-decision-compute';
+import { createPair } from './match-decision-reducers';
+
+function player(id: string): MatchPlayer {
+  return { id, name: id, rank: 'C', grade_option_id: null, name_kana: '', is_active: true };
+}
+
+const [a, b, c, d, e, f, g] = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(player);
+
+function makeState(players: MatchPlayer[], overrides: Partial<MatchDecisionState> = {}): MatchDecisionState {
+  return {
+    allPlayers: players,
+    selectedIds: new Set(players.map((p) => p.id)),
+    decidedPairs: [],
+    lockedIndices: new Set<number>(),
+    selection: null,
+    restPlayer: null,
+    restLocked: false,
+    referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
+    // 探索は少人数なら全列挙が一瞬で終わるため，短い制限で十分
+    searchTimeLimit: 200,
+    preferences: new Map(),
+    saving: false,
+    error: null,
+    previousPairing: null,
+    ...overrides,
+  };
+}
+
+/** ペアに入っている選手の ID 一覧 */
+function pairedIds(pairs: MatchPair[]): string[] {
+  return pairs.flatMap((p) => [p.player1.id, p.player2.id]);
+}
+
+/** 最近休んでいない選手ほど休みに選ばれる．指定した選手以外を最近休ませて，休みに選ばれる選手を決め打ちする */
+function restHistoryExcept(players: MatchPlayer[], exceptId: string): RestRecord[] {
+  const today = new Date().toISOString().slice(0, 10);
+  return players
+    .filter((p) => p.id !== exceptId)
+    .flatMap((p) => [1, 2, 3].map((no) => ({ player_id: p.id, date: today, match_no: no })));
+}
+
+const stalePairSelection: PlayerSelection = { source: 'pair', playerId: 'c', pairIndex: 1, position: 'player1' };
+
+describe('computeDecision（選択の解除）', () => {
+  test('ペアを組んだとき，選択していた選手（古いペアの添字を指す）は解除される', () => {
+    const prev = makeState([a, b, c, d], {
+      decidedPairs: [createPair(a, b), createPair(c, d)],
+      selection: stalePairSelection,
+    });
+    const result = computeDecision(prev, [], []);
+    expect(result.decidedPairs).toHaveLength(2);
+    expect(result.selection).toBeNull();
+  });
+
+  test('組む相手がいない（参加者が 2 人未満）ときも，選択は解除される', () => {
+    const prev = makeState([a, b, c, d], {
+      decidedPairs: [createPair(a, b), createPair(c, d)],
+      lockedIndices: new Set([0, 1]),
+      selection: stalePairSelection,
+    });
+    const result = computeDecision(prev, [], []);
+    expect(result.decidedPairs).toHaveLength(2);
+    expect(result.selection).toBeNull();
+  });
+
+  test('サイドバーの選手を選んでいた場合も，選択は解除される', () => {
+    const prev = makeState([a, b, c, d], { selection: { source: 'sidebar', playerId: 'a' } });
+    const result = computeDecision(prev, [], []);
+    expect(result.selection).toBeNull();
+  });
+});
+
+describe('computeDecision（休みを固定していないときの奇数人数）', () => {
+  test('1 人が休みになり，休みの固定は外れる．休みはどのペアにも入らない', () => {
+    const players = [a, b, c, d, e];
+    const prev = makeState(players);
+    const result = computeDecision(prev, [], restHistoryExcept(players, 'c'));
+    expect(result.restPlayer?.id).toBe('c');
+    expect(result.restLocked).toBe(false);
+    expect(result.decidedPairs).toHaveLength(2);
+    expect(pairedIds(result.decidedPairs)).not.toContain('c');
+    expect(new Set(pairedIds(result.decidedPairs))).toEqual(new Set(['a', 'b', 'd', 'e']));
+  });
+
+  test('前の休みが固定されていなければ休みは選び直され，前の休みも組み合わせ対象に戻る', () => {
+    const players = [a, b, c, d, e];
+    const prev = makeState(players, { restPlayer: a, restLocked: false });
+    const result = computeDecision(prev, [], restHistoryExcept(players, 'e'));
+    expect(result.restPlayer?.id).toBe('e');
+    expect(result.restLocked).toBe(false);
+    expect(pairedIds(result.decidedPairs)).toContain('a');
+  });
+
+  test('偶数人数なら休みは無くなる', () => {
+    const prev = makeState([a, b, c, d], { restPlayer: a, restLocked: false });
+    const result = computeDecision(prev, [], []);
+    expect(result.restPlayer).toBeNull();
+    expect(result.restLocked).toBe(false);
+    expect(result.decidedPairs).toHaveLength(2);
+  });
+});
+
+describe('computeDecision（休みを固定しているとき）', () => {
+  test('残りが偶数なら，固定した休みを維持して残り全員を組む', () => {
+    const players = [a, b, c, d, e];
+    const prev = makeState(players, { restPlayer: a, restLocked: true });
+    const result = computeDecision(prev, [], []);
+    expect(result.restPlayer?.id).toBe('a');
+    expect(result.restLocked).toBe(true);
+    expect(new Set(pairedIds(result.decidedPairs))).toEqual(new Set(['b', 'c', 'd', 'e']));
+  });
+
+  test('残りが奇数なら，固定した休みを維持し，1 人をどのペアにも入れず未対戦に残す', () => {
+    // 参加者 a〜f の 6 人．a が休み（固定）なので残りは 5 人（奇数）
+    const players = [a, b, c, d, e, f];
+    const prev = makeState(players, { restPlayer: a, restLocked: true });
+    const result = computeDecision(prev, [], restHistoryExcept(players, 'd'));
+    expect(result.restPlayer?.id).toBe('a');
+    expect(result.restLocked).toBe(true);
+    expect(result.decidedPairs).toHaveLength(2);
+    const paired = pairedIds(result.decidedPairs);
+    // 自動選出と同じ基準（最近休んでいない d）で 1 人が外れる
+    expect(paired).not.toContain('d');
+    expect(paired).not.toContain('a');
+    expect(new Set(paired)).toEqual(new Set(['b', 'c', 'e', 'f']));
+  });
+
+  test('固定ペアがあって残りが奇数のときも，固定ペアと休みを維持し 1 人を未対戦に残す', () => {
+    const players = [a, b, c, d, e, f, g];
+    // 参加者 a〜f（g は不参加）．a 休み固定，(b, c) 固定ペア → 残り d・e・f の 3 人（奇数）
+    const prev = makeState(players, {
+      selectedIds: new Set(['a', 'b', 'c', 'd', 'e', 'f']),
+      decidedPairs: [createPair(b, c), createPair(d, e)],
+      lockedIndices: new Set([0]),
+      restPlayer: a,
+      restLocked: true,
+    });
+    const result = computeDecision(prev, [], restHistoryExcept(players, 'f'));
+    expect(result.restPlayer?.id).toBe('a');
+    expect(result.restLocked).toBe(true);
+    expect(result.decidedPairs).toHaveLength(2);
+    expect(result.decidedPairs[0].player1.id).toBe('b');
+    expect(result.decidedPairs[0].player2.id).toBe('c');
+    expect(result.lockedIndices).toEqual(new Set([0]));
+    const paired = pairedIds(result.decidedPairs);
+    expect(paired).not.toContain('f');
+    expect(new Set(paired)).toEqual(new Set(['b', 'c', 'd', 'e']));
+  });
+
+  test('残りが 1 人だけなら，その 1 人を未対戦に残し固定ペアだけを返す', () => {
+    const players = [a, b, c, d];
+    const prev = makeState(players, {
+      decidedPairs: [createPair(b, c)],
+      lockedIndices: new Set([0]),
+      restPlayer: a,
+      restLocked: true,
+      selection: stalePairSelection,
+    });
+    const result = computeDecision(prev, [], []);
+    expect(result.restPlayer?.id).toBe('a');
+    expect(result.restLocked).toBe(true);
+    expect(result.decidedPairs).toHaveLength(1);
+    expect(pairedIds(result.decidedPairs)).not.toContain('d');
+    expect(result.lockedIndices).toEqual(new Set([0]));
+    expect(result.selection).toBeNull();
+  });
+});

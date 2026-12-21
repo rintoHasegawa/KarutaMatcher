@@ -23,7 +23,8 @@ export function handleSetRestPlayer(
       lockedIndices = shiftLockedIndices(lockedIndices, removeIndex);
     }
   }
-  return { restPlayer: player, restLocked: false, decidedPairs, lockedIndices };
+  // ペアの添字や休み・未対戦の顔ぶれが変わるため，古い選択は消す
+  return { restPlayer: player, restLocked: false, decidedPairs, lockedIndices, selection: null };
 }
 
 /** 休み選手のロック/解除をトグル */

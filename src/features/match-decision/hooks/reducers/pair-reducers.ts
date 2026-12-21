@@ -16,6 +16,8 @@ export function handleRemovePair(
   return {
     decidedPairs: prev.decidedPairs.filter((_, i) => i !== index),
     lockedIndices: shiftLockedIndices(prev.lockedIndices, index),
+    // ペアの添字がずれるため，ペア内の選手を指す選択が別の選手を指さないよう消す
+    selection: null,
   };
 }
 
