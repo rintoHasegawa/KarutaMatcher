@@ -13,7 +13,9 @@ vi.mock('next/navigation', () => ({
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が目的のため、
 // グローバル fetch へ引数をそのまま透過する（x-org-id 付与は src/lib/api/client.test.ts で検証する）
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  // エラー本文の整形は実物を使う（非 JSON 応答の扱いも含めて検証するため）
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
   apiFetch: (...args: Parameters<typeof fetch>) => (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
 }));

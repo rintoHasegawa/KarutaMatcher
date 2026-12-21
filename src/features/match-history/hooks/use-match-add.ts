@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
+import { MAX_CARD_DIFF } from '@/constants/match';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
 import { localToday } from '@/utils/local-date';
@@ -140,6 +141,12 @@ export function useMatchAdd(): UseMatchAddReturn {
       setError('ペアを1つ以上追加してください');
       return false;
     }
+    // 結果更新 API は範囲外の枚数差を拒否する。対戦を作成した後に拒否されると結果だけが
+    // 失われるため、作成前に結果編集（useMatchEdit）と同じ範囲で検証する
+    if (pairs.some((p) => p.cardDiff && Number(p.cardDiff) > MAX_CARD_DIFF)) {
+      setError(`枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`);
+      return false;
+    }
 
     if (!beginSubmit()) return false;
     setError(null);
@@ -170,8 +177,7 @@ export function useMatchAdd(): UseMatchAddReturn {
       });
 
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? '保存に失敗しました');
+        throw new Error(await readApiErrorMessage(res, '保存に失敗しました'));
       }
 
       const created = await res.json();

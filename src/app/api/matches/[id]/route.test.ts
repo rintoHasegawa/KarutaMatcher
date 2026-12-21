@@ -508,3 +508,109 @@ describe('DELETE /api/matches/[id]', () => {
   });
 
 });
+
+/**
+ * 入力の検証（信頼境界は API Route．.claude/rules/error-handling.md）:
+ * 勝者はその対戦の選手（更新後の player1・player2）のどちらかに限る．
+ * 枚数差は null か 0〜MAX_CARD_DIFF の整数に限る（UI の検証と同じ範囲）．
+ */
+describe('PUT /api/matches/[id] の勝者・枚数差の検証', () => {
+  const P3 = '00000000-0000-4000-8000-0000000000a3';
+
+  test.each([
+    ['負数', -1],
+    ['上限超え', 51],
+    ['巨大値', 1_000_000_000],
+    ['小数', 1.5],
+    ['文字列', '5'],
+  ])('card_diff が%sなら 400 で更新しない', async (_label, cardDiff) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: { id: MATCH_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ card_diff: cardDiff })), makeParams());
+
+    expect(res.status).toBe(400);
+    expect(client.calls.matches?.update).toBeUndefined();
+  });
+
+  test.each([
+    ['0', 0],
+    ['上限', 50],
+    ['null（未記録）', null],
+  ])('card_diff が%sなら更新する', async (_label, cardDiff) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: { id: MATCH_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ card_diff: cardDiff })), makeParams());
+
+    expect(res.status).toBe(200);
+    const payload = client.calls.matches.update[0][0] as Record<string, unknown>;
+    expect(payload.card_diff).toBe(cardDiff);
+  });
+
+  test('選手と同時に指定した勝者がどちらの選手でもなければ 400 で更新しない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P1 }, { id: P2 }, { id: P3 })],
+        matches: [{ data: { id: MATCH_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(
+      buildRequest(putBody({ player1_id: P1, player2_id: P2, winner_id: P3 })),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('選手の指定が不正です');
+    expect(client.calls.matches?.update).toBeUndefined();
+  });
+
+  test('勝者だけの更新は，勝者がその対戦の選手である場合に限って更新する', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P1 })], matches: [{ data: { id: MATCH_ID } }] },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ winner_id: P1 })), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(client.calls.matches.or).toContainEqual([`player1_id.eq.${P1},player2_id.eq.${P1}`]);
+  });
+
+  test('勝者がその対戦の選手でない（更新 0 件・対戦は存在する）なら 400', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P3 })],
+        // 1 回目: 条件付き更新が 0 件．2 回目: 対戦の存在確認
+        matches: [{ data: null }, { data: { id: MATCH_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ winner_id: P3 })), makeParams());
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('選手の指定が不正です');
+  });
+
+  test('片方の選手だけ変えるとき，勝者が新しい選手でなければ残る側の選手であることを更新の条件にする', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P1 }, { id: P3 })],
+        matches: [{ data: { id: MATCH_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest(putBody({ player1_id: P3, winner_id: P1 })), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(client.calls.matches.eq).toContainEqual(['player2_id', P1]);
+  });
+});

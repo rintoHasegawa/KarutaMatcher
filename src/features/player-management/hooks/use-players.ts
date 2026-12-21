@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { invalidateLastChanges } from '@/hooks/use-last-change';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
 import type { RealtimeTable } from '@/constants/realtime';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
@@ -16,6 +16,8 @@ type PlayerRow = Database['public']['Tables']['players']['Row'];
 export type PlayerWithGrade = PlayerRow & {
   grade_options: { label: string } | null;
 };
+
+const FETCH_FAILED_MESSAGE = '選手の取得に失敗しました';
 
 const PLAYER_LIST_TABLES: readonly RealtimeTable[] = ['players', 'grade_options', 'grade_templates'];
 
@@ -43,18 +45,22 @@ export function usePlayers() {
     params.set('sort_order', 'asc');
     params.set('active', activeFilter);
 
-    const res = await apiFetch(`/api/players?${params.toString()}`);
+    try {
+      const res = await apiFetch(`/api/players?${params.toString()}`);
 
-    if (!res.ok) {
-      const body = await res.json();
-      setError(body.error ?? '選手の取得に失敗しました');
+      if (!res.ok) {
+        setError(await readApiErrorMessage(res, FETCH_FAILED_MESSAGE));
+        return;
+      }
+
+      const data = await res.json();
+      setPlayers(data);
+    } catch (err) {
+      console.error('Failed to fetch players:', err);
+      setError(FETCH_FAILED_MESSAGE);
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const data = await res.json();
-    setPlayers(data);
-    setLoading(false);
   }, [search, sortField, activeFilter]);
 
   useEffect(() => {
@@ -75,19 +81,29 @@ export function usePlayers() {
       params.set('sort_order', 'asc');
       params.set('active', activeFilter);
 
-      const res = await apiFetch(`/api/players?${params.toString()}`);
-      if (cancelled) return;
+      try {
+        const res = await apiFetch(`/api/players?${params.toString()}`);
+        if (cancelled) return;
 
-      if (!res.ok) {
-        const body = await res.json();
-        setError(body.error ?? '選手の取得に失敗しました');
+        if (!res.ok) {
+          const message = await readApiErrorMessage(res, FETCH_FAILED_MESSAGE);
+          if (cancelled) return;
+          setError(message);
+          setLoading(false);
+          return;
+        }
+
+        const data = await res.json();
+        // 本文を読む間に条件が変わったら，古い結果で新しい一覧を上書きしない
+        if (cancelled) return;
+        setPlayers(data);
         setLoading(false);
-        return;
+      } catch (err) {
+        if (cancelled) return;
+        console.error('Failed to fetch players:', err);
+        setError(FETCH_FAILED_MESSAGE);
+        setLoading(false);
       }
-
-      const data = await res.json();
-      setPlayers(data);
-      setLoading(false);
     }
 
     load();
