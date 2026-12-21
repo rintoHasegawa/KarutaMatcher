@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { AUTH_MESSAGES } from '@/constants/messages';
 import { AUDIT_MESSAGES } from '@/constants/audit';
@@ -23,7 +23,13 @@ export function useRestore(onRestored: () => void) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  // force を素早く切り替えると前のプレビューの応答が後から届くことがある．それを反映すると
+  // 今の force と食い違うプレビュー（maxSeq）で実行してしまうため，最後に始めた取得だけを反映する
+  const previewRequestIdRef = useRef(0);
+
   const loadPreview = useCallback(async (next: RestoreTarget, nextForce: boolean) => {
+    const requestId = ++previewRequestIdRef.current;
+    const isCurrent = () => previewRequestIdRef.current === requestId;
     setLoading(true);
     setPreview(null);
     try {
@@ -33,15 +39,17 @@ export function useRestore(onRestored: () => void) {
         body: JSON.stringify({ ...next, force: nextForce }),
       });
       if (!res.ok) {
-        setError(await readApiErrorMessage(res, AUDIT_MESSAGES.previewFailed));
+        const message = await readApiErrorMessage(res, AUDIT_MESSAGES.previewFailed);
+        if (isCurrent()) setError(message);
         return;
       }
-      setPreview(await res.json());
+      const data: RestorePreview = await res.json();
+      if (isCurrent()) setPreview(data);
     } catch (err) {
       console.error('Failed to preview restore:', err);
-      setError(AUTH_MESSAGES.networkError);
+      if (isCurrent()) setError(AUTH_MESSAGES.networkError);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 
@@ -58,6 +66,9 @@ export function useRestore(onRestored: () => void) {
   );
 
   const close = useCallback(() => {
+    // 閉じた後に取得中のプレビューが届いても反映しない（取得中に閉じても読み込み中を残さない）
+    previewRequestIdRef.current += 1;
+    setLoading(false);
     setTarget(null);
     setPreview(null);
     setError(null);

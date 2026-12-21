@@ -182,3 +182,201 @@ describe('useChangeHistory: 他の人の変更の反映（リアルタイム）'
     expect(firstPageCalls()).toHaveLength(2);
   });
 });
+
+/** 本文（json()）を後から渡せる応答．古い取得の応答が遅れて届く状況を作る */
+function deferredJsonResponse() {
+  let release!: (data: unknown) => void;
+  const res = {
+    ok: true,
+    status: 200,
+    json: () =>
+      new Promise((r) => {
+        release = r;
+      }),
+  } as Response;
+  return { res, release: (data: unknown) => release(data) };
+}
+
+function page(ids: string[], nextCursor: number | null = 10) {
+  return { operations: ids.map(op), names: NAMES, nextCursor, restorableSince: 'x' };
+}
+
+const TABLE_FILTER = { dateFrom: '', dateTo: '', userId: '', table: 'players' };
+const USER_FILTER = { dateFrom: '', dateTo: '', userId: 'u1', table: '' };
+
+describe('useChangeHistory: 古い応答と連打', () => {
+  test('絞り込みを変えた後に古い条件の応答が届いても，新しい条件の一覧と読み込み中を上書きしない', async () => {
+    const { result } = await renderLoaded();
+
+    const oldRes = deferredJsonResponse();
+    const newRes = deferredJsonResponse();
+    const mock = vi.fn().mockResolvedValueOnce(oldRes.res).mockResolvedValueOnce(newRes.res);
+    vi.stubGlobal('fetch', mock);
+
+    act(() => result.current.setFilter(TABLE_FILTER));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    act(() => result.current.setFilter(USER_FILTER));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+
+    // 古い条件の応答が先に届いても反映せず，新しい取得が終わるまで読み込み中のまま
+    await act(async () => oldRes.release(page(['old'], 99)));
+    expect(result.current.operations.map((o) => o.operationId)).not.toContain('old');
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => newRes.release(page(['new'], null)));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  test('新しい条件の取得が先に終わった後に古い条件の応答が届いても，一覧を上書きしない', async () => {
+    const { result } = await renderLoaded();
+
+    const oldRes = deferredJsonResponse();
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(oldRes.res)
+      .mockResolvedValueOnce(new Response(JSON.stringify(page(['new'], null))));
+    vi.stubGlobal('fetch', mock);
+
+    act(() => result.current.setFilter(TABLE_FILTER));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    act(() => result.current.setFilter(USER_FILTER));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']),
+    );
+
+    await act(async () => oldRes.release(page(['old'], 99)));
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('「もっと見る」の取得中に絞り込みを変えると，古い 2 ページ目を新しい一覧に追記しない', async () => {
+    const { result } = await renderLoaded();
+
+    const moreRes = deferredJsonResponse();
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(moreRes.res)
+      .mockResolvedValueOnce(new Response(JSON.stringify(page(['new'], null))));
+    vi.stubGlobal('fetch', mock);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    expect(String(mock.mock.calls[0][0])).toContain('before=10');
+
+    act(() => result.current.setFilter(TABLE_FILTER));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']),
+    );
+
+    await act(async () => moreRes.release(page(['older'], null)));
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']);
+  });
+
+  test('「もっと見る」を続けて 2 回押しても取得は 1 回で，行が重複しない', async () => {
+    const { result } = await renderLoaded();
+
+    let release!: () => void;
+    gate = new Promise((r) => {
+      release = r;
+    });
+    act(() => {
+      result.current.loadMore();
+      result.current.loadMore();
+    });
+    // 再描画を挟んでからもう 1 回押しても取得しない
+    act(() => result.current.loadMore());
+    await wait(20);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('before='))).toHaveLength(1);
+
+    await act(async () => release());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['v1', 'older']);
+  });
+
+  test('先頭からの取り直し中は「もっと見る」で取得しない（古い条件の続きを読まない）', async () => {
+    const { result } = await renderLoaded();
+
+    let release!: () => void;
+    gate = new Promise((r) => {
+      release = r;
+    });
+    act(() => {
+      void result.current.reload();
+    });
+    await waitFor(() => expect(firstPageCalls()).toHaveLength(2));
+    act(() => result.current.loadMore());
+    await wait(20);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('before='))).toHaveLength(0);
+
+    await act(async () => release());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['v2']);
+
+    // 取り直しが終われば「もっと見る」は再び使える
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['v2', 'older']),
+    );
+  });
+
+  test('古い条件の取得が通信エラーになっても，新しい条件の一覧にエラーを出さない', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = await renderLoaded();
+
+    let rejectOld!: (err: unknown) => void;
+    const mock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((_, reject) => {
+            rejectOld = reject;
+          }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify(page(['new'], null))));
+    vi.stubGlobal('fetch', mock);
+
+    act(() => result.current.setFilter(TABLE_FILTER));
+    await waitFor(() => expect(mock).toHaveBeenCalledTimes(1));
+    act(() => result.current.setFilter(USER_FILTER));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']),
+    );
+
+    await act(async () => rejectOld(new TypeError('Failed to fetch')));
+    expect(result.current.error).toBeNull();
+    expect(result.current.loading).toBe(false);
+    vi.mocked(console.error).mockRestore();
+  });
+
+  test('古い条件の取得が失敗応答でも，新しい条件の一覧にエラーを出さない', async () => {
+    const { result } = await renderLoaded();
+
+    let releaseOld!: (data: unknown) => void;
+    const oldRes = {
+      ok: false,
+      status: 500,
+      json: () =>
+        new Promise((r) => {
+          releaseOld = r;
+        }),
+    } as Response;
+    const mock = vi
+      .fn()
+      .mockResolvedValueOnce(oldRes)
+      .mockResolvedValueOnce(new Response(JSON.stringify(page(['new'], null))));
+    vi.stubGlobal('fetch', mock);
+
+    act(() => result.current.setFilter(TABLE_FILTER));
+    await waitFor(() => expect(releaseOld).toBeDefined());
+    act(() => result.current.setFilter(USER_FILTER));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']),
+    );
+
+    await act(async () => releaseOld({ error: '古いエラー' }));
+    expect(result.current.error).toBeNull();
+  });
+});

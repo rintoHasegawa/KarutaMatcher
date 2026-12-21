@@ -39,6 +39,9 @@ export function useStatistics(): UseStatisticsReturn {
   const silentRef = useRef(false);
 
   useEffect(() => {
+    // 条件の変更や他の人の保存で取り直したとき，前の取得の応答が遅れて届いても反映しない
+    // （古い条件の表で上書きしたり，取得中なのに読み込み中を解除したりしないため）
+    let cancelled = false;
     const silent = silentRef.current;
     silentRef.current = false;
 
@@ -56,15 +59,19 @@ export function useStatistics(): UseStatisticsReturn {
         if (!res.ok) throw new Error('統計データの取得に失敗しました');
 
         const data: PlayerStatistics[] = await res.json();
+        if (cancelled) return;
         setStatistics(data);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'エラーが発生しました');
+        if (!cancelled) setError(e instanceof Error ? e.message : 'エラーが発生しました');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     fetchStatistics();
+    return () => {
+      cancelled = true;
+    };
   }, [filter, activeFilter, refreshKey]);
 
   const refresh = useCallback(() => {

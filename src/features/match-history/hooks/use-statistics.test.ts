@@ -209,3 +209,84 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
     await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
   });
 });
+
+describe('useStatistics: 古い応答', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([stat({ playerId: 'p1' })])));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** 次の 1 回の取得を保留にし，後から応答を渡せるようにする */
+  function holdNextFetch() {
+    let release!: (r: Response) => void;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          release = r;
+        }),
+    );
+    return (r: Response) => release(r);
+  }
+
+  test('条件を変えた後に古い条件の応答が届いても統計を上書きせず，新しい取得が終わるまで読み込み中のまま', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const releaseOld = holdNextFetch();
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+
+    const releaseNew = holdNextFetch();
+    act(() => result.current.setActiveFilter('all'));
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(3));
+
+    await act(async () => releaseOld(okRes([stat({ playerId: 'old' })])));
+    expect(result.current.statistics.map((s) => s.playerId)).toEqual(['p1']);
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => releaseNew(okRes([stat({ playerId: 'new' })])));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']);
+  });
+
+  test('新しい条件の取得が先に終わった後に古い条件の応答が届いても，統計を上書きしない', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const releaseOld = holdNextFetch();
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(okRes([stat({ playerId: 'new' })]));
+    act(() => result.current.setActiveFilter('all'));
+    await waitFor(() =>
+      expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']),
+    );
+
+    await act(async () => releaseOld(okRes([stat({ playerId: 'old' })])));
+    expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('古い条件の取得が失敗しても，新しい条件の統計にエラーを出さない', async () => {
+    const { result } = renderHook(() => useStatistics());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    const releaseOld = holdNextFetch();
+    act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(okRes([stat({ playerId: 'new' })]));
+    act(() => result.current.setActiveFilter('all'));
+    await waitFor(() =>
+      expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']),
+    );
+
+    await act(async () => releaseOld(ngRes()));
+    expect(result.current.error).toBeNull();
+    expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']);
+  });
+});
