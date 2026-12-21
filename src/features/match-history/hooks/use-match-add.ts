@@ -141,8 +141,8 @@ export function useMatchAdd(): UseMatchAddReturn {
       setError('ペアを1つ以上追加してください');
       return false;
     }
-    // 結果更新 API は範囲外の枚数差を拒否する。対戦を作成した後に拒否されると結果だけが
-    // 失われるため、作成前に結果編集（useMatchEdit）と同じ範囲で検証する
+    // 範囲外の枚数差はサーバーも拒否するが、送信前に結果編集（useMatchEdit）と同じ範囲で
+    // 検証し、具体的なメッセージをすぐ出す
     if (pairs.some((p) => p.cardDiff && Number(p.cardDiff) > MAX_CARD_DIFF)) {
       setError(`枚数差は0〜${MAX_CARD_DIFF}の整数で入力してください`);
       return false;
@@ -152,7 +152,8 @@ export function useMatchAdd(): UseMatchAddReturn {
     setError(null);
 
     try {
-      // 1. ペアを一括作成
+      // 結果（勝者・枚数差）も作成と同じリクエストで送る。作成と結果更新を分けると、
+      // 作成済みで結果の無い対戦が残り、再送で同じ対戦が重複作成・番号が繰り下がりうるため
       const postBody = {
         date,
         matchNo,
@@ -166,6 +167,8 @@ export function useMatchAdd(): UseMatchAddReturn {
             player1Rank: p1?.rank ?? 'F',
             player2Rank: p2?.rank ?? 'F',
             note: p.note,
+            winnerId: p.winnerId || null,
+            cardDiff: p.cardDiff ? Number(p.cardDiff) : null,
           };
         }),
       };
@@ -178,28 +181,6 @@ export function useMatchAdd(): UseMatchAddReturn {
 
       if (!res.ok) {
         throw new Error(await readApiErrorMessage(res, '保存に失敗しました'));
-      }
-
-      const created = await res.json();
-
-      // 2. 勝敗・枚差が入力されているペアを更新
-      for (let i = 0; i < pairs.length; i++) {
-        const pair = pairs[i];
-        const record = created[i];
-        if (!record) continue;
-
-        const hasResult = pair.winnerId || pair.cardDiff;
-        if (!hasResult) continue;
-
-        const updateBody: Record<string, unknown> = {};
-        if (pair.winnerId) updateBody.winner_id = pair.winnerId;
-        if (pair.cardDiff) updateBody.card_diff = Number(pair.cardDiff);
-
-        await apiFetch(`/api/matches/${record.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updateBody),
-        });
       }
 
       // 成功時は endSubmit しない（呼び出し側の画面遷移が完了するまで保存ボタンを無効のままにする）

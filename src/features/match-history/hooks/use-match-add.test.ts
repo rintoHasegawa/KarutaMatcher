@@ -40,7 +40,7 @@ function ngRes(data: unknown = { error: '失敗しました' }) {
 /**
  * 選手一覧 GET と 次の試合番号 GET を仕込む。
  * nextNoByDate に無い日付は取得失敗（ok: false）として扱う。
- * 書き込み系（POST /api/matches, PUT /api/matches/:id）は既定で成功にする。
+ * 書き込み系（POST /api/matches 等）は既定で成功にする。
  */
 function setupFetch(opts: {
   nextNoByDate: Record<string, number>;
@@ -95,7 +95,7 @@ function postBodies(fetchMock: ReturnType<typeof vi.fn>) {
     .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
 }
 
-/** PUT /api/matches/:id に渡された [id, body] の一覧 */
+/** PUT /api/matches/:id に渡された [id, body] の一覧（結果は POST で送るため，呼ばれないことの確認に使う） */
 function putCalls(fetchMock: ReturnType<typeof vi.fn>) {
   return fetchMock.mock.calls
     .filter(([url, init]) => String(url).startsWith('/api/matches/') && (init as RequestInit | undefined)?.method === 'PUT')
@@ -413,7 +413,9 @@ describe('useMatchAdd', () => {
       expect(postBodies(fetchMock)).toHaveLength(0);
     });
 
-    test('勝敗・枚差が入力されたペアだけ結果が更新される', async () => {
+    // 仕様: 勝敗・枚差は対戦の作成と同じリクエスト（POST /api/matches の各ペアの winnerId・cardDiff）で
+    // 保存する．未指定は未記録（null）．作成と結果更新を分けない（PUT を呼ばない）
+    test('勝敗・枚差は作成と同じ POST の各ペアに含めて送り，未入力のペアは null で送る', async () => {
       const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 }, [{ id: 'm1' }, { id: 'm2' }]);
       await waitFor(() => expect(result.current.matchNo).toBe(1));
 
@@ -422,14 +424,48 @@ describe('useMatchAdd', () => {
       act(() => result.current.updatePair(0, 'winnerId', 'p1'));
       act(() => result.current.updatePair(0, 'cardDiff', '5'));
 
+      let ok: boolean | undefined;
+      await act(async () => {
+        ok = await result.current.save();
+      });
+
+      expect(ok).toBe(true);
+      const bodies = postBodies(fetchMock);
+      expect(bodies).toHaveLength(1);
+      expect(bodies[0].pairs).toEqual([
+        expect.objectContaining({ player1Id: 'p1', player2Id: 'p2', winnerId: 'p1', cardDiff: 5 }),
+        expect.objectContaining({ player1Id: 'p3', player2Id: 'p1', winnerId: null, cardDiff: null }),
+      ]);
+      expect(putCalls(fetchMock)).toHaveLength(0);
+    });
+
+    test('枚数差 0 は未記録ではなく数値 0 として送る', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.updatePair(0, 'winnerId', 'p2'));
+      act(() => result.current.updatePair(0, 'cardDiff', '0'));
+
       await act(async () => {
         await result.current.save();
       });
 
-      const puts = putCalls(fetchMock);
-      expect(puts).toHaveLength(1);
-      expect(puts[0][0]).toBe('/api/matches/m1');
-      expect(puts[0][1]).toEqual({ winner_id: 'p1', card_diff: 5 });
+      expect(postBodies(fetchMock)[0].pairs[0]).toMatchObject({ winnerId: 'p2', cardDiff: 0 });
+      expect(putCalls(fetchMock)).toHaveLength(0);
+    });
+
+    test('勝者を選び直して空にしたペアは winnerId を null で送る', async () => {
+      const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
+      await waitFor(() => expect(result.current.matchNo).toBe(1));
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.updatePair(0, 'winnerId', 'p1'));
+      act(() => result.current.updatePair(0, 'winnerId', ''));
+
+      await act(async () => {
+        await result.current.save();
+      });
+
+      expect(postBodies(fetchMock)[0].pairs[0]).toMatchObject({ winnerId: null, cardDiff: null });
     });
 
     test('ペアが 1 つも無い場合は保存せずエラーを返す', async () => {
@@ -466,10 +502,11 @@ describe('useMatchAdd', () => {
       expect(ok).toBe(false);
       expect(result.current.error).toBe('試合番号が不正です');
       expect(result.current.saving).toBe(false);
+      expect(putCalls(fetchMock)).toHaveLength(0);
     });
 
-    // 結果更新 API（PUT）は枚数差 0〜MAX_CARD_DIFF 以外を 400 で拒否する。対戦を作成した後に
-    // 拒否されると結果だけが失われるため，結果編集（useMatchEdit）と同じ検証を作成前に行う
+    // 作成 API は枚数差 0〜MAX_CARD_DIFF 以外を 400 で拒否するが，結果編集（useMatchEdit）と同じ
+    // 検証を送信前にも行い，具体的なメッセージをすぐ出す
     test('枚数差が上限を超えると対戦を作成せずエラーで false を返す', async () => {
       const { result, fetchMock } = await renderLoaded({ [TODAY]: 1 });
       await waitFor(() => expect(result.current.matchNo).toBe(1));
@@ -501,7 +538,8 @@ describe('useMatchAdd', () => {
       });
 
       expect(ok).toBe(true);
-      expect(putCalls(fetchMock)[0][1]).toEqual({ card_diff: 50 });
+      expect(postBodies(fetchMock)[0].pairs[0]).toMatchObject({ winnerId: null, cardDiff: 50 });
+      expect(putCalls(fetchMock)).toHaveLength(0);
     });
 
     test('保存 API の失敗応答が JSON でなくても定型のエラーメッセージを表示する', async () => {
