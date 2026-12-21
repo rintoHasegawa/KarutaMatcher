@@ -682,3 +682,375 @@ describe('アプリの出欠表の回答の要約（Issue #274）', () => {
     expect(line?.text).not.toMatch(/調整さんから取り込んだ内容/);
   });
 });
+
+describe('summarizeOperation: 種類ごとの文（特性化テスト）', () => {
+  const rest = (overrides: Record<string, unknown> = {}) => ({
+    date: '2026-12-16',
+    match_no: 3,
+    player_id: P1,
+    ...overrides,
+  });
+  const twice = (overrides: Partial<AuditChange>) => [change(overrides), change(overrides)];
+
+  test.each<[string, () => AuditOperation, string]>([
+    [
+      'テンプレートを外す',
+      () =>
+        operation([
+          change({
+            tableName: 'organizations',
+            action: 'UPDATE',
+            oldData: { grade_template_id: T0 },
+            newData: { grade_template_id: null },
+          }),
+        ]),
+      '区分テンプレートを「なし」に変更',
+    ],
+    [
+      '選手の完全削除',
+      () =>
+        operation([change({ tableName: 'players', action: 'DELETE', oldData: { name: '山田' } })]),
+      '山田さんを完全に削除',
+    ],
+    [
+      '選手の編集（複数人）',
+      () =>
+        operation(
+          twice({
+            tableName: 'players',
+            action: 'UPDATE',
+            oldData: { name: '山田', rank: 'B' },
+            newData: { name: '山田', rank: 'A' },
+          }),
+        ),
+      '選手 2 人の情報を変更',
+    ],
+    [
+      '選手の編集（1 人・複数項目）',
+      () =>
+        operation([
+          change({
+            tableName: 'players',
+            action: 'UPDATE',
+            oldData: { name: '山田', rank: 'B', furigana: 'やまだ' },
+            newData: { name: '山田', rank: 'A', furigana: 'やまだ２' },
+          }),
+        ]),
+      '山田さんの情報（級・furigana）を変更',
+    ],
+    [
+      '選手の編集（changes が一部だけなら changeCount で数える）',
+      () =>
+        operation(
+          [
+            change({
+              tableName: 'players',
+              action: 'UPDATE',
+              oldData: { name: '山田', rank: 'B' },
+              newData: { name: '山田', rank: 'A' },
+            }),
+          ],
+          { changeCount: 3 },
+        ),
+      '選手 3 人の情報を変更',
+    ],
+    [
+      '対戦の作成（1 件）',
+      () => operation([change({ newData: matchData() })]),
+      '2026/12/16 第3試合 山田 vs 佐藤 を作成',
+    ],
+    ['対戦の作成（データ無し）', () => operation([change({})]), '対戦 を作成'],
+    [
+      '対戦結果の記録（複数件）',
+      () =>
+        operation(
+          twice({
+            action: 'UPDATE',
+            oldData: matchData(),
+            newData: matchData({ winner_id: P1, card_diff: 2 }),
+          }),
+        ),
+      '対戦結果を 2 件記録',
+    ],
+    [
+      '対戦結果の修正（複数件）',
+      () =>
+        operation(
+          twice({
+            action: 'UPDATE',
+            oldData: matchData({ winner_id: P1, card_diff: 2 }),
+            newData: matchData({ winner_id: P1, card_diff: 5 }),
+          }),
+        ),
+      '対戦結果を 2 件修正',
+    ],
+    [
+      '対戦の変更（1 件）',
+      () =>
+        operation([
+          change({ action: 'UPDATE', oldData: matchData(), newData: matchData({ match_no: 4 }) }),
+        ]),
+      '2026/12/16 第4試合 山田 vs 佐藤 を変更',
+    ],
+    [
+      '対戦の変更（複数件）',
+      () =>
+        operation(
+          twice({ action: 'UPDATE', oldData: matchData(), newData: matchData({ match_no: 4 }) }),
+        ),
+      '対戦を 2 件変更',
+    ],
+    [
+      '対戦の削除（複数件）',
+      () => operation(twice({ action: 'DELETE', oldData: matchData() })),
+      '対戦を 2 件削除',
+    ],
+    [
+      '団体戦の作成（複数件）',
+      () =>
+        operation(
+          twice({ tableName: 'team_matches', newData: { team1_name: 'A', team2_name: 'B' } }),
+        ),
+      '団体戦を 2 件作成',
+    ],
+    [
+      '団体戦の変更（1 件）',
+      () =>
+        operation([
+          change({
+            tableName: 'team_matches',
+            action: 'UPDATE',
+            oldData: { team1_name: 'A', team2_name: 'B' },
+            newData: { team1_name: 'A', team2_name: 'C' },
+          }),
+        ]),
+      '（不明） 団体戦 A vs C を変更',
+    ],
+    [
+      '団体戦の変更（複数件）',
+      () =>
+        operation(
+          twice({
+            tableName: 'team_matches',
+            action: 'UPDATE',
+            newData: { team1_name: 'A', team2_name: 'C' },
+          }),
+        ),
+      '団体戦を 2 件変更',
+    ],
+    [
+      '休みの設定（1 件）',
+      () => operation([change({ tableName: 'match_rests', newData: rest() })]),
+      '2026/12/16 第3試合 の休みに 山田 を設定',
+    ],
+    [
+      '休みの設定（複数件）',
+      () => operation(twice({ tableName: 'match_rests', newData: rest() })),
+      '休みを 2 件設定',
+    ],
+    [
+      '休みの変更（複数件）',
+      () =>
+        operation(
+          twice({
+            tableName: 'match_rests',
+            action: 'UPDATE',
+            oldData: rest(),
+            newData: rest({ player_id: P2 }),
+          }),
+        ),
+      '休みを 2 件変更',
+    ],
+    [
+      '休みの解除（1 件）',
+      () => operation([change({ tableName: 'match_rests', action: 'DELETE', oldData: rest() })]),
+      '2026/12/16 第3試合 の休みを解除',
+    ],
+    [
+      '休みの解除（複数件）',
+      () => operation(twice({ tableName: 'match_rests', action: 'DELETE', oldData: rest() })),
+      '休みを 2 件解除',
+    ],
+    [
+      '区分の追加（1 件）',
+      () => operation([change({ tableName: 'grade_options', newData: { label: '一般' } })]),
+      '区分「一般」を追加',
+    ],
+    [
+      '区分の追加（複数件）',
+      () => operation(twice({ tableName: 'grade_options', newData: { label: '一般' } })),
+      '区分を 2 件追加',
+    ],
+    [
+      '区分の変更（1 件）',
+      () =>
+        operation([
+          change({
+            tableName: 'grade_options',
+            action: 'UPDATE',
+            oldData: { label: '一般' },
+            newData: { label: '社会人' },
+          }),
+        ]),
+      '区分「社会人」を変更',
+    ],
+    [
+      '区分の変更（複数件）',
+      () =>
+        operation(
+          twice({ tableName: 'grade_options', action: 'UPDATE', newData: { label: '一般' } }),
+        ),
+      '区分を 2 件変更（並べ替え等）',
+    ],
+    [
+      '区分の削除（1 件）',
+      () =>
+        operation([
+          change({ tableName: 'grade_options', action: 'DELETE', oldData: { label: '一般' } }),
+        ]),
+      '区分「一般」を削除',
+    ],
+    [
+      '区分の削除（複数件）',
+      () =>
+        operation(
+          twice({ tableName: 'grade_options', action: 'DELETE', oldData: { label: '一般' } }),
+        ),
+      '区分を 2 件削除',
+    ],
+    [
+      '区分テンプレートの作成',
+      () => operation([change({ tableName: 'grade_templates', newData: { name: '標準' } })]),
+      '区分テンプレート「標準」を作成',
+    ],
+    [
+      '区分テンプレートの作成（名前無し）',
+      () => operation([change({ tableName: 'grade_templates', newData: {} })]),
+      '区分テンプレート「（不明）」を作成',
+    ],
+    [
+      '区分テンプレートの削除',
+      () =>
+        operation([
+          change({ tableName: 'grade_templates', action: 'DELETE', oldData: { name: '標準' } }),
+        ]),
+      '区分テンプレート「標準」を削除',
+    ],
+    [
+      '出欠表の名前の変更',
+      () =>
+        operation([
+          change({
+            tableName: 'attendance_sheets',
+            action: 'UPDATE',
+            oldData: { title: '12月' },
+            newData: { title: '1月' },
+          }),
+        ]),
+      '出欠表の名前を「12月」→「1月」に変更',
+    ],
+    [
+      '出欠表の候補の更新',
+      () => operation(twice({ tableName: 'attendance_choices', action: 'UPDATE', newData: {} })),
+      '出欠表の候補を 2 件更新',
+    ],
+    [
+      '出欠表の候補の削除',
+      () => operation(twice({ tableName: 'attendance_choices', action: 'DELETE', oldData: {} })),
+      '出欠表の候補を 2 件削除',
+    ],
+    [
+      '出欠の回答の更新（複数人）',
+      () =>
+        operation(
+          twice({ tableName: 'attendance_responses', action: 'UPDATE', newData: { name: '山田' } }),
+        ),
+      '出欠の回答を 2 人分更新',
+    ],
+    [
+      '出欠の回答の削除（1 人）',
+      () =>
+        operation([
+          change({
+            tableName: 'attendance_responses',
+            action: 'DELETE',
+            oldData: { name: '山田' },
+          }),
+        ]),
+      '山田 の出欠を削除',
+    ],
+    [
+      '出欠の回答の削除（複数人）',
+      () =>
+        operation(
+          twice({ tableName: 'attendance_responses', action: 'DELETE', oldData: { name: '山田' } }),
+        ),
+      '出欠の回答を 2 人分削除',
+    ],
+    [
+      'メンバーの追加',
+      () =>
+        operation([change({ tableName: 'memberships', newData: { user_id: U1, role: 'viewer' } })]),
+      '山田太郎 をメンバーに追加',
+    ],
+    [
+      'メンバーの権限の変更',
+      () =>
+        operation([
+          change({
+            tableName: 'memberships',
+            action: 'UPDATE',
+            oldData: { user_id: U1, role: 'viewer' },
+            newData: { user_id: U1, role: 'editor' },
+          }),
+        ]),
+      '山田太郎 の権限を 閲覧メンバー→編集メンバー に変更',
+    ],
+    [
+      'メンバーから外す',
+      () =>
+        operation([
+          change({
+            tableName: 'memberships',
+            action: 'DELETE',
+            oldData: { user_id: U1, role: 'viewer' },
+          }),
+        ]),
+      '山田太郎 をメンバーから外す',
+    ],
+    [
+      'かるた会の設定（並び順以外）の変更',
+      () =>
+        operation([
+          change({
+            tableName: 'organizations',
+            action: 'UPDATE',
+            oldData: { name: '会' },
+            newData: { name: '新しい会' },
+          }),
+        ]),
+      'かるた会の設定（かるた会名）を変更',
+    ],
+    [
+      '未知のテーブルは件数だけ',
+      () => operation(twice({ tableName: 'unknown_table', action: 'UPDATE', newData: {} })),
+      '2 件を変更',
+    ],
+    ['changes が空なら changeCount で書く', () => operation([], { changeCount: 5 }), '5 件の変更'],
+    [
+      '種類が複数なら changes が一部でも各種類の件数で書く',
+      () =>
+        operation(
+          [
+            change({ newData: matchData() }),
+            change({ newData: matchData() }),
+            change({ action: 'DELETE', oldData: matchData() }),
+          ],
+          { changeCount: 10 },
+        ),
+      '対戦を 2 件作成、2026/12/16 第3試合 山田 vs 佐藤 を削除',
+    ],
+  ])('%s', (_label, build, expected) => {
+    expect(summarizeOperation(build(), NAMES)).toBe(expected);
+  });
+});
