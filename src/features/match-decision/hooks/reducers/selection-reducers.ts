@@ -87,7 +87,7 @@ export function handleSelectSidebarPlayer(
 
   // 前回がペア → ペアの選手をこのサイドバー選手で差し替え
   const sel = prev.selection;
-  // ペアの削除・対戦決定は選択を消さないため，選択していたペアが既に無いことがある
+  // ペアの削除・対戦決定では選択を消すが，選択が古いペアを指していても壊れないよう防御する
   if (sel.pairIndex < 0 || sel.pairIndex >= prev.decidedPairs.length) return { selection: null };
   const newPlayer = findPlayerById(prev.allPlayers, playerId);
   if (!newPlayer) return { selection: null };
@@ -140,7 +140,7 @@ export function handleSelectPairPlayer(
 
   // 前回もペア
   const sel = prev.selection;
-  // ペアの削除・対戦決定は選択を消さないため，前回選択していたペアが既に無いことがある
+  // ペアの削除・対戦決定では選択を消すが，前回の選択が古いペアを指していても壊れないよう防御する
   if (sel.pairIndex < 0 || sel.pairIndex >= prev.decidedPairs.length) return { selection: null };
   const newPairs = [...prev.decidedPairs];
 

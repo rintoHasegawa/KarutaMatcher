@@ -211,6 +211,50 @@ describe('handleRemovePair', () => {
     expect(result.decidedPairs![0].player1.id).toBe('p3');
     expect(result.lockedIndices).toEqual(new Set([0]));
   });
+
+  test('ペアを削除すると選択は解除される', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p3', pairIndex: 1, position: 'player1' },
+    });
+    const result = handleRemovePair(state, 0);
+    expect(result.selection).toBeNull();
+  });
+
+  test('末尾以外のペアを削除した後のサイドバー選手クリックは，別のペアを差し替えず 1 人目の選択になる', () => {
+    // 2 組目（添字 1）の p3 を選んだまま 1 組目を削除すると，添字 1 のペアは無くなる（添字 0 に p3 のペアが詰まる）
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p3', pairIndex: 1, position: 'player1' },
+    });
+    const afterRemove = { ...state, ...handleRemovePair(state, 0) };
+    const result = handleSelectSidebarPlayer(afterRemove, 'p5');
+    expect(result.decidedPairs).toBeUndefined();
+    expect(result.selection).toEqual({ source: 'sidebar', playerId: 'p5' });
+  });
+
+  test('3 組の中央を削除した後も，末尾に詰まったペアが差し替わらない', () => {
+    const p6: MatchPlayer = { ...p5, id: 'p6', name: '伊藤' };
+    const p7: MatchPlayer = { ...p5, id: 'p7', name: '渡辺' };
+    const players = [...allPlayers, p6, p7];
+    // 3 組目（添字 2）の p5 を選んだまま 2 組目を削除する．古い添字 1 が残ると，詰まった (p5, p6) が差し替わる
+    const pairs = [makePair(p1, p2), makePair(p3, p4), makePair(p5, p6)];
+    const state = makeState({
+      allPlayers: players,
+      selectedIds: new Set(players.map((p) => p.id)),
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p5', pairIndex: 1, position: 'player1' },
+    });
+    const afterRemove = { ...state, ...handleRemovePair(state, 1) };
+    const result = handleSelectSidebarPlayer(afterRemove, 'p7');
+    expect(result.decidedPairs).toBeUndefined();
+    expect(afterRemove.decidedPairs.map((p) => [p.player1.id, p.player2.id])).toEqual([
+      ['p1', 'p2'],
+      ['p5', 'p6'],
+    ]);
+  });
 });
 
 describe('handleClearAllPairs', () => {
@@ -255,6 +299,23 @@ describe('handleSetRestPlayer', () => {
     const state = makeState({ restPlayer: p5 });
     const result = handleSetRestPlayer(state, null);
     expect(result.restPlayer).toBeNull();
+  });
+
+  test('休み選手を設定すると選択は解除される', () => {
+    const pairs = [makePair(p1, p2), makePair(p3, p4)];
+    const state = makeState({
+      decidedPairs: pairs,
+      selection: { source: 'pair', playerId: 'p4', pairIndex: 1, position: 'player2' },
+    });
+    const result = handleSetRestPlayer(state, p1);
+    expect(result.selection).toBeNull();
+  });
+
+  test('null で休みを解除したときも選択は解除される', () => {
+    const state = makeState({ restPlayer: p5, selection: { source: 'rest', playerId: 'p5' } });
+    const result = handleSetRestPlayer(state, null);
+    expect(result.selection).toBeNull();
+    expect(result.restLocked).toBe(false);
   });
 });
 

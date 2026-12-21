@@ -33,7 +33,8 @@ function makeState(decidedPairs: MatchPair[], selection: PlayerSelection | null)
   };
 }
 
-// 3 組目（添字 2）の選手を選んだままそのペアを削除した状態．削除は selection を消さない
+// 3 組目（添字 2）の選手を選んだままそのペアが無くなった状態．削除・対戦決定は selection を消すが，
+// 古い選択が残っても壊れないことを防御として確かめる
 const stalePairSelection: PlayerSelection = { source: 'pair', playerId: 'e', pairIndex: 2, position: 'player1' };
 
 describe('handleSelectSidebarPlayer（前回の選択がペア）', () => {

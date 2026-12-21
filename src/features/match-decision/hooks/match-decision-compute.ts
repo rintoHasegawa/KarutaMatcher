@@ -35,18 +35,23 @@ export function computeDecision(
       p.id !== restPlayer?.id,
   );
 
-  // 奇数なら休みスコアが最も低い選手を休みに選出
+  // 奇数なら休みスコアが最も低い選手を外す
   if (participants.length % 2 !== 0 && participants.length > 0) {
     const selected = selectRestPlayerByScore(participants, restHistory, prev.preferences);
     if (selected) {
-      restPlayer = selected;
-      restLocked = false;
+      // 休みを固定しているときは固定した休みを上書きしない．外した 1 人は未対戦に残し，
+      // 確定ボタンの「残り N 名」で利用者に気づかせる
+      if (!keepRest) {
+        restPlayer = selected;
+        restLocked = false;
+      }
       participants = participants.filter((p) => p.id !== selected.id);
     }
   }
 
+  // 組み直しでペアの添字が変わるため，古いペアを指す選択が残らないよう消す
   if (participants.length < 2) {
-    return { ...prev, decidedPairs: lockedPairs, lockedIndices: rebuildLockedIndices(lockedPairs.length), restPlayer, restLocked, error: null };
+    return { ...prev, decidedPairs: lockedPairs, lockedIndices: rebuildLockedIndices(lockedPairs.length), restPlayer, restLocked, selection: null, error: null };
   }
 
   const filteredHistory = filterHistoryByPeriod(history, prev.referencePeriod);
@@ -69,5 +74,5 @@ export function computeDecision(
   const newPairs = [...lockedPairs, ...proposal.pairs];
   const newLocked = rebuildLockedIndices(lockedPairs.length);
 
-  return { ...prev, decidedPairs: newPairs, lockedIndices: newLocked, restPlayer, restLocked, previousPairing: newPreviousPairing, error: null };
+  return { ...prev, decidedPairs: newPairs, lockedIndices: newLocked, restPlayer, restLocked, previousPairing: newPreviousPairing, selection: null, error: null };
 }
