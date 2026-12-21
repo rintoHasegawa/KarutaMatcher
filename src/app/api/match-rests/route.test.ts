@@ -378,3 +378,80 @@ describe('PUT /api/match-rests の参照 ID（選手）の検証', () => {
     expect(client.calls.match_rests).toBeUndefined();
   });
 });
+
+/**
+ * 期待（入力検証）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」．
+ * 日付が未指定・文字列でなければ 400「日付は必須です」，形式違い・実在しない日付は 400「日付の形式が不正です」．
+ * いずれも DB に問い合わせず，書き込みもしない
+ */
+describe('PUT / DELETE /api/match-rests の入力検証', () => {
+  function rawRequest(method: 'PUT' | 'DELETE', raw: string): NextRequest {
+    return makeRequest('http://localhost/api/match-rests', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: raw,
+    });
+  }
+
+  /** 認証（memberships）以外のテーブルに触れていない */
+  function expectNoDbAccess(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(Object.keys(client.calls).filter((t) => t !== 'memberships')).toEqual([]);
+  }
+
+  const handlers = { PUT, DELETE } as const;
+  const validBodies = {
+    PUT: { date: '2026-04-01', matchNo: 1, playerId: P1 },
+    DELETE: { date: '2026-04-01', matchNo: 1 },
+  } as const;
+
+  describe.each(['PUT', 'DELETE'] as const)('%s', (method) => {
+    test.each([
+      ['壊れた JSON', '{"date":'],
+      ['null', 'null'],
+      ['配列', '[{"date":"2026-04-01","matchNo":1}]'],
+      ['数値', '1'],
+    ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+      const client = createAuthedMockClient(USER);
+      mockApiClient.current = client;
+      const res = await handlers[method](rawRequest(method, raw));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('リクエストの形式が不正です');
+      expectNoDbAccess(client);
+    });
+
+    test.each([
+      ['スラッシュ区切り', '2026/04/01'],
+      ['存在しない日付', '2026-02-31'],
+      ['ゼロ埋めなし', '2026-4-1'],
+    ])('日付が %s なら 400「日付の形式が不正です」で書き込まない', async (_label, date) => {
+      const client = createAuthedMockClient(USER);
+      mockApiClient.current = client;
+      const res = await handlers[method](buildBodyRequest(method, { ...validBodies[method], date }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('日付の形式が不正です');
+      expectNoDbAccess(client);
+    });
+
+    test.each([
+      ['未指定', undefined],
+      ['数値', 20260401],
+    ])('日付が %s なら 400「日付は必須です」で書き込まない', async (_label, date) => {
+      const client = createAuthedMockClient(USER);
+      mockApiClient.current = client;
+      const res = await handlers[method](buildBodyRequest(method, { ...validBodies[method], date }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('日付は必須です');
+      expectNoDbAccess(client);
+    });
+  });
+
+  test('PUT: うるう年の 2/29 は正しい日付として登録できる', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P1 })], match_rests: [{ data: null, error: null }] },
+    });
+    mockApiClient.current = client;
+    const res = await PUT(buildBodyRequest('PUT', { ...validBodies.PUT, date: '2028-02-29' }));
+    expect(res.status).toBe(200);
+    expect((client.calls.match_rests.upsert[0][0] as Record<string, unknown>).date).toBe('2028-02-29');
+  });
+});

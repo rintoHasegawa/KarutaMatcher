@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { ATTENDANCE_NAME_MAX_LENGTH } from '@/constants/attendance';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
-import { RANKS } from '@/constants/rank';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
+import { INVALID_GUEST_MESSAGE, isRank, parseGuestOrgName } from '@/lib/api/player-validation';
 import { serverError } from '@/lib/api/response';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
@@ -53,7 +54,11 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session, audit } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
 
   const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName, attendanceName } = body;
   // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
@@ -79,7 +84,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'よみはひらがなで入力してください' }, { status: 400 });
   }
 
-  if (!rank || !RANKS.includes(rank)) {
+  if (!isRank(rank)) {
     return NextResponse.json({ error: '級が不正です' }, { status: 400 });
   }
 
@@ -89,6 +94,16 @@ export async function POST(request: NextRequest) {
     (typeof attendanceName !== 'string' || attendanceName.length > ATTENDANCE_NAME_MAX_LENGTH)
   ) {
     return NextResponse.json({ error: '出欠表の名前の指定が不正です' }, { status: 400 });
+  }
+
+  if (isGuest !== undefined && typeof isGuest !== 'boolean') {
+    return NextResponse.json({ error: INVALID_GUEST_MESSAGE }, { status: 400 });
+  }
+
+  // 所属かるた会名はゲストのときだけ保存する（ゲストでなければ送られてきても捨てるため，形は問わない）
+  const guestOrg = isGuest ? parseGuestOrgName(guestOrgName) : { value: null };
+  if ('error' in guestOrg) {
+    return NextResponse.json({ error: guestOrg.error }, { status: 400 });
   }
 
   // 未指定時は DB の既定値と同じく true（アクティブ）として扱う
@@ -127,7 +142,7 @@ export async function POST(request: NextRequest) {
       grade_option_id: gradeId,
       is_guest: isGuest ?? false,
       is_active: isActive ?? true,
-      guest_org_name: isGuest ? guestOrgName?.trim() || null : null,
+      guest_org_name: guestOrg.value,
       updated_by: session.userId,
     })
     .select('*, grade_options(label, sort_order)')

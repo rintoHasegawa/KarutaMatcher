@@ -916,3 +916,128 @@ describe('POST /api/players の出欠の照合し直し（Issue #208）', () => 
     expect(vi.mocked(createAdminClient)).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 期待（入力検証）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」．
+ * isGuest は boolean のみ（違えば 400「ゲストの指定が不正です」）．
+ * guestOrgName はゲストとして保存するときだけ検証する（数値は 400「所属かるた会の指定が不正です」，
+ * 7 文字以上は 400「所属かるた会は6文字以内で入力してください」）．非ゲストでは形を問わず捨てて null で保存する．
+ * 不正な入力では選手を insert せず，出欠の照合し直しもしない
+ */
+describe('POST /api/players の入力検証', () => {
+  const VALID = { name: '客人', nameKana: 'きゃくじん', rank: 'C' };
+
+  function post(raw: string): NextRequest {
+    return buildRequest('http://localhost/api/players', { method: 'POST', body: raw });
+  }
+
+  /** 認証（memberships）以外のテーブルに触れず，照合し直しもしていない */
+  function expectNoWrites(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(Object.keys(client.calls).filter((t) => t !== 'memberships')).toEqual([]);
+    expect(rematchAttendanceResponses).not.toHaveBeenCalled();
+  }
+
+  test.each([
+    ['壊れた JSON', '{"name":'],
+    ['null', 'null'],
+    ['配列', '[{"name":"山田"}]'],
+    ['数値', '1'],
+  ])('ボディが %s なら 400 で登録しない', async (_label, raw) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await POST(post(raw));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expectNoWrites(client);
+  });
+
+  test.each([
+    ['文字列の "true"', 'true'],
+    ['数値の 1', 1],
+    ['null', null],
+  ])('isGuest が %s なら 400 で登録しない', async (_label, isGuest) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('ゲストの指定が不正です');
+    expectNoWrites(client);
+  });
+
+  test('ゲストで guestOrgName が数値なら 400 で登録しない', async () => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest: true, guestOrgName: 123 })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('所属かるた会の指定が不正です');
+    expectNoWrites(client);
+  });
+
+  test('ゲストで guestOrgName が 7 文字なら 400 で登録しない', async () => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest: true, guestOrgName: 'あいうえおかき' })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('所属かるた会は6文字以内で入力してください');
+    expectNoWrites(client);
+  });
+
+  test('ゲストで guestOrgName が 6 文字ちょうど（前後の空白は除く）なら登録できる', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: 'p1' } }] } });
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest: true, guestOrgName: '  あいうえおか  ' })));
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_guest).toBe(true);
+    expect(payload.guest_org_name).toBe('あいうえおか');
+  });
+
+  test.each([
+    ['null', null],
+    ['空白だけ', '   '],
+  ])('ゲストで guestOrgName が %s なら null で登録する', async (_label, guestOrgName) => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: 'p1' } }] } });
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest: true, guestOrgName })));
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_guest).toBe(true);
+    expect(payload.guest_org_name).toBeNull();
+  });
+
+  test.each([
+    ['数値', 123],
+    ['7 文字', 'あいうえおかき'],
+  ])('isGuest=false なら guestOrgName が %s でも登録でき，guest_org_name は null', async (_label, guestOrgName) => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: 'p1' } }] } });
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, isGuest: false, guestOrgName })));
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_guest).toBe(false);
+    expect(payload.guest_org_name).toBeNull();
+  });
+
+  test('isGuest 未指定なら guestOrgName が数値でも登録でき，非ゲスト・guest_org_name は null', async () => {
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: { id: 'p1' } }] } });
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, guestOrgName: 123 })));
+    expect(res.status).toBe(201);
+    const payload = client.calls.players.insert[0][0] as Record<string, unknown>;
+    expect(payload.is_guest).toBe(false);
+    expect(payload.guest_org_name).toBeNull();
+  });
+
+  test.each([
+    ['未指定', undefined],
+    ['数値', 1],
+    ['配列', ['A']],
+  ])('rank が %s なら 400 で登録しない', async (_label, rank) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await POST(post(JSON.stringify({ ...VALID, rank })));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('級が不正です');
+    expectNoWrites(client);
+  });
+});

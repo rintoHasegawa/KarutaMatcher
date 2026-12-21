@@ -157,3 +157,63 @@ describe('PUT /api/matches/shift', () => {
     expect(res.status).toBe(500);
   });
 });
+
+/**
+ * 期待（入力検証）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」．
+ * 日付が未指定・文字列でなければ 400「日付は必須です」，形式違い・実在しない日付は 400「日付の形式が不正です」．
+ * いずれも DB に問い合わせず，書き込みもしない
+ */
+describe('PUT /api/matches/shift の入力検証', () => {
+  function rawRequest(raw: string): NextRequest {
+    return makeRequest('http://localhost/api/matches/shift', { method: 'PUT', body: raw });
+  }
+
+  /** 認証（memberships）以外のテーブルに触れていない */
+  function expectNoDbAccess(client: ReturnType<typeof createAuthedMockClient>) {
+    expect(Object.keys(client.calls).filter((t) => t !== 'memberships')).toEqual([]);
+  }
+
+  test.each([
+    ['壊れた JSON', '{"date":'],
+    ['null', 'null'],
+    ['配列', '["2026-04-01"]'],
+    ['数値', '1'],
+  ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PUT(rawRequest(raw));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expectNoDbAccess(client);
+  });
+
+  test.each([
+    ['スラッシュ区切り', '2026/04/01'],
+    ['存在しない日付', '2026-02-31'],
+    ['ゼロ埋めなし', '2026-4-1'],
+  ])('日付が %s なら 400「日付の形式が不正です」で書き込まない', async (_label, date) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PUT(buildRequest({ date }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('日付の形式が不正です');
+    expectNoDbAccess(client);
+  });
+
+  test('日付が数値なら 400「日付は必須です」で書き込まない', async () => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PUT(buildRequest({ date: 20260401 }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('日付は必須です');
+    expectNoDbAccess(client);
+  });
+
+  test('日付が未指定でも DB に触れない', async () => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PUT(buildRequest({}));
+    expect(res.status).toBe(400);
+    expectNoDbAccess(client);
+  });
+});
