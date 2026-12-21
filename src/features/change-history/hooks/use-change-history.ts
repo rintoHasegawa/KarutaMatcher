@@ -60,9 +60,18 @@ export function useChangeHistory(record: RecordScope | null) {
   // 読んでいた位置が失われるため，自動では読み直さず「新しい変更があります」と知らせる
   const [hasNewChanges, setHasNewChanges] = useState(false);
   const loadedMoreRef = useRef(false);
+  // 絞り込みを変えた後に古い条件の応答が遅れて届くと，新しい一覧に追記・上書きしてしまうため，
+  // 最後に始めた取得だけを反映する（取得ごとに番号を振り，応答時に最新か確かめる）
+  const requestIdRef = useRef(0);
+  // 取得中に「もっと見る」を受け付けると，同じ cursor を 2 回読んで行が重複する．
+  // また先頭からの取り直し中は nextCursor が古い条件のもののため，その間も受け付けない
+  const fetchingRef = useRef(false);
 
   const fetchPage = useCallback(
     async (cursor: number | null, options?: { silent?: boolean }) => {
+      const requestId = ++requestIdRef.current;
+      const isCurrent = () => requestIdRef.current === requestId;
+      fetchingRef.current = true;
       if (!options?.silent) setLoading(true);
       setError(null);
       if (cursor === null) {
@@ -74,10 +83,12 @@ export function useChangeHistory(record: RecordScope | null) {
       try {
         const res = await apiFetch(`/api/audit-logs${toQuery(filter, cursor, record)}`);
         if (!res.ok) {
-          setError(await readApiErrorMessage(res, AUDIT_MESSAGES.fetchFailed));
+          const message = await readApiErrorMessage(res, AUDIT_MESSAGES.fetchFailed);
+          if (isCurrent()) setError(message);
           return;
         }
         const page: AuditLogPage = await res.json();
+        if (!isCurrent()) return;
         setOperations((prev) => (cursor === null ? page.operations : [...prev, ...page.operations]));
         setNames((prev) => (cursor === null ? page.names : mergeNames(prev, page.names)));
         setKnownUsers((prev) => ({ ...prev, ...page.names.users }));
@@ -85,9 +96,12 @@ export function useChangeHistory(record: RecordScope | null) {
         setRestorableSince(page.restorableSince);
       } catch (err) {
         console.error('Failed to fetch audit logs:', err);
-        setError(AUDIT_MESSAGES.fetchFailed);
+        if (isCurrent()) setError(AUDIT_MESSAGES.fetchFailed);
       } finally {
-        setLoading(false);
+        if (isCurrent()) {
+          fetchingRef.current = false;
+          setLoading(false);
+        }
       }
     },
     // record はオブジェクトのため，中身（table・recordId）で取り直しを判定する
@@ -101,7 +115,7 @@ export function useChangeHistory(record: RecordScope | null) {
   }, [fetchPage]);
 
   const loadMore = useCallback(() => {
-    if (nextCursor !== null) void fetchPage(nextCursor);
+    if (nextCursor !== null && !fetchingRef.current) void fetchPage(nextCursor);
   }, [fetchPage, nextCursor]);
 
   const reload = useCallback(() => fetchPage(null), [fetchPage]);
