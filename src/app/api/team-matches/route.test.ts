@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { makeRequest } from '@/test-utils/request';
-import { createAuthedMockClient, createAuthUser, createMockSupabaseClient } from '@/test-utils/supabase-mock';
+import {
+  createAuthedMockClient,
+  createAuthUser,
+  createMockSupabaseClient,
+  type MockSupabaseClient,
+} from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -30,6 +35,15 @@ function pairRows(rows: Array<{ id: string; date?: string; match_no?: number; te
   return {
     data: rows.map((r) => ({ date: DATE, match_no: 2, team_match_id: null, ...r })),
   };
+}
+
+type RpcClient = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
+
+/** 団体戦の DB 関数（create_team_match）の結果を返す rpc を足す */
+function withRpc(client: MockSupabaseClient, result: { data?: unknown; error?: unknown } = {}): RpcClient {
+  const c = client as RpcClient;
+  c.rpc = vi.fn().mockResolvedValue({ data: result.data ?? null, error: result.error ?? null });
+  return c;
 }
 
 beforeEach(() => {
@@ -148,66 +162,75 @@ describe('POST /api/team-matches', () => {
     expect(client.calls.team_matches).toBeUndefined();
   });
 
-  test('正常時は 201．チーム名を整えて作り，ペアの team_match_id を付ける', async () => {
+  test('正常時は 201．チーム名を整え，団体戦の作成とペアの付け替えを 1 回の RPC で行う', async () => {
     const team = { id: 'team-1', date: DATE, team1_name: '東京', team2_name: '大阪' };
-    const client = createAuthedMockClient(USER, {
-      tables: {
-        matches: [pairRows([{ id: M1 }, { id: M2 }]), { data: null }],
-        team_matches: [{ data: team }],
-      },
-    });
+    const client = withRpc(
+      createAuthedMockClient(USER, { tables: { matches: [pairRows([{ id: M1 }, { id: M2 }])] } }),
+      { data: team },
+    );
     mockApiClient.current = client;
 
     const res = await POST(postBody(VALID));
 
     expect(res.status).toBe(201);
-    expect(client.calls.team_matches.insert[0][0]).toMatchObject({
-      org_id: USER.orgId,
-      date: DATE,
-      team1_name: '東京',
-      team2_name: '大阪',
-      updated_by: USER.id,
+    expect(await res.json()).toEqual(team);
+    expect(client.rpc).toHaveBeenCalledTimes(1);
+    expect(client.rpc).toHaveBeenCalledWith('create_team_match', {
+      p_org_id: USER.orgId,
+      p_date: DATE,
+      p_team1_name: '東京',
+      p_team2_name: '大阪',
+      p_match_ids: [M1, M2],
     });
-    expect(client.calls.matches.update[0][0]).toMatchObject({ team_match_id: 'team-1' });
-    expect(client.calls.matches.in).toContainEqual(['id', [M1, M2]]);
-    expect(client.calls.team_matches.delete).toBeUndefined();
+    // 団体戦・ペアをテーブルに直接書き込まない（途中で失敗すると一部だけ変わるため）
+    expect(client.calls.team_matches).toBeUndefined();
+    expect(client.calls.matches.update).toBeUndefined();
   });
 
   test('1 組だけでも作れる．重複した ID は 1 つにまとめる', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: { matches: [pairRows([{ id: M1 }]), { data: null }], team_matches: [{ data: { id: 'team-1' } }] },
+    const client = withRpc(createAuthedMockClient(USER, { tables: { matches: [pairRows([{ id: M1 }])] } }), {
+      data: { id: 'team-1' },
     });
     mockApiClient.current = client;
     const res = await POST(postBody({ ...VALID, matchIds: [M1, M1] }));
     expect(res.status).toBe(201);
-    expect(client.calls.matches.in).toContainEqual(['id', [M1]]);
+    expect(client.rpc).toHaveBeenCalledWith('create_team_match', expect.objectContaining({ p_match_ids: [M1] }));
   });
 
-  test('ペアの付け替えに失敗したら団体戦を消して 500', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: {
-        matches: [pairRows([{ id: M1 }, { id: M2 }]), { data: null, error: { message: 'fail' } }],
-        team_matches: [{ data: { id: 'team-1' } }, { data: null }],
-      },
-    });
+  test('検証の後にペアが他の操作で変わった（team_match_pairs_conflict）なら 409', async () => {
+    const client = withRpc(
+      createAuthedMockClient(USER, { tables: { matches: [pairRows([{ id: M1 }, { id: M2 }])] } }),
+      { error: { message: 'team_match_pairs_conflict' } },
+    );
+    mockApiClient.current = client;
+    const res = await POST(postBody(VALID));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(TEAM_MATCH_MESSAGES.pairsChanged);
+    // 失敗時に後から取り消す書き込みはしない（RPC の中で全体が取り消される）
+    expect(client.calls.team_matches).toBeUndefined();
+  });
+
+  test('RPC が DB エラーなら 500（DB のエラー文は返さない）', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = withRpc(
+      createAuthedMockClient(USER, { tables: { matches: [pairRows([{ id: M1 }, { id: M2 }])] } }),
+      { error: { message: 'violates foreign key constraint' } },
+    );
     mockApiClient.current = client;
     const res = await POST(postBody(VALID));
     expect(res.status).toBe(500);
-    expect(client.calls.team_matches.delete).toHaveLength(1);
-    expect(client.calls.team_matches.eq).toContainEqual(['id', 'team-1']);
+    expect(JSON.stringify(await res.json())).not.toContain('foreign key');
+    spy.mockRestore();
   });
 
-  test('団体戦の作成に失敗したら 500 でペアを書き換えない', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: {
-        matches: [pairRows([{ id: M1 }, { id: M2 }])],
-        team_matches: [{ data: null, error: { message: 'fail' } }],
-      },
-    });
+  test('ペアの検証で 400 のときは RPC を呼ばない', async () => {
+    const client = withRpc(
+      createAuthedMockClient(USER, { tables: { matches: [pairRows([{ id: M1 }, { id: M2, match_no: 3 }])] } }),
+    );
     mockApiClient.current = client;
     const res = await POST(postBody(VALID));
-    expect(res.status).toBe(500);
-    expect(client.calls.matches.update).toBeUndefined();
+    expect(res.status).toBe(400);
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 });
 
