@@ -7,7 +7,7 @@ import { CloseIcon } from '@/components/icons/CloseIcon';
 
 import type { MatchPlayer, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
-import { isPairDrag } from '../utils/pair-drag';
+import { acceptPlayerDragOver } from '../utils/pair-drag';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { PLAYER_CARD_WIDTH } from './DraggablePlayerCard';
 
@@ -46,11 +46,8 @@ export function RestPlayerLane({
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    // ペアごとのドラッグ（団体戦への出し入れ）は選手の入れ替え先として受け取らない
-    if (restLocked || isPairDrag(e.dataTransfer)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setIsDragOver(true);
+    if (restLocked) return;
+    if (acceptPlayerDragOver(e)) setIsDragOver(true);
   };
 
   const handleDragLeave = () => {

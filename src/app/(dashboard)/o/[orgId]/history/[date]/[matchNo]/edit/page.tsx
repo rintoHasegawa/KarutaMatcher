@@ -15,6 +15,7 @@ import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 import { ResultEditTable } from '@/features/match-history/components/ResultEditTable';
 import { PairingEditTable } from '@/features/match-history/components/PairingEditTable';
+import { isIndividualPair } from '@/utils/team-match';
 
 type Params = {
   date: string;
@@ -88,7 +89,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const teamMatchEdit = useTeamMatchEdit({ date, matchNo, reloadMatches: reload });
   // 結果の入力では，団体戦に入れたペアは団体戦の欄の表にだけ出し，下の表には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
   const teamMatchIds = new Set(teamMatchEdit.teamMatches.map((t) => t.id));
-  const individualMatches = matches.filter((m) => !m.team_match_id || !teamMatchIds.has(m.team_match_id));
+  const individualMatches = matches.filter((m) => isIndividualPair(m.team_match_id, teamMatchIds));
   const hasTeamPairs = individualMatches.length < matches.length;
 
   const [showConfirm, setShowConfirm] = useState(false);

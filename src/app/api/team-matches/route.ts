@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
-import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateString, readJsonObject } from '@/lib/api/request-body';
+import { parseMatchSlot } from '@/lib/api/match-validation';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { applyDateRange } from '@/lib/supabase/query';
@@ -53,18 +54,13 @@ export async function POST(request: NextRequest) {
   if (!body) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
-  const { date, matchNo, matchIds } = body;
+  const { matchIds } = body;
 
-  if (!date || typeof date !== 'string') {
-    return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
+  const slot = parseMatchSlot(body);
+  if (typeof slot === 'string') {
+    return NextResponse.json({ error: slot }, { status: 400 });
   }
-  // 存在しない日付を date 列に渡すと 500 になるため，形式と実在を確かめる
-  if (!isDateString(date)) {
-    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
-  }
-  if (typeof matchNo !== 'number' || !Number.isInteger(matchNo) || matchNo < 1) {
-    return NextResponse.json({ error: '試合番号が不正です' }, { status: 400 });
-  }
+  const { date, matchNo } = slot;
 
   const team1Name = normalizeTeamName(body.team1Name);
   const team2Name = normalizeTeamName(body.team2Name);

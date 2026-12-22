@@ -2,11 +2,13 @@
 
 import { useState, type ReactNode } from 'react';
 
+import { PairCheckList } from '@/components/team-match/PairCheckList';
+import { TeamPairActions } from '@/components/team-match/TeamPairActions';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { DEFAULT_TEAM_NAMES, TEAM_MATCH_MESSAGES, TEAM_NAME_MAX_LENGTH } from '@/constants/team-match';
-import { normalizeTeamName } from '@/utils/team-match';
+import { isIndividualPair, normalizeTeamName } from '@/utils/team-match';
 
 import type { TeamMatchInput } from '../hooks/use-team-match-edit';
 import type { MatchEditData, TeamMatch } from '../utils/types';
@@ -59,7 +61,7 @@ export function TeamMatchEditPanel({
 
   const teams = teamMatches.filter((t) => matches.some((m) => m.team_match_id === t.id));
   const teamIds = new Set(teams.map((t) => t.id));
-  const individuals = matches.filter((m) => !m.team_match_id || !teamIds.has(m.team_match_id));
+  const individuals = matches.filter((m) => isIndividualPair(m.team_match_id, teamIds));
   const disabled = busy || disabledReason !== null;
 
   const pairLabel = (m: MatchEditData) => `${playerName(m.player1_id)} vs ${playerName(m.player2_id)}`;
@@ -167,24 +169,12 @@ export function TeamMatchEditPanel({
         {teams.map((team) => {
           const pairs = matches.filter((m) => m.team_match_id === team.id);
           const renderPairActions = (m: MatchEditData) => (
-            <span className="flex flex-wrap gap-1">
-              <button
-                type="button"
-                onClick={() => void onSwapSides(m)}
-                disabled={disabled}
-                className="rounded px-2 py-0.5 text-xs text-blue-600 hover:bg-blue-50 disabled:text-gray-300"
-              >
-                左右を入れ替え
-              </button>
-              <button
-                type="button"
-                onClick={() => removeFromTeam(team, pairs, m)}
-                disabled={disabled}
-                className="rounded px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-100 disabled:text-gray-300"
-              >
-                団体戦から外す
-              </button>
-            </span>
+            <TeamPairActions
+              layout="inline"
+              disabled={disabled}
+              onSwapSides={() => void onSwapSides(m)}
+              onRemove={() => removeFromTeam(team, pairs, m)}
+            />
           );
           const isAdding = adding?.teamId === team.id;
           return (
@@ -234,20 +224,14 @@ export function TeamMatchEditPanel({
                     <legend className="mb-1 text-sm font-medium text-gray-700">
                       この団体戦に加えるペア（選手1が{team.team1_name}側になります）
                     </legend>
-                    <ul className="space-y-1 text-sm">
-                      {individuals.map((m) => (
-                        <li key={m.id}>
-                          <label className="flex items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={adding.matchIds.has(m.id)}
-                              onChange={() => toggleAdding(m.id)}
-                            />
-                            {pairLabel(m)}
-                          </label>
-                        </li>
-                      ))}
-                    </ul>
+                    <PairCheckList
+                      items={individuals.map((m) => ({
+                        key: m.id,
+                        label: pairLabel(m),
+                        checked: adding.matchIds.has(m.id),
+                        onToggle: () => toggleAdding(m.id),
+                      }))}
+                    />
                   </fieldset>
                   {addError && (
                     <p role="alert" className="text-sm text-red-600">
@@ -291,16 +275,14 @@ export function TeamMatchEditPanel({
             </div>
             <fieldset>
               <legend className="mb-1 text-sm font-medium text-gray-700">団体戦に入れるペア</legend>
-              <ul className="space-y-1 text-sm">
-                {selectablePairs.map((m) => (
-                  <li key={m.id}>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={form.matchIds.has(m.id)} onChange={() => togglePair(m.id)} />
-                      {pairLabel(m)}
-                    </label>
-                  </li>
-                ))}
-              </ul>
+              <PairCheckList
+                items={selectablePairs.map((m) => ({
+                  key: m.id,
+                  label: pairLabel(m),
+                  checked: form.matchIds.has(m.id),
+                  onToggle: () => togglePair(m.id),
+                }))}
+              />
             </fieldset>
             {formError && (
               <p role="alert" className="text-sm text-red-600">

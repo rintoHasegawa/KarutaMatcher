@@ -1,6 +1,8 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+
+import { PAIR_DRAG_TYPE } from '@/constants/team-match';
 
 import type { MatchPlayer } from '../utils/types';
 
@@ -55,5 +57,30 @@ describe('UnmatchedSidebar', () => {
 
     const button = screen.getByText('山田太郎').closest('button');
     expect(button?.className).toContain('ring-2');
+  });
+});
+
+describe('UnmatchedSidebar のドラッグ＆ドロップ', () => {
+  const card = () => screen.getByText('山田太郎').closest('button')!;
+
+  test('ペアの選手のドラッグは受け取り（preventDefault する），落とすとその選手と入れ替える', () => {
+    const onReplaceFromPair = vi.fn();
+    render(<UnmatchedSidebar {...defaultProps} onReplaceFromPair={onReplaceFromPair} />);
+    const dt = {
+      types: ['text/plain'],
+      getData: () => JSON.stringify({ playerId: 'x', source: 'pair', pairIndex: 1, position: 'player1' }),
+      dropEffect: '',
+    };
+    expect(fireEvent.dragOver(card(), { dataTransfer: dt })).toBe(false);
+    expect(dt.dropEffect).toBe('move');
+    fireEvent.drop(card(), { dataTransfer: dt });
+    expect(onReplaceFromPair).toHaveBeenCalledWith(1, 'player1', 'p1');
+  });
+
+  test('ペアごとのドラッグは受け取らない（preventDefault しない）', () => {
+    render(<UnmatchedSidebar {...defaultProps} onReplaceFromPair={vi.fn()} />);
+    const dt = { types: [PAIR_DRAG_TYPE], getData: () => '0', dropEffect: '' };
+    expect(fireEvent.dragOver(card(), { dataTransfer: dt })).toBe(true);
+    expect(dt.dropEffect).toBe('');
   });
 });

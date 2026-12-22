@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, test, vi } from 'vitest';
+
+import { PAIR_DRAG_TYPE } from '@/constants/team-match';
+
+import type { MatchPlayer } from '../utils/types';
+
+import { RestPlayerLane } from './RestPlayerLane';
+
+const rest: MatchPlayer = { id: 'r1', name: '休み太郎', rank: 'C', grade_option_id: null, name_kana: '', is_active: true };
+
+function setup(overrides: Partial<React.ComponentProps<typeof RestPlayerLane>> = {}) {
+  const props = {
+    restPlayer: rest,
+    restLocked: false,
+    isOdd: true,
+    selection: null,
+    onSetRestPlayer: vi.fn(),
+    onToggleRestLock: vi.fn(),
+    onSelectRestPlayer: vi.fn(),
+    onSwapWithRest: vi.fn(),
+    onReplaceRestFromSidebar: vi.fn(),
+    ...overrides,
+  };
+  render(<RestPlayerLane {...props} />);
+  // ドロップ先は休みの欄全体（「休み」の見出しを含む枠）
+  const lane = screen.getByText('休み').parentElement!.parentElement!;
+  return { props, lane };
+}
+
+const playerDrag = (data: object) => ({
+  types: ['text/plain'],
+  getData: () => JSON.stringify(data),
+  dropEffect: '',
+});
+
+describe('RestPlayerLane のドラッグ＆ドロップ', () => {
+  test('選手のドラッグは受け取り（preventDefault する），ペアの選手を落とすと休みと入れ替える', () => {
+    const { props, lane } = setup();
+    const dt = playerDrag({ playerId: 'p1', source: 'pair', pairIndex: 2, position: 'player2' });
+    expect(fireEvent.dragOver(lane, { dataTransfer: dt })).toBe(false);
+    expect(dt.dropEffect).toBe('move');
+    fireEvent.drop(lane, { dataTransfer: dt });
+    expect(props.onSwapWithRest).toHaveBeenCalledWith(2, 'player2');
+  });
+
+  test('未割り当ての選手を落とすと休みの選手を置き換える', () => {
+    const { props, lane } = setup();
+    fireEvent.drop(lane, { dataTransfer: playerDrag({ playerId: 'p9', source: 'sidebar' }) });
+    expect(props.onReplaceRestFromSidebar).toHaveBeenCalledWith('p9');
+  });
+
+  test('ペアごとのドラッグは受け取らない（preventDefault しない）', () => {
+    const { lane } = setup();
+    const dt = { types: [PAIR_DRAG_TYPE], getData: () => '0', dropEffect: '' };
+    expect(fireEvent.dragOver(lane, { dataTransfer: dt })).toBe(true);
+    expect(dt.dropEffect).toBe('');
+  });
+
+  test('休みを固定しているときは選手のドラッグも受け取らず，落としても入れ替えない', () => {
+    const { props, lane } = setup({ restLocked: true });
+    const dt = playerDrag({ playerId: 'p1', source: 'pair', pairIndex: 0, position: 'player1' });
+    expect(fireEvent.dragOver(lane, { dataTransfer: dt })).toBe(true);
+    fireEvent.drop(lane, { dataTransfer: dt });
+    expect(props.onSwapWithRest).not.toHaveBeenCalled();
+  });
+});
