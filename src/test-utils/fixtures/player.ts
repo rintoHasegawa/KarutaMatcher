@@ -1,6 +1,4 @@
-import type { Database } from '@/types/database';
-
-type Player = Database['public']['Tables']['players']['Row'];
+import type { Player } from '@/types/tables';
 
 export function createPlayer(overrides?: Partial<Player>): Player {
   return {

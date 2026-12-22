@@ -1,8 +1,5 @@
-import type { Database } from '@/types/database';
 import type { ReferencePeriodType } from '@/constants/match';
-
-type PlayerRow = Database['public']['Tables']['players']['Row'];
-type MatchRow = Database['public']['Tables']['matches']['Row'];
+import type { Match as MatchRow, Player as PlayerRow } from '@/types/tables';
 
 /** 対戦決定で使用する選手情報 */
 export type MatchPlayer = Pick<PlayerRow, 'id' | 'name' | 'name_kana' | 'rank' | 'grade_option_id' | 'is_active'> & {

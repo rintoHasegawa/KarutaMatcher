@@ -1,6 +1,4 @@
-import type { Database } from '@/types/database';
-
-type Match = Database['public']['Tables']['matches']['Row'];
+import type { Match } from '@/types/tables';
 
 export function createMatch(overrides?: Partial<Match>): Match {
   return {

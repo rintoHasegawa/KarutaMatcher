@@ -1,7 +1,5 @@
 import type { Database } from '@/types/database';
-
-export type Match = Database['public']['Tables']['matches']['Row'];
-export type Player = Database['public']['Tables']['players']['Row'];
+import type { Match, Player } from '@/types/tables';
 
 /** 団体戦（GET /api/team-matches の 1 件） */
 export type TeamMatch = Pick<

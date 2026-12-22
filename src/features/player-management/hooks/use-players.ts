@@ -9,9 +9,7 @@ import type { ActiveFilter } from '@/constants/player';
 import type { RealtimeTable } from '@/constants/realtime';
 import { DEFAULT_SORT_ORDER } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
-import type { Database } from '@/types/database';
-
-type PlayerRow = Database['public']['Tables']['players']['Row'];
+import type { Player as PlayerRow } from '@/types/tables';
 
 export type PlayerWithGrade = PlayerRow & {
   grade_options: { label: string } | null;
