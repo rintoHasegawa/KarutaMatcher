@@ -275,4 +275,68 @@ describe('AttendanceSlotSelector', () => {
       expect(screen.getByRole('link', { name: '出欠表で確認' })).toHaveAttribute('href', `/o/${ORG_ID}/attendance/s1`);
     });
   });
+
+  describe('取り込み元に合わせた文言（Issue #299）', () => {
+    const twoSlots = [slot(), slot({ choiceId: 'c9', sheetId: 's2', sheetTitle: '別の表' })];
+    const label = (name: string) => screen.queryByRole('combobox', { name });
+    const optionTexts = () =>
+      within(slotSelect())
+        .getAllByRole('option')
+        .slice(1)
+        .map((o) => o.textContent);
+
+    test.each([
+      ['source が chouseisan', 'chouseisan' as const],
+      ['source を省略', undefined],
+    ])('調整さんだけの日（%s）は従来の文言で，選択肢に取り込み元を付けない', (_label, source) => {
+      renderSelector({
+        day: day({ slots: twoSlots, sheets: [sheet({ source }), sheet({ id: 's2', title: '別の表', source })] }),
+      });
+
+      expect(label('出欠（調整さん）の時間帯')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '最新を取り込む' })).toBeInTheDocument();
+      expect(optionTexts()).toEqual(['12月練習日程 18:00-19:30（○ 2 人）', '別の表 18:00-19:30（○ 2 人）']);
+    });
+
+    test('アプリだけの日は「出欠の時間帯」「読み直す」にし，「調整さん」の語を出さない', () => {
+      renderSelector({
+        day: day({
+          slots: twoSlots,
+          sheets: [
+            sheet({ source: 'app', unmatchedNames: ['田中一郎'], ambiguousNames: ['山田太郎'] }),
+            sheet({ id: 's2', title: '別の表', source: 'app' }),
+          ],
+        }),
+      });
+
+      expect(label('出欠の時間帯')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '読み直す' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: '最新を取り込む' })).not.toBeInTheDocument();
+      expect(optionTexts()).toEqual(['12月練習日程 18:00-19:30（○ 2 人）', '別の表 18:00-19:30（○ 2 人）']);
+      expect(document.body).not.toHaveTextContent('調整さん');
+    });
+
+    test('アプリだけの日の読み直し中は「取り込み中」と出さず，押せない', () => {
+      renderSelector({ refreshing: true, day: day({ sheets: [sheet({ source: 'app' })] }) });
+
+      expect(screen.getByRole('button', { name: /読み直し中/ })).toBeDisabled();
+      expect(screen.queryByText(/取り込み中/)).not.toBeInTheDocument();
+    });
+
+    test('混在する日は「出欠の時間帯」「最新を取り込む」にし，選択肢の先頭に取り込み元を付ける（省略は調整さん）', () => {
+      renderSelector({
+        day: day({
+          slots: twoSlots,
+          sheets: [sheet({ source: undefined }), sheet({ id: 's2', title: '別の表', source: 'app' })],
+        }),
+      });
+
+      expect(label('出欠の時間帯')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '最新を取り込む' })).toBeInTheDocument();
+      expect(optionTexts()).toEqual([
+        '調整さん: 12月練習日程 18:00-19:30（○ 2 人）',
+        'アプリ: 別の表 18:00-19:30（○ 2 人）',
+      ]);
+    });
+  });
 });

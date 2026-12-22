@@ -174,7 +174,8 @@ export function AttendanceAnswerForm({
           <p className="text-xs text-amber-700">選手の一覧にない名前です。このまま回答できます。</p>
         )}
         <p className="text-xs text-gray-500">
-          名前を入力すると、選手の一覧から候補が出ます。同じ名前で回答し直すと、前の回答を上書きします。
+          {playerNames.length > 0 && '名前を入力すると、選手の一覧から候補が出ます。'}
+          同じ名前で回答し直すと、前の回答を上書きします。
         </p>
       </div>
 

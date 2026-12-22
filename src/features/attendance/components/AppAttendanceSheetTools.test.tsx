@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { AttendanceResponse, AttendanceSheetDetail } from '@/types/attendance';
 
@@ -11,7 +11,7 @@ import { AppAttendanceSheetTools } from './AppAttendanceSheetTools';
  * - 回答用 URL（/a/<token>）の表示・コピー・開く: editor 以上（API が editor 以上にだけ answerPath を返す）
  * - URL を作り直す: master 以上（確認ダイアログ．前の URL は使えなくなる）
  * - 出欠表を編集（名前・候補）: master 以上
- * - 回答の修正・削除: master 以上
+ * - 回答の修正・削除: master 以上．直すフォームにも選手名の候補と「選手の一覧にない名前です」の案内を出す（Issue #301）
  */
 
 const TOKEN = 'B'.repeat(43);
@@ -60,6 +60,21 @@ function renderTools(props: Partial<Parameters<typeof AppAttendanceSheetTools>[0
   render(<AppAttendanceSheetTools sheet={detail()} busy={false} canManage {...handlers} {...props} />);
   return handlers;
 }
+
+const fetchMock = vi.fn();
+
+function playersRes(...names: string[]) {
+  return { ok: true, status: 200, json: async () => names.map((name) => ({ name })) };
+}
+
+beforeEach(() => {
+  fetchMock.mockReset().mockResolvedValue(playersRes('山田太郎'));
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const ANSWER_URL = `${window.location.origin}/a/${TOKEN}`;
 
@@ -235,6 +250,76 @@ describe('AppAttendanceSheetTools', () => {
       expect(screen.getByRole('button', { name: 'URL を作り直す' })).toBeDisabled();
       expect(screen.getByRole('button', { name: '出欠表を編集' })).toBeDisabled();
       for (const b of screen.getAllByRole('button', { name: '直す' })) expect(b).toBeDisabled();
+    });
+  });
+
+  describe('回答を直すフォームの選手名（Issue #301）', () => {
+    const UNLISTED = /選手の一覧にない名前です/;
+    const FAILED = /選手の一覧を取得できなかった/;
+
+    /** index 番目の回答（0: 山田太郎，1: 見学者）を直すフォームを開く */
+    async function openForm(index: number) {
+      const user = userEvent.setup();
+      const handlers = renderTools();
+      await user.click(screen.getAllByRole('button', { name: '直す' })[index]);
+      return { user, ...handlers };
+    }
+
+    test('選手の一覧はフォームを開いたときに初めて取得する', async () => {
+      const user = userEvent.setup();
+      renderTools();
+      // 取得はマイクロタスクで始まるため，待ってから確かめる
+      await act(async () => {});
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getAllByRole('button', { name: '直す' })[0]);
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(String(fetchMock.mock.calls[0][0])).toMatch(/^\/api\/players\?/);
+    });
+
+    test('入力した文字を含む選手名を候補に出し（同名は 1 つ），選ぶと名前に入る', async () => {
+      fetchMock.mockResolvedValue(playersRes('佐藤花子', '佐藤花子', '佐藤次郎', '山田太郎'));
+      const { user } = await openForm(1);
+      expect(await screen.findByText(UNLISTED)).toBeInTheDocument();
+
+      const input = screen.getByRole('combobox', { name: '名前' });
+      await user.clear(input);
+      await user.type(input, '佐藤');
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['佐藤花子', '佐藤次郎']);
+
+      await user.click(screen.getByRole('button', { name: '佐藤花子' }));
+      expect(input).toHaveValue('佐藤花子');
+      expect(screen.queryByText(UNLISTED)).not.toBeInTheDocument();
+    });
+
+    test('読み込み中は一覧にない名前の案内を出さず，読み終えたら出す', async () => {
+      let resolve: (res: unknown) => void = () => {};
+      fetchMock.mockReturnValue(new Promise((r) => (resolve = r)));
+      await openForm(1);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(screen.queryByText(UNLISTED)).not.toBeInTheDocument();
+      expect(screen.queryByText(FAILED)).not.toBeInTheDocument();
+
+      await act(async () => resolve(playersRes('山田太郎')));
+
+      expect(screen.getByText(UNLISTED)).toBeInTheDocument();
+    });
+
+    test.each([
+      ['API のエラー', () => fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) })],
+      ['通信エラー', () => fetchMock.mockRejectedValue(new TypeError('network'))],
+    ])('取得に失敗（%s）したら理由だけを出し，回答は保存できる', async (_label, fail) => {
+      fail();
+      const { user, saveResponse } = await openForm(1);
+
+      expect(await screen.findByText(FAILED)).toBeInTheDocument();
+      expect(screen.queryByText(UNLISTED)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '保存' }));
+      await waitFor(() =>
+        expect(saveResponse).toHaveBeenCalledWith('r2', expect.objectContaining({ name: '見学者' })),
+      );
     });
   });
 });

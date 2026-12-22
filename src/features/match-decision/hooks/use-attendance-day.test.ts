@@ -1,14 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { AttendanceDay } from '@/types/attendance';
+import type { AttendanceDay, AttendanceDaySheet } from '@/types/attendance';
 
 import { useAttendanceDay } from './use-attendance-day';
 
 /**
  * 仕様（SPEC_01「対戦決定 > 出欠（調整さん）の反映」/ Issue #208）:
  * - 画面を開いたとき（日付が決まったとき）に POST /api/attendance-sheets/day（refresh: 'auto'）で取り込み直してから返す
- * - 「最新を取り込む」は refresh: 'force'
+ * - 「最新を取り込む」は refresh: 'force'．アプリの出欠表だけの日の「読み直す」は refresh: 'none'（Issue #299）
  * - 失敗したら理由を表示する（前回の内容は残す）
  */
 
@@ -21,6 +21,10 @@ function day(overrides: Partial<AttendanceDay> = {}): AttendanceDay {
     sheets: [],
     ...overrides,
   };
+}
+
+function sheet(id: string, source?: AttendanceDaySheet['source']): AttendanceDaySheet {
+  return { id, title: id, source, fetchedAt: '2026-12-18T09:00:00Z', refreshError: null, unmatchedNames: [], ambiguousNames: [] };
 }
 
 function okRes(data: unknown) {
@@ -136,5 +140,28 @@ describe('useAttendanceDay', () => {
 
     expect(returned).toBeNull();
     expect(fetchMock()).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['調整さんだけ', [sheet('s1', 'chouseisan')], 'force'],
+    ['source の省略（調整さん扱い）', [sheet('s1')], 'force'],
+    ['アプリだけ', [sheet('s1', 'app'), sheet('s2', 'app')], 'none'],
+    ['混在', [sheet('s1', 'app'), sheet('s2', 'chouseisan')], 'force'],
+    ['アプリと source の省略の混在', [sheet('s1', 'app'), sheet('s2')], 'force'],
+  ])('出欠表が%sの日の refresh', async (_label, sheets, expected) => {
+    const updated = day({ sheets, slots: [] });
+    fetchMock().mockResolvedValueOnce(okRes(day({ sheets }))).mockResolvedValueOnce(okRes(updated));
+    const { result } = renderHook(() => useAttendanceDay(DATE));
+    await waitFor(() => expect(result.current.day).not.toBeNull());
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    expect(bodies()).toEqual([
+      { date: DATE, refresh: 'auto' },
+      { date: DATE, refresh: expected },
+    ]);
+    expect(result.current.day).toEqual(updated);
   });
 });

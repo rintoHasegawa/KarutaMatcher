@@ -98,6 +98,7 @@ export const ATTENDANCE_MESSAGES = {
   responseNotFound: '回答が見つかりません',
   responseSaveFailed: '回答の保存に失敗しました',
   responseDeleteFailed: '回答の削除に失敗しました',
+  playerNamesFailed: '選手の一覧を取得できなかったため、名前の候補は出ません。回答はこのまま直せます',
 } as const;
 
 /** 出欠表の取り込み元（attendance_sheets.source） */
