@@ -14,6 +14,7 @@ export const TEAM_MATCH_MESSAGES = {
   invalidPairs: '団体戦に入れるペアの指定が不正です',
   pairsNotInSameMatch: '同じ日・同じ試合番号のペアだけを団体戦にまとめられます',
   pairsInOtherTeam: '別の団体戦に入っているペアは選べません',
+  pairsChanged: 'ペアが他の操作で変わりました．画面を読み込み直してから，もう一度操作してください',
   notFound: '団体戦が見つかりません',
   createFailed: '団体戦の作成に失敗しました',
   updateFailed: '団体戦の更新に失敗しました',

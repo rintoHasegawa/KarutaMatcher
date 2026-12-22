@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { serverError } from '@/lib/api/response';
+import { teamMatchRpcErrorResponse } from '@/lib/api/team-match';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { checkTeamPairs } from '@/lib/supabase/team-match';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
-import type { TablesUpdate } from '@/types/database';
 import { normalizeTeamName } from '@/utils/team-match';
 import { isUuid } from '@/utils/uuid';
 
@@ -19,7 +19,8 @@ function notFound() {
  * 団体戦のチーム名・含めるペアを変更する．
  * ボディ: { team1Name?: string, team2Name?: string, matchIds?: string[] }
  * matchIds を渡すと，団体戦に含めるペアをその一覧に置き換える（外したペアは個人戦に戻る）．
- * ペアを全部外すときは DELETE を使う
+ * ペアを全部外すときは DELETE を使う．
+ * 書き込みは DB 関数 update_team_match の 1 回だけで行い，途中で失敗しても一部だけ変わった状態を残さない（Issue #227）
  */
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
@@ -32,19 +33,18 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   const body = await request.json();
   const { team1Name: rawTeam1, team2Name: rawTeam2, matchIds } = body ?? {};
 
-  const updateData: TablesUpdate<'team_matches'> = { updated_by: session.userId };
+  let team1Name: string | null = null;
+  let team2Name: string | null = null;
   if (rawTeam1 !== undefined) {
-    const name = normalizeTeamName(rawTeam1);
-    if (!name) return NextResponse.json({ error: TEAM_MATCH_MESSAGES.invalidTeamName }, { status: 400 });
-    updateData.team1_name = name;
+    team1Name = normalizeTeamName(rawTeam1);
+    if (!team1Name) return NextResponse.json({ error: TEAM_MATCH_MESSAGES.invalidTeamName }, { status: 400 });
   }
   if (rawTeam2 !== undefined) {
-    const name = normalizeTeamName(rawTeam2);
-    if (!name) return NextResponse.json({ error: TEAM_MATCH_MESSAGES.invalidTeamName }, { status: 400 });
-    updateData.team2_name = name;
+    team2Name = normalizeTeamName(rawTeam2);
+    if (!team2Name) return NextResponse.json({ error: TEAM_MATCH_MESSAGES.invalidTeamName }, { status: 400 });
   }
 
-  if (Object.keys(updateData).length <= 1 && matchIds === undefined) {
+  if (team1Name === null && team2Name === null && matchIds === undefined) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });
   }
 
@@ -80,35 +80,17 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     newMatchIds = check.matchIds;
   }
 
-  const { data: updated, error: updateError } = await supabase
-    .from('team_matches')
-    .update(updateData)
-    .eq('id', id)
-    .eq('org_id', session.orgId)
-    .select('id, date, team1_name, team2_name, created_at')
-    .maybeSingle();
+  // チーム名の更新とペアの付け替えを 1 トランザクションで行う（RLS は利用者の権限で効く）
+  const { data: updated, error: updateError } = await supabase.rpc('update_team_match', {
+    p_org_id: session.orgId,
+    p_team_match_id: id,
+    p_team1_name: team1Name,
+    p_team2_name: team2Name,
+    p_match_ids: newMatchIds,
+  });
 
-  if (updateError) return serverError(updateError);
+  if (updateError) return teamMatchRpcErrorResponse(updateError);
   if (!updated) return notFound();
-
-  if (newMatchIds) {
-    // 先に加えてから外す（途中で失敗しても団体戦が空にならないように）
-    const { error: addError } = await supabase
-      .from('matches')
-      .update({ team_match_id: id, updated_by: session.userId })
-      .eq('org_id', session.orgId)
-      .in('id', newMatchIds)
-      .is('team_match_id', null);
-    if (addError) return serverError(addError);
-
-    const { error: removeError } = await supabase
-      .from('matches')
-      .update({ team_match_id: null, updated_by: session.userId })
-      .eq('org_id', session.orgId)
-      .eq('team_match_id', id)
-      .not('id', 'in', `(${newMatchIds.join(',')})`);
-    if (removeError) return serverError(removeError);
-  }
 
   return NextResponse.json(updated);
 }

@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { makeRequest } from '@/test-utils/request';
-import { createAuthedMockClient, createAuthUser, createMockSupabaseClient } from '@/test-utils/supabase-mock';
+import {
+  createAuthedMockClient,
+  createAuthUser,
+  createMockSupabaseClient,
+  type MockSupabaseClient,
+} from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -39,7 +44,16 @@ function pairRows(rows: Array<{ id: string; match_no?: number; team_match_id?: s
 }
 
 const TEAM_ROW = { data: { id: TEAM_ID, date: DATE } };
-const UPDATED = { data: { id: TEAM_ID, date: DATE, team1_name: '東京', team2_name: '大阪' } };
+const UPDATED = { id: TEAM_ID, date: DATE, team1_name: '東京', team2_name: '大阪' };
+
+type RpcClient = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
+
+/** 団体戦の DB 関数（update_team_match）の結果を返す rpc を足す */
+function withRpc(client: MockSupabaseClient, result: { data?: unknown; error?: unknown } = {}): RpcClient {
+  const c = client as RpcClient;
+  c.rpc = vi.fn().mockResolvedValue({ data: result.data ?? null, error: result.error ?? null });
+  return c;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -80,48 +94,87 @@ describe('PUT /api/team-matches/[id]', () => {
   });
 
   test('他の会・存在しない団体戦なら 404 で何も書き換えない', async () => {
-    const client = createAuthedMockClient(USER, { tables: { team_matches: [{ data: null }] } });
+    const client = withRpc(createAuthedMockClient(USER, { tables: { team_matches: [{ data: null }] } }));
     mockApiClient.current = client;
     const res = await PUT(...put({ team1Name: '東京' }));
     expect(res.status).toBe(404);
     expect(client.calls.team_matches.eq).toContainEqual(['org_id', USER.orgId]);
-    expect(client.calls.team_matches.update).toBeUndefined();
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
-  test('名前だけの変更ではペアを書き換えない', async () => {
-    const client = createAuthedMockClient(USER, { tables: { team_matches: [TEAM_ROW, UPDATED] } });
+  test('書き込みの時点で団体戦が見えない（RPC が NULL）なら 404', async () => {
+    const client = withRpc(createAuthedMockClient(USER, { tables: { team_matches: [TEAM_ROW] } }), { data: null });
+    mockApiClient.current = client;
+    const res = await PUT(...put({ team1Name: '東京' }));
+    expect(res.status).toBe(404);
+  });
+
+  test('名前だけの変更ではペアを渡さない（p_match_ids が null）', async () => {
+    const client = withRpc(createAuthedMockClient(USER, { tables: { team_matches: [TEAM_ROW] } }), { data: UPDATED });
     mockApiClient.current = client;
     const res = await PUT(...put({ team1Name: ' 東京 ' }));
     expect(res.status).toBe(200);
-    expect(client.calls.team_matches.update[0][0]).toMatchObject({ team1_name: '東京', updated_by: USER.id });
+    expect(await res.json()).toEqual(UPDATED);
+    expect(client.rpc).toHaveBeenCalledWith('update_team_match', {
+      p_org_id: USER.orgId,
+      p_team_match_id: TEAM_ID,
+      p_team1_name: '東京',
+      p_team2_name: null,
+      p_match_ids: null,
+    });
     expect(client.calls.matches).toBeUndefined();
   });
 
-  test('matchIds でペアを丸ごと置き換える（加えるペアを付け，外れたペアを個人戦に戻す）', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: {
-        team_matches: [TEAM_ROW, UPDATED],
-        matches: [
-          { data: [{ match_no: 2 }] },
-          pairRows([{ id: M1, team_match_id: TEAM_ID }, { id: M3 }]),
-          { data: null },
-          { data: null },
-        ],
-      },
-    });
+  test('matchIds でペアを丸ごと置き換える（名前とペアの書き込みは 1 回の RPC だけ）', async () => {
+    const client = withRpc(
+      createAuthedMockClient(USER, {
+        tables: {
+          team_matches: [TEAM_ROW],
+          matches: [{ data: [{ match_no: 2 }] }, pairRows([{ id: M1, team_match_id: TEAM_ID }, { id: M3 }])],
+        },
+      }),
+      { data: UPDATED },
+    );
     mockApiClient.current = client;
 
-    const res = await PUT(...put({ team1Name: '東京', team2Name: '大阪', matchIds: [M1, M3] }));
+    const res = await PUT(...put({ team1Name: '東京', team2Name: '大阪', matchIds: [M1, M3, M1] }));
 
     expect(res.status).toBe(200);
-    const updates = client.calls.matches.update.map((args) => args[0]);
-    expect(updates).toContainEqual(expect.objectContaining({ team_match_id: TEAM_ID }));
-    expect(updates).toContainEqual(expect.objectContaining({ team_match_id: null }));
-    // 外すのは指定に含まれないペアだけ
-    const notArgs = client.calls.matches.not?.[0];
-    expect(notArgs?.[0]).toBe('id');
-    expect(String(notArgs?.[2])).toContain(M1);
-    expect(String(notArgs?.[2])).toContain(M3);
+    expect(client.rpc).toHaveBeenCalledTimes(1);
+    expect(client.rpc).toHaveBeenCalledWith('update_team_match', {
+      p_org_id: USER.orgId,
+      p_team_match_id: TEAM_ID,
+      p_team1_name: '東京',
+      p_team2_name: '大阪',
+      p_match_ids: [M1, M3],
+    });
+    // 団体戦・ペアをテーブルに直接書き込まない（別々の書き込みは途中で失敗すると一部だけ変わるため）
+    expect(client.calls.team_matches.update).toBeUndefined();
+    expect(client.calls.matches.update).toBeUndefined();
+  });
+
+  test('検証の後にペアが他の操作で変わった（team_match_pairs_conflict）なら 409', async () => {
+    const client = withRpc(
+      createAuthedMockClient(USER, {
+        tables: { team_matches: [TEAM_ROW], matches: [{ data: [{ match_no: 2 }] }, pairRows([{ id: M1 }])] },
+      }),
+      { error: { message: 'team_match_pairs_conflict' } },
+    );
+    mockApiClient.current = client;
+    const res = await PUT(...put({ matchIds: [M1] }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(TEAM_MATCH_MESSAGES.pairsChanged);
+  });
+
+  test('RPC が DB エラーなら 500', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = withRpc(createAuthedMockClient(USER, { tables: { team_matches: [TEAM_ROW] } }), {
+      error: { message: 'fail' },
+    });
+    mockApiClient.current = client;
+    const res = await PUT(...put({ team1Name: '東京' }));
+    expect(res.status).toBe(500);
+    spy.mockRestore();
   });
 
   test('別の団体戦のペアを指定すると 400 で書き換えない', async () => {

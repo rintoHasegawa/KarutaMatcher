@@ -686,6 +686,16 @@ export type Database = {
         }
         Returns: undefined
       }
+      create_team_match: {
+        Args: {
+          p_date: string
+          p_match_ids: string[]
+          p_org_id: string
+          p_team1_name: string
+          p_team2_name: string
+        }
+        Returns: Json
+      }
       current_user_role_in: { Args: { target: string }; Returns: string }
       is_org_member: { Args: { target: string }; Returns: boolean }
       keepalive: { Args: never; Returns: string }
@@ -746,6 +756,16 @@ export type Database = {
           p_operation_user_id?: string | null
           p_org_id: string
           p_since?: string
+        }
+        Returns: Json
+      }
+      update_team_match: {
+        Args: {
+          p_match_ids?: string[] | null
+          p_org_id: string
+          p_team1_name?: string | null
+          p_team2_name?: string | null
+          p_team_match_id: string
         }
         Returns: Json
       }

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticate } from '@/lib/auth/authenticate';
 import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateString, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
+import { teamMatchRpcErrorResponse } from '@/lib/api/team-match';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { applyDateRange } from '@/lib/supabase/query';
 import { checkTeamPairs } from '@/lib/supabase/team-match';
@@ -41,7 +42,9 @@ export async function GET(request: NextRequest) {
 /**
  * 保存済みのペアをまとめて団体戦を作る（対戦履歴の編集画面から使う）．
  * ボディ: { date: string, matchNo: number, team1Name: string, team2Name: string, matchIds: string[] }
- * 対戦決定画面での保存は POST /api/matches の teams でペアと同時に作る
+ * 対戦決定画面での保存は POST /api/matches の teams でペアと同時に作る．
+ * 団体戦の作成とペアの付け替えは DB 関数 create_team_match の 1 トランザクションで行い，
+ * ペアの付け替えに失敗したときに中身の無い団体戦を残さない（Issue #227）
  */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(WRITE_ROLES);
@@ -78,32 +81,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: check.message }, { status: 400 });
   }
 
-  const { data: team, error: insertError } = await supabase
-    .from('team_matches')
-    .insert({
-      org_id: session.orgId,
-      date,
-      team1_name: team1Name,
-      team2_name: team2Name,
-      updated_by: session.userId,
-    })
-    .select('id, date, team1_name, team2_name, created_at')
-    .single();
+  const { data: team, error: createError } = await supabase.rpc('create_team_match', {
+    p_org_id: session.orgId,
+    p_date: date,
+    p_team1_name: team1Name,
+    p_team2_name: team2Name,
+    p_match_ids: check.matchIds,
+  });
 
-  if (insertError) {
-    return serverError(insertError);
-  }
-
-  const { error: updateError } = await supabase
-    .from('matches')
-    .update({ team_match_id: team.id, updated_by: session.userId })
-    .eq('org_id', session.orgId)
-    .in('id', check.matchIds);
-
-  if (updateError) {
-    // ペアの無い団体戦を残さない（DB 関数を使わないためトランザクションにはできず，失敗時に取り消す）
-    await supabase.from('team_matches').delete().eq('id', team.id).eq('org_id', session.orgId);
-    return serverError(updateError);
+  if (createError) {
+    return teamMatchRpcErrorResponse(createError);
   }
 
   return NextResponse.json(team, { status: 201 });
