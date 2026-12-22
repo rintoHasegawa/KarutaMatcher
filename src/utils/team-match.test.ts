@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import { TEAM_NAME_MAX_LENGTH } from '@/constants/team-match';
 
-import { calculateTeamMatchOutcome, describeTeamMatchOutcome, normalizeTeamName } from './team-match';
+import { calculateTeamMatchOutcome, describeTeamMatchOutcome, isIndividualPair, normalizeTeamName } from './team-match';
 
 const A = 'player-a';
 const B = 'player-b';
@@ -102,5 +102,24 @@ describe('describeTeamMatchOutcome', () => {
     expect(text).toContain('未決着');
     expect(text).toContain('1組');
     expect(text).not.toContain('の勝ち');
+  });
+});
+
+describe('isIndividualPair', () => {
+  const teamIds = new Set(['t1', 't2']);
+
+  test('団体戦の ID が無い（null・undefined・空文字）ペアは個人戦', () => {
+    expect(isIndividualPair(null, teamIds)).toBe(true);
+    expect(isIndividualPair(undefined, teamIds)).toBe(true);
+    expect(isIndividualPair('', teamIds)).toBe(true);
+  });
+
+  test('今の団体戦に入っているペアは個人戦ではない', () => {
+    expect(isIndividualPair('t1', teamIds)).toBe(false);
+  });
+
+  test('今の一覧に無い団体戦の ID を持つペアは個人戦として扱う', () => {
+    expect(isIndividualPair('gone', teamIds)).toBe(true);
+    expect(isIndividualPair('t1', new Set())).toBe(true);
   });
 });

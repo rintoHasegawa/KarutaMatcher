@@ -2,10 +2,12 @@
 
 import { useState, type ReactNode } from 'react';
 
+import { PairCheckList } from '@/components/team-match/PairCheckList';
+import { TeamPairActions } from '@/components/team-match/TeamPairActions';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { DEFAULT_TEAM_NAMES, TEAM_MATCH_MESSAGES, TEAM_NAME_MAX_LENGTH } from '@/constants/team-match';
-import { normalizeTeamName } from '@/utils/team-match';
+import { isIndividualPair, normalizeTeamName } from '@/utils/team-match';
 
 import type { MatchPair, TeamGroup } from '../utils/types';
 import { PairDropZone } from './PairDropZone';
@@ -30,36 +32,6 @@ type TeamGroupPanelProps = {
   /** ペアを団体戦の枠に落としたとき（ドラッグの状態を終えるため） */
   onPairDropped?: () => void;
 };
-
-/** チェックボックスでペアを選ぶ一覧（団体戦の作成・ペアの追加で使う） */
-function PairCheckList({
-  pairs,
-  indices,
-  selected,
-  onToggle,
-  idPrefix,
-}: {
-  pairs: MatchPair[];
-  indices: number[];
-  selected: Set<number>;
-  onToggle: (index: number) => void;
-  idPrefix: string;
-}) {
-  return (
-    <ul className="space-y-1 text-sm">
-      {indices.map((i) => (
-        <li key={`${idPrefix}-${i}`}>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={selected.has(i)} onChange={() => onToggle(i)} />
-            {pairs[i].player1.name}
-            <span className="text-xs text-gray-400">vs</span>
-            {pairs[i].player2.name}
-          </label>
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /**
  * 対戦決定画面の団体戦の欄．
@@ -86,9 +58,10 @@ export function TeamGroupPanel({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
+  const teamGroupIds = new Set(teamGroups.map((g) => g.id));
   const individualIndices = pairs
     .map((pair, i) => ({ pair, i }))
-    .filter(({ pair }) => pair.teamGroupId === undefined || !teamGroups.some((g) => g.id === pair.teamGroupId))
+    .filter(({ pair }) => isIndividualPair(pair.teamGroupId, teamGroupIds))
     .map(({ i }) => i);
 
   const resetForms = () => {
@@ -149,25 +122,29 @@ export function TeamGroupPanel({
   };
 
   const renderPairActions = (pairIndex: number) => (
-    <span className="flex shrink-0 flex-col gap-0.5">
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onSwapSides(pairIndex); }}
-        disabled={disabled}
-        className="rounded px-1.5 py-0.5 text-xs text-blue-600 hover:bg-blue-50 disabled:text-gray-300"
-      >
-        左右を入れ替え
-      </button>
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onRemovePair(pairIndex); }}
-        disabled={disabled}
-        className="rounded px-1.5 py-0.5 text-xs text-gray-600 hover:bg-gray-100 disabled:text-gray-300"
-      >
-        団体戦から外す
-      </button>
-    </span>
+    <TeamPairActions
+      layout="stacked"
+      disabled={disabled}
+      onSwapSides={() => onSwapSides(pairIndex)}
+      onRemove={() => onRemovePair(pairIndex)}
+      stopPropagation
+    />
   );
+
+  /** 個人戦のペアを選ぶ一覧の行（key は団体戦の作成・追加の欄ごとに分ける） */
+  const checkItems = (idPrefix: string) =>
+    individualIndices.map((i) => ({
+      key: `${idPrefix}-${i}`,
+      label: (
+        <>
+          {pairs[i].player1.name}
+          <span className="text-xs text-gray-400">vs</span>
+          {pairs[i].player2.name}
+        </>
+      ),
+      checked: selected.has(i),
+      onToggle: () => toggle(i),
+    }));
 
   if (pairs.length === 0) return null;
 
@@ -224,13 +201,7 @@ export function TeamGroupPanel({
                     <legend className="mb-1 text-sm font-medium text-gray-700">
                       この団体戦に加えるペア（左の選手が{group.team1Name}側になります）
                     </legend>
-                    <PairCheckList
-                      pairs={pairs}
-                      indices={individualIndices}
-                      selected={selected}
-                      onToggle={toggle}
-                      idPrefix={`add-${group.id}`}
-                    />
+                    <PairCheckList items={checkItems(`add-${group.id}`)} />
                   </fieldset>
                   {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
                   <div className="flex gap-2">
@@ -270,13 +241,7 @@ export function TeamGroupPanel({
             </div>
             <fieldset>
               <legend className="mb-1 text-sm font-medium text-gray-700">団体戦に入れるペア</legend>
-              <PairCheckList
-                pairs={pairs}
-                indices={individualIndices}
-                selected={selected}
-                onToggle={toggle}
-                idPrefix="select"
-              />
+              <PairCheckList items={checkItems('select')} />
             </fieldset>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             <div className="flex gap-2">

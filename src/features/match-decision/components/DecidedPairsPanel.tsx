@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { recheckLocalToday } from '@/hooks/use-local-today';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { isIndividualPair } from '@/utils/team-match';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
@@ -104,7 +105,7 @@ export function DecidedPairsPanel({
   const teamGroupIds = new Set(teamGroups.map((g) => g.id));
   const individualIndices = decidedPairs
     .map((pair, i) => ({ pair, i }))
-    .filter(({ pair }) => pair.teamGroupId === undefined || !teamGroupIds.has(pair.teamGroupId))
+    .filter(({ pair }) => isIndividualPair(pair.teamGroupId, teamGroupIds))
     .map(({ i }) => i);
   const hasTeams = teamGroups.length > 0;
   const teamOpsAvailable =

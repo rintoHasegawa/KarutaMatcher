@@ -11,6 +11,17 @@ export function normalizeTeamName(value: unknown): string | null {
   return name;
 }
 
+/**
+ * ペアが個人戦として扱われるかを返す．
+ * 団体戦の ID を持っていても，その団体戦が今の一覧に無い（解除された・別の試合のもの等）ときは個人戦として扱い，
+ * どの欄にも出ないペアを作らない（対戦決定画面と試合の編集画面で同じ基準を使う）
+ * @param teamId - ペアが入っている団体戦の ID（個人戦は null・undefined）
+ * @param teamIds - 今表示している団体戦の ID
+ */
+export function isIndividualPair(teamId: string | null | undefined, teamIds: ReadonlySet<string>): boolean {
+  return !teamId || !teamIds.has(teamId);
+}
+
 /** 団体戦全体の勝敗（ペアの勝敗から集計する．手での上書きはしない） */
 export type TeamMatchOutcome = {
   /** チーム A（各ペアの player1 側）の勝ち数 */
