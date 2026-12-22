@@ -69,7 +69,10 @@ describe('GET /api/audit-logs/attention', () => {
       restore_of: { mode: 'since', since: '2026-12-10T00:00:00Z' },
     });
     const client = createAuthedMockClient(VIEWER, {
-      tables: { audit_logs: [{ data: [rewritten, sameDay, matchDeleted, restore] }] },
+      tables: {
+        audit_logs: [{ data: [rewritten, sameDay, matchDeleted, restore] }],
+        memberships: [{ data: [{ user_id: U1, players: { name: '山田' } }] }],
+      },
     });
     mockApiClient.current = client;
 
@@ -80,7 +83,8 @@ describe('GET /api/audit-logs/attention', () => {
     const seqs = body.operations.map((o: { lastSeq: number }) => o.lastSeq);
     expect(seqs).toEqual([rewritten.seq, matchDeleted.seq, restore.seq]);
     expect(seqs).not.toContain(sameDay.seq);
-    expect(body.names).toBeDefined();
+    // 操作者名は結びついた選手の名前
+    expect(body.names.users).toEqual({ [U1]: '山田' });
   });
 
   test('この会の直近 30 日に限って問い合わせる', async () => {

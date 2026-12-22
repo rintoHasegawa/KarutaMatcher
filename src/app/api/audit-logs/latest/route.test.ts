@@ -89,6 +89,7 @@ describe('POST /api/audit-logs/latest', () => {
   test('行ごとに最新（seq の大きい順で最初）の変更を返し，履歴の無い行は含めない', async () => {
     const client = createAuthedMockClient(VIEWER, {
       tables: {
+        memberships: [{ data: [{ user_id: U2, players: { name: '佐藤' } }] }],
         audit_logs: [
           {
             data: [
@@ -108,7 +109,22 @@ describe('POST /api/audit-logs/latest', () => {
       [uuid(1)]: { userId: U2, actorType: 'user', createdAt: '2026-12-16T05:00:00Z' },
       [uuid(2)]: { userId: null, actorType: 'system', createdAt: '2026-12-15T05:00:00Z' },
     });
-    expect(Object.keys(body.users)).toEqual([U2]);
+    expect(body.users).toEqual({ [U2]: '佐藤' });
+    // U1 は最新の変更の操作者ではないので引かない
+    expect(client.calls.memberships.in).toEqual([['user_id', [U2]]]);
+  });
+
+  test('操作者の選手が未設定なら，Google の氏名でなくメールアドレスの @ より前を返す', async () => {
+    mockApiClient.current = createAuthedMockClient(VIEWER, {
+      tables: {
+        memberships: [{ data: [{ user_id: U1, players: null }] }],
+        audit_logs: [
+          { data: [{ record_id: uuid(1), user_id: U1, actor_type: 'user', created_at: '2026-12-16T05:00:00Z', seq: 1 }] },
+        ],
+      },
+    });
+    const body = await (await POST(req({ table: 'players', ids: [uuid(1)] }))).json();
+    expect(body.users).toEqual({ [U1]: 'x' });
   });
 
   test('DB エラーは 500', async () => {

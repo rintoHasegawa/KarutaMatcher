@@ -44,7 +44,7 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
   match_rests: { date: '日付', match_no: '試合番号', player_id: '選手' },
   grade_templates: { name: 'テンプレート名' },
   grade_options: { label: '区分名', sort_order: '並び順', template_id: 'テンプレート' },
-  memberships: { user_id: 'メンバー', role: '権限' },
+  memberships: { user_id: 'メンバー', role: '権限', player_id: '選手' },
   organizations: { name: 'かるた会名', grade_template_id: '区分テンプレート', sort_order: '並び順' },
   attendance_sheets: { title: '名前', source: '取り込み元', source_hash: '調整さんの出欠表', fetched_at: '取り込み日時', source_updated_at: '調整さんの更新日時' },
   attendance_choices: { label: '候補', date: '日付', time_label: '時間帯', position: '並び順', sheet_id: '出欠表' },

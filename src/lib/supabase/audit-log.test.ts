@@ -4,11 +4,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
-const mockAdmin = vi.hoisted(() => ({ getUserById: vi.fn() }));
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: vi.fn(() => ({ auth: { admin: { getUserById: mockAdmin.getUserById } } })),
-}));
-
 import {
   asDataRecord,
   attachRestoredOperations,
@@ -16,7 +11,6 @@ import {
   operationNameSources,
   parseRestoreTarget,
   resolveAuditNames,
-  resolveUserNames,
   restoreRpcArgs,
   toAuditChange,
   toRestoreResult,
@@ -291,32 +285,12 @@ describe('toRestoreResult', () => {
   });
 });
 
-describe('resolveUserNames', () => {
-  test('Google の表示名 → name → メールアドレスの順に使い，引けない利用者は含めない', async () => {
-    mockAdmin.getUserById.mockImplementation(async (id: string) => {
-      if (id === 'u-full') return { data: { user: { email: 'a@x', user_metadata: { full_name: '山田太郎', name: 'n' } } }, error: null };
-      if (id === 'u-name') return { data: { user: { email: 'b@x', user_metadata: { name: '佐藤' } } }, error: null };
-      if (id === 'u-mail') return { data: { user: { email: 'c@x', user_metadata: {} } }, error: null };
-      return { data: { user: null }, error: { message: 'not found' } };
-    });
-    expect(await resolveUserNames(['u-full', 'u-name', 'u-mail', 'u-gone'])).toEqual({
-      'u-full': '山田太郎',
-      'u-name': '佐藤',
-      'u-mail': 'c@x',
-    });
-  });
-
-  test('空なら問い合わせない', async () => {
-    expect(await resolveUserNames([])).toEqual({});
-    expect(mockAdmin.getUserById).not.toHaveBeenCalled();
-  });
-});
-
 describe('resolveAuditNames', () => {
   test('行の値 → 現在のテーブル → 変更履歴の過去の値 の順に名前を引く（いずれもこの会に限る）', async () => {
     const DELETED = '33333333-3333-4333-8333-333333333333';
     const client = createMockSupabaseClient({
       tables: {
+        memberships: [{ data: [{ user_id: U1, players: { name: '高橋' } }] }],
         players: [{ data: [{ id: P2, name: '佐藤（現在）' }] }],
         audit_logs: [
           {
@@ -325,7 +299,6 @@ describe('resolveAuditNames', () => {
         ],
       },
     });
-    mockAdmin.getUserById.mockResolvedValue({ data: { user: { email: 'u@x', user_metadata: {} } }, error: null });
 
     const names = await resolveAuditNames(
       asClient(client),
@@ -340,8 +313,34 @@ describe('resolveAuditNames', () => {
     expect(names.players[P1]).toBe('山田');
     expect(names.players[P2]).toBe('佐藤（現在）');
     expect(names.players[DELETED]).toBe('鈴木');
-    expect(names.users).toEqual({ [U1]: 'u@x' });
+    // 操作者名は，この会で結びついた選手の名前
+    expect(names.users).toEqual({ [U1]: '高橋' });
+    expect(client.calls.memberships.eq).toContainEqual(['org_id', 'org-1']);
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-1']);
     expect(client.calls.audit_logs.eq).toContainEqual(['org_id', 'org-1']);
+  });
+
+  test('メンバーの行に結びついた選手の名前も引く（変更前・変更後の両方）', async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        memberships: [{ data: [{ user_id: U1, players: { name: '佐藤' } }] }],
+        players: [
+          {
+            data: [
+              { id: P1, name: '山田' },
+              { id: P2, name: '佐藤' },
+            ],
+          },
+        ],
+      },
+    });
+    const records = [
+      { user_id: U1, player_id: P1 },
+      { user_id: U1, player_id: P2 },
+    ];
+    const names = await resolveAuditNames(asClient(client), 'org-1', [{ tableName: 'memberships', records }], []);
+    expect(names.players).toEqual({ [P1]: '山田', [P2]: '佐藤' });
+    expect(client.calls.players.in).toEqual([['id', [P1, P2]]]);
+    expect(names.users).toEqual({ [U1]: '佐藤' });
   });
 });

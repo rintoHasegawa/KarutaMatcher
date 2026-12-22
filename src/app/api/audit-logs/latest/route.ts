@@ -7,7 +7,8 @@ import {
 } from '@/constants/audit';
 import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
-import { asDataRecord, resolveUserNames } from '@/lib/supabase/audit-log';
+import { asDataRecord } from '@/lib/supabase/audit-log';
+import { resolveMemberNames } from '@/lib/supabase/member';
 import { isUuid } from '@/utils/uuid';
 
 /** 1 行の最終変更 */
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
   }
 
   const userIds = [...new Set(Object.values(latest).flatMap((l) => (l.userId ? [l.userId] : [])))];
-  const users = await resolveUserNames(userIds);
+  const users = await resolveMemberNames(supabase, session.orgId, userIds);
 
   return NextResponse.json({ latest, users });
 }

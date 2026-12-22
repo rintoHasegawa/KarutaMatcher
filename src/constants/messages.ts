@@ -57,8 +57,12 @@ export const API_MESSAGES = {
   unexpectedError: '予期しないエラーが発生しました',
 } as const;
 
-/** メンバー管理（権限変更・削除）の失敗メッセージ */
+/** メンバー管理（権限変更・選手の結びつけ・削除）の失敗メッセージ */
 export const MEMBER_MESSAGES = {
   roleChangeFailed: '権限の変更に失敗しました。時間をおいて再度お試しください',
   deleteFailed: 'メンバーの削除に失敗しました。時間をおいて再度お試しください',
+  playerChangeFailed: '選手の設定に失敗しました。時間をおいて再度お試しください',
+  playersFetchFailed: '選手の一覧を取得できませんでした。ページを再読み込みしてください',
+  invalidPlayer: '選手の指定が不正です。ゲスト・削除済みの選手は選べません',
+  playerTaken: 'この選手は既に別のメンバーに設定されています',
 } as const;
