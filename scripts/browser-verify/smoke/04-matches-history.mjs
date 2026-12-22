@@ -10,6 +10,7 @@ import {
   orgUrl,
   TIMEOUT,
   waitLoaded,
+  waitRoleApplied,
 } from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
@@ -33,6 +34,18 @@ async function createPlayer(page, name) {
     data: { name, nameKana: KANA, rank: 'C', isGuest: false },
   });
   assert(res.ok(), `事前データ作成に失敗（${name}）: ${res.status()}`);
+}
+
+/**
+ * 対戦履歴の一覧の描画とロールの反映を待ってから，RoleGuard 配下の「追加」リンクを数える．
+ * 見出しの表示直後に数えるとロールに基づく描画の前に 0 件と数え，viewer の否定の判定が確かめないまま通る（Issue #248）．
+ * master と viewer で同じ手順を使い，master では見えることを確かめて待ち方が足りていることを担保する
+ */
+async function countAddLinks(page) {
+  await open(page, orgUrl('/history'));
+  await page.getByRole('heading', { name: '対戦履歴' }).waitFor({ timeout: TIMEOUT });
+  await waitRoleApplied(page);
+  return page.getByRole('link', { name: '追加', exact: true }).count();
 }
 
 await withBrowser({ role: 'master' }, async (page) => {
@@ -67,13 +80,17 @@ await withBrowser({ role: 'master' }, async (page) => {
     await page.getByRole('heading', { name: '対戦履歴' }).waitFor({ timeout: TIMEOUT });
     await page.getByText(today).first().waitFor({ timeout: TIMEOUT });
   });
+
+  // viewer の否定の判定（下の viewer のチェック）と同じ待ち方で，master には導線が見えること
+  await check('master には対戦履歴の「追加」導線が見える（viewer の判定の比較）', page, async () => {
+    const add = await countAddLinks(page);
+    assert(add === 1, `master に対戦履歴の「追加」導線が ${add} 件`);
+  });
 });
 
 await withBrowser({ role: 'viewer' }, async (page) => {
   await check('viewer は対戦履歴を閲覧でき，対戦決定の画面には入れない', page, async () => {
-    await open(page, orgUrl('/history'));
-    await page.getByRole('heading', { name: '対戦履歴' }).waitFor({ timeout: TIMEOUT });
-    const add = await page.getByRole('link', { name: '追加' }).count();
+    const add = await countAddLinks(page);
     assert(add === 0, 'viewer に対戦履歴の「追加」導線が見えている');
 
     await page.goto(orgUrl('/matches'), { timeout: TIMEOUT });

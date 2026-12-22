@@ -1,5 +1,8 @@
 // スモーク: 統計・設定・メンバー管理をロール別に開き，導線の出方とモバイル幅の崩れを見る．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/05-screens-roles.mjs
+// 対戦履歴の一覧のチェックは対戦が 1 件以上あることが前提．無ければ verify- の選手で対戦を 1 件作る
+// （04 に頼らず単独でも流せるようにする．staging のフィクスチャには対戦が無い．Issue #248）．
+// 作った選手・対戦はランナーの後始末（cleanupVerifyData）で消える．
 import { BASE_URL, VIEWPORTS, assert } from '../session.mjs';
 import {
   apiHeaders,
@@ -28,6 +31,44 @@ const SCREENS = [
   { path: '/settings', heading: '設定' },
   { path: '/history', heading: '対戦履歴' },
 ];
+
+/** 対戦が無いときに作る対戦の選手（選手名は 8 文字以内．04 の verify-x / verify-y と別の名前にする） */
+const HISTORY_PLAYERS = ['verify-p', 'verify-q'];
+
+/** 今日の日付（アプリと同じくローカル時刻で求める．toISOString は UTC の日付になる．Issue #196） */
+function todayLocal() {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+}
+
+/**
+ * 対戦履歴に対戦が 1 件以上あるようにする．既にあれば何もしない（シードや 04 の対戦を使う）．
+ * 無ければ verify- の選手 2 名を API で作り，今日の対戦を 1 件保存する
+ * （シード・フィクスチャの選手で組むと後始末で消えずに残るため，自分で作った選手だけで組む）．
+ */
+async function ensureMatchExists(page) {
+  const list = await page.request.get(`${BASE_URL}/api/matches`, { headers: apiHeaders() });
+  assert(list.ok(), `GET /api/matches status=${list.status()}`);
+  if ((await list.json()).length > 0) return;
+
+  const ids = [];
+  for (const name of HISTORY_PLAYERS) {
+    const res = await page.request.post(`${BASE_URL}/api/players`, {
+      headers: apiHeaders(),
+      data: { name, nameKana: 'べりふぁい', rank: 'C', isGuest: false },
+    });
+    assert(res.ok(), `事前データ（選手 ${name}）の作成に失敗: ${res.status()}`);
+    ids.push((await res.json()).id);
+  }
+  const date = todayLocal();
+  const next = await page.request.get(`${BASE_URL}/api/matches/next-match-no?date=${date}`, { headers: apiHeaders() });
+  assert(next.ok(), `GET /api/matches/next-match-no status=${next.status()}`);
+  const res = await page.request.post(`${BASE_URL}/api/matches`, {
+    headers: apiHeaders(),
+    data: { date, matchNo: (await next.json()).matchNo, pairs: [{ player1Id: ids[0], player2Id: ids[1], note: '' }] },
+  });
+  assert(res.ok(), `事前データ（対戦）の作成に失敗: ${res.status()}`);
+}
 
 /** ナビの起点にする画面（全ロールが開ける） */
 const ENTRY_PATH = '/players';
@@ -144,6 +185,10 @@ await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) =
     await note.fill('verify');
     await remove.click();
     await page.getByRole('heading', { name: /^対戦ペア/ }).waitFor({ state: 'hidden', timeout: TIMEOUT });
+  });
+
+  await check('対戦履歴の一覧のチェック用に対戦が 1 件以上ある（無ければ verify- の選手で作る）', null, async () => {
+    await ensureMatchExists(page);
   });
 
   // 対戦履歴の一覧は試合を展開すると固定幅の列の表が出てはみ出し，320px では見出し行だけでもはみ出していた（Issue #165）．

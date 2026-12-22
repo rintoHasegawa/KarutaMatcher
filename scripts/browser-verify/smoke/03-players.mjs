@@ -1,7 +1,15 @@
 // スモーク: 選手管理（一覧・登録・編集・削除と viewer の権限）．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/03-players.mjs
 import { BASE_URL, assert } from '../session.mjs';
-import { apiHeaders, createSuite, open, orgUrl, TIMEOUT, waitLoaded } from '../smoke-helpers.mjs';
+import {
+  apiHeaders,
+  createSuite,
+  open,
+  orgUrl,
+  TIMEOUT,
+  waitLoaded,
+  waitRoleApplied,
+} from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
 
@@ -32,6 +40,24 @@ async function waitForList(page) {
   await waitLoaded(page);
 }
 
+/**
+ * 一覧の描画とロールの反映を待ってから，ロールで出し分ける導線（「選手を登録」・行の「編集」）を数える．
+ * 描画前に数えると 0 件になり，viewer の否定の判定が確かめないまま通る（Issue #248）．
+ * master と viewer で同じ手順を使い，master では見えることを確かめて待ち方が足りていることを担保する．
+ * 行が 0 件だと「編集」が 0 件なのは当然になるため，選手の行があることも返す（シード・フィクスチャの選手がいる）
+ */
+async function countRoleGatedControls(page) {
+  await waitForList(page);
+  await page.getByRole('heading', { name: '選手一覧' }).waitFor({ timeout: TIMEOUT });
+  await waitRoleApplied(page);
+  return {
+    register: await page.getByRole('button', { name: '選手を登録', exact: true }).count(),
+    edit: await page.getByRole('button', { name: '編集', exact: true }).count(),
+    // 見出し行（thead）を除いた選手の行
+    rows: await page.locator('tbody tr').count(),
+  };
+}
+
 await withBrowser({ role: 'master' }, async (page) => {
   const counts = countPosts(page);
 
@@ -39,6 +65,15 @@ await withBrowser({ role: 'master' }, async (page) => {
     await open(page, LIST_URL);
     await page.getByRole('heading', { name: '選手一覧' }).waitFor({ timeout: TIMEOUT });
     await page.getByRole('button', { name: '選手を登録' }).waitFor({ timeout: TIMEOUT });
+  });
+
+  // viewer の否定の判定（下の viewer のチェック）と同じ待ち方で，master には導線が見えること
+  await check('master には一覧の描画後に「選手を登録」と行の「編集」が見える（viewer の判定の比較）', page, async () => {
+    await open(page, LIST_URL);
+    const { register, edit, rows } = await countRoleGatedControls(page);
+    assert(rows > 0, '選手の行が 0 件（比較に使う選手がいない）');
+    assert(register === 1, `「選手を登録」が ${register} 件`);
+    assert(edit === rows, `「編集」が ${edit} 件（選手の行 ${rows} 件）`);
   });
 
   await check('選手を登録すると一覧に 1 行だけ追加される（連打しても POST は 1 回）', page, async () => {
@@ -103,9 +138,9 @@ await withBrowser({ role: 'master' }, async (page) => {
 await withBrowser({ role: 'viewer' }, async (page) => {
   await check('viewer は選手の登録画面に入れず一覧へ戻される', page, async () => {
     await page.goto(orgUrl('/players/new'), { timeout: TIMEOUT });
-    await page.waitForURL((url) => url.pathname.endsWith('/players'), { timeout: TIMEOUT });
-    const count = await page.getByRole('button', { name: '選手を登録' }).count();
-    assert(count === 0, 'viewer に「選手を登録」ボタンが見えている');
+    // 戻された一覧の描画とロールの反映を待ってから数える（countRoleGatedControls が URL の切り替わりから待つ）
+    const { register } = await countRoleGatedControls(page);
+    assert(register === 0, 'viewer に「選手を登録」ボタンが見えている');
   });
 
   await check('viewer は API でも選手を登録できない（403）', null, async () => {
@@ -118,8 +153,9 @@ await withBrowser({ role: 'viewer' }, async (page) => {
 
   await check('viewer でも選手一覧は閲覧できる（編集・削除の導線は出ない）', page, async () => {
     await open(page, LIST_URL);
-    await page.getByRole('heading', { name: '選手一覧' }).waitFor({ timeout: TIMEOUT });
-    const edit = await page.getByRole('button', { name: '編集' }).count();
+    const { edit, rows } = await countRoleGatedControls(page);
+    // 行が無いと編集ボタンが 0 件なのは当然になり，確かめたことにならない
+    assert(rows > 0, '選手の行が 0 件（閲覧できていない）');
     assert(edit === 0, `viewer に編集ボタンが ${edit} 件見えている`);
   });
 });

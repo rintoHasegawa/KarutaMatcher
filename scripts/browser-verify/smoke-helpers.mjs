@@ -153,6 +153,17 @@ export async function openViaNav(page, label, { urlPattern, path = NAV_PATHS[lab
   await waitLoaded(page, { path });
 }
 
+/**
+ * ロールで出し分ける要素（RoleGuard 配下のボタン・リンク）を数える前に，ロールに基づく描画が済むのを待つ．
+ * ロールはかるた会スコープのレイアウト（サーバー）で解決され，AuthProvider からヘッダーのナビ
+ * （Header.tsx）と本文の RoleGuard に同じ値で配られる．全ロールに出るナビ項目「対戦履歴」が見えれば，
+ * そのロールでの描画が済んでいる．描画前に count() すると 0 件と数えて，否定の判定が確かめないまま通る（Issue #248）．
+ * ※ モバイル幅ではナビがメニューに畳まれて見えないため，デスクトップ幅のブラウザで使う
+ */
+export async function waitRoleApplied(page) {
+  await page.getByRole('link', { name: '対戦履歴', exact: true }).waitFor({ timeout: TIMEOUT });
+}
+
 /** 横スクロールが出ていないかを測る（判定は呼び出し側） */
 export function measureOverflow(page) {
   return page.evaluate(() => ({
