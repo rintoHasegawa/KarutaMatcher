@@ -406,7 +406,8 @@ let exitCode = summaries.some((s) => s.status !== 'PASS') ? 1 : 0;
 try {
   const removed = await cleanupVerifyData();
   console.error(
-    `後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件）`,
+    `後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件・` +
+      `出欠表 ${removed.attendanceSheets ?? 0} 件）`,
   );
 } catch (err) {
   console.error(
