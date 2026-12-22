@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { ATTENDANCE_SOURCE } from '@/constants/attendance';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { resolveMemberNames } from '@/lib/supabase/member';
 import type { Database } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
@@ -153,7 +153,7 @@ export type AuditNames = {
   players: Record<string, string>;
   gradeOptions: Record<string, string>;
   gradeTemplates: Record<string, string>;
-  /** 利用者 ID → 表示名（Google の表示名，無ければメールアドレス） */
+  /** 利用者 ID → 表示名（結びついた選手の名前，未設定ならメールアドレスの @ より前） */
   users: Record<string, string>;
   /**
    * 出欠表 ID → 取り込み元（chouseisan / app）．候補の行は取り込み元を持たないため，要約の書き分けに使う．
@@ -197,7 +197,7 @@ type NamedTable = keyof typeof NAME_COLUMNS;
  *
  * 削除済み（物理削除を含む）でも名前が出るよう，(1) 渡された行の値，(2) 現在のテーブル，
  * (3) 変更履歴に残る過去の値 の順に探す。いずれもこの会（orgId）の行に限る。
- * 利用者は auth のユーザー情報から表示名を引く（service role が必要なため admin client を使う）。
+ * 利用者は，この会で結びついた選手の名前にする（resolveMemberNames）。
  */
 export async function resolveAuditNames(
   supabase: SupabaseClient<Database>,
@@ -249,6 +249,7 @@ export async function resolveAuditNames(
           break;
         case 'memberships':
           addId(users, record.user_id);
+          addId(ids.players, record.player_id);
           break;
         case 'attendance_choices':
           addId(choiceSheetIds, record.sheet_id);
@@ -307,7 +308,7 @@ export async function resolveAuditNames(
     players: names.players,
     gradeOptions: names.grade_options,
     gradeTemplates: names.grade_templates,
-    users: await resolveUserNames([...users]),
+    users: await resolveMemberNames(supabase, orgId, [...users]),
     ...(choiceSheetIds.size > 0 && {
       attendanceSheetSources: await resolveAttendanceSheetSources(supabase, orgId, [...choiceSheetIds]),
     }),
@@ -346,26 +347,6 @@ async function resolveAttendanceSheetSources(
     sources[log.record_id] = stringField(sheet, 'source') ?? ATTENDANCE_SOURCE.CHOUSEISAN;
   }
   return sources;
-}
-
-/** auth のユーザー情報から表示名を引く（見つからない利用者は含めない） */
-export async function resolveUserNames(userIds: string[]): Promise<Record<string, string>> {
-  if (userIds.length === 0) return {};
-  const admin = createAdminClient();
-  const entries = await Promise.all(
-    userIds.map(async (id) => {
-      const { data, error } = await admin.auth.admin.getUserById(id);
-      if (error || !data?.user) return null;
-      const meta = data.user.user_metadata ?? {};
-      const displayName =
-        (typeof meta.full_name === 'string' && meta.full_name) ||
-        (typeof meta.name === 'string' && meta.name) ||
-        data.user.email ||
-        '';
-      return displayName ? ([id, displayName] as const) : null;
-    }),
-  );
-  return Object.fromEntries(entries.filter((e): e is readonly [string, string] => e !== null));
 }
 
 /** 復元の指定（操作を選んで戻す／日時を指定して戻す） */

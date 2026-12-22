@@ -264,8 +264,12 @@ function describeGroup(key: string, changes: AuditChange[], n: number, names: Au
       return n === 1 ? `${nameOf(data, 'name')} の出欠を削除` : `出欠の回答を ${n} 人分削除`;
     case 'memberships:INSERT':
       return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーに追加`;
-    case 'memberships:UPDATE':
-      return `${formatValue('memberships', 'user_id', data?.user_id, names)} の権限を ${formatValue('memberships', 'role', first.oldData?.role, names)}→${formatValue('memberships', 'role', first.newData?.role, names)} に変更`;
+    case 'memberships:UPDATE': {
+      // 権限の変更と選手の結びつけのどちらもありうるため，変わった列だけを書く
+      const diffs = diffFields('memberships', first.oldData, first.newData, names);
+      const changed = diffs.map((d) => `${d.label}を ${d.before}→${d.after}`).join('、');
+      return `${formatValue('memberships', 'user_id', data?.user_id, names)} の${changed} に変更`;
+    }
     case 'memberships:DELETE':
       return `${formatValue('memberships', 'user_id', data?.user_id, names)} をメンバーから外す`;
     case 'organizations:UPDATE': {

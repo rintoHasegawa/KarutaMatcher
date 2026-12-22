@@ -1055,6 +1055,30 @@ describe('summarizeOperation: 種類ごとの文（特性化テスト）', () =>
   });
 });
 
+describe('summarizeOperation: メンバーの選手の設定（Issue #253）', () => {
+  test.each([
+    ['設定', { player_id: null }, { player_id: P1 }, '選手を （なし）→山田'],
+    ['変更', { player_id: P1 }, { player_id: P2 }, '選手を 山田→佐藤'],
+    ['解除', { player_id: P1 }, { player_id: null }, '選手を 山田→（なし）'],
+    [
+      '権限と同時の変更',
+      { role: 'viewer', player_id: null },
+      { role: 'editor', player_id: P1 },
+      '権限を 閲覧メンバー→編集メンバー、選手を （なし）→山田',
+    ],
+  ])('%s: 変わった項目だけを書く', (_label, before, after, text) => {
+    const op = operation([
+      change({
+        tableName: 'memberships',
+        action: 'UPDATE',
+        oldData: { user_id: U1, role: 'viewer', ...before },
+        newData: { user_id: U1, role: 'viewer', ...after },
+      }),
+    ]);
+    expect(summarizeOperation(op, NAMES)).toBe(`山田太郎 の${text} に変更`);
+  });
+});
+
 /**
  * Issue #300: 候補の変更は，アプリの出欠表なら「追加・変更・削除」，調整さんなら「取り込み・更新・削除」と書く．
  * 見分ける順: 同じ操作の出欠表の source → names.attendanceSheetSources → 同じ操作の同じ出欠表の回答者 ID．

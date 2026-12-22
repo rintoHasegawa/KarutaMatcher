@@ -22,7 +22,7 @@
 
 > かるた会の新規作成は**認証済みユーザーであれば誰でも**行える（上表のロールは既存かるた会内での操作範囲を表す）．作成者はそのかるた会の master になる．
 | データの完全復元 | o | - | - | - |
-| メンバーの招待・権限管理 | o | o | - | - |
+| メンバーの招待・権限管理・選手との結びつけ | o | o | - | - |
 | かるた会の設定変更（ソート順・区分テンプレートの選択・変更・削除） | o | o | - | - |
 | 区分の追加・編集・削除・並べ替え | o | o | o | - |
 | 変更履歴の閲覧 | o | o | o | o |
@@ -47,6 +47,7 @@
 - ログイン後はかるた会一覧（`/organizations`）から対象のかるた会を選んで入る．所属が 0 件なら一覧から新規作成する
 - マスターが編集権限を持つメンバーを招待・管理する
 - アプリから付与・変更・削除できるのは editor / viewer のメンバーだけである．master / admin の行はアプリから変更・削除できない（`PATCH`・`DELETE /api/members/[id]` は 403）．master への昇格・master の譲渡の手段はアプリに無く，SQL コンソールで行う
+- メンバーと選手の結びつけは master / admin が設定する．相手は editor / viewer と自分自身に限る（下記「ログインユーザーと選手の結びつけ」）
 - メンバーをかるた会から外す操作は，そのかるた会の所属（`memberships` 行）のみを解除する．認証アカウント本体や他かるた会の所属には影響しない
 
 ### マルチテナント（多対多）と「アクティブなかるた会」
@@ -148,11 +149,29 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `user_id` | UUID (FK) | ユーザー ID（`auth.users`） |
 | `org_id` | UUID (FK) | かるた会 ID（`organizations`） |
 | `role` | TEXT | そのかるた会での権限（`admin` / `master` / `editor` / `viewer`） |
+| `player_id` | UUID (FK, NULL) | このかるた会でメンバー本人にあたる選手（`players`）．NULL は未設定．在席表示・変更履歴の名前に使う（Issue #253） |
 | `created_at` | TIMESTAMPTZ | 作成日時 |
 
 - `UNIQUE (user_id, org_id)`：同一ユーザーが同一かるた会に二重所属しない
 - かるた会作成時，作成者を `role = 'master'` で 1 行追加する
-- RLS: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは常に拒否される．書き込みは service role の API ルート（かるた会の作成・メンバーの招待・権限変更・削除）だけで行う
+- RLS: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは常に拒否される．書き込みは service role の API ルート（かるた会の作成・メンバーの招待・権限変更・選手の設定・削除）と，選手の削除・ゲスト化で未設定に戻すトリガー（下記）だけで行う
+
+#### ログインユーザーと選手の結びつけ
+
+アカウントがどの選手本人かを，かるた会ごとに `memberships.player_id` で持つ（Issue #253）．他のメンバーに見せる名前（在席表示・変更履歴の操作者）を選手名にするためで，権限の判定には使わない．
+
+- 設定できるのは master / admin だけ（`POST /api/members`・`PATCH /api/members/[id]` の `playerId`．`MANAGE_ROLES`）．editor / viewer が自分の選手を選ぶことはできない（他の人へのなりすましを防ぐため）
+  - 相手は editor / viewer のメンバーと自分自身に限り，ほかの master / admin の行は 403 とする（権限の変更・削除と同じ規則）．自分自身を認めるのは，認めないとかるた会の作成者（master）を設定できる人がいないためである
+  - `memberships` の UPDATE ポリシーは作らない（authenticated に UPDATE を許すと，同じ行の `role` も書き換えられるため）
+- 招待では選手を必ず指定する（無ければ 400）．既存のメンバーとかるた会の作成者は，設定するまで未設定（NULL）とする
+- 選べるのは同じかるた会の，ゲストでも削除済みでもない選手だけ（違えば 400）．他のメンバーに設定済みの選手は 409．非アクティブの選手は選べる
+- API の検証に加えて DB でも守る（`20261222141330_member_player_link.sql`）
+  - 1 人の選手にアカウントは 1 つだけ: `UNIQUE (player_id)`
+  - 同じかるた会の選手だけ: `(player_id, org_id)` → `players (id, org_id)` の複合外部キー
+  - ゲスト・削除済みの選手は不可: `memberships_check_player` トリガー（選手の行をロックし，同時に行われた削除とも食い違わない）
+- 結びついた選手が削除（ソフトデリート）・ゲスト化されたら未設定に戻す（`players_unlink_member` トリガー．選手を編集する editor は `memberships` を書き換えられないため `SECURITY DEFINER`）．選手の行が物理削除されたとき（変更履歴の復元で追加を取り消した場合）も，所属は残して未設定に戻す（`ON DELETE SET NULL (player_id)`）
+  - 選手の削除を変更履歴から元に戻しても，結びつきは戻らない（`memberships` は復元の対象外）．master が設定し直す
+- 2 つのトリガー関数は `search_path` を空に固定し，EXECUTE を `PUBLIC`・anon・authenticated・service_role から取り上げている
 
 ### 出欠表（attendance_sheets・attendance_choices・attendance_responses）
 
@@ -202,7 +221,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - 選手・対戦・休み・区分テンプレート・区分・メンバー（`memberships`）・かるた会の設定（`organizations` の更新）・出欠表（登録・作成・編集・削除・取り込みや「選手として登録」で変わった候補と回答・回答用 URL からの回答）の変更を，「誰が」「いつ」「何を（変更前後の行全体）」の形で `audit_logs` に記録する．記録は DB トリガーが行い，アプリの経路ごとの呼び忘れが起きない
 - 閲覧はそのかるた会の**全メンバー**（viewer を含む）．`GET /api/audit-logs`・`GET /api/audit-logs/attention`・`POST /api/audit-logs/latest`（いずれも `authenticate` + `x-org-id`．利用者の JWT で `audit_logs` を読む）と RLS（`audit_logs_select`: `is_org_member(org_id)`）で同じ範囲に限る
   - ※ viewer も PostgREST を直接叩けば `audit_logs` の生の JSON（`old_data` / `new_data`）を読める．閲覧を全メンバーに認める決定のうえで許容している（画面で見られる内容と同じ）
-  - ※ 画面の操作者名は auth のユーザー情報（Google の表示名，無ければメールアドレス）から引くため，同じかるた会のメンバー間で表示名（またはメールアドレス）が見える
+  - ※ 画面の操作者名は，そのかるた会で結びついた選手の名前とする．未設定（かるた会から外れた人を含む）ならメールアドレスの `@` より前とし，メールアドレス全体・Google の氏名は出さない．今の結びつきから引くため，選手を変えると過去の履歴の操作者名も変わる
 - 保存期間は 1 年．pg_cron で毎日それより古いログを削除する（掃除用の関数 `purge_expired_audit_logs` は anon / authenticated / service_role から実行できない）
 
 ### 書き込みの保護
@@ -250,8 +269,8 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - staging・本番の Supabase では，Realtime の設定「Allow public access」をオフにする（公開チャンネルを使わないため．オフにすると全チャンネルが RLS を通る）
 - 既知の制約:
   - Realtime は参加時に RLS を判定するため，チャンネルにいる間にかるた会から外されたメンバーは，トークンの更新（最大約 1 時間）か再接続まで受信を続ける．届くのはテーブル名と在席だけで，データは API で取り直すため外された時点で読めない
-  - Presence の表示名は利用者自身が送るため，API を直接使えば別の名前を名乗れる（同じかるた会の中に限る）
-  - 在席表示により，同じかるた会のメンバー間で表示名（無ければメールアドレス）と開いている画面が見える
+  - Presence の `userId`・画面のパスは利用者自身が送るため，API を直接使えば同じかるた会の別のメンバーが開いているように見せられる．名前は受け取った側がサーバーの対応（`GET /api/members/names`）から引くので，任意の名前・かるた会のメンバーでない人は名乗れない
+  - 在席表示により，同じかるた会のメンバー間で選手名（未設定ならメールアドレスの `@` より前）と開いている画面が見える
 
 ## 認証方式
 
