@@ -343,4 +343,67 @@ describe('resolveAuditNames', () => {
     expect(client.calls.players.in).toEqual([['id', [P1, P2]]]);
     expect(names.users).toEqual({ [U1]: '佐藤' });
   });
+
+  describe('出欠表の取り込み元（attendanceSheetSources．Issue #300）', () => {
+    const S1 = 'dddddddd-1111-4111-8111-111111111111';
+    const S2 = 'dddddddd-2222-4222-8222-222222222222';
+    const S3 = 'dddddddd-3333-4333-8333-333333333333';
+    const S4 = 'dddddddd-4444-4444-8444-444444444444';
+    const choices = (...sheetIds: string[]) => [
+      { tableName: 'attendance_choices', records: sheetIds.map((sheet_id) => ({ sheet_id })) },
+    ];
+
+    test('候補の変更が無ければ引かない', async () => {
+      const client = createMockSupabaseClient();
+      const names = await resolveAuditNames(
+        asClient(client),
+        'org-1',
+        [
+          { tableName: 'attendance_sheets', records: [{ id: S1 }] },
+          { tableName: 'attendance_responses', records: [{ sheet_id: S1 }] },
+        ],
+        [],
+      );
+
+      expect(client.from).not.toHaveBeenCalled();
+      expect(names).not.toHaveProperty('attendanceSheetSources');
+    });
+
+    test('今ある出欠表はこの会のテーブルから引き，全部引ければ変更履歴は読まない', async () => {
+      const client = createMockSupabaseClient({
+        tables: { attendance_sheets: [{ data: [{ id: S1, source: 'app' }, { id: S2, source: 'chouseisan' }] }] },
+      });
+      const names = await resolveAuditNames(asClient(client), 'org-1', choices(S1, S2, S1), []);
+
+      expect(names.attendanceSheetSources).toEqual({ [S1]: 'app', [S2]: 'chouseisan' });
+      expect(client.calls.attendance_sheets.eq).toContainEqual(['org_id', 'org-1']);
+      expect(client.calls.attendance_sheets.in).toContainEqual(['id', [S1, S2]]);
+      expect(client.from).toHaveBeenCalledTimes(1);
+    });
+
+    test('削除済みの出欠表は変更履歴から引く（source の無い記録は調整さん，記録も無ければ含めない）', async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          attendance_sheets: [{ data: [{ id: S1, source: 'chouseisan' }] }],
+          audit_logs: [
+            {
+              data: [
+                { record_id: S2, old_data: { title: 'アプリ', source: 'app' }, new_data: null },
+                // 新しい記録を優先する
+                { record_id: S2, old_data: null, new_data: { title: 'アプリ' } },
+                { record_id: S3, old_data: { title: '古い表' }, new_data: null },
+              ],
+            },
+          ],
+        },
+      });
+      const names = await resolveAuditNames(asClient(client), 'org-1', choices(S1, S2, S3, S4), []);
+
+      expect(names.attendanceSheetSources).toEqual({ [S1]: 'chouseisan', [S2]: 'app', [S3]: 'chouseisan' });
+      const { eq, in: inCalls, order } = client.calls.audit_logs;
+      expect(eq).toEqual(expect.arrayContaining([['org_id', 'org-1'], ['table_name', 'attendance_sheets']]));
+      expect(inCalls).toContainEqual(['record_id', [S2, S3, S4]]);
+      expect(order).toContainEqual(['seq', { ascending: false }]);
+    });
+  });
 });

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { PairDragHandle } from '@/components/team-match/PairDragHandle';
 import { DeletedBadge } from '@/components/ui/DeletedBadge';
 
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
@@ -11,23 +12,43 @@ type ResultEditTableProps = {
   onUpdateEdit: (id: string, field: keyof ResultEditState, value: string | null) => void;
   /** 行の末尾に足す操作（団体戦の中のペアの「左右を入れ替え」「団体戦から外す」等．省略時は列を出さない） */
   renderRowActions?: (match: MatchEditData) => ReactNode;
+  /** 行の先頭に出す，団体戦へ出し入れするための取っ手（省略時は列を出さない） */
+  pairDrag?: {
+    /** 掴めないようにする（入力を始めた途端に列が消えて表がずれないよう，取っ手は残して無効にする） */
+    disabled: boolean;
+    onStart: (matchId: string) => void;
+    onEnd: () => void;
+  };
 };
 
 /** 試合の結果（勝者・枚数差・備考）の編集表 */
-export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions }: ResultEditTableProps) {
+export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions, pairDrag }: ResultEditTableProps) {
+  // 操作の列がある表は固定幅の列だけで 600px になり，タブレット幅では備考欄が潰れてボタンと重なる．
+  // 1024px（lg）未満では選手の列と余白を詰めて，備考に幅を残す
+  const compact = Boolean(renderRowActions);
+  const playerColClass = compact ? 'w-[7.5rem] lg:w-[11rem]' : 'w-[11rem]';
+  const cellPaddingClass = compact ? 'sm:px-1.5 lg:px-3' : 'sm:px-3';
+  const playerButtonPaddingClass = compact ? 'px-3 sm:max-lg:px-2' : 'px-3';
+
   return (
     // 640px（sm）未満では同じ表を対戦ごとのカードとして表示する（Issue #154．MatchAddForm と同じ方針）．
     // 入力欄・id・label を二重に描画しないよう要素は 1 組だけ置き，max-sm: の表示切り替えで見た目だけを変える
     <table className="w-full text-sm max-sm:block sm:table-fixed sm:rounded-lg sm:border sm:border-gray-200 sm:bg-white">
       <colgroup className="max-sm:hidden">
-        <col className="w-[11rem]" />
+        {pairDrag && <col className="w-6" />}
+        <col className={playerColClass} />
         <col className="w-[5rem]" />
-        <col className="w-[11rem]" />
+        <col className={playerColClass} />
         <col />
         {renderRowActions && <col className="w-[9rem]" />}
       </colgroup>
       <thead className="max-sm:hidden">
         <tr className="border-b border-gray-200 bg-gray-50 text-gray-600">
+          {pairDrag && (
+            <th className="py-2">
+              <span className="sr-only">移動</span>
+            </th>
+          )}
           <th className="px-3 py-2 text-center">選手1</th>
           <th className="px-2 py-2 text-center">枚差</th>
           <th className="px-3 py-2 text-center">選手2</th>
@@ -50,13 +71,26 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
         return (
           <tr
             key={match.id}
+            data-pair-card
             className={CARD_TABLE_ROW_CLASS}
           >
-            <td className="overflow-hidden max-sm:order-1 max-sm:block sm:px-3 sm:py-2 sm:text-right">
+            {pairDrag && (
+              <td className="max-sm:order-first max-sm:block sm:py-2 sm:pl-1">
+                <span className="flex">
+                  <PairDragHandle
+                    pairKey={match.id}
+                    disabled={pairDrag.disabled}
+                    onDragStart={() => pairDrag.onStart(match.id)}
+                    onDragEnd={pairDrag.onEnd}
+                  />
+                </span>
+              </td>
+            )}
+            <td className={`overflow-hidden max-sm:order-1 max-sm:block sm:py-2 sm:text-right ${cellPaddingClass}`}>
               <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手1</span>
               <button
                 type="button"
-                className={`block w-full truncate rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                className={`block w-full truncate rounded-md border py-1.5 text-sm transition-colors ${playerButtonPaddingClass} ${
                   edit.winnerId === match.player1_id
                     ? 'border-green-500 bg-green-100 font-bold text-green-700'
                     : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
@@ -81,11 +115,11 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
                 placeholder="-"
               />
             </td>
-            <td className="overflow-hidden max-sm:order-2 max-sm:block sm:px-3 sm:py-2">
+            <td className={`overflow-hidden max-sm:order-2 max-sm:block sm:py-2 ${cellPaddingClass}`}>
               <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手2</span>
               <button
                 type="button"
-                className={`block w-full truncate rounded-md border px-3 py-1.5 text-sm transition-colors ${
+                className={`block w-full truncate rounded-md border py-1.5 text-sm transition-colors ${playerButtonPaddingClass} ${
                   edit.winnerId === match.player2_id
                     ? 'border-green-500 bg-green-100 font-bold text-green-700'
                     : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
@@ -100,7 +134,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
             <td className="text-xs text-gray-600 max-sm:order-3 max-sm:block sm:hidden">
               勝者: {winnerName ?? '未選択（勝った選手をタップ）'}
             </td>
-            <td className="max-sm:order-5 max-sm:block sm:px-3 sm:py-2">
+            <td className={`max-sm:order-5 max-sm:block sm:py-2 ${cellPaddingClass}`}>
               <label htmlFor={`note-${match.id}`} className="mb-1 block text-xs text-gray-500 sm:sr-only">
                 備考
               </label>

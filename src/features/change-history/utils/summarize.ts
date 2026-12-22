@@ -7,7 +7,7 @@ import {
   sameValue,
   teamMatchLabel,
 } from './describe-change';
-import { APP_RESPONSE_ID_PREFIX } from '@/constants/attendance';
+import { APP_RESPONSE_ID_PREFIX, ATTENDANCE_SOURCE } from '@/constants/attendance';
 import { formatJstDateTime } from '@/utils/jst-time';
 import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
 
@@ -77,6 +77,29 @@ function isAppAttendanceResponse(data: Record<string, unknown> | null | undefine
   return typeof data?.source_member_id === 'string' && data.source_member_id.startsWith(APP_RESPONSE_ID_PREFIX);
 }
 
+/**
+ * 候補の変更が調整さんからの取り込みか．候補の行には取り込み元が無いため，次の順に見分ける．
+ * 1. 同じ操作に含まれる出欠表の行の source（列を足す前の記録には無く，その頃の出欠表はすべて調整さん）
+ * 2. API が引いた出欠表の取り込み元（names.attendanceSheetSources）
+ * 3. 同じ操作に含まれる，同じ出欠表の回答者 ID（調整さんの ID は 'app:' で始まらない）
+ * どれでも分からなければ false（取り込みと断定せず，どちらにも当てはまる「追加・変更・削除」と書く）
+ */
+function isChouseisanChoice(change: AuditChange, operationChanges: AuditChange[], names: AuditNames): boolean {
+  const sheetId = (change.newData ?? change.oldData)?.sheet_id;
+  if (typeof sheetId !== 'string') return false;
+
+  const sheetChange = operationChanges.find((c) => c.tableName === 'attendance_sheets' && c.recordId === sheetId);
+  const sheet = sheetChange?.newData ?? sheetChange?.oldData;
+  const source = sheet ? (sheet.source ?? ATTENDANCE_SOURCE.CHOUSEISAN) : names.attendanceSheetSources?.[sheetId];
+  if (source !== undefined) return source === ATTENDANCE_SOURCE.CHOUSEISAN;
+
+  return operationChanges.some((c) => {
+    if (c.tableName !== 'attendance_responses') return false;
+    const data = c.newData ?? c.oldData;
+    return data?.sheet_id === sheetId && typeof data.source_member_id === 'string' && !isAppAttendanceResponse(data);
+  });
+}
+
 /** 操作の主な種類 */
 export function operationCategory(operation: Pick<AuditOperation, 'changes' | 'tables' | 'restoreOf'>): OperationCategory {
   if (operation.restoreOf) return 'restore';
@@ -142,13 +165,16 @@ function summarizeTemplateChange(operation: AuditOperation, names: AuditNames): 
   return template.after ? `区分テンプレートを『${after}』に変更` : '区分テンプレートを「なし」に変更';
 }
 
-/** 変更を「テーブル:種類」で分ける（選手・対戦の更新は動詞ごとに分ける） */
-function groupChanges(changes: AuditChange[]): Map<string, AuditChange[]> {
+/** 変更を「テーブル:種類」で分ける（選手・対戦の更新は動詞ごと，出欠表の候補は調整さんの取り込みかどうかでも分ける） */
+function groupChanges(changes: AuditChange[], names: AuditNames): Map<string, AuditChange[]> {
   const groups = new Map<string, AuditChange[]>();
   const add = (key: string, change: AuditChange) => groups.set(key, [...(groups.get(key) ?? []), change]);
   for (const c of changes) {
     if (c.tableName === 'players' && c.action === 'UPDATE') add(`players:${playerUpdateKind(c)}`, c);
     else if (c.tableName === 'matches' && c.action === 'UPDATE') add(`matches:${matchUpdateKind(c)}`, c);
+    else if (c.tableName === 'attendance_choices' && isChouseisanChoice(c, changes, names)) {
+      add(`attendance_choices:chouseisan:${c.action}`, c);
+    }
     else add(`${c.tableName}:${c.action}`, c);
   }
   return groups;
@@ -215,10 +241,18 @@ function describeGroup(key: string, changes: AuditChange[], n: number, names: Au
       return `出欠表の名前を「${nameOf(first.oldData, 'title')}」→「${nameOf(first.newData, 'title')}」に変更`;
     case 'attendance_sheets:DELETE':
       return `出欠表「${nameOf(data, 'title')}」を削除`;
+    case 'attendance_choices:chouseisan:INSERT':
+      return `出欠表の候補を ${n} 件取り込み`;
+    case 'attendance_choices:chouseisan:UPDATE':
+      return `出欠表の候補を ${n} 件更新`;
+    // アプリの出欠表（Issue #274）と，取り込み元が分からない候補
     case 'attendance_choices:INSERT':
+      return `出欠表の候補を ${n} 件追加`;
     case 'attendance_choices:UPDATE':
+      return `出欠表の候補を ${n} 件変更`;
+    case 'attendance_choices:chouseisan:DELETE':
     case 'attendance_choices:DELETE':
-      return `出欠表の候補を ${n} 件${key.endsWith('INSERT') ? '取り込み' : key.endsWith('UPDATE') ? '更新' : '削除'}`;
+      return `出欠表の候補を ${n} 件削除`;
     case 'attendance_responses:INSERT': {
       // アプリの出欠表の回答（回答用 URL・Issue #274）は取り込みではないため書き分ける
       const verb = isAppAttendanceResponse(data) ? '回答' : '取り込み';
@@ -260,7 +294,7 @@ export function summarizeOperation(operation: AuditOperation, names: AuditNames)
   const template = summarizeTemplateChange(operation, names);
   if (template) return template;
 
-  const groups = groupChanges(operation.changes);
+  const groups = groupChanges(operation.changes, names);
   const total = operation.changeCount;
   const scale = (n: number) => (operation.changes.length < total && groups.size === 1 ? total : n);
 

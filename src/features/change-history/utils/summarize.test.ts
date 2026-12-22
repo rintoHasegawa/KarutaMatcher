@@ -950,9 +950,9 @@ describe('summarizeOperation: 種類ごとの文（特性化テスト）', () =>
       '出欠表の名前を「12月」→「1月」に変更',
     ],
     [
-      '出欠表の候補の更新',
+      '出欠表の候補の更新（取り込み元が不明）',
       () => operation(twice({ tableName: 'attendance_choices', action: 'UPDATE', newData: {} })),
-      '出欠表の候補を 2 件更新',
+      '出欠表の候補を 2 件変更',
     ],
     [
       '出欠表の候補の削除',
@@ -1076,5 +1076,89 @@ describe('summarizeOperation: メンバーの選手の設定（Issue #253）', (
       }),
     ]);
     expect(summarizeOperation(op, NAMES)).toBe(`山田太郎 の${text} に変更`);
+  });
+});
+
+/**
+ * Issue #300: 候補の変更は，アプリの出欠表なら「追加・変更・削除」，調整さんなら「取り込み・更新・削除」と書く．
+ * 見分ける順: 同じ操作の出欠表の source → names.attendanceSheetSources → 同じ操作の同じ出欠表の回答者 ID．
+ * 分からなければ取り込みと断定しない
+ */
+describe('出欠表の候補の要約（取り込み元の書き分け）', () => {
+  const SHEET = 'dddddddd-1111-4111-8111-111111111111';
+  const OTHER = 'dddddddd-2222-4222-8222-222222222222';
+  const ADDED = '出欠表の候補を 1 件追加';
+  const IMPORTED = '出欠表の候補を 1 件取り込み';
+
+  function choice(action: AuditChange['action'], sheetId = SHEET): AuditChange {
+    const data = { sheet_id: sheetId, label: '12/2(水)' };
+    return change({
+      tableName: 'attendance_choices',
+      action,
+      oldData: action === 'INSERT' ? null : data,
+      newData: action === 'DELETE' ? null : data,
+    });
+  }
+  function sheetChange(data: Record<string, unknown>, recordId = SHEET): AuditChange {
+    return change({ tableName: 'attendance_sheets', recordId, newData: { id: recordId, title: '12月', ...data } });
+  }
+  function answer(memberId: string, sheetId = SHEET): AuditChange {
+    return change({
+      tableName: 'attendance_responses',
+      newData: { sheet_id: sheetId, name: '山田', source_member_id: memberId },
+    });
+  }
+  function summarize(changes: AuditChange[], attendanceSheetSources?: Record<string, string>): string {
+    return summarizeOperation(operation(changes), { ...NAMES, attendanceSheetSources });
+  }
+
+  test.each([
+    ['app', 'INSERT', '追加'],
+    ['app', 'UPDATE', '変更'],
+    ['app', 'DELETE', '削除'],
+    ['chouseisan', 'INSERT', '取り込み'],
+    ['chouseisan', 'UPDATE', '更新'],
+    ['chouseisan', 'DELETE', '削除'],
+  ] as const)('%s の候補の %s は「2 件%s」', (source, action, verb) => {
+    expect(summarize([choice(action), choice(action)], { [SHEET]: source })).toBe(`出欠表の候補を 2 件${verb}`);
+  });
+
+  test('手がかりが無ければ取り込みと断定しない', () => {
+    expect(summarize([choice('INSERT')])).toBe(ADDED);
+    expect(summarize([choice('INSERT')], { [OTHER]: 'chouseisan' })).toBe(ADDED);
+  });
+
+  test('同じ操作の出欠表の source を，API が引いた取り込み元・回答者 ID より優先する', () => {
+    const app = summarize([sheetChange({ source: 'app' }), choice('INSERT'), answer('123')], { [SHEET]: 'chouseisan' });
+    expect(app).toContain(ADDED);
+    const chouseisan = summarize([sheetChange({ source: 'chouseisan' }), choice('INSERT'), answer('app:1')], {
+      [SHEET]: 'app',
+    });
+    expect(chouseisan).toContain(IMPORTED);
+  });
+
+  test('source の無い出欠表の行（列を足す前の記録）は調整さんとして書く', () => {
+    expect(summarize([sheetChange({}), choice('INSERT')])).toContain(IMPORTED);
+  });
+
+  test('API が引いた取り込み元を回答者 ID より優先する', () => {
+    expect(summarize([choice('INSERT'), answer('123')], { [SHEET]: 'app' })).toContain(ADDED);
+    expect(summarize([choice('INSERT'), answer('app:1')], { [SHEET]: 'chouseisan' })).toContain(IMPORTED);
+  });
+
+  test('取り込み元を引けなければ，同じ出欠表の回答者 ID で見分ける', () => {
+    expect(summarize([choice('INSERT'), answer('123')])).toContain(IMPORTED);
+    expect(summarize([choice('INSERT'), answer('app:1')])).toContain(ADDED);
+  });
+
+  test('別の出欠表の行・回答は手がかりにしない', () => {
+    expect(summarize([choice('INSERT'), answer('123', OTHER)])).toContain(ADDED);
+    expect(summarize([choice('INSERT'), sheetChange({ source: 'chouseisan' }, OTHER)])).toContain(ADDED);
+  });
+
+  test('調整さんとアプリの候補が同じ操作にあれば分けて数える', () => {
+    const text = summarize([choice('INSERT'), choice('INSERT', OTHER)], { [SHEET]: 'chouseisan', [OTHER]: 'app' });
+    expect(text).toContain(IMPORTED);
+    expect(text).toContain(ADDED);
   });
 });
