@@ -37,7 +37,7 @@ const ANSWER_PRIORITY: Record<AttendanceAnswer, number> = {
  * - auto（既定）: 直前（ATTENDANCE_AUTO_REFRESH_INTERVAL_MS 以内）に取り込んだ出欠表は取り直さない
  * - force: 取り直す（「最新を取り込む」ボタン）．ただし ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS 以内に
  *   取り込んだ出欠表は取り直さず，保存済みの内容を返す
- * - none: 取り直さない
+ * - none: 取り直さない（アプリの出欠表だけの日の「読み直す」ボタン）
  * 調整さんにつながらない出欠表は，前回の取り込み内容と取得時刻を返す（refreshError に理由）．
  */
 export async function POST(request: NextRequest) {

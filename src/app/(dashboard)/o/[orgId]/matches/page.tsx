@@ -43,7 +43,7 @@ export default function MatchesPage() {
   const today = useLocalToday();
   const { nextMatchNo } = useNextMatchNo(today);
   const { sortOrder } = useSortSettings();
-  // 対戦の日の候補を含む出欠表（調整さん）を開いたときに取り込み直す
+  // 対戦の日の候補を含む出欠表を読む（調整さんの出欠表は開いたときに取り込み直す）
   const {
     day: attendanceDay,
     refreshing: attendanceRefreshing,
@@ -137,7 +137,7 @@ export default function MatchesPage() {
 
   const handleRefreshAttendance = async () => {
     const result = await refreshAttendance();
-    // 時間帯を選んでいれば，取り込み直した回答で選び直す（最新の ○ を反映する）
+    // 時間帯を選んでいれば，取り込み直した（読み直した）回答で選び直す（最新の ○ を反映する）
     const slot = result?.slots.find((s) => s.choiceId === selectedChoiceId);
     if (slot) applyAttendanceSlot(slot);
   };
