@@ -7,14 +7,17 @@ import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { PairDropZone } from '@/components/team-match/PairDropZone';
 import { useOrgId } from '@/contexts/org-context';
 import { useMatchEdit } from '@/features/match-history/hooks/use-match-edit';
 import { useTeamMatchEdit } from '@/features/match-history/hooks/use-team-match-edit';
+import { removePairFromTeam } from '@/features/match-history/utils/team-match-input';
 import { TeamMatchEditPanel } from '@/features/match-history/components/TeamMatchEditPanel';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 import { ResultEditTable } from '@/features/match-history/components/ResultEditTable';
 import { PairingEditTable } from '@/features/match-history/components/PairingEditTable';
+import { PairingPairTable } from '@/features/match-history/components/PairingPairTable';
 import { isIndividualPair } from '@/utils/team-match';
 
 type Params = {
@@ -87,10 +90,64 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   } = useMatchEdit({ date, matchNo });
 
   const teamMatchEdit = useTeamMatchEdit({ date, matchNo, reloadMatches: reload });
-  // 結果の入力では，団体戦に入れたペアは団体戦の欄の表にだけ出し，下の表には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
+  // 団体戦に入れたペアは団体戦の欄の表にだけ出し，下の表には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
   const teamMatchIds = new Set(teamMatchEdit.teamMatches.map((t) => t.id));
   const individualMatches = matches.filter((m) => isIndividualPair(m.team_match_id, teamMatchIds));
   const hasTeamPairs = individualMatches.length < matches.length;
+
+  /** 「結果を編集」でペアごとドラッグしているペアの ID（ドロップ先の強調表示に使う．ドラッグしていないときは null） */
+  const [draggingMatchId, setDraggingMatchId] = useState<string | null>(null);
+  // 団体戦のボタンと同じ条件で，処理中・未保存の変更がある間はペアのドラッグもできない
+  const pairDragEnabled = editMode === 'result' && !teamMatchEdit.busy && !saving && !hasChanges();
+  // 落とした先でペアが別の表に移るとドラッグ元の行が消えて dragend が来ないため，落とした時点でも終える
+  const endPairDrag = () => setDraggingMatchId(null);
+  const teamOfMatch = (matchId: string | null) => {
+    const teamId = matches.find((m) => m.id === matchId)?.team_match_id;
+    return teamMatchEdit.teamMatches.find((t) => t.id === teamId);
+  };
+  // 団体戦が無ければ落とす先も無いため，取っ手を出さない
+  const pairDrag = hasTeamPairs
+    ? { disabled: !pairDragEnabled, onStart: setDraggingMatchId, onEnd: endPairDrag }
+    : undefined;
+
+  /** 団体戦のペアを個人戦の表に落としたとき，団体戦から外す */
+  const dropPairToIndividuals = (matchId: string) => {
+    endPairDrag();
+    const team = teamOfMatch(matchId);
+    if (!team) return;
+    void removePairFromTeam({
+      team,
+      matches,
+      matchId,
+      onUpdate: teamMatchEdit.updateTeamMatch,
+      onDissolve: teamMatchEdit.dissolveTeamMatch,
+    });
+  };
+
+  // 組み合わせの編集の状態は useMatchEdit に 1 つだけ持ち，団体戦ごと・個人戦の表に同じものを渡す
+  // （表ごとに状態を分けると，団体戦と個人戦をまたぐ選手の入れ替えができなくなる）
+  const pairingTableProps = {
+    pairingEdits,
+    deletedIds,
+    pairingSelection,
+    playerName,
+    isDeletedPlayer,
+    onSelectPlayer: selectPairingPlayer,
+    onDragSwap: dragSwapPairingPlayers,
+    onDeletePair: deletePair,
+    onUndoDelete: undoDeletePair,
+    onRemoveNewPair: removeNewPair,
+    replacingPlayer,
+    replaceSearch,
+    replaceCandidate,
+    replaceSearchResults,
+    onStartReplace: startReplacePlayer,
+    onCancelReplace: cancelReplacePlayer,
+    onReplaceSearchChange: setReplaceSearch,
+    onSelectCandidate: selectReplaceCandidate,
+    onConfirmReplace: confirmReplacePlayer,
+    onSelectReplacePosition: selectReplacePosition,
+  };
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -286,10 +343,20 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
                     edits={edits}
                     onUpdateEdit={updateEdit}
                     renderRowActions={renderPairActions}
+                    pairDrag={pairDrag}
                   />
                 )
-              : undefined
+              : (pairs, renderPairActions) => (
+                  <PairingPairTable
+                    {...pairingTableProps}
+                    matches={pairs}
+                    newPairs={[]}
+                    renderPairActions={renderPairActions}
+                  />
+                )
           }
+          draggingMatchId={pairDragEnabled ? draggingMatchId : null}
+          onPairDropped={endPairDrag}
         />
       )}
 
@@ -297,14 +364,29 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         <p className="text-sm text-gray-500">対戦データが見つかりません</p>
       ) : editMode === 'result' ? (
         <>
-          {hasTeamPairs && (
-            <h2 className="mb-2 text-sm font-semibold text-gray-800">個人戦（{individualMatches.length}組）</h2>
-          )}
-          {individualMatches.length > 0 ? (
-            <ResultEditTable matches={individualMatches} edits={edits} onUpdateEdit={updateEdit} />
-          ) : (
-            <p className="text-xs text-gray-500">個人戦のペアはありません（すべて団体戦に入っています）</p>
-          )}
+          {/* 団体戦のペアをここに落とすと団体戦から外れて個人戦に戻る */}
+          <PairDropZone
+            enabled={pairDragEnabled && teamOfMatch(draggingMatchId) !== undefined}
+            onDropPair={dropPairToIndividuals}
+            className="-m-1.5 rounded-lg border-2 p-1"
+            idleClassName="border-transparent"
+            activeClassName="border-dashed border-gray-400 bg-gray-50"
+            overClassName="border-dashed border-green-500 bg-green-50"
+          >
+            {hasTeamPairs && (
+              <h2 className="mb-2 text-sm font-semibold text-gray-800">個人戦（{individualMatches.length}組）</h2>
+            )}
+            {individualMatches.length > 0 ? (
+              <ResultEditTable
+                matches={individualMatches}
+                edits={edits}
+                onUpdateEdit={updateEdit}
+                pairDrag={pairDrag}
+              />
+            ) : (
+              <p className="text-xs text-gray-500">{TEAM_MATCH_MESSAGES.noIndividualPairs}</p>
+            )}
+          </PairDropZone>
           <div className="mt-6 flex gap-2">
             <Button onClick={() => setShowConfirm(true)} disabled={saving || !hasResultChanges()}>
               {saving ? '保存中...' : '保存'}
@@ -323,37 +405,20 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         </>
       ) : (
         <>
+          {/* 保存前の追加・削除で組数が変わるため，「結果を編集」と違って組数は出さない */}
+          {hasTeamPairs && <h2 className="mb-2 text-sm font-semibold text-gray-800">個人戦</h2>}
           <PairingEditTable
-            matches={matches}
-            pairingEdits={pairingEdits}
-            deletedIds={deletedIds}
+            {...pairingTableProps}
+            matches={individualMatches}
             newPairs={newPairs}
-            pairingSelection={pairingSelection}
             addingPair={addingPair}
             addPairSelection={addPairSelection}
             addPairSearch={addPairSearch}
             addPairSearchResults={addPairSearchResults}
-            playerName={playerName}
-            isDeletedPlayer={isDeletedPlayer}
-            onSelectPlayer={selectPairingPlayer}
-            onDragSwap={dragSwapPairingPlayers}
-            onDeletePair={deletePair}
-            onUndoDelete={undoDeletePair}
-            onRemoveNewPair={removeNewPair}
             onSelectAddPairPlayer={selectAddPairPlayer}
             onStartAddingPair={startAddingPair}
             onCancelAddingPair={cancelAddingPair}
             onAddPairSearchChange={setAddPairSearch}
-            replacingPlayer={replacingPlayer}
-            replaceSearch={replaceSearch}
-            replaceCandidate={replaceCandidate}
-            replaceSearchResults={replaceSearchResults}
-            onStartReplace={startReplacePlayer}
-            onCancelReplace={cancelReplacePlayer}
-            onReplaceSearchChange={setReplaceSearch}
-            onSelectCandidate={selectReplaceCandidate}
-            onConfirmReplace={confirmReplacePlayer}
-            onSelectReplacePosition={selectReplacePosition}
             restPlayerId={restPlayerId}
             editingRest={editingRest}
             restSearch={restSearch}

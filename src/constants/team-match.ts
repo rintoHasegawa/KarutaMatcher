@@ -21,12 +21,13 @@ export const TEAM_MATCH_MESSAGES = {
   deleteFailed: '団体戦の解除に失敗しました',
   swapFailed: '左右の入れ替えに失敗しました',
   fetchFailed: '団体戦の取得に失敗しました',
+  noIndividualPairs: '個人戦のペアはありません（すべて団体戦に入っています）',
   unsavedChanges: '団体戦を変更する前に，ペアの変更を保存するか破棄してください',
 } as const;
 
 
 /**
- * 対戦決定画面でペアごとドラッグするときの dataTransfer の型．
+ * 対戦決定画面・試合の編集画面でペアごとドラッグするときの dataTransfer の型．
  * 選手のドラッグ（text/plain の JSON）と区別し，選手の入れ替え先がペアのドラッグを受け取らないようにする
  */
 export const PAIR_DRAG_TYPE = 'application/x-karuta-matcher-pair';

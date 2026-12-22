@@ -6,10 +6,10 @@ import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
 import { RANK_COLORS, RANKS, RANK_LABELS } from '@/constants/rank';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { LockIcon, UnlockIcon } from '@/components/icons/LockIcon';
+import { PairDragHandle } from '@/components/team-match/PairDragHandle';
 
 import type { MatchPair, MatchPreference, PreferenceMap } from '../utils/types';
 import type { PlayerSelection } from '../hooks/use-match-decision';
-import { setPairDragData } from '../utils/pair-drag';
 import { DraggablePlayerCard, PLAYER_CARD_WIDTH } from './DraggablePlayerCard';
 import { PreferenceMenu } from './PreferenceSelector';
 
@@ -113,23 +113,11 @@ export function MatchProposalView({
             }`}
           >
             {onPairDragStart && (
-              <span
-                draggable
-                onDragStart={(e) => {
-                  setPairDragData(e.dataTransfer, i);
-                  // 取っ手だけでなくペアのカード全体を掴んでいるように見せる
-                  const card = e.currentTarget.closest('[data-pair-card]');
-                  if (card instanceof HTMLElement) e.dataTransfer.setDragImage(card, 0, 0);
-                  onPairDragStart(i);
-                }}
+              <PairDragHandle
+                pairKey={String(i)}
+                onDragStart={() => onPairDragStart(i)}
                 onDragEnd={() => onPairDragEnd?.()}
-                onClick={(e) => e.stopPropagation()}
-                title="ドラッグしてペアを団体戦に入れる・外す"
-                aria-label="ペアを移動する取っ手"
-                className="shrink-0 cursor-grab rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 active:cursor-grabbing"
-              >
-                <GripIcon />
-              </span>
+              />
             )}
             {onToggleLock && (
               <button
@@ -219,19 +207,5 @@ export function MatchProposalView({
       })}
       </div>
     </div>
-  );
-}
-
-/** ペアを掴む取っ手のアイコン（縦 2 列の点） */
-function GripIcon() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-      <circle cx="7" cy="5" r="1.5" />
-      <circle cx="13" cy="5" r="1.5" />
-      <circle cx="7" cy="10" r="1.5" />
-      <circle cx="13" cy="10" r="1.5" />
-      <circle cx="7" cy="15" r="1.5" />
-      <circle cx="13" cy="15" r="1.5" />
-    </svg>
   );
 }
