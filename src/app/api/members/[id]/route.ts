@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 import type { UserRole } from '@/lib/auth/roles';
@@ -62,10 +63,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '自分の権限は変更できません' }, { status: 400 });
   }
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { role } = body;
 
-  if (!role || !MUTABLE_ROLES.includes(role)) {
+  if (typeof role !== 'string' || !MUTABLE_ROLES.includes(role as UserRole)) {
     return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
   }
 

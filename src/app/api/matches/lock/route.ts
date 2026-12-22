@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
@@ -11,8 +12,11 @@ export async function PUT(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
-
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { date, matchNo, isLocked } = body;
 
   // matchNo は POST /api/matches と同じく正の整数のみ受理する。
@@ -32,7 +36,7 @@ export async function PUT(request: NextRequest) {
     .from('matches')
     .update({ is_locked: isLocked })
     .eq('org_id', session.orgId)
-    .eq('date', date)
+    .eq('date', date as string)
     .eq('match_no', matchNo);
 
   if (error) {

@@ -221,3 +221,35 @@ describe('POST /api/organizations の変更履歴の操作者', () => {
     });
   });
 });
+
+/**
+ * 期待（Issue #308）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」で，DB に書き込まない．
+ * 認証エラー（401）はボディの検証より先に返す
+ */
+describe('POST /api/organizations のボディの形式', () => {
+  function send(raw: string) {
+    return POST(makeRequest('http://localhost/api/organizations', { method: 'POST', body: raw }));
+  }
+
+  test.each([
+    ['壊れた JSON', '{"a":'],
+    ['空', ''],
+    ['null', 'null'],
+    ['配列', JSON.stringify([{ orgName: '会' }])],
+  ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+    const client = apiClientFor('user-1');
+    mockApiClient.current = client;
+
+    const res = await send(raw);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expect(client.from).not.toHaveBeenCalled();
+    expect(createAdminClient).not.toHaveBeenCalled();
+  });
+
+  test('未認証なら壊れた JSON でも 401', async () => {
+    mockApiClient.current = apiClientFor(null);
+    expect((await send('{"a":')).status).toBe(401);
+  });
+});

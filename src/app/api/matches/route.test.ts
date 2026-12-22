@@ -824,6 +824,38 @@ describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディ
     expect(client.calls.players).toBeUndefined();
   });
 
+  // Issue #307: 実在しない日付は DB で 500，小数の試合番号は書き込みの途中で失敗するため，繰り下げより前に弾く
+  test.each([
+    ['実在しない日付', { date: '2026-02-31' }, '日付の形式が不正です'],
+    ['平年の 2 月 29 日', { date: '2027-02-29' }, '日付の形式が不正です'],
+    ['スラッシュ区切りの日付', { date: '2026/04/01' }, '日付の形式が不正です'],
+    ['ゼロ埋めのない日付', { date: '2026-4-1' }, '日付の形式が不正です'],
+    ['時刻つきの日付', { date: '2026-04-01T00:00:00Z' }, '日付の形式が不正です'],
+    ['小数の試合番号', { matchNo: 1.5 }, '試合番号が不正です'],
+    ['試合番号 0', { matchNo: 0 }, '試合番号が不正です'],
+    ['負数の試合番号', { matchNo: -1 }, '試合番号が不正です'],
+  ])('%s なら shiftExisting でも 400 で繰り下げ・作成をしない', async (_label, slot, message) => {
+    const client = shiftableClient();
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [PAIR], shiftExisting: true, ...slot })),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    expectNoShiftOrWrites(client);
+  });
+
+  test('うるう日（2028-02-29）は作成できる', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest(URL, postBody({ date: '2028-02-29', matchNo: 1, pairs: [PAIR] })));
+    expect(res.status).toBe(201);
+    const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
+    expect(inserted[0]).toMatchObject({ date: '2028-02-29', match_no: 1 });
+  });
+
   test('winnerId・cardDiff が未指定なら winner_id・card_diff を null で作成する', async () => {
     const client = createAuthedMockClient(USER, {
       tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },

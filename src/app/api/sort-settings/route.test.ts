@@ -113,3 +113,38 @@ describe('PATCH /api/sort-settings', () => {
     expect(await res.json()).toEqual({ error: API_MESSAGES.unexpectedError });
   });
 });
+
+/**
+ * 期待（Issue #308）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」で，DB に書き込まない．
+ * 認証・権限エラー（401・403）はボディの検証より先に返す
+ */
+describe('PATCH /api/sort-settings のボディの形式', () => {
+  function send(raw: string) {
+    return PATCH(makeRequest('http://localhost/api/sort-settings', { method: 'PATCH', body: raw }));
+  }
+
+  test.each([
+    ['壊れた JSON', '{"a":'],
+    ['空', ''],
+    ['null', 'null'],
+    ['配列', JSON.stringify([{ sortOrder: ['rank', 'name', 'grade'] }])],
+  ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+    const client = createAuthedMockClient(MASTER);
+    mockApiClient.current = client;
+
+    const res = await send(raw);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    // 認証（memberships の読み取り）以外のテーブルに触れない
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+
+  test('未認証なら 401，editor なら 403 を，壊れた JSON でも先に返す', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+    expect((await send('{"a":')).status).toBe(401);
+
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'editor' });
+    expect((await send('{"a":')).status).toBe(403);
+  });
+});

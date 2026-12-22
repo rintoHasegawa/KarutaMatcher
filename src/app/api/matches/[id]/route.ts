@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticate } from '@/lib/auth/authenticate';
 import type { AuthResult } from '@/lib/auth/authenticate';
 import { INVALID_CARD_DIFF_MESSAGE, isValidCardDiff } from '@/lib/api/match-validation';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { deleteTeamMatchIfEmpty } from '@/lib/supabase/team-match';
@@ -80,8 +81,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  const body = await request.json();
-
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { winner_id, card_diff, note, player1_id, player2_id, swap_sides } = body;
 
   // 左右の入れ替え（団体戦でどちらのチームの選手かを直す）は，対戦時の級ごと入れ替える専用の指定。
@@ -117,8 +121,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
   const updateData: TablesUpdate<'matches'> = { updated_by: session.userId };
   if (winner_id !== undefined) updateData.winner_id = winner_id;
-  if (card_diff !== undefined) updateData.card_diff = card_diff;
-  if (note !== undefined) updateData.note = note;
+  if (card_diff !== undefined) updateData.card_diff = card_diff as number | null;
+  if (note !== undefined) updateData.note = note as string;
   if (player1_id !== undefined) updateData.player1_id = player1_id;
   if (player2_id !== undefined) updateData.player2_id = player2_id;
 

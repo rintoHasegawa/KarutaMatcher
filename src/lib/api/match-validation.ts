@@ -25,7 +25,7 @@ export type MatchSlot = { date: string; matchNo: number };
  * ボディの date・matchNo を検証し，1 試合の指定として返す（不正なら API が 400 で返すエラーメッセージ）。
  * 存在しない日付を date 列に渡すと 500 になるため形式と実在を確かめ，
  * matchNo は match_no 列と同じく正の整数だけを受け付ける（0・負数・非整数は .eq('match_no', ...) が空振りして誤成功するため）。
- * 休み（PUT / DELETE /api/match-rests）と団体戦の作成（POST /api/team-matches）で同じ基準を使う
+ * 休み（PUT / DELETE /api/match-rests）・団体戦の作成（POST /api/team-matches）・対戦の作成（POST /api/matches）で同じ基準を使う
  */
 export function parseMatchSlot(body: Record<string, unknown>): MatchSlot | string {
   const { date, matchNo } = body;
