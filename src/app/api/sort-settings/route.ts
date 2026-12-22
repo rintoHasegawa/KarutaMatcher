@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { updateOrganization } from '@/lib/supabase/organization';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 
@@ -42,7 +43,11 @@ export async function PATCH(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { sortOrder } = body;
 
   if (!isValidSortOrder(sortOrder)) {

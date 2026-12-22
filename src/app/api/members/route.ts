@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 
@@ -44,14 +45,18 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session, audit } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { email, role } = body;
 
   if (!email || typeof email !== 'string') {
     return NextResponse.json({ error: 'メールアドレスは必須です' }, { status: 400 });
   }
 
-  if (!role || !['editor', 'viewer'].includes(role)) {
+  if (typeof role !== 'string' || !['editor', 'viewer'].includes(role)) {
     return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
   }
 

@@ -244,3 +244,43 @@ describe('/api/grade-options/[id] のパスの ID の形式', () => {
     expect(client.calls.grade_options).toBeUndefined();
   });
 });
+
+/**
+ * 期待（Issue #308）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」で，DB に書き込まない．
+ * 認証・権限エラー（401・403）と，UUID の形でない ID の 404はボディの検証より先に返す
+ */
+describe('PATCH /api/grade-options/[id] のボディの形式', () => {
+  function send(raw: string, id?: string) {
+    return PATCH(makeRequest(`http://localhost/api/grade-options/${OPTION_ID}`, { method: 'PATCH', body: raw }), makeParams(id));
+  }
+
+  test.each([
+    ['壊れた JSON', '{"a":'],
+    ['空', ''],
+    ['null', 'null'],
+    ['配列', JSON.stringify([{ label: 'B級' }])],
+  ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+
+    const res = await send(raw);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    // 認証（memberships の読み取り）以外のテーブルに触れない
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+
+  test('未認証なら 401，viewer なら 403 を，壊れた JSON でも先に返す', async () => {
+    mockApiClient.current = createMockSupabaseClient();
+    expect((await send('{"a":')).status).toBe(401);
+
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
+    expect((await send('{"a":')).status).toBe(403);
+  });
+
+  test('ID が UUID の形でなければ壊れた JSON でも 404', async () => {
+    mockApiClient.current = createAuthedMockClient(USER);
+    expect((await send('{"a":', 'not-a-uuid')).status).toBe(404);
+  });
+});

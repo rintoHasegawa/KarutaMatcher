@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GRADE_PRESETS } from '@/constants/grade';
 import { fetchOrgTemplateId, updateOrganization } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { ORG_SETTINGS_ROLES } from '@/lib/auth/session';
 
@@ -13,7 +14,11 @@ export async function POST(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { presetKey } = body;
 
   const preset = GRADE_PRESETS.find((p) => p.key === presetKey);

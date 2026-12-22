@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { fetchOrgTemplateId } from '@/lib/supabase/organization';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { isUuid } from '@/utils/uuid';
@@ -23,7 +24,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  const body = await request.json();
+  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
+  const body = await readJsonObject(request);
+  if (!body) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
   const { label } = body;
 
   if (!label || typeof label !== 'string' || label.trim() === '') {

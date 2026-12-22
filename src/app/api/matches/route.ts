@@ -2,10 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
 import {
-  DATE_REQUIRED_MESSAGE,
   INVALID_CARD_DIFF_MESSAGE,
-  INVALID_MATCH_NO_MESSAGE,
   isValidCardDiff,
+  parseMatchSlot,
 } from '@/lib/api/match-validation';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
@@ -183,16 +182,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
 
-  const { date, matchNo, pairs, shiftExisting, restPlayerId, teams } = body as Record<string, unknown>;
+  const input = body as Record<string, unknown>;
+  const { pairs, shiftExisting, restPlayerId, teams } = input;
 
-  // TODO: parseMatchSlot に揃える（実在しない日付・小数の試合番号を今は通している．揃えると 400 になる入力が増えるため，挙動を変えない整理（Issue #228）では見送った）
-  if (!date || typeof date !== 'string') {
-    return NextResponse.json({ error: DATE_REQUIRED_MESSAGE }, { status: 400 });
+  const slot = parseMatchSlot(input);
+  if (typeof slot === 'string') {
+    return NextResponse.json({ error: slot }, { status: 400 });
   }
-
-  if (!matchNo || typeof matchNo !== 'number' || matchNo < 1) {
-    return NextResponse.json({ error: INVALID_MATCH_NO_MESSAGE }, { status: 400 });
-  }
+  const { date, matchNo } = slot;
 
   if (!Array.isArray(pairs) || pairs.length === 0) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
