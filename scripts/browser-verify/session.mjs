@@ -64,7 +64,8 @@ const FIXTURE_PLAYERS = [
  */
 export const BYPASS_HEADERS = bypassHeaders();
 
-function adminClient() {
+/** 対象環境の Supabase の service role クライアント（フィクスチャ・検証データの用意と後始末に使う．接続先はガードで確かめる） */
+export function adminClient() {
   assertAllowed(SUPABASE_URL, 'supabase');
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceRoleKey) {
@@ -256,7 +257,7 @@ export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.des
 }
 
 /**
- * 検証で作られたデータ（名前が verify- で始まる選手・かるた会と，その従属行）を物理削除する．
+ * 検証で作られたデータ（名前が verify- で始まる選手・かるた会・出欠表と，その従属行）を物理削除する．
  * ローカルでは，画面からの削除がソフトデリートで行が残り，pre-push フックの scripts/dump-seed.sh が
  * それを supabase/seed.sql に書き出してしまうため，ランナーがシナリオ実行後に必ず呼ぶ．
  * staging でも同様に呼ぶ（検証データを共有環境に残さない）．
@@ -282,6 +283,18 @@ export async function cleanupVerifyData() {
       (p) => !p.name.startsWith(FIXTURE_PLAYER_PREFIX),
     ),
   );
+
+  // 出欠表（smoke/06-attendance 等が作る）を，会や選手より先に消す．
+  // attendance_sheets.org_id は ON DELETE CASCADE なしで organizations を参照しているため，
+  // 会を消す前に消さないと外部キー違反になる．候補・回答・回答用 URL は出欠表の削除で連鎖して消える．
+  // 検証の会（シード・フィクスチャ）に作った出欠表は名前（verify- で始まる）で，検証で作った会の出欠表は会で引く
+  const sheetFilter = orgIds.length
+    ? `title.like.verify-%,org_id.in.(${orgIds.join(',')})`
+    : 'title.like.verify-%';
+  const sheetIds = ids(await run(admin.from('attendance_sheets').select('id').or(sheetFilter)));
+  if (sheetIds.length) {
+    await run(admin.from('attendance_sheets').delete().in('id', sheetIds));
+  }
 
   if (playerIds.length) {
     const list = `(${playerIds.join(',')})`;
@@ -309,7 +322,7 @@ export async function cleanupVerifyData() {
     }
     await run(admin.from('organizations').delete().in('id', orgIds));
   }
-  return { players: playerIds.length, organizations: orgIds.length };
+  return { players: playerIds.length, organizations: orgIds.length, attendanceSheets: sheetIds.length };
 }
 
 /** 条件が偽なら例外を投げる（依存は playwright 本体のみで expect は無いため，これで検証する） */
