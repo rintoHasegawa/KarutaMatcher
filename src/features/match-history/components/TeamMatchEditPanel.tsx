@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { PairCheckList } from '@/components/team-match/PairCheckList';
+import { PairDropZone } from '@/components/team-match/PairDropZone';
 import { TeamPairActions } from '@/components/team-match/TeamPairActions';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -11,6 +12,7 @@ import { DEFAULT_TEAM_NAMES, TEAM_MATCH_MESSAGES, TEAM_NAME_MAX_LENGTH } from '@
 import { isIndividualPair, normalizeTeamName } from '@/utils/team-match';
 
 import type { TeamMatchInput } from '../hooks/use-team-match-edit';
+import { removePairFromTeam, teamInputWithPairs } from '../utils/team-match-input';
 import type { MatchEditData, TeamMatch } from '../utils/types';
 import { TeamMatchHeading } from './TeamMatchHeading';
 
@@ -33,6 +35,10 @@ type TeamMatchEditPanelProps = {
    * renderPairActions はペアごとの団体戦の操作
    */
   renderTeamPairs?: (pairs: MatchEditData[], renderPairActions: (match: MatchEditData) => ReactNode) => ReactNode;
+  /** ペアごとドラッグしているペアの ID（ドラッグしていない・ドラッグできないときは null） */
+  draggingMatchId?: string | null;
+  /** ペアを団体戦の枠に落としたとき（ドラッグの状態を終えるため） */
+  onPairDropped?: () => void;
 };
 
 /** 編集中のフォーム（new は新しい団体戦，それ以外は変更する団体戦の ID） */
@@ -51,6 +57,8 @@ export function TeamMatchEditPanel({
   onDissolve,
   onSwapSides,
   renderTeamPairs,
+  draggingMatchId = null,
+  onPairDropped,
 }: TeamMatchEditPanelProps) {
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -64,13 +72,18 @@ export function TeamMatchEditPanel({
   const individuals = matches.filter((m) => isIndividualPair(m.team_match_id, teamIds));
   const disabled = busy || disabledReason !== null;
 
-  const pairLabel = (m: MatchEditData) => `${playerName(m.player1_id)} vs ${playerName(m.player2_id)}`;
+  // 落とせるのは個人戦のペアだけ．別の団体戦からの移動は 2 回の保存に分かれ，途中で失敗すると
+  // どちらの団体戦にも入っていない状態が残るため受け付けない（いったん個人戦に外してから入れる）
+  const canDropPair = !disabled && individuals.some((m) => m.id === draggingMatchId);
 
-  const teamInput = (team: TeamMatch, matchIds: string[]): TeamMatchInput => ({
-    team1Name: team.team1_name,
-    team2Name: team.team2_name,
-    matchIds,
-  });
+  /** 個人戦のペアを団体戦の枠に落としたとき，その団体戦に加える */
+  const dropPairToTeam = (team: TeamMatch, currentPairs: MatchEditData[], matchId: string) => {
+    onPairDropped?.();
+    if (!individuals.some((m) => m.id === matchId)) return;
+    void onUpdate(team.id, teamInputWithPairs(team, [...currentPairs.map((m) => m.id), matchId]));
+  };
+
+  const pairLabel = (m: MatchEditData) => `${playerName(m.player1_id)} vs ${playerName(m.player2_id)}`;
 
   const startAdding = (team: TeamMatch) => {
     setForm(null);
@@ -94,15 +107,8 @@ export function TeamMatchEditPanel({
       setAddError(TEAM_MATCH_MESSAGES.noPairs);
       return;
     }
-    const ok = await onUpdate(team.id, teamInput(team, [...currentPairs.map((m) => m.id), ...picked]));
+    const ok = await onUpdate(team.id, teamInputWithPairs(team, [...currentPairs.map((m) => m.id), ...picked]));
     if (ok) setAdding(null);
-  };
-
-  /** ペアを 1 組だけ団体戦から外す（最後の 1 組なら団体戦ごと解除する．PUT は空の matchIds を受け付けないため） */
-  const removeFromTeam = (team: TeamMatch, currentPairs: MatchEditData[], match: MatchEditData) => {
-    const rest = currentPairs.filter((m) => m.id !== match.id).map((m) => m.id);
-    if (rest.length === 0) void onDissolve(team.id);
-    else void onUpdate(team.id, teamInput(team, rest));
   };
 
   const openForm = (team?: TeamMatch) => {
@@ -173,12 +179,20 @@ export function TeamMatchEditPanel({
               layout="inline"
               disabled={disabled}
               onSwapSides={() => void onSwapSides(m)}
-              onRemove={() => removeFromTeam(team, pairs, m)}
+              onRemove={() => void removePairFromTeam({ team, matches, matchId: m.id, onUpdate, onDissolve })}
             />
           );
           const isAdding = adding?.teamId === team.id;
           return (
-            <div key={team.id} className="rounded border border-indigo-100 bg-indigo-50/40 p-2">
+            <PairDropZone
+              key={team.id}
+              enabled={canDropPair}
+              onDropPair={(matchId) => dropPairToTeam(team, pairs, matchId)}
+              className="rounded border p-2"
+              idleClassName="border-indigo-100 bg-indigo-50/40"
+              activeClassName="border-dashed border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200"
+              overClassName="border-dashed border-green-500 bg-green-50 ring-2 ring-green-300"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <TeamMatchHeading team1Name={team.team1_name} team2Name={team.team2_name} pairs={pairs} />
                 <div className="flex gap-1">
@@ -248,7 +262,7 @@ export function TeamMatchEditPanel({
                   </div>
                 </div>
               )}
-            </div>
+            </PairDropZone>
           );
         })}
 

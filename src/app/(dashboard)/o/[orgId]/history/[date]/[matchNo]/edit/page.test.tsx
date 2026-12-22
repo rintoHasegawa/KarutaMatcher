@@ -1,8 +1,9 @@
 import { Suspense } from 'react';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { renderWithAuth } from '@/test-utils/auth';
 
 const push = vi.fn();
@@ -345,5 +346,261 @@ describe('MatchEditPage: 団体戦', () => {
         ),
       ).toBe(true),
     );
+  });
+});
+
+// Issue #225・#226: 団体戦のペアと個人戦のペアをまたぐ編集
+describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
+  const TEAM1 = { id: 't1', date: DATE, team1_name: '東京', team2_name: '大阪', created_at: '2026-04-01T00:00:00Z' };
+  const TEAM2 = { ...TEAM1, id: 't2', team1_name: '京都', team2_name: '奈良' };
+  const NAMES = ['アカ', 'イト', 'ウミ', 'エダ', 'オカ', 'カワ', 'キシ', 'クモ', 'ケン', 'コマ'];
+  const ALL_PLAYERS = NAMES.map((name, i) => ({ ...PLAYERS[0], id: `p${i + 1}`, name, name_kana: name }));
+
+  function pair(id: string, player1: number, teamId: string | null) {
+    return { ...MATCHES[0], id, player1_id: `p${player1}`, player2_id: `p${player1 + 1}`, team_match_id: teamId };
+  }
+  /** t1: アカ-イト・ウミ-エダ，t2: オカ-カワ，個人戦: キシ-クモ（ケン・コマは空き） */
+  const M1 = pair('m1', 1, 't1');
+  const M2 = pair('m2', 3, 't1');
+  const M3 = pair('m3', 5, 't2');
+  const M4 = pair('m4', 7, null);
+  const MIXED = [M1, M2, M3, M4];
+
+  /** 書き込み（GET 以外）の応答だけ差し替えられる */
+  async function renderEdit(
+    matches: typeof MIXED,
+    write: () => Promise<Response> = () => Promise.resolve(okRes({ success: true })),
+  ) {
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return write();
+      if (url.startsWith('/api/matches?')) return Promise.resolve(okRes(matches));
+      if (url.startsWith('/api/players')) return Promise.resolve(okRes(ALL_PLAYERS));
+      if (url.startsWith('/api/team-matches?')) return Promise.resolve(okRes([TEAM1, TEAM2]));
+      return Promise.resolve(okRes([]));
+    });
+    const params = Promise.resolve({ date: DATE, matchNo: MATCH_NO });
+    await act(async () => {
+      renderWithAuth(
+        <Suspense fallback={null}>
+          <MatchEditPage params={params} />
+        </Suspense>,
+      );
+    });
+    await waitFor(() => expect(screen.getAllByPlaceholderText('備考')).toHaveLength(matches.length));
+    if (matches.some((m) => m.team_match_id)) await screen.findByText('東京 vs 大阪');
+  }
+
+  /** 書き込みの API 呼び出しを [メソッド, URL, 本文] で返す */
+  function writes() {
+    return (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .filter(([, init]) => (init as RequestInit | undefined)?.method)
+      .map(([url, init]) => [init.method, url, init.body ? JSON.parse(init.body) : undefined]);
+  }
+
+  /** setData した値を getData・types で読める dataTransfer（jsdom には無い） */
+  function createDataTransfer() {
+    const data = new Map<string, string>();
+    return {
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (type: string, value: string) => void data.set(type, value),
+      getData: (type: string) => data.get(type) ?? '',
+      setDragImage: vi.fn(),
+      effectAllowed: '',
+      dropEffect: '',
+    };
+  }
+
+  function drag(source: HTMLElement, target: HTMLElement) {
+    const dataTransfer = createDataTransfer();
+    fireEvent.dragStart(source, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+  }
+
+  const player = (name: string) => screen.getByRole('button', { name });
+  const handleOf = (name: string) =>
+    within(player(name).closest('[data-pair-card]') as HTMLElement).getByLabelText('ペアを移動する取っ手');
+  const inTeamPanel = (el: HTMLElement) => el.closest('section') !== null;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe('対戦を編集', () => {
+    async function renderPairing(matches: typeof MIXED) {
+      const user = userEvent.setup();
+      await renderEdit(matches);
+      await user.click(screen.getByRole('button', { name: '対戦を編集' }));
+      return user;
+    }
+
+    async function save(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: '保存' }));
+      // 確認ダイアログの「保存」は画面の「保存」の後に出る
+      await user.click(screen.getAllByRole('button', { name: '保存' })[1]);
+    }
+
+    /** 選手を入れ替えたペアの本文（相手が変わるので結果は消える） */
+    const replaced = (player1_id: string, player2_id: string) => ({
+      player1_id,
+      player2_id,
+      winner_id: null,
+      card_diff: null,
+      note: '',
+    });
+
+    test('団体戦のペアはその団体戦の枠の中だけ，残りは個人戦の表だけに出る', async () => {
+      await renderPairing(MIXED);
+
+      const tableOf = (name: string) => player(name).closest('table');
+      expect(['アカ', 'ウミ', 'オカ', 'キシ'].map((name) => inTeamPanel(player(name)))).toEqual([true, true, true, false]);
+      expect(tableOf('アカ')).toBe(tableOf('ウミ'));
+      expect(tableOf('オカ')).not.toBe(tableOf('アカ'));
+    });
+
+    test.each([
+      ['クリック', async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(player('アカ'));
+        await user.click(player('クモ'));
+      }],
+      ['ドラッグ', async () => drag(player('アカ'), player('クモ'))],
+    ])('団体戦と個人戦の選手を%sで入れ替えて保存できる', async (_, swap) => {
+      const user = await renderPairing(MIXED);
+
+      await swap(user);
+      expect(inTeamPanel(player('クモ'))).toBe(true);
+      expect(inTeamPanel(player('アカ'))).toBe(false);
+      await save(user);
+
+      await waitFor(() =>
+        expect(writes()).toEqual([
+          ['PUT', '/api/matches/m1', replaced('p8', 'p2')],
+          ['PUT', '/api/matches/m4', replaced('p7', 'p1')],
+        ]),
+      );
+    });
+
+    test('別の団体戦の間でも選手を入れ替えて保存できる', async () => {
+      const user = await renderPairing(MIXED);
+
+      drag(player('アカ'), player('オカ'));
+      await save(user);
+
+      await waitFor(() =>
+        expect(writes()).toEqual([
+          ['PUT', '/api/matches/m1', replaced('p5', 'p2')],
+          ['PUT', '/api/matches/m3', replaced('p1', 'p6')],
+        ]),
+      );
+    });
+
+    test('全ペアが団体戦でも，追加したペアは個人戦の表に出て，休みと一緒に保存できる', async () => {
+      const user = await renderPairing([M1, M2]);
+      expect(screen.getByText(TEAM_MATCH_MESSAGES.noIndividualPairs)).toBeInTheDocument();
+
+      // 団体戦の欄にも同名のボタンがあるため，個人戦の側を選ぶ
+      const addButton = screen.getAllByRole('button', { name: 'ペアを追加' }).find((el) => !inTeamPanel(el));
+      await user.click(addButton as HTMLElement);
+      await user.click(player('ケン'));
+      await user.click(player('コマ'));
+      expect(inTeamPanel(player('ケン'))).toBe(false);
+      expect(player('ケン').closest('table')).not.toBeNull();
+      expect(screen.queryByText(TEAM_MATCH_MESSAGES.noIndividualPairs)).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '休みを設定' }));
+      await user.click(player('キシ'));
+      await save(user);
+
+      await waitFor(() =>
+        expect(writes()).toEqual([
+          ['POST', '/api/matches', { date: DATE, matchNo: 1, pairs: [{ player1Id: 'p9', player2Id: 'p10' }] }],
+          ['PUT', '/api/match-rests', { date: DATE, matchNo: 1, playerId: 'p7' }],
+        ]),
+      );
+    });
+  });
+
+  describe('結果を編集: 取っ手のドラッグ', () => {
+    const tokyo = () => screen.getByText('東京 vs 大阪');
+    const individuals = () => screen.getByText(/^個人戦（\d+組）$/);
+    const tokyoInput = (matchIds: string[]) => ({ team1Name: '東京', team2Name: '大阪', matchIds });
+
+    test('個人戦のペアを団体戦の枠に落とすと，今のペア＋落としたペアで PUT する', async () => {
+      await renderEdit(MIXED);
+      drag(handleOf('キシ'), tokyo());
+      await waitFor(() => expect(writes()).toEqual([['PUT', '/api/team-matches/t1', tokyoInput(['m1', 'm2', 'm4'])]]));
+    });
+
+    test('団体戦のペアを個人戦に落とすと，残りのペアで PUT する', async () => {
+      await renderEdit(MIXED);
+      drag(handleOf('アカ'), individuals());
+      await waitFor(() => expect(writes()).toEqual([['PUT', '/api/team-matches/t1', tokyoInput(['m2'])]]));
+    });
+
+    test('最後の 1 組を個人戦に落とすと団体戦を DELETE する', async () => {
+      await renderEdit(MIXED);
+      drag(handleOf('オカ'), individuals());
+      await waitFor(() => expect(writes()).toEqual([['DELETE', '/api/team-matches/t2', undefined]]));
+    });
+
+    test.each([
+      ['別の団体戦の枠', 'オカ', tokyo],
+      ['元と同じ団体戦の枠', 'アカ', tokyo],
+      ['元と同じ個人戦の一覧', 'キシ', individuals],
+    ])('%sに落としても API を呼ばない', async (_, name, target) => {
+      await renderEdit(MIXED);
+      drag(handleOf(name), target());
+      expect(writes()).toEqual([]);
+    });
+
+    test('未保存の変更がある間は取っ手を掴めず，落としても API を呼ばない', async () => {
+      await renderEdit(MIXED);
+      expect(handleOf('キシ')).toHaveAttribute('draggable', 'true');
+
+      await userEvent.type(screen.getAllByPlaceholderText('備考')[3], 'メモ');
+
+      for (const handle of screen.getAllByLabelText('ペアを移動する取っ手')) {
+        expect(handle).toHaveAttribute('draggable', 'false');
+      }
+      drag(handleOf('キシ'), tokyo());
+      drag(handleOf('アカ'), individuals());
+      expect(writes()).toEqual([]);
+    });
+
+    test('処理中は取っ手を掴めず，続けて落としても API は 1 回だけ', async () => {
+      await renderEdit(MIXED, () => new Promise(() => {}));
+
+      const dataTransfer = createDataTransfer();
+      fireEvent.dragStart(handleOf('キシ'), { dataTransfer });
+      // 再描画の前に 2 回落とす（無効化の表示が間に合わない連続操作）
+      act(() => {
+        fireEvent.drop(tokyo(), { dataTransfer });
+        fireEvent.drop(tokyo(), { dataTransfer });
+      });
+      expect(writes()).toHaveLength(1);
+
+      expect(handleOf('アカ')).toHaveAttribute('draggable', 'false');
+      drag(handleOf('アカ'), individuals());
+      expect(writes()).toHaveLength(1);
+    });
+
+    test('団体戦が無い試合では取っ手を出さない', async () => {
+      await renderEdit([M4]);
+      expect(screen.queryByLabelText('ペアを移動する取っ手')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '団体戦を作る' })).toBeEnabled();
+    });
+
+    test('ドラッグのほかに，ボタンの操作も残っている', async () => {
+      await renderEdit(MIXED);
+      expect(screen.getAllByRole('button', { name: 'ペアを追加' })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: '団体戦から外す' })).toHaveLength(3);
+      expect(screen.getAllByRole('button', { name: '左右を入れ替え' })).toHaveLength(3);
+    });
   });
 });
