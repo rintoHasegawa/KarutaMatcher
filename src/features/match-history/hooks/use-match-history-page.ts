@@ -8,9 +8,10 @@ import { apiFetch } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import type { RealtimeTable } from '@/constants/realtime';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
+import type { Player } from '@/types/tables';
 import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
-import type { MatchWithPlayers, HistoryFilter, Player, TeamMatch, TeamMatchMap } from '../utils/types';
+import type { MatchWithPlayers, HistoryFilter, TeamMatch, TeamMatchMap } from '../utils/types';
 
 /** 休み情報: date+matchNo → 休みの選手（参加人数に数えるため ID も持つ） */
 export type RestPlayerMap = Map<string, { playerId: string; name: string; deleted: boolean }>;
