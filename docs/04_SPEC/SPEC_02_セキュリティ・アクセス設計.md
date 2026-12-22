@@ -59,7 +59,7 @@
 - 団体戦にまとめるペア（`POST /api/team-matches`・`PUT /api/team-matches/[id]` の `matchIds`）も，書き込みより前に対象かるた会の対戦であること・同じ日・同じ試合番号であること・他の団体戦に入っていないことを確かめ，違えば 400 を返す．DB 側でも `matches (team_match_id, org_id, date)` → `team_matches (id, org_id, date)` の複合外部キーで，他の会・別の日の団体戦を指せないようにしている（外部キーの検査は RLS を通らないため）
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
-  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）
+  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
 
 ### 認証不要な公開エンドポイント
 

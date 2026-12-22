@@ -12,8 +12,10 @@
  *
  * 前提: `supabase start` でローカルスタックが起動していること。
  * psql による検証は docker が使えないときだけスキップする。
- * 共有のローカル DB には別ブランチのマイグレーションが当たっていることがあるため，
- * ポリシーの検査は対象テーブルを明示して行う（全件検査はしない）。
+ * ポリシーの対象ロールは，想定したポリシーの存在をテーブルごとに確かめたうえで，
+ * public スキーマで 2 関数を使うポリシーすべてを（テーブルを列挙せずに）検査する（Issue #285．
+ * 後から足したテーブルでの付け忘れも検出するため）。共有のローカル DB に別ブランチのマイグレーションが
+ * 当たっていても，そのブランチが規則を守っていれば結果は変わらない（CI はこのブランチのマイグレーションだけで DB を作る）。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -47,8 +49,14 @@ const ORG_TABLES = [
   'invitations',
 ] as const;
 
-/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 31 件）．すべて TO authenticated であること */
-const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number], string[]> = {
+/**
+ * 出欠のテーブル（Issue #285）．テーブル権限が authenticated・service_role にだけ付くため，
+ * anon はポリシーより前にテーブル権限で拒否される（anon の 0 行の検査の対象外）
+ */
+const ATTENDANCE_TABLES = ['attendance_sheets', 'attendance_choices', 'attendance_responses'] as const;
+
+/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 43 件）．すべて TO authenticated であること */
+const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number] | (typeof ATTENDANCE_TABLES)[number], string[]> = {
   organizations: ['org_select', 'org_update'],
   memberships: ['memberships_select'],
   grade_templates: ['grade_templates_select', 'grade_templates_insert', 'grade_templates_update', 'grade_templates_delete'],
@@ -59,6 +67,24 @@ const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number], string[]> = {
   team_matches: ['team_matches_select', 'team_matches_insert', 'team_matches_update', 'team_matches_delete'],
   audit_logs: ['audit_logs_select'],
   invitations: ['invitations_select', 'invitations_insert', 'invitations_update'],
+  attendance_sheets: [
+    'attendance_sheets_select',
+    'attendance_sheets_insert',
+    'attendance_sheets_update',
+    'attendance_sheets_delete',
+  ],
+  attendance_choices: [
+    'attendance_choices_select',
+    'attendance_choices_insert',
+    'attendance_choices_update',
+    'attendance_choices_delete',
+  ],
+  attendance_responses: [
+    'attendance_responses_select',
+    'attendance_responses_insert',
+    'attendance_responses_update',
+    'attendance_responses_delete',
+  ],
 };
 
 const FUNCTIONS = ['public.is_org_member(uuid)', 'public.current_user_role_in(uuid)'] as const;
@@ -214,25 +240,35 @@ describe.skipIf(!psqlAvailable)('所属判定ヘルパー: 関数の属性と権
 // ------------------------------------------------------------
 
 describe.skipIf(!psqlAvailable)('所属判定ヘルパーを使う RLS ポリシーの対象ロール', () => {
-  function policiesOf(table: string): { name: string; roles: string; usesHelper: boolean }[] {
+  /** public スキーマのポリシーを，2 関数を使うかどうかと合わせて取り出す（table を省くと全テーブル） */
+  function policiesOf(table?: string): { table: string; name: string; roles: string; usesHelper: boolean }[] {
+    const tableFilter = table ? `AND tablename = '${table}'` : '';
     const out = psql(`
-      SELECT policyname || '|' || roles::text || '|' ||
+      SELECT tablename || '|' || policyname || '|' || roles::text || '|' ||
              (coalesce(qual, '') || ' ' || coalesce(with_check, '')
                 ~ '(is_org_member|current_user_role_in)\\(')
       FROM pg_policies
-      WHERE schemaname = 'public' AND tablename = '${table}'
-      ORDER BY policyname;
+      WHERE schemaname = 'public' ${tableFilter}
+      ORDER BY tablename, policyname;
     `);
     return out
       .split('\n')
       .filter(Boolean)
       .map((line) => {
-        const [name, roles, uses] = line.split('|');
-        return { name, roles, usesHelper: uses === 'true' };
+        const [tableName, name, roles, uses] = line.split('|');
+        return { table: tableName, name, roles, usesHelper: uses === 'true' };
       });
   }
 
-  it.each(ORG_TABLES)('%s: 2 関数を使うポリシーがそろって存在し，すべて TO authenticated', (table) => {
+  it('public スキーマで 2 関数を使うポリシーは，テーブルを問わずすべて TO authenticated', () => {
+    const helperPolicies = policiesOf().filter((p) => p.usesHelper);
+    // 検査が空振りしていない（正規表現や pg_policies の読み方が壊れても通らないように）
+    expect(helperPolicies.length).toBeGreaterThanOrEqual(Object.values(HELPER_POLICIES).flat().length);
+    const violations = helperPolicies.filter((p) => p.roles !== '{authenticated}').map((p) => `${p.table}.${p.name} ${p.roles}`);
+    expect(violations).toEqual([]);
+  });
+
+  it.each([...ORG_TABLES, ...ATTENDANCE_TABLES])('%s: 2 関数を使うポリシーがそろって存在し，すべて TO authenticated', (table) => {
     const policies = policiesOf(table);
     const helperPolicies = policies.filter((p) => p.usesHelper);
 
