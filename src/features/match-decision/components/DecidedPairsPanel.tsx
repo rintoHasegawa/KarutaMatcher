@@ -9,6 +9,7 @@ import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { isIndividualPair } from '@/utils/team-match';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
+import { findPairIndex, pairRef, type PairRef } from '../utils/draft-actions';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
@@ -29,13 +30,20 @@ type DecidedPairsPanelProps = {
   unmatchedCount: number;
   reshuffleCount: number;
   saving: boolean;
+  /** まだサーバーに届いていない操作があるか（ある間は保存させない） */
+  hasPending?: boolean;
   error: string | null;
   onSetReferencePeriod: (p: ReferencePeriod) => void;
   onSetSearchTimeLimit: (ms: number) => void;
   onDecide: () => void;
   onSelectPairPlayer: (pairIndex: number, position: 'player1' | 'player2', playerId: string) => void;
-  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
-  onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2') => void;
+  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string, draggedPlayerId?: string) => void;
+  onSwapWithRest: (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    pairPlayerId?: string,
+    draggedRestId?: string,
+  ) => void;
   onRemovePair: (index: number) => void;
   onClearAllPairs: () => void;
   onToggleLock: (index: number) => void;
@@ -73,6 +81,7 @@ export function DecidedPairsPanel({
   unmatchedCount,
   reshuffleCount,
   saving,
+  hasPending = false,
   error,
   onSetReferencePeriod,
   onSetSearchTimeLimit,
@@ -110,14 +119,19 @@ export function DecidedPairsPanel({
   const hasTeams = teamGroups.length > 0;
   const teamOpsAvailable =
     onCreateTeamGroup && onDissolveTeamGroup && onSwapPairSides && onAddPairsToTeamGroup && onRemovePairFromTeamGroup;
-  /** ペアごとドラッグしているペアの添字（ドロップ先の強調表示に使う．ドラッグしていないときは null） */
-  const [draggingPairIndex, setDraggingPairIndex] = useState<number | null>(null);
+  /**
+   * ペアごとドラッグしているペアの 2 人（ドラッグしていないときは null）．
+   * 掴んでいる間に他の人の操作でペアが増減しても別のペアに当たらないよう，添字ではなく選手 ID で持つ
+   */
+  const [draggingPairRef, setDraggingPairRef] = useState<PairRef | null>(null);
+  const draggingPairPosition = draggingPairRef ? findPairIndex(decidedPairs, draggingPairRef) : -1;
+  const draggingPairIndex = draggingPairPosition >= 0 ? draggingPairPosition : null;
   // 保存中は団体戦を操作できないため，ペアのドラッグも出さない
   const pairDragAvailable = Boolean(teamOpsAvailable) && !saving;
   const draggingPair = draggingPairIndex !== null ? decidedPairs[draggingPairIndex] : undefined;
   const draggingFromTeam = draggingPair?.teamGroupId !== undefined && teamGroupIds.has(draggingPair.teamGroupId);
   // 落とした先でペアが別の一覧に移るとドラッグ元のカードが消えて dragend が来ないため，落とした時点でも終える
-  const endPairDrag = () => setDraggingPairIndex(null);
+  const endPairDrag = () => setDraggingPairRef(null);
 
   /** 個人戦・団体戦のどちらの一覧でも同じカード・操作で出す */
   const renderPairCards = (
@@ -129,7 +143,7 @@ export function DecidedPairsPanel({
       indices={indices}
       showLegend={options.showLegend}
       renderPairActions={options.renderPairActions}
-      onPairDragStart={pairDragAvailable ? setDraggingPairIndex : undefined}
+      onPairDragStart={pairDragAvailable ? (index) => setDraggingPairRef(pairRef(decidedPairs[index])) : undefined}
       onPairDragEnd={endPairDrag}
       selection={selection}
       onSelectPairPlayer={onSelectPairPlayer}
@@ -225,9 +239,9 @@ export function DecidedPairsPanel({
           {/* 団体戦のペアをここに落とすと団体戦から外れて個人戦に戻る */}
           <PairDropZone
             enabled={pairDragAvailable && draggingFromTeam}
-            onDropPair={(index) => {
+            onDropPair={() => {
               endPairDrag();
-              onRemovePairFromTeamGroup?.(index);
+              if (draggingPairIndex !== null) onRemovePairFromTeamGroup?.(draggingPairIndex);
             }}
             className="-m-1.5 rounded-lg border-2 p-1"
             idleClassName="border-transparent"
@@ -263,7 +277,7 @@ export function DecidedPairsPanel({
           )}
 
           <div className="mt-4 flex items-center gap-2">
-            <Button onClick={openSaveConfirm} disabled={saving || unmatchedCount > 0}>
+            <Button onClick={openSaveConfirm} disabled={saving || hasPending || unmatchedCount > 0}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
             <Button variant="danger" onClick={() => setShowClearConfirm(true)} disabled={saving}>
@@ -278,7 +292,7 @@ export function DecidedPairsPanel({
               confirmLabel="保存"
               confirmVariant="primary"
               cancelLabel="キャンセル"
-              confirmDisabled={saveTargetPending}
+              confirmDisabled={saveTargetPending || hasPending || unmatchedCount > 0}
               onConfirm={() => { setShowConfirm(false); onSave(); }}
               onCancel={() => setShowConfirm(false)}
             />

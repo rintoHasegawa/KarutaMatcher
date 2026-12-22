@@ -19,7 +19,7 @@ type RestPlayerLaneProps = {
   onSetRestPlayer: (player: MatchPlayer | null) => void;
   onToggleRestLock: () => void;
   onSelectRestPlayer: () => void;
-  onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2') => void;
+  onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2', draggedPlayerId?: string) => void;
   onReplaceRestFromSidebar: (sidebarPlayerId: string) => void;
 };
 
@@ -64,7 +64,7 @@ export function RestPlayerLane({
       if (!isDragData(raw)) return;
 
       if (raw.source === 'pair') {
-        onSwapWithRest(raw.pairIndex, raw.position);
+        onSwapWithRest(raw.pairIndex, raw.position, raw.playerId);
       } else if (raw.source === 'sidebar') {
         onReplaceRestFromSidebar(raw.playerId);
       }

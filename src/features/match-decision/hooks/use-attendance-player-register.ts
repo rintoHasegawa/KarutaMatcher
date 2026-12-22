@@ -1,17 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
-import {
-  ATTENDANCE_ANSWER,
-  ATTENDANCE_CHOICE_STORAGE_KEY,
-  ATTENDANCE_REGISTER_PENDING_STORAGE_KEY,
-} from '@/constants/attendance';
-import { SELECTED_PARTICIPANTS_STORAGE_KEY } from '@/constants/match';
+import { ATTENDANCE_ANSWER, ATTENDANCE_REGISTER_PENDING_STORAGE_KEY } from '@/constants/attendance';
 import type { AttendanceDaySlot } from '@/types/attendance';
 
 function readPendingKnownIds(): Set<string> | null {
-  if (typeof window === 'undefined') return null;
   const stored = sessionStorage.getItem(ATTENDANCE_REGISTER_PENDING_STORAGE_KEY);
   if (!stored) return null;
   try {
@@ -25,56 +19,55 @@ function readPendingKnownIds(): Set<string> | null {
 type UseAttendancePlayerRegisterArgs = {
   /** 選んでいる出欠の時間帯（選んでいなければ null） */
   selectedSlot: AttendanceDaySlot | null;
-  /** 出欠と選手一覧を読み終えたか（読み終えてから新しく当たった選手を加える） */
+  /** 出欠・選手一覧・下書きを読み終えたか（読み終えてから新しく当たった選手を加える） */
   ready: boolean;
   /** 選手一覧に今いる選手 ID（削除済み等で一覧にいない選手は参加者にしない） */
   playerIds: Set<string>;
-  selectedIds: Set<string>;
-  setSelectedIds: Dispatch<SetStateAction<Set<string>>>;
+  /** 参加者に加える */
+  onAddParticipants: (playerIds: string[]) => void;
 };
 
 /**
- * 対戦決定の参加者選択から，一致する選手がいなかった調整さんの名前を選手登録しに行き，戻ってきたときの状態を保つ．
- * 行く前に参加者の選択・時間帯・その時間帯で選手に当たっていた選手を保存し，戻ってきたら
- * 登録で新しく当たった ○ の選手だけを参加者に加える（手で外した ○ の選手は選び直さない）
+ * 対戦決定の参加者選択から，一致する選手がいなかった調整さんの名前を選手登録しに行き，戻ってきたときに
+ * 登録で新しく当たった ○ の選手だけを参加者に加える（手で外した ○ の選手は選び直さない）．
+ * 参加者の選択・時間帯は共有の下書きに残っているため，ここでは行く前にその時間帯で選手に当たっていた
+ * 選手だけを（登録しに行った端末だけの情報として）保存する
  * @returns 選手登録へ移る直前に呼ぶ関数
  */
 export function useAttendancePlayerRegister({
   selectedSlot,
   ready,
   playerIds,
-  selectedIds,
-  setSelectedIds,
+  onAddParticipants,
 }: UseAttendancePlayerRegisterArgs) {
-  const [pendingKnownIds, setPendingKnownIds] = useState<Set<string> | null>(readPendingKnownIds);
+  const pendingKnownIdsRef = useRef<Set<string> | null>(null);
 
-  // 読み取った内容は state に持ったので，保存は消す（次に開いたときに再び加えない）
+  // 読み取ったら保存は消す（次に開いたときに再び加えない）
   useEffect(() => {
+    pendingKnownIdsRef.current = readPendingKnownIds() ?? pendingKnownIdsRef.current;
     sessionStorage.removeItem(ATTENDANCE_REGISTER_PENDING_STORAGE_KEY);
   }, []);
 
-  // 取得の完了を待ってから加える．effect 内の同期 setState を避け，レンダー中に調整する（SPEC_01）
-  if (pendingKnownIds && ready) {
-    setPendingKnownIds(null);
-    if (selectedSlot) {
-      const added = Object.entries(selectedSlot.answers)
-        .filter(([id, answer]) => answer === ATTENDANCE_ANSWER.YES && !pendingKnownIds.has(id) && playerIds.has(id))
-        .map(([id]) => id);
-      if (added.length > 0) setSelectedIds((prev) => new Set([...prev, ...added]));
-    }
-  }
+  // 取得の完了を待ってから 1 回だけ加える
+  useEffect(() => {
+    const knownIds = pendingKnownIdsRef.current;
+    if (!knownIds || !ready) return;
+    pendingKnownIdsRef.current = null;
+    if (!selectedSlot) return;
+    const added = Object.entries(selectedSlot.answers)
+      .filter(([id, answer]) => answer === ATTENDANCE_ANSWER.YES && !knownIds.has(id) && playerIds.has(id))
+      .map(([id]) => id);
+    if (added.length > 0) onAddParticipants(added);
+  }, [ready, selectedSlot, playerIds, onAddParticipants]);
 
   return useCallback(() => {
-    sessionStorage.setItem(SELECTED_PARTICIPANTS_STORAGE_KEY, JSON.stringify([...selectedIds]));
     if (selectedSlot) {
-      sessionStorage.setItem(ATTENDANCE_CHOICE_STORAGE_KEY, selectedSlot.choiceId);
       sessionStorage.setItem(
         ATTENDANCE_REGISTER_PENDING_STORAGE_KEY,
         JSON.stringify(Object.keys(selectedSlot.answers)),
       );
     } else {
-      sessionStorage.removeItem(ATTENDANCE_CHOICE_STORAGE_KEY);
       sessionStorage.removeItem(ATTENDANCE_REGISTER_PENDING_STORAGE_KEY);
     }
-  }, [selectedIds, selectedSlot]);
+  }, [selectedSlot]);
 }

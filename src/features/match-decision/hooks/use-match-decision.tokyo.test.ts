@@ -4,64 +4,54 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
 import { MATCH_DATE_MESSAGES } from '@/constants/messages';
 
-import type { MatchPlayer } from '../utils/types';
+import {
+  createMatchDraftServer,
+  draftOf,
+  draftPair,
+  draftPlayer,
+  jsonRes,
+  MatchDraftTestProvider,
+  pid,
+} from '@/test-utils/match-draft';
 
-import { SESSION_KEY } from './match-decision-session';
 import { useMatchDecision } from './use-match-decision';
 
 // 仕様（Issue #196）: 日本時間 0:00〜8:59 に対戦を決めて保存しても，その日（日本時間）の日付で記録され，
-// 試合番号もその日の最大 +1（next-match-no API が返す番号）になる．
+// 表示する試合番号もその日の最大 +1（next-match-no API が返す番号）になる
+// （保存する番号はサーバーが同じ日付で採番する．supabase/tests/match_drafts.test.ts）．
 // 本ファイルは TZ=Asia/Tokyo 固定（vitest.config.ts の tz-tokyo プロジェクト）で実行される．
-vi.mock('@/lib/api/client', () => ({
-  apiFetch: (...args: Parameters<typeof fetch>) =>
-    (globalThis.fetch as typeof fetch)(...args),
-  setActiveOrgId: () => {},
-}));
-
 const NEXT_NO_PATH = '/api/matches/next-match-no';
-const SAVE_PATH = '/api/matches';
 
-const players: MatchPlayer[] = [
-  { id: 'p1', name: '山田太郎', rank: 'A', grade_option_id: null, name_kana: '', is_active: true },
-  { id: 'p2', name: '鈴木花子', rank: 'B', grade_option_id: null, name_kana: '', is_active: true },
-];
-const allIds = new Set(players.map((p) => p.id));
+/** 全員のペアが決まっている（保存できる）下書き */
+const DECIDED = draftOf({
+  participantIds: [1, 2, 3, 4].map(pid),
+  pairs: [draftPair(pid(1), pid(2)), draftPair(pid(3), pid(4))],
+});
 
-function okRes(data: unknown) {
-  return { ok: true, json: async () => data } as Response;
-}
-
-function seedDecidedPairs() {
-  sessionStorage.setItem(
-    SESSION_KEY,
-    JSON.stringify({
-      pairs: [{ player1Id: 'p1', player2Id: 'p2', note: '' }],
-      lockedIndices: [],
-      restPlayerId: null,
-      restLocked: false,
-      referencePeriod: { type: 'all' },
-      searchTimeLimit: 3000,
-    }),
-  );
-}
+let server: ReturnType<typeof createMatchDraftServer>;
 
 /** 日付ごとの「その日の最大の試合番号」を持つ API のモック．next-match-no は最大 +1 を返す */
 function mockApi(maxByDate: Record<string, number>) {
-  (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+  server = createMatchDraftServer({ players: [1, 2, 3, 4].map((n) => draftPlayer(n)), draft: DECIDED });
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
     const u = String(url);
     if (u.startsWith(NEXT_NO_PATH)) {
       const date = new URL(u, 'http://localhost').searchParams.get('date') ?? '';
-      return Promise.resolve(okRes({ matchNo: (maxByDate[date] ?? 0) + 1 }));
+      return jsonRes({ matchNo: (maxByDate[date] ?? 0) + 1 });
     }
-    if (u === SAVE_PATH) return Promise.resolve(okRes({}));
-    return Promise.reject(new Error(`unexpected url: ${u}`));
+    return server.handle(u, init) ?? Promise.reject(new Error(`unexpected url: ${u}`));
   });
 }
 
-function savedBodies() {
-  return (fetch as ReturnType<typeof vi.fn>).mock.calls
-    .filter(([url]) => String(url) === SAVE_PATH)
-    .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+function savedDates() {
+  return server.commits.map(({ body }) => body.date);
+}
+
+/** 下書きを読み終えるまで待つ */
+async function renderDecision() {
+  const { result } = renderHook(() => useMatchDecision([], []), { wrapper: MatchDraftTestProvider });
+  await waitFor(() => expect(result.current.decidedPairs).toHaveLength(2));
+  return result;
 }
 
 describe('useMatchDecision の日付（日本時間の境界）', () => {
@@ -84,11 +74,10 @@ describe('useMatchDecision の日付（日本時間の境界）', () => {
   ])('$label に保存すると日本時間の 12/16 で記録され，試合番号は 12/16 の最大 +1', async ({ utc }) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(utc));
-    seedDecidedPairs();
     // 前日（UTC の日付）には別の試合番号があり，取り違えると番号がずれる
     mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
 
-    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    const result = await renderDecision();
 
     expect(result.current.today).toBe('2026-12-16');
     await waitFor(() => expect(result.current.nextMatchNo).toBe(3));
@@ -99,26 +88,22 @@ describe('useMatchDecision の日付（日本時間の境界）', () => {
     });
 
     expect(saved).toBe(true);
-    const bodies = savedBodies();
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0].date).toBe('2026-12-16');
-    expect(bodies[0].matchNo).toBe(3);
+    expect(savedDates()).toEqual(['2026-12-16']);
   });
 
   test('日本時間 23:59 に保存するとその日（12/15）で記録される', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T14:59:00Z'));
-    seedDecidedPairs();
     mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
 
-    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    const result = await renderDecision();
     await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
 
     await act(async () => {
       await result.current.saveMatches();
     });
 
-    expect(savedBodies()[0]).toMatchObject({ date: '2026-12-15', matchNo: 8 });
+    expect(savedDates()).toEqual(['2026-12-15']);
   });
 });
 
@@ -149,10 +134,9 @@ describe('useMatchDecision の保存（開いたまま日をまたいだとき�
     // 時計だけを偽装する（取り直しのタイマーは発火させない＝表示の更新より先に保存する状況）
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T14:59:00Z')); // 日本時間 12/15 23:59
-    seedDecidedPairs();
     mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
 
-    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    const result = await renderDecision();
     expect(result.current.today).toBe('2026-12-15');
     await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
 
@@ -165,11 +149,11 @@ describe('useMatchDecision の保存（開いたまま日をまたいだとき�
 
     // 保存は中止され，API（POST）は呼ばれない
     expect(saved).toBe(false);
-    expect(savedBodies()).toHaveLength(0);
+    expect(savedDates()).toEqual([]);
     expect(result.current.error).toBe(MATCH_DATE_MESSAGES.changed);
     expect(result.current.saving).toBe(false);
     // 決めた対戦は残っている（もう一度保存できる）
-    expect(result.current.decidedPairs).toHaveLength(1);
+    expect(result.current.decidedPairs).toHaveLength(2);
     // 表示は新しい日付・その日の番号に更新される
     expect(result.current.today).toBe('2026-12-16');
     await waitFor(() => expect(result.current.nextMatchNo).toBe(3));
@@ -181,18 +165,15 @@ describe('useMatchDecision の保存（開いたまま日をまたいだとき�
     });
 
     expect(savedAgain).toBe(true);
-    const bodies = savedBodies();
-    expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toMatchObject({ date: '2026-12-16', matchNo: 3 });
+    expect(savedDates()).toEqual(['2026-12-16']);
   });
 
   test('日付が変わっていなければ（23:59 に描画・23:59:50 に保存）中止せずにその日で記録する', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T14:59:00Z'));
-    seedDecidedPairs();
     mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
 
-    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
+    const result = await renderDecision();
     await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
 
     vi.setSystemTime(new Date('2026-12-15T14:59:50Z'));
@@ -203,20 +184,16 @@ describe('useMatchDecision の保存（開いたまま日をまたいだとき�
 
     expect(saved).toBe(true);
     expect(result.current.error).toBeNull();
-    expect(savedBodies()).toEqual([expect.objectContaining({ date: '2026-12-15', matchNo: 8 })]);
+    expect(savedDates()).toEqual(['2026-12-15']);
   });
 
   test('表示が自動で新しい日付に更新された後に保存すると，表示どおりの日付・番号で記録する', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T14:59:30Z')); // 日本時間 12/15 23:59:30
-    seedDecidedPairs();
     mockApi({ '2026-12-15': 7, '2026-12-16': 2 });
 
-    const { result } = renderHook(() => useMatchDecision(players, [], [], allIds));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(result.current.nextMatchNo).toBe(8);
+    const result = await renderDecision();
+    await waitFor(() => expect(result.current.nextMatchNo).toBe(8));
 
     vi.setSystemTime(new Date('2026-12-15T15:00:30Z')); // 日本時間 12/16 0:00:30
     await act(async () => {
@@ -231,6 +208,6 @@ describe('useMatchDecision の保存（開いたまま日をまたいだとき�
     });
 
     expect(saved).toBe(true);
-    expect(savedBodies()).toEqual([expect.objectContaining({ date: '2026-12-16', matchNo: 3 })]);
+    expect(savedDates()).toEqual(['2026-12-16']);
   });
 });

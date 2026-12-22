@@ -41,7 +41,7 @@ describe('RestPlayerLane のドラッグ＆ドロップ', () => {
     expect(fireEvent.dragOver(lane, { dataTransfer: dt })).toBe(false);
     expect(dt.dropEffect).toBe('move');
     fireEvent.drop(lane, { dataTransfer: dt });
-    expect(props.onSwapWithRest).toHaveBeenCalledWith(2, 'player2');
+    expect(props.onSwapWithRest).toHaveBeenCalledWith(2, 'player2', 'p1');
   });
 
   test('未割り当ての選手を落とすと休みの選手を置き換える', () => {

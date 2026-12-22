@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
 import { renderWithAuth } from '@/test-utils/auth';
+import { createMatchDraftServer, draftOf, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
 
 // 仕様（Issue #196）: 参加者選択の画面に出す今日の日付は利用者のローカル時刻の日付．
 // 本ファイルは TZ=Asia/Tokyo 固定（vitest.config.ts の tz-tokyo プロジェクト）で実行される．
@@ -10,41 +11,32 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
+import MatchesLayout from './layout';
 import MatchesPage from './page';
 
-function okRes(data: unknown) {
-  return { ok: true, json: async () => data };
-}
+let server: ReturnType<typeof createMatchDraftServer>;
 
-const player = {
-  id: 'p1',
-  org_id: 'test-org-id',
-  name: 'あ選手',
-  name_kana: 'アセンシュ',
-  grade_option_id: null,
-  rank: 'C',
-  is_guest: false,
-  is_active: true,
-  guest_org_name: null,
-  deleted_at: null,
-  grade_options: { label: '一般', sort_order: 1 },
-};
+function renderPage() {
+  renderWithAuth(
+    <MatchesLayout>
+      <MatchesPage />
+    </MatchesLayout>,
+  );
+}
 
 describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
   beforeEach(() => {
+    server = createMatchDraftServer({ players: [draftPlayer(1, { name: 'あ選手' })] });
     vi.stubGlobal(
       'fetch',
-      vi.fn((url: string) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
         const path = String(url);
         if (path.startsWith('/api/matches/next-match-no')) {
           const date = new URL(path, 'http://localhost').searchParams.get('date');
-          return Promise.resolve(
-            okRes({ matchNo: date === '2026-12-16' ? 4 : date === '2026-12-15' ? 8 : 99 }),
-          );
+          return jsonRes({ matchNo: date === '2026-12-16' ? 4 : date === '2026-12-15' ? 8 : 99 });
         }
-        if (path.startsWith('/api/players')) return Promise.resolve(okRes([player]));
-        if (path.startsWith('/api/sort-settings')) return Promise.resolve(okRes({ sortOrder: ['name'] }));
-        return Promise.resolve(okRes([]));
+        if (path.startsWith('/api/sort-settings')) return jsonRes({ sortOrder: ['name'] });
+        return server.handle(path, init) ?? jsonRes([]);
       }),
     );
     sessionStorage.clear();
@@ -61,7 +53,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T15:30:00Z'));
 
-    renderWithAuth(<MatchesPage />);
+    renderPage();
 
     expect(await screen.findByText('あ選手')).toBeInTheDocument();
     expect(screen.getByText('2026-12-16')).toBeInTheDocument();
@@ -73,7 +65,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-15T14:59:30Z'));
 
-    renderWithAuth(<MatchesPage />);
+    renderPage();
 
     expect(await screen.findByText('あ選手')).toBeInTheDocument();
     expect(screen.getByText('2026-12-15')).toBeInTheDocument();
@@ -94,7 +86,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T14:59:30Z'));
 
-    renderWithAuth(<MatchesPage />);
+    renderPage();
     expect(await screen.findByText('第8試合')).toBeInTheDocument();
 
     vi.setSystemTime(new Date('2026-12-15T15:00:30Z'));
@@ -104,5 +96,20 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
 
     expect(await screen.findByText('2026-12-16')).toBeInTheDocument();
     expect(await screen.findByText('第4試合')).toBeInTheDocument();
+  });
+
+  // 仕様（SPEC_01「下書きの共有」）: 前の日の下書きは空．最後の操作から 3 時間以内なら続きとして使う
+  test.each([
+    { label: '3 時間以内なら続きとして表示する', updatedAt: '2026-12-15T12:31:00Z', selected: 1 },
+    { label: '3 時間を過ぎていれば空として表示する', updatedAt: '2026-12-15T12:29:00Z', selected: 0 },
+  ])('日本時間 12/16 0:30 に 12/15 の下書きを開くと，最後の操作から$label', async ({ updatedAt, selected }) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T15:30:00Z'));
+    server.row = { version: 5, date: '2026-12-15', state: draftOf({ participantIds: [pid(1)] }), updatedAt };
+
+    renderPage();
+
+    expect(await screen.findByText(`参加（${selected}）`)).toBeInTheDocument();
+    expect(screen.getByText('2026-12-16')).toBeInTheDocument();
   });
 });

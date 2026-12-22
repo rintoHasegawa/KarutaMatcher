@@ -19,8 +19,8 @@ type MatchProposalViewProps = {
   onSelectPairPlayer: (pairIndex: number, position: 'player1' | 'player2', playerId: string) => void;
   onRemovePair?: (index: number) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
-  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
-  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
+  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string, draggedPlayerId?: string) => void;
+  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2', pairPlayerId: string, draggedRestId: string) => void;
   lockedIndices?: Set<number>;
   preferences?: PreferenceMap;
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
@@ -147,7 +147,9 @@ export function MatchProposalView({
             )}
             <div className="flex items-center gap-2">
               <div className={`${PLAYER_CARD_WIDTH} text-right`}>
+                {/* 他の人の操作でこの位置の選手が替わったら，開いているメニューを閉じる */}
                 <PreferenceMenu
+                  key={pair.player1.id}
                   playerId={pair.player1.id}
                   currentPreference={preferences?.get(pair.player1.id)}
                   onSetPreference={onSetPreference ?? (() => {})}
@@ -170,6 +172,7 @@ export function MatchProposalView({
               <span className="shrink-0 text-xs text-gray-400">vs</span>
               <div className={PLAYER_CARD_WIDTH}>
                 <PreferenceMenu
+                  key={pair.player2.id}
                   playerId={pair.player2.id}
                   currentPreference={preferences?.get(pair.player2.id)}
                   onSetPreference={onSetPreference ?? (() => {})}

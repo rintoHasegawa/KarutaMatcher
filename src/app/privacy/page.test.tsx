@@ -54,10 +54,17 @@ describe('PrivacyPolicyPage', () => {
     expect(screen.getByText(/制定日.*2026年12月15日/)).toBeInTheDocument();
   });
 
-  test('改定日 2026年12月19日 が表示される（AI サービスとの連携と出欠の回答用 URL を追記した日）', () => {
+  test('改定日 2026年12月22日 が表示される（決めている途中の状態をサーバーに保存することを追記した日）', () => {
     render(<PrivacyPolicyPage />);
 
-    expect(screen.getByText(/改定日.*2026年12月19日/)).toBeInTheDocument();
+    expect(screen.getByText(/改定日.*2026年12月22日/)).toBeInTheDocument();
+  });
+
+  test('1 節で，対戦の組み合わせを決めている途中の状態を会ごとに保存し，メンバーで共有することを示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^1\. 取得する情報/ });
+    expect(heading.parentElement!.textContent).toMatch(/決めている途中の状態.*かるた会のメンバーで共有/);
   });
 
   test('6 節で，提供は許可した AI サービスへの読み取りだけで，「AI 連携」画面から解除できることを示す', () => {

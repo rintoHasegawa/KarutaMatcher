@@ -211,6 +211,34 @@ describe('RealtimeProvider', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  // 仕様（SPEC_01「下書きの共有」）: draft_change は { version } だけを載せ，参加・再接続でも取り直す
+  test('draft_change の通知を version で，参加・再接続を null で，下書きの購読者へ流す（形の違う通知は流さない）', async () => {
+    const { result, channel } = await renderJoined();
+    const listener = vi.fn();
+    const dbListener = vi.fn<DbChangeListener>();
+    let unsubscribe = () => {};
+    act(() => {
+      unsubscribe = result.current!.subscribeDraftChanges(listener);
+      result.current!.subscribeDbChanges(dbListener);
+    });
+
+    channel.broadcast('draft_change', { version: 5, id: 'x' });
+    channel.broadcast('draft_change', { version: '6' });
+    channel.broadcast('draft_change', undefined);
+    channel.broadcast('db_change', { table: 'players' });
+    expect(listener.mock.calls).toEqual([[5]]);
+    expect(dbListener.mock.calls).toEqual([['players']]);
+
+    channel.setState('SUBSCRIBED');
+    channel.setState('CHANNEL_ERROR');
+    channel.setState('SUBSCRIBED');
+    expect(listener.mock.calls).toEqual([[5], [null], [null]]);
+
+    unsubscribe();
+    channel.broadcast('draft_change', { version: 7 });
+    expect(listener).toHaveBeenCalledTimes(3);
+  });
+
   test('参加すると自分の在席（userId・名前）を知らせ，updatePresence で画面を足して知らせ直す', async () => {
     const { result, channel } = await renderJoined();
     channel.setState('SUBSCRIBED');

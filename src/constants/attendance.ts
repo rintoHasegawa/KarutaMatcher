@@ -140,12 +140,6 @@ export function attendanceAnswerPath(token: string): string {
 }
 
 /**
- * 対戦決定の参加者選択で選んだ出欠の時間帯（候補 ID）を保存する sessionStorage のキー．
- * 対戦決定画面から戻ったときに時間帯の表示を保つ（参加者の選択は selectedParticipantIds 側に残る）
- */
-export const ATTENDANCE_CHOICE_STORAGE_KEY = 'selectedAttendanceChoiceId';
-
-/**
  * 選手登録画面（/players/new）に渡すクエリ．
  * - ATTENDANCE_NAME_PARAM: 一致する選手がいなかった調整さんの名前（名前の欄に最初から入れ，登録の直後にこの名前の回答を照合し直す）
  * - RETURN_TO_PARAM: 登録・キャンセルの後に戻る画面（かるた会の中のパスだけ受け付ける）

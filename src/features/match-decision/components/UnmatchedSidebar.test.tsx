@@ -74,7 +74,7 @@ describe('UnmatchedSidebar のドラッグ＆ドロップ', () => {
     expect(fireEvent.dragOver(card(), { dataTransfer: dt })).toBe(false);
     expect(dt.dropEffect).toBe('move');
     fireEvent.drop(card(), { dataTransfer: dt });
-    expect(onReplaceFromPair).toHaveBeenCalledWith(1, 'player1', 'p1');
+    expect(onReplaceFromPair).toHaveBeenCalledWith(1, 'player1', 'p1', 'x');
   });
 
   test('ペアごとのドラッグは受け取らない（preventDefault しない）', () => {

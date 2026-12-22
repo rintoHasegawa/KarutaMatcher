@@ -1,6 +1,6 @@
 'use client';
 
-import type { MatchPlayer, MatchRecord } from '../utils/types';
+import type { MatchRecord } from '../utils/types';
 import type { RestRecord } from '../utils/rest-scoring';
 import { useMatchDecision } from '../hooks/use-match-decision';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
@@ -9,19 +9,17 @@ import { UnmatchedSidebar } from './UnmatchedSidebar';
 import { DecidedPairsPanel } from './DecidedPairsPanel';
 
 type MatchDecisionLayoutProps = {
-  players: MatchPlayer[];
   history: MatchRecord[];
   restHistory: RestRecord[];
   onSaved: () => void;
 };
 
+/** 対戦を決める画面の本体（参加者・ペアはかるた会で共有する下書きから取る） */
 export function MatchDecisionLayout({
-  players,
   history,
   restHistory,
   onSaved,
 }: MatchDecisionLayoutProps) {
-  const initialSelectedIds = new Set(players.map((p) => p.id));
   const { sortOrder } = useSortSettings();
 
   const {
@@ -36,6 +34,7 @@ export function MatchDecisionLayout({
     nextMatchNo,
     matchNoError,
     saving,
+    hasPending,
     error,
     isOdd,
     reshuffleCount,
@@ -65,7 +64,7 @@ export function MatchDecisionLayout({
     addPairsToTeamGroup,
     removePairFromTeamGroup,
     saveMatches,
-  } = useMatchDecision(players, history, restHistory, initialSelectedIds);
+  } = useMatchDecision(history, restHistory);
 
   const handleSave = async () => {
     const success = await saveMatches();
@@ -108,6 +107,7 @@ export function MatchDecisionLayout({
           unmatchedCount={unmatchedPlayers.length}
           reshuffleCount={reshuffleCount}
           saving={saving}
+          hasPending={hasPending}
           error={error}
           onSetReferencePeriod={setReferencePeriod}
           onSetSearchTimeLimit={setSearchTimeLimit}

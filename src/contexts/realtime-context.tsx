@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 import { AUDIT_TABLES } from '@/constants/audit';
-import { DB_CHANGE_EVENT, orgChannelTopic, type RealtimeTable } from '@/constants/realtime';
+import { DB_CHANGE_EVENT, DRAFT_CHANGE_EVENT, orgChannelTopic, type RealtimeTable } from '@/constants/realtime';
 import { createClient } from '@/lib/supabase/client';
 
 /**
@@ -26,6 +26,12 @@ export type PresenceMeta = {
  */
 export type DbChangeListener = (table: RealtimeTable | null) => void;
 
+/**
+ * 対戦決定の下書きの変更の通知を受け取る関数（version は変更後の下書きの版）．
+ * version が null のときは「接続が切れていた間の変更を取りこぼした可能性がある」ことを表す（取り直す）
+ */
+export type DraftChangeListener = (version: number | null) => void;
+
 /** Realtime チャンネルの接続状態 */
 export type RealtimeStatus = 'connecting' | 'connected' | 'disconnected';
 
@@ -37,6 +43,8 @@ type RealtimeContextValue = {
   updatePresence: (patch: Partial<PresenceMeta>) => void;
   /** DB の変更の通知を購読する（戻り値で解除） */
   subscribeDbChanges: (listener: DbChangeListener) => () => void;
+  /** 対戦決定の下書きの変更の通知を購読する（戻り値で解除） */
+  subscribeDraftChanges: (listener: DraftChangeListener) => () => void;
   /** 自分のユーザー ID（在席一覧から自分を除くため） */
   selfUserId: string;
 };
@@ -64,8 +72,8 @@ function readPresenceMembers(channel: RealtimeChannel): PresenceMeta[] {
 
 /**
  * かるた会ごとの Realtime チャンネル（private．同じ会のメンバーだけが参加できる）に 1 本だけ接続し，
- * DB の変更の通知と在席（Presence）を配下の画面へ供給する．
- * 段階 2（下書きの共有）・段階 3（入力欄単位の共有）でもこのチャンネルを使う
+ * DB の変更の通知・対戦決定の下書きの変更の通知と在席（Presence）を配下の画面へ供給する．
+ * 段階 3（入力欄単位の共有）でもこのチャンネルを使う
  */
 export function RealtimeProvider({
   orgId,
@@ -82,6 +90,7 @@ export function RealtimeProvider({
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
   const [members, setMembers] = useState<PresenceMeta[]>([]);
   const listenersRef = useRef(new Set<DbChangeListener>());
+  const draftListenersRef = useRef(new Set<DraftChangeListener>());
   const channelRef = useRef<RealtimeChannel | null>(null);
   const joinedRef = useRef(false);
   const presenceRef = useRef<PresenceMeta>({ userId, name: displayName, path: null });
@@ -93,6 +102,10 @@ export function RealtimeProvider({
 
   const notify = useCallback((table: RealtimeTable | null) => {
     for (const listener of listenersRef.current) listener(table);
+  }, []);
+
+  const notifyDraft = useCallback((version: number | null) => {
+    for (const listener of draftListenersRef.current) listener(version);
   }, []);
 
   const track = useCallback(async () => {
@@ -136,6 +149,10 @@ export function RealtimeProvider({
           const table: unknown = (payload as Record<string, unknown> | undefined)?.table;
           if (isRealtimeTable(table)) notify(table);
         })
+        .on('broadcast', { event: DRAFT_CHANGE_EVENT }, ({ payload }) => {
+          const version: unknown = (payload as Record<string, unknown> | undefined)?.version;
+          if (typeof version === 'number') notifyDraft(version);
+        })
         .on('presence', { event: 'sync' }, () => {
           setMembers(readPresenceMembers(current));
         })
@@ -147,6 +164,7 @@ export function RealtimeProvider({
             // 画面の初回の取得から参加までの間・切れていた間の変更を取りこぼしているかもしれないので，
             // 参加のたびに（初回も）全部取り直させる
             notify(null);
+            notifyDraft(null);
             // 再接続でサーバー側の在席は消えているため，参加のたびに知らせ直す
             void track();
             return;
@@ -172,7 +190,7 @@ export function RealtimeProvider({
       }
       setMembers([]);
     };
-  }, [orgId, userId, notify, track]);
+  }, [orgId, userId, notify, notifyDraft, track]);
 
   const updatePresence = useCallback(
     (patch: Partial<PresenceMeta>) => {
@@ -189,9 +207,16 @@ export function RealtimeProvider({
     };
   }, []);
 
+  const subscribeDraftChanges = useCallback((listener: DraftChangeListener) => {
+    draftListenersRef.current.add(listener);
+    return () => {
+      draftListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const value = useMemo(
-    () => ({ status, members, updatePresence, subscribeDbChanges, selfUserId: userId }),
-    [status, members, updatePresence, subscribeDbChanges, userId],
+    () => ({ status, members, updatePresence, subscribeDbChanges, subscribeDraftChanges, selfUserId: userId }),
+    [status, members, updatePresence, subscribeDbChanges, subscribeDraftChanges, userId],
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
