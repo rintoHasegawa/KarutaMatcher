@@ -1,5 +1,5 @@
 ---
-paths: ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "vitest.config.ts", "stryker.conf.json"]
+paths: ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "vitest.config.ts", "stryker.conf.json", "scripts/browser-verify/**"]
 ---
 
 # テスト方針 (Testing Strategy)
@@ -8,7 +8,7 @@ paths: ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "vitest.config.ts"
 
 - **単体テスト・統合テスト**: Vitest
 - **コンポーネントテスト**: Vitest + Testing Library
-- **E2E テスト**: Playwright（必要に応じて導入）
+- **E2E テスト（ブラウザのスモーク）**: Playwright 本体と自前のランナー（`scripts/browser-verify/`．`@playwright/test` は使わない）
 
 ## テストの種類と対象 (Test Types)
 
@@ -17,7 +17,20 @@ paths: ["**/*.test.ts", "**/*.test.tsx", "src/test-utils/**", "vitest.config.ts"
 | 単体テスト | ユーティリティ関数，アルゴリズム（対戦決定ロジック等） | 高 |
 | 統合テスト | API Routes，Supabase とのデータ連携 | 中 |
 | コンポーネントテスト | 重要な UI コンポーネント（対戦決定画面等） | 中 |
-| E2E テスト | 主要なユーザーフロー | 低（段階的に導入） |
+| E2E テスト（スモーク） | 主要な操作の流れ，権限ごとの表示，過去に直した画面の不具合 | 中（薄く保つ） |
+
+## 確認の役割分担 (Who Checks What)
+
+| 手段 | 受け持つもの |
+| --- | --- |
+| 単体テスト・DB テスト（CI の `test`・`db-test`） | 計算，入力検証，RLS |
+| ブラウザのスモーク（CI の `smoke`．`scripts/browser-verify/smoke/`） | 主要な操作の流れ，権限ごとの表示，過去に直した画面の不具合の再発防止 |
+| verify（`/verify`．verifier エージェント） | 今回の変更に固有の動き，想定外の操作，見た目，staging 固有のこと |
+| 人間 | 操作感，実際の Google ログイン，実機 |
+
+- **verify で見つけた不具合のうち再発しうるものは，直すときに自動テストへ移す**．単体テスト・DB テストで再現できるならそちらに，画面を通さないと再現できないならスモークに足す（verify の使い捨てシナリオは残らないため）
+- スモークは流れの確認に絞る．入力値の組み合わせや計算の場合分けは単体テストで確かめる
+- スモークは `verify-` で始まるデータを最後にまとめて消すため，同じ DB に対して並列に流さない
 
 ## テストファイルの配置 (File Placement)
 
