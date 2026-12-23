@@ -5,12 +5,16 @@ name: CI
 #   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
 #              → pre-push フックのテスト（npm run test:hooks。関係する変更のときだけ。Issue #315）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
-#   - changes: PR の変更ファイルから test・db-test と、test の中のフックのテストを実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
+#   - smoke:   ランナー上でローカル Supabase とアプリ（本番ビルド）を起動し、ブラウザのスモーク
+#              （scripts/browser-verify/smoke/）を実行する（Issue #319）。必須チェックではない
+#   - changes: PR の変更ファイルから test・db-test・smoke と、test の中のフックのテストを実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
 #       あわせてマイグレーションの版の重なり・逆転を確かめる（scripts/check-migrations.mjs。Issue #234）
 #       test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 #       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
 #                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
 #                変わったときだけ実行
+#       smoke:   画面の動作に影響しうる変更（src/**・public/**・supabase/**・scripts/browser-verify/**・依存・ビルドの設定・
+#                ci.yml と判定スクリプト・Supabase CLI の版）のときだけ実行。テストだけの変更ではスキップ
 #       フックのテスト（hooks_test）: scripts/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・
 #                tsconfig.json・src/test-utils/**）・ci.yml が変わったときだけ実行。時間がかかるため分けている。
 #                ジョブは分けず test の中のステップにする（失敗したら必須チェックの test を失敗させるため）
@@ -22,9 +26,10 @@ name: CI
 #       直前の main と比べる（マージ後に見つかっても戻せないが、リリース前に気付けるよう赤にする）
 #   ⚠ test・db-test はルールセット protect-main の必須チェック。ワークフローの on.*.paths で絞るとチェックが
 #      待ちのままになるため、ジョブ単位の if でスキップする（スキップされたジョブは成功扱い）。ジョブ名は変えない
+#   ⚠ smoke は必須チェックに入れていない（失敗してもルールセットはマージを止めない）。CI での安定を確かめてから別途判断する
 # ⚠ フォークからの PR でもシークレットが渡らない構成にしている。
 #    - トリガーは pull_request（pull_request_target は使わない。フォークの PR ではシークレットが渡されず、GITHUB_TOKEN は読み取り専用になる）
-#    - secrets.* を参照しない（ユニットテストは外部サービスをモックし、RLS テストはランナー上のローカル Supabase と
+#    - secrets.* を参照しない（ユニットテストは外部サービスをモックし、RLS テストとスモークはランナー上のローカル Supabase と
 #      その固定のデモ鍵だけを使うため、リモートの DB・シークレットを必要としない）
 #    - permissions は contents: read のみ
 
@@ -50,6 +55,7 @@ jobs:
       test: ${{ steps.filter.outputs.test }}
       db_test: ${{ steps.filter.outputs.db_test }}
       hooks_test: ${{ steps.filter.outputs.hooks_test }}
+      smoke: ${{ steps.filter.outputs.smoke }}
     steps:
       # PR では refs/pull/N/merge（PR 先のブランチへのマージ結果）を取得する。
       # 第 1 親（HEAD^1 = PR 先のブランチ）との差分を取るため、親まで含めて 2 コミット分を取得する
@@ -187,3 +193,91 @@ jobs:
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
+
+  # ブラウザのスモーク（Issue #319）。必須チェックではない（protect-main に入れていない）。
+  # 1 つの DB を使い、後始末は verify- で始まるデータの一括削除なので、シナリオは並列にせず 1 つのランナーで順に流す
+  smoke:
+    needs: changes
+    # test と同じく、changes が成功しなかったときは実行する
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.smoke == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      # ヘッドレスでしか使わないので headless shell だけを入れる。--with-deps は日本語フォントも入れる
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      # 版は db-test と同じく devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+
+      # 画面が使うのも DB・Auth・REST・Realtime（共同編集・在席表示）と Kong だけなので、db-test と同じサービスを除く。
+      # スモークはメールを送らず（ログインは Admin API で作ったトークンを検証する）、Storage も使わない
+      - name: Start local Supabase
+        run: supabase start -x storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      # アプリとランナー（run.mjs）はどちらも .env.local を読む。起動したスタックの値で作る（ローカル専用の値で秘密情報ではない）。
+      # NEXT_PUBLIC_* はビルド時に埋め込まれるため、ビルドより前に用意する
+      - name: Create .env.local from local Supabase
+        run: |
+          supabase status -o env \
+            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
+            --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
+            --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY \
+            | grep -E '^(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)=' > .env.local
+          if [ "$(wc -l < .env.local)" -ne 3 ]; then
+            echo "::error::supabase status から接続先と鍵の 3 つの値を取れませんでした"
+            exit 1
+          fi
+
+      # next dev ではなく本番ビルドを使う。dev は画面ごとの初回コンパイルの待ちと、StrictMode の二重実行による
+      # 401（Issue #96）で不安定になりうる。staging・本番と同じ動かし方にもなる。
+      # APP_ENV・STAGING_* を渡さないので、アプリは「local」として動き staging の保護もかからない
+      - name: Build app
+        run: npm run build
+
+      # 3000 番で応答していれば、ランナーは dev サーバーを起動せずこのアプリを使う
+      - name: Start app
+        run: |
+          mkdir -p .browser-verify
+          npm run start > .browser-verify/app.log 2>&1 &
+          for _ in $(seq 60); do
+            if curl -fsS -o /dev/null http://localhost:3000/api/health 2> /dev/null; then exit 0; fi
+            sleep 1
+          done
+          cat .browser-verify/app.log
+          echo "::error::アプリが 60 秒以内に応答しませんでした"
+          exit 1
+
+      # 止まったときもジョブの時間切れ（取り消し扱い）ではなくこのステップの失敗にして、次の Artifacts を残す
+      - name: Browser smoke
+        timeout-minutes: 15
+        run: node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke
+
+      # スクリーンショット・result.json・アプリのログ。画面に出るのはシードと verify- のデータだけ。
+      # .browser-verify は「.」で始まるため、include-hidden-files が無いと 1 件もアップロードされない
+      - name: Upload smoke results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-smoke
+          path: .browser-verify/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

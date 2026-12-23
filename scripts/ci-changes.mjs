@@ -1,6 +1,7 @@
 // CI（.github/workflows/ci.yml）で，変更ファイルから実行が必要なジョブを判定する（Issue #205）．
 // ドキュメントだけの変更で test（lint・型チェック・ユニットテスト）を，DB に関係ない変更で
 // db-test（ローカル Supabase での RLS テスト）をスキップし，待ち時間と Actions の実行時間を減らす．
+// ブラウザのスモーク（smoke ジョブ）は，画面の動作に影響しうる変更のときだけ実行する（Issue #319）．
 // 時間のかかる pre-push フックのテスト（npm run test:hooks）は，test ジョブの中で関係する変更のときだけ実行する（Issue #315）．
 //
 // 使い方:
@@ -9,7 +10,7 @@
 //   git の C スタイルの引用（"docs/\351..." のような 8 進エスケープ）が来ても復号して判定する（Issue #216）
 //   node scripts/ci-changes.mjs --all                                 判定せずに全ジョブを実行する（main への push 等）
 // 出力: GITHUB_OUTPUT（環境変数でファイルが指定されていればそこに追記，無ければ標準出力）へ
-//   test=true|false・db_test=true|false・hooks_test=true|false を書く．
+//   test=true|false・db_test=true|false・hooks_test=true|false・smoke=true|false を書く．
 // 安全側に倒す: 変更ファイルが 1 件も無い（差分が取れなかった可能性がある）ときは全ジョブを実行する．
 // GitHub Actions のランナーに入っている node だけで動くよう，node: の組み込みモジュール以外に依存しない．
 import { appendFileSync } from 'node:fs';
@@ -70,6 +71,38 @@ export function affectsHooksTest(file) {
   );
 }
 
+// ブラウザのスモーク（scripts/browser-verify/smoke/）の結果に影響しうるファイル．
+// アプリ本体（src/・public/）・DB の中身（supabase/）・ランナーとシナリオ・依存とビルドの設定・CI の構成
+const SMOKE_PATH_PREFIXES = ['src/', 'public/', 'supabase/', 'scripts/browser-verify/'];
+const SMOKE_FILES = [
+  'package.json',
+  'package-lock.json',
+  'next.config.ts',
+  'postcss.config.mjs',
+  'tsconfig.json',
+  '.github/workflows/ci.yml',
+  'scripts/ci-changes.mjs',
+  // Supabase CLI の版（SUPABASE_VERSION）．ci.yml の setup-cli の版と揃える
+  '.devcontainer/post-create.sh',
+];
+
+/** Vitest のテストとその補助だけに使うファイルか（アプリの動作にもスモークの実行にも影響しない．型エラーは test ジョブの型チェックで見つかる） */
+function isVitestOnly(file) {
+  return (
+    /\.test\.(ts|tsx|mjs)$/.test(file) ||
+    file.startsWith('src/test-utils/') ||
+    file.startsWith('supabase/tests/')
+  );
+}
+
+/** ブラウザのスモーク（smoke ジョブ）の結果に影響しうるファイルか */
+export function affectsSmoke(file) {
+  if (isVitestOnly(file)) return false;
+  return (
+    SMOKE_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) || SMOKE_FILES.includes(file)
+  );
+}
+
 // git の C スタイルの引用で使われる 1 文字のエスケープ（git の quote.c と同じ組）
 const GIT_QUOTE_ESCAPES = {
   a: 0x07,
@@ -126,20 +159,21 @@ export function parseFileList(text) {
 /**
  * 変更ファイルから実行が必要なジョブ（hooksTest は test ジョブの中のステップ）を判定する
  * @param {string[]} files 変更ファイルのリポジトリルートからのパス
- * @returns {{ test: boolean, dbTest: boolean, hooksTest: boolean }}
+ * @returns {{ test: boolean, dbTest: boolean, hooksTest: boolean, smoke: boolean }}
  */
 export function decideJobs(files) {
-  if (files.length === 0) return { test: true, dbTest: true, hooksTest: true };
+  if (files.length === 0) return { test: true, dbTest: true, hooksTest: true, smoke: true };
   return {
     test: !files.every(isDocOnly),
     dbTest: files.some(affectsDbTest),
     hooksTest: files.some(affectsHooksTest),
+    smoke: files.some(affectsSmoke),
   };
 }
 
 /** GITHUB_OUTPUT 形式の行にする */
-export function formatOutputs({ test, dbTest, hooksTest }) {
-  return `test=${test}\ndb_test=${dbTest}\nhooks_test=${hooksTest}\n`;
+export function formatOutputs({ test, dbTest, hooksTest, smoke }) {
+  return `test=${test}\ndb_test=${dbTest}\nhooks_test=${hooksTest}\nsmoke=${smoke}\n`;
 }
 
 async function readStdin() {
@@ -151,7 +185,9 @@ async function readStdin() {
 async function main() {
   const all = process.argv.includes('--all');
   const files = all ? [] : parseFileList(await readStdin());
-  const decision = all ? { test: true, dbTest: true, hooksTest: true } : decideJobs(files);
+  const decision = all
+    ? { test: true, dbTest: true, hooksTest: true, smoke: true }
+    : decideJobs(files);
   const outputs = formatOutputs(decision);
 
   if (!all) {
@@ -159,7 +195,7 @@ async function main() {
     for (const file of files) console.error(`  ${file}`);
   }
   console.error(
-    `[ci-changes] test=${decision.test} db_test=${decision.dbTest} hooks_test=${decision.hooksTest}`,
+    `[ci-changes] test=${decision.test} db_test=${decision.dbTest} hooks_test=${decision.hooksTest} smoke=${decision.smoke}`,
   );
 
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);

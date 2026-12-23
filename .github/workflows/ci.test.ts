@@ -3,7 +3,7 @@
  *
  * フォークからの PR でシークレットが渡らない構成と，PR・main への push で
  * lint・型チェック・ユニットテスト（test ジョブ）とローカル Supabase での RLS テスト（db-test ジョブ）を
- * 実行する構成が将来崩れないことを守る．
+ * 実行する構成，ブラウザのスモーク（smoke ジョブ）をローカル Supabase だけで動かす構成が将来崩れないことを守る．
  * あわせて，.github/workflows/ 配下で supabase/setup-cli を使う全ワークフローの CLI の版が
  * devcontainer（post-create.sh の SUPABASE_VERSION）と揃っていることを守る．
  * YAML パーサーは依存に無いため，コメントを除いたテキストとして検査する．
@@ -91,7 +91,8 @@ const code = lines.join('\n');
 const changesSteps = jobSteps(jobBlock(lines, 'changes'));
 const testSteps = jobSteps(jobBlock(lines, 'test'));
 const dbTestSteps = jobSteps(jobBlock(lines, 'db-test'));
-const allSteps = [...changesSteps, ...testSteps, ...dbTestSteps];
+const smokeSteps = jobSteps(jobBlock(lines, 'smoke'));
+const allSteps = [...changesSteps, ...testSteps, ...dbTestSteps, ...smokeSteps];
 
 describe('ci.yml: トリガー', () => {
   test('pull_request でトリガーされる', () => {
@@ -135,17 +136,18 @@ describe('ci.yml: シークレット・権限', () => {
     expect(code).not.toMatch(/write-all/);
   });
 
-  test('ジョブは changes・test・db-test の 3 本', () => {
+  test('ジョブは changes・test・db-test・smoke の 4 本', () => {
     const jobNames = topLevelBlock(lines, 'jobs')
       .filter((line) => /^ {2}\S/.test(line))
       .map((line) => line.trim().replace(/:$/, ''));
-    expect(jobNames).toEqual(['changes', 'test', 'db-test']);
+    expect(jobNames).toEqual(['changes', 'test', 'db-test', 'smoke']);
   });
 
   test('checkout がある（各ジョブで 1 回以上）', () => {
     expect(changesSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
     expect(testSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
     expect(dbTestSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
+    expect(smokeSteps.filter(usesAction('actions/checkout')).length).toBeGreaterThan(0);
   });
 
   test('すべての checkout が persist-credentials: false で GITHUB_TOKEN を作業ツリーに残さない', () => {
@@ -271,7 +273,7 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     expect(changesCode).toMatch(/node scripts\/ci-changes\.mjs --all/);
   });
 
-  test('outputs に test・db_test・hooks_test を判定ステップの出力から出す', () => {
+  test('outputs に test・db_test・hooks_test・smoke を判定ステップの出力から出す', () => {
     const id = changesSteps
       .map((step) => stepValue(step, 'id'))
       .find((value) => value !== undefined);
@@ -285,6 +287,9 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     expect(changesCode).toMatch(
       new RegExp(`^ {6}hooks_test: \\$\\{\\{ steps\\.${id}\\.outputs\\.hooks_test \\}\\}$`, 'm'),
     );
+    expect(changesCode).toMatch(
+      new RegExp(`^ {6}smoke: \\$\\{\\{ steps\\.${id}\\.outputs\\.smoke \\}\\}$`, 'm'),
+    );
   });
 
   test('changes は secrets を参照しない', () => {
@@ -294,6 +299,7 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
   test.each([
     ['test', 'test'],
     ['db-test', 'db_test'],
+    ['smoke', 'smoke'],
   ])('%s は needs: changes で，判定結果が true のときだけ実行する', (job, output) => {
     const block = jobBlock(lines, job);
     expect(jobValue(block, 'needs')?.replace(/[[\]\s]/g, '')).toBe('changes');
@@ -301,7 +307,7 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     expect(condition).toContain(`needs.changes.outputs.${output} == 'true'`);
   });
 
-  test.each(['test', 'db-test'])(
+  test.each(['test', 'db-test', 'smoke'])(
     '%s は changes が成功しなかったときも実行する（スキップ＝成功扱いにしない）．取り消し時は走らせない',
     (job) => {
       const condition = jobValue(jobBlock(lines, job), 'if') ?? '';
@@ -344,6 +350,76 @@ describe('ci.yml: pre-push フックのテスト（Issue #315）', () => {
     const step = testSteps.find(runIs('npm run test:unit'));
     expect(step).toBeDefined();
     expect(stepValue(step ?? [], 'if')).toBeUndefined();
+  });
+});
+
+describe('ci.yml: smoke ジョブ（ブラウザのスモーク．Issue #319）', () => {
+  const SMOKE = 'node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke';
+  const smokeCode = jobBlock(lines, 'smoke').join('\n');
+  const isUpload = usesAction('actions/upload-artifact');
+  /** .env.local へ書き込むステップ */
+  const writesEnvLocal = (step: string[]) => />>?\s*["']?\.env\.local\b/.test(step.join('\n'));
+  /** 本番ビルドのアプリを起動するステップ（複数行の run） */
+  const startsApp = (step: string[]) => /^\s*npm (run )?start\b/m.test(step.join('\n'));
+
+  test('依存・CLI の導入 → supabase start → .env.local → ビルド → 起動 → スモークの順に進む', () => {
+    // NEXT_PUBLIC_* はビルド時に埋め込まれるため，.env.local はビルドより前に要る
+    const flow = [
+      stepIndex(smokeSteps, runStartsWith('supabase start')),
+      stepIndex(smokeSteps, writesEnvLocal),
+      stepIndex(smokeSteps, runIs('npm run build')),
+      stepIndex(smokeSteps, startsApp),
+      stepIndex(smokeSteps, runIs(SMOKE)),
+    ];
+    expectInOrder([stepIndex(smokeSteps, runIs('npm ci')), ...flow]);
+    expectInOrder([stepIndex(smokeSteps, usesAction('supabase/setup-cli')), ...flow]);
+  });
+
+  test('supabase start で除くサービスは db-test と同じ', () => {
+    const smokeStart = smokeSteps.find(runStartsWith('supabase start'));
+    const dbTestStart = dbTestSteps.find(runStartsWith('supabase start'));
+    expect(smokeStart).toBeDefined();
+    expect(stepValue(smokeStart ?? [], 'run')).toBe(stepValue(dbTestStart ?? [], 'run'));
+  });
+
+  // 版そのものが SUPABASE_VERSION と一致することは「全ワークフロー: Supabase CLI の版」で検査する
+  test('Supabase CLI の版は db-test と同じ', () => {
+    const version = (steps: string[][]) =>
+      stepValue(steps.find(usesAction('supabase/setup-cli')) ?? [], 'version');
+    expect(version(smokeSteps)).toBeTruthy();
+    expect(version(smokeSteps)).toBe(version(dbTestSteps));
+  });
+
+  test('接続先は起動したローカル Supabase（supabase status）から取り，リモート・staging を使わない', () => {
+    const envStep = smokeSteps.find(writesEnvLocal) ?? [];
+    expect(envStep.join('\n')).toMatch(/supabase status\b/);
+    expect(smokeCode).not.toMatch(/VERIFY_ENV|VERIFY_BASE_URL|STAGING_|\.env\.verify/);
+    expect(smokeCode).not.toMatch(/supabase\.co\b|netlify/i);
+    expect(smokeCode).not.toMatch(/supabase (link|login|db push)|--linked|--db-url|--project-ref/);
+    // リポジトリの変数（vars.*）で接続先を差し込まない（secrets.* はワークフロー全体で検査している）
+    expect(smokeCode).not.toMatch(/\bvars\s*[.[]/);
+  });
+
+  test('スモークの失敗を隠さない（continue-on-error・ステップの if・|| true を使わない）', () => {
+    expect(smokeCode).not.toMatch(/continue-on-error|\|\|\s*true\b/);
+    for (const step of smokeSteps.filter((s) => !isUpload(s))) {
+      expect(stepValue(step, 'if')).toBeUndefined();
+    }
+  });
+
+  test('失敗したときだけ，スモークの後に結果を Artifacts へ残す', () => {
+    const uploads = smokeSteps.filter(isUpload);
+    expect(uploads).toHaveLength(1);
+    expect(stepValue(uploads[0], 'if')).toMatch(/^(\$\{\{ )?failure\(\)( \}\})?$/);
+    expectInOrder([stepIndex(smokeSteps, runIs(SMOKE)), stepIndex(smokeSteps, isUpload)]);
+  });
+
+  test('Artifacts は .browser-verify を隠しファイル込みで上げ，7 日で消す', () => {
+    const upload = smokeSteps.find(isUpload) ?? [];
+    expect(stepValue(upload, 'path')).toMatch(/^\.browser-verify\/?$/);
+    // 「.」で始まるディレクトリのため，付けないと 1 件も上がらない
+    expect(stepValue(upload, 'include-hidden-files')).toBe('true');
+    expect(stepValue(upload, 'retention-days')).toBe('7');
   });
 });
 

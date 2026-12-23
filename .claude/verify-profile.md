@@ -48,6 +48,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 - 使い捨てシナリオの置き場所: `.browser-verify/<概要（kebab-case）>/scenario.mjs`（`.gitignore` 済み）．切り分け用の追加シナリオは同じディレクトリに `scenario-<用途>.mjs` として置いてよい
 - コミット済みのスモークスイート: `scripts/browser-verify/smoke/`（`01-auth` 認証・リダイレクト / `02-organizations` かるた会ハブ（かるた会は作れないこと・所属 0 件の案内を含む） / `03-players` 選手管理 / `04-matches-history` 対戦決定・履歴 / `05-screens-roles` 各画面とロール）．**編集・追加は `/implement` 経由で行い，検証中には書き換えない**
+  - スモークは CI の `smoke` ジョブでも PR ごとに流れる（`docs/02_ENV/ENV_04_開発コマンド.md`「CI」）．verifier は今回の変更に固有の確認に集中し，再発しうる不具合を見つけたら「スモークに移す候補」として報告に書く（分担は `.claude/rules/testing.md`「確認の役割分担」）
   - 各シナリオは単独でも流せる．05 の対戦履歴のチェックは，対戦が 1 件も無ければ `verify-p`・`verify-q` の選手と今日の対戦を API で作ってから確かめる（staging のフィクスチャには対戦が無いため．後始末はランナーが行う）
   - ロールで出し分ける導線が「見えない」ことを確かめるチェックは，一覧の描画とロールの反映（`smoke-helpers.mjs` の `waitRoleApplied`．全ロールに出るナビ「対戦履歴」が見えるまで待つ）を待ってから数え，同じ手順で master には見えることも確かめる（描画前に数えると 0 件で確かめないまま通るため．Issue #248）．新しく否定のチェックを書くときも同じ形にする
 - 実行コマンド:
