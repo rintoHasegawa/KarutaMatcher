@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -13,6 +13,9 @@ const mockSession = {
 vi.mock('@/contexts/auth-context', () => ({
   useSession: () => mockSession,
 }));
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
 import { playersApiPath } from '@/constants/api';
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
@@ -145,12 +148,12 @@ describe('MembersPage の権限変更・削除', () => {
   describe.each([
     ['権限変更', changeRole, 'PATCH', MEMBER_MESSAGES.roleChangeFailed],
     ['削除', clickDelete, 'DELETE', MEMBER_MESSAGES.deleteFailed],
-  ] as const)('%s', (_label, act, method, fallback) => {
+  ] as const)('%s', (_label, operate, method, fallback) => {
     test('成功（200）なら一覧を取り直し，エラーを表示しない', async () => {
       changeResponse = async () => jsonRes(200, { success: true });
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       await waitFor(() => expect(listCalls()).toHaveLength(2));
       expect(changeCalls()).toHaveLength(1);
@@ -162,7 +165,7 @@ describe('MembersPage の権限変更・削除', () => {
       changeResponse = async () => jsonRes(404, { error: 'メンバーが見つかりません' });
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       await waitFor(() => expect(listCalls()).toHaveLength(2));
       expect(screen.queryByText('メンバーが見つかりません')).not.toBeInTheDocument();
@@ -173,7 +176,7 @@ describe('MembersPage の権限変更・削除', () => {
       changeResponse = async () => jsonRes(500, { error: 'サーバーで問題が発生しました' });
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       expect(await screen.findByText('サーバーで問題が発生しました')).toBeInTheDocument();
       expect(listCalls()).toHaveLength(1);
@@ -189,7 +192,7 @@ describe('MembersPage の権限変更・削除', () => {
       });
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       expect(await screen.findByText(fallback)).toBeInTheDocument();
       expect(listCalls()).toHaveLength(1);
@@ -199,7 +202,7 @@ describe('MembersPage の権限変更・削除', () => {
       changeResponse = async () => jsonRes(400, { error: '権限が不正です' });
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       expect(await screen.findByText('権限が不正です')).toBeInTheDocument();
     });
@@ -208,7 +211,7 @@ describe('MembersPage の権限変更・削除', () => {
       changeResponse = () => Promise.reject(new TypeError('Failed to fetch'));
       const user = await renderLoaded();
 
-      await act(user);
+      await operate(user);
 
       expect(await screen.findByText(AUTH_MESSAGES.networkError)).toBeInTheDocument();
       expect(listCalls()).toHaveLength(1);
@@ -217,7 +220,7 @@ describe('MembersPage の権限変更・削除', () => {
     test('次の操作を始めるとエラー表示が消える', async () => {
       changeResponse = () => Promise.reject(new TypeError('Failed to fetch'));
       const user = await renderLoaded();
-      await act(user);
+      await operate(user);
       expect(await screen.findByText(AUTH_MESSAGES.networkError)).toBeInTheDocument();
 
       // 次の操作は応答を保留させ，送信開始の時点でエラーが消えることを確かめる
@@ -241,14 +244,14 @@ describe('MembersPage の権限変更・削除', () => {
     expect(listCalls()).toHaveLength(1);
   });
 
-  test('権限変更は選んだ role を本文に載せて送る', async () => {
+  test('権限変更は，選んだ role と，画面に見えていた変更前の権限（currentRole）を送る', async () => {
     changeResponse = async () => jsonRes(200, { success: true });
     const user = await renderLoaded();
 
     await changeRole(user);
 
     await waitFor(() => expect(changeCalls()).toHaveLength(1));
-    expect(JSON.parse(changeCalls()[0][1].body as string)).toEqual({ role: 'viewer' });
+    expect(JSON.parse(changeCalls()[0][1].body as string)).toEqual({ role: 'viewer', currentRole: 'editor' });
   });
 });
 
@@ -475,5 +478,423 @@ describe('MembersPage の選手の設定', () => {
     expect(await screen.findByText(MEMBER_MESSAGES.playersFetchFailed)).toBeInTheDocument();
     expect(await screen.findByRole('combobox', { name: 'editor@example.com の選手' })).toHaveDisplayValue('山田');
     expect(screen.queryByText(/選べる選手がいません/)).toBeNull();
+  });
+});
+
+/** 仕様: SPEC_01「メンバー管理画面」・SPEC_02「マスターの昇格・降格」 */
+describe('MembersPage のマスターの昇格・降格', () => {
+  type Row = (typeof sampleMembers)[number];
+  type Res = { ok: boolean; status: number; json: () => Promise<unknown> };
+
+  const row = (id: string, role: string): Row => ({
+    id,
+    email: `${id}@example.com`,
+    role,
+    createdAt: '',
+    playerId: null,
+    playerName: null,
+  });
+  const me = row('me', 'master');
+  const other = row('other', 'master');
+  const editor = row('editor', 'editor');
+  const viewer = row('viewer', 'viewer');
+
+  const res = (status: number, body: unknown): Res => ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  });
+  const SUCCESS = res(200, { success: true });
+
+  function deferred() {
+    let resolve!: (value: Res) => void;
+    const promise = new Promise<Res>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  const fetchMock = vi.fn();
+  /** 一覧の取得・変更の送信への応答．呼ばれた時点の関数で答える */
+  let respondList: () => Promise<Res>;
+  let respondChange: () => Promise<Res>;
+
+  const listCount = () => fetchMock.mock.calls.filter(([url]) => url === '/api/members').length;
+  const sent = () =>
+    fetchMock.mock.calls
+      .filter(([, init]) => init?.method)
+      .map(([url, init]) => [url, init.method, init.body && JSON.parse(init.body)]);
+
+  const roleSelect = (member: Row) => screen.getByRole('combobox', { name: `${member.email} の権限` });
+  const queryRoleSelect = (member: Row) => screen.queryByRole('combobox', { name: `${member.email} の権限` });
+  const rowOf = (member: Row) => screen.getByText(member.email).closest('tr') as HTMLElement;
+
+  async function renderWith(members: Row[], role: 'master' | 'admin' = 'master') {
+    mockSession.role = role as never;
+    respondList = async () => res(200, members);
+    const user = userEvent.setup();
+    render(<MembersPage />);
+    await screen.findByRole('table');
+    return user;
+  }
+
+  /** 待っている処理（応答の反映）を進める */
+  const flush = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    respondChange = async () => SUCCESS;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return respondChange();
+      return url === '/api/members' ? respondList() : Promise.resolve(res(200, []));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    router.refresh.mockReset();
+    mockSession.role = 'admin' as never;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  describe('プルダウンの表示', () => {
+    test('マスター・編集メンバー・閲覧メンバーから選べ，管理者は選べない', async () => {
+      await renderWith([me, other, editor, viewer]);
+      for (const member of [me, other, editor, viewer]) {
+        const options = within(roleSelect(member)).getAllByRole('option');
+        expect(options.map((o) => o.textContent)).toEqual(['マスター', '編集メンバー', '閲覧メンバー']);
+        expect(roleSelect(member)).toHaveValue(member.role);
+      }
+    });
+
+    test.each(['master', 'admin'] as const)(
+      'マスターが 1 人だけなら，その行は権限の名前だけを出す（操作者が %s）',
+      async (role) => {
+        await renderWith([row('boss', 'admin'), me, editor], role);
+        expect(queryRoleSelect(me)).toBeNull();
+        expect(within(rowOf(me)).getByText('マスター')).toBeInTheDocument();
+        expect(roleSelect(editor)).toBeEnabled();
+      },
+    );
+
+    test('管理者の行は，自分の行でも権限の名前だけを出す', async () => {
+      await renderWith([row('me', 'admin'), row('boss', 'admin'), other], 'admin');
+      for (const id of ['me', 'boss']) {
+        const target = row(id, 'admin');
+        expect(queryRoleSelect(target)).toBeNull();
+        expect(within(rowOf(target)).getByText('管理者')).toBeInTheDocument();
+      }
+    });
+
+    test('削除のボタンは編集メンバー・閲覧メンバーの行だけに出す', async () => {
+      await renderWith([me, other, row('boss', 'admin'), editor, viewer]);
+      const deletable = [me, other, row('boss', 'admin'), editor, viewer].filter((m) =>
+        within(rowOf(m)).queryByRole('button', { name: '削除' }),
+      );
+      expect(deletable).toEqual([editor, viewer]);
+    });
+
+    test('招待で選べる権限は編集メンバー・閲覧メンバーだけ', async () => {
+      await renderWith([me]);
+      const options = within(screen.getByLabelText('権限')).getAllByRole('option');
+      expect(options.map((o) => o.textContent)).toEqual(['編集メンバー', '閲覧メンバー']);
+    });
+  });
+
+  describe('確認ダイアログ', () => {
+    const PROMOTION_WARNING = 'この人は、あなたを含むほかのマスターの権限も変更できるようになります。';
+    const cases: [string, Row, string, string, RegExp, string][] = [
+      ['昇格', editor, 'マスター', 'マスターに変更', new RegExp(`editor@example.com.*${PROMOTION_WARNING}`), 'マスターにする'],
+      ['ほかのマスターの降格', other, '閲覧メンバー', 'マスターから変更', /other@example.com.*閲覧メンバーに変更/, '変更する'],
+      ['自分が降りる', me, '編集メンバー', 'マスターを降りる', /自分の権限を編集メンバーに変更/, 'マスターを降りる'],
+    ];
+    const ROLE_VALUES: Record<string, string> = { マスター: 'master', 編集メンバー: 'editor', 閲覧メンバー: 'viewer' };
+
+    test.each(cases)('%s: 確認するまで送らず，確定したら 1 回送る', async (_l, member, label, title, message, confirm) => {
+      const user = await renderWith([me, other, editor]);
+
+      await user.selectOptions(roleSelect(member), label);
+
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByRole('heading', { name: title })).toBeInTheDocument();
+      expect(dialog).toHaveTextContent(message);
+      expect(sent()).toEqual([]);
+
+      await user.click(within(dialog).getByRole('button', { name: confirm }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(sent()).toEqual([
+        [`/api/members/${member.id}`, 'PATCH', { role: ROLE_VALUES[label], currentRole: member.role }],
+      ]);
+    });
+
+    test.each(cases)('%s: キャンセルしたら送らず，表示は元の権限のまま', async (_l, member, label) => {
+      const user = await renderWith([me, other, editor]);
+
+      await user.selectOptions(roleSelect(member), label);
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }));
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sent()).toEqual([]);
+      expect(roleSelect(member)).toHaveValue(member.role);
+      expect(roleSelect(member)).toBeEnabled();
+    });
+
+    test('Esc 等でダイアログが閉じたときもキャンセルとして扱う', async () => {
+      const user = await renderWith([me, other, editor]);
+      await user.selectOptions(roleSelect(editor), 'マスター');
+
+      fireEvent(screen.getByRole('dialog'), new Event('close'));
+
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sent()).toEqual([]);
+      expect(roleSelect(editor)).toHaveValue('editor');
+    });
+
+    test('編集メンバーと閲覧メンバーの切り替えは確認を挟まない', async () => {
+      const user = await renderWith([me, editor, viewer]);
+      await user.selectOptions(roleSelect(viewer), '編集メンバー');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(sent()).toEqual([['/api/members/viewer', 'PATCH', { role: 'editor', currentRole: 'viewer' }]]);
+    });
+  });
+
+  async function stepDown(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(roleSelect(me), '閲覧メンバー');
+    await user.click(screen.getByRole('button', { name: 'マスターを降りる' }));
+  }
+
+  describe('自分がマスターを降りた後', () => {
+    test('対戦履歴へ移り，ヘッダー等の権限を取り直す．使えなくなった一覧の API は呼ばない', async () => {
+      const user = await renderWith([me, other]);
+
+      await stepDown(user);
+
+      await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
+      expect(router.replace.mock.calls).toEqual([['/o/org1/history']]);
+      expect(listCount()).toBe(1);
+    });
+
+    test('拒否されたら移動せず，エラーを出す', async () => {
+      respondChange = async () => res(409, { error: MEMBER_MESSAGES.lastMaster });
+      const user = await renderWith([me, other]);
+
+      await stepDown(user);
+
+      expect(await screen.findByText(MEMBER_MESSAGES.lastMaster)).toBeInTheDocument();
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+
+    test('ほかの人の権限を変えたときは移動しない', async () => {
+      const user = await renderWith([me, other]);
+      await user.selectOptions(roleSelect(other), '編集メンバー');
+      await user.click(screen.getByRole('button', { name: '変更する' }));
+      await waitFor(() => expect(listCount()).toBe(2));
+      expect(router.replace).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('409・403 で拒否されたとき', () => {
+    const player = createPlayer({ name: '山田' });
+
+    const operations: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
+      ['権限の変更', (user) => user.selectOptions(roleSelect(editor), '閲覧メンバー')],
+      [
+        '選手の設定',
+        async (user) => {
+          const select = screen.getByRole('combobox', { name: 'editor@example.com の選手' });
+          await within(select).findByRole('option', { name: '山田' });
+          await user.selectOptions(select, '山田');
+        },
+      ],
+      ['削除', (user) => user.click(within(rowOf(editor)).getByRole('button', { name: '削除' }))],
+    ];
+    const rejections = operations.flatMap(([label, operate]) =>
+      [409, 403].map((status) => [label, status, operate] as const),
+    );
+
+    beforeEach(() => {
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method) return respondChange();
+        return url === '/api/members' ? respondList() : Promise.resolve(res(200, [player]));
+      });
+    });
+
+    test.each(rejections)('%s（%i）: エラーを出したまま，一覧と自分の権限を取り直す', async (_l, status, operate) => {
+      const user = await renderWith([me, other, editor]);
+      respondChange = async () => res(status, { error: '拒否の理由' });
+      respondList = async () => res(200, [me, other, { ...editor, role: 'master' }]);
+
+      await operate(user);
+
+      await waitFor(() => expect(roleSelect(editor)).toHaveValue('master'));
+      expect(screen.getByText('拒否の理由')).toBeInTheDocument();
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      expect(listCount()).toBe(2);
+      expect(roleSelect(editor)).toBeEnabled();
+    });
+
+    test.each<[string, () => Promise<Res>]>([
+      ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['500', async () => res(500, { error: '一覧の取得に失敗' })],
+      ['403', async () => res(403, { error: '一覧は見られません' })],
+    ])('一覧の取り直しに失敗しても（%s），拒否の理由を出したまま操作できる状態に戻る', async (_l, failList) => {
+      const user = await renderWith([me, editor]);
+      respondChange = async () => res(409, { error: MEMBER_MESSAGES.roleChangedByOther });
+      respondList = failList;
+
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      await waitFor(() => expect(listCount()).toBe(2));
+      await flush();
+
+      expect(screen.getByText(MEMBER_MESSAGES.roleChangedByOther)).toBeInTheDocument();
+      expect(screen.queryByText(AUTH_MESSAGES.networkError)).toBeNull();
+      expect(roleSelect(editor)).toHaveValue('editor');
+      expect(roleSelect(editor)).toBeEnabled();
+    });
+
+    test('自分が降格されていたら，権限がない旨の表示に変わる', async () => {
+      const user = await renderWith([me, other, editor]);
+      respondChange = async () => res(403, { error: MEMBER_MESSAGES.manageForbidden });
+      // router.refresh で，レイアウトが配る権限が新しくなる
+      router.refresh.mockImplementation(() => {
+        mockSession.role = 'editor' as never;
+      });
+
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+
+      expect(await screen.findByText('この機能にアクセスする権限がありません。')).toBeInTheDocument();
+    });
+
+    test('500 では取り直さない', async () => {
+      const user = await renderWith([me, editor]);
+      respondChange = async () => res(500, { error: 'サーバーのエラー' });
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      expect(await screen.findByText('サーバーのエラー')).toBeInTheDocument();
+      expect(router.refresh).not.toHaveBeenCalled();
+      expect(listCount()).toBe(1);
+    });
+  });
+
+  describe('変更中の無効化と，成功した変更の反映', () => {
+    test('送信から一覧の取り直しが終わるまで全員の権限のプルダウンを止め，終わったら戻す', async () => {
+      const user = await renderWith([me, other, editor, viewer]);
+      const everyone = [me, other, editor, viewer];
+      const change = deferred();
+      const list = deferred();
+      respondChange = () => change.promise;
+      respondList = () => list.promise;
+
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      for (const member of everyone) expect(roleSelect(member)).toBeDisabled();
+
+      change.resolve(SUCCESS);
+      await waitFor(() => expect(listCount()).toBe(2));
+      // 取り直しを待つ間も止めたまま，新しい権限を出す
+      await waitFor(() => expect(roleSelect(editor)).toHaveValue('viewer'));
+      for (const member of everyone) expect(roleSelect(member)).toBeDisabled();
+
+      list.resolve(res(200, [me, other, { ...editor, role: 'viewer' }, viewer]));
+      await waitFor(() => expect(roleSelect(editor)).toBeEnabled());
+      for (const member of everyone) expect(roleSelect(member)).toBeEnabled();
+    });
+
+    test.each<[string, () => Promise<Res>]>([
+      ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['404', async () => res(404, { error: 'メンバーが見つかりません' })],
+      ['500', async () => res(500, {})],
+    ])('変更に失敗しても（%s）プルダウンは使える状態に戻る', async (_l, fail) => {
+      const user = await renderWith([me, editor]);
+      respondChange = fail;
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      await waitFor(() => expect(roleSelect(editor)).toBeEnabled());
+      expect(roleSelect(editor)).toHaveValue('editor');
+    });
+
+    test('成功後の一覧の取り直しに失敗しても，新しい権限を出し，続けて変えるときはそれを currentRole で送る', async () => {
+      const user = await renderWith([me, editor]);
+      respondList = () => Promise.reject(new TypeError('Failed to fetch'));
+
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      await waitFor(() => expect(roleSelect(editor)).toBeEnabled());
+      expect(roleSelect(editor)).toHaveValue('viewer');
+      expect(screen.queryByText(AUTH_MESSAGES.networkError)).toBeNull();
+
+      await user.selectOptions(roleSelect(editor), '編集メンバー');
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1][2]).toEqual({ role: 'editor', currentRole: 'viewer' });
+    });
+  });
+
+  /** 最後に始めた取得だけを反映する．古い一覧が後から届いても，新しい表示を戻さない */
+  describe('遅れて届いた古い一覧', () => {
+    /** 削除の後の取り直しを保留させたまま，別の人の権限を変える */
+    async function changeRoleWhileOldListIsPending(respondNewList: () => Promise<Res>) {
+      const user = await renderWith([me, editor, viewer]);
+      const oldList = deferred();
+      respondList = () => oldList.promise;
+      await user.click(within(rowOf(viewer)).getByRole('button', { name: '削除' }));
+      await waitFor(() => expect(listCount()).toBe(2));
+
+      respondList = respondNewList;
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      await waitFor(() => expect(listCount()).toBe(3));
+      return oldList;
+    }
+    const NEW_LIST = [me, { ...editor, role: 'viewer' }];
+
+    test('新しい一覧を反映した後に古い一覧が届いても，表示を戻さない', async () => {
+      const oldList = await changeRoleWhileOldListIsPending(async () => res(200, NEW_LIST));
+      await waitFor(() => expect(screen.queryByText(viewer.email)).toBeNull());
+      expect(roleSelect(editor)).toHaveValue('viewer');
+
+      oldList.resolve(res(200, [me, editor, viewer]));
+      await flush();
+
+      expect(roleSelect(editor)).toHaveValue('viewer');
+      expect(screen.queryByText(viewer.email)).toBeNull();
+    });
+
+    test('新しい一覧を待つ間に古い一覧が届いても反映せず，新しい一覧は反映する', async () => {
+      const newList = deferred();
+      const oldList = await changeRoleWhileOldListIsPending(() => newList.promise);
+
+      oldList.resolve(res(200, [me, editor]));
+      await flush();
+      expect(roleSelect(editor)).toHaveValue('viewer');
+      expect(screen.getByText(viewer.email)).toBeInTheDocument();
+
+      newList.resolve(res(200, NEW_LIST));
+      await waitFor(() => expect(screen.queryByText(viewer.email)).toBeNull());
+      expect(roleSelect(editor)).toHaveValue('viewer');
+    });
+
+    test('応答は届き，本文を読んでいる間に新しい取得が始まった場合も，古い一覧を反映しない', async () => {
+      const user = await renderWith([me, editor, viewer]);
+      let readOldBody!: (value: unknown) => void;
+      const readBody = vi.fn(
+        () =>
+          new Promise<unknown>((done) => {
+            readOldBody = done;
+          }),
+      );
+      respondList = async () => ({ ok: true, status: 200, json: readBody });
+      await user.click(within(rowOf(viewer)).getByRole('button', { name: '削除' }));
+      await waitFor(() => expect(readBody).toHaveBeenCalled());
+
+      respondList = async () => res(200, NEW_LIST);
+      await user.selectOptions(roleSelect(editor), '閲覧メンバー');
+      await waitFor(() => expect(screen.queryByText(viewer.email)).toBeNull());
+
+      readOldBody([me, editor, viewer]);
+      await flush();
+
+      expect(roleSelect(editor)).toHaveValue('viewer');
+      expect(screen.queryByText(viewer.email)).toBeNull();
+    });
   });
 });

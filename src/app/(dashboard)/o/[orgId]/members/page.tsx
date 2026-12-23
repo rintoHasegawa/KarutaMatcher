@@ -1,10 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useRouter } from 'next/navigation';
+
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { playersApiPath } from '@/constants/api';
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
+import { orgPath } from '@/constants/org';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
 import type { Player } from '@/types/tables';
@@ -28,7 +32,11 @@ const ROLE_LABELS: Record<string, string> = {
   viewer: '閲覧メンバー',
 };
 
+/** 確認を待っている権限の変更（マスターへの昇格・マスターからの降格） */
+type PendingRoleChange = { member: Member; newRole: string };
+
 export default function MembersPage() {
+  const router = useRouter();
   const session = useSession();
   const [members, setMembers] = useState<Member[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -41,12 +49,18 @@ export default function MembersPage() {
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [pendingRoleChange, setPendingRoleChange] = useState<PendingRoleChange | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
+
+  /** 最後に始めた一覧の取得の番号．遅れて届いた古い一覧で，新しい表示を上書きしないために使う */
+  const latestFetchRef = useRef(0);
 
   const fetchMembers = useCallback(async () => {
+    const fetchId = ++latestFetchRef.current;
     const res = await apiFetch('/api/members');
     if (res.ok) {
       const data = await res.json();
-      setMembers(data);
+      if (fetchId === latestFetchRef.current) setMembers(data);
     }
     setLoading(false);
   }, []);
@@ -87,6 +101,17 @@ export default function MembersPage() {
     return member.id === session.userId || (member.role !== 'master' && member.role !== 'admin');
   }
 
+  const masterCount = members.filter((m) => m.role === 'master').length;
+
+  /**
+   * 管理者の権限は変えられない．マスターが 1 人だけなら，その人の権限も変えられない
+   * （0 人になるとメンバーを管理できなくなるため．同時操作ですれ違った分は API が拒否する）
+   */
+  function canChangeRole(member: Member) {
+    if (member.role === 'admin') return false;
+    return member.role !== 'master' || masterCount > 1;
+  }
+
   const unlinkedMembers = members.filter((m) => !m.playerId);
 
   async function handleInvite(e: React.FormEvent) {
@@ -120,19 +145,47 @@ export default function MembersPage() {
     }
   }
 
+  /** 変更の送信後の一覧の取り直し．失敗しても変更の結果は決まっているので，画面のエラーは変えない */
+  async function refetchMembers() {
+    try {
+      await fetchMembers();
+    } catch (err) {
+      console.error('Failed to refetch members:', err);
+    }
+  }
+
+  /**
+   * 変更を拒否された後に，一覧と自分の権限（レイアウトがサーバーで決めて配る．ヘッダーの表示にも使う）を取り直す．
+   * 一覧の取り直しに失敗しても，拒否された理由の表示を残すためエラーは書き換えない
+   */
+  async function refreshAfterRejection() {
+    router.refresh();
+    await refetchMembers();
+  }
+
   /**
    * 権限変更・選手の設定・削除の送信と結果の反映．404 は別の端末で既に外された等で一覧が古いだけなので取り直し，
-   * それ以外の失敗は画面にエラーを表示する（以前は何も表示しなかった）
+   * それ以外の失敗は画面にエラーを表示する（以前は何も表示しなかった）．
+   * 409・403 は，ほかの人の変更で一覧や自分の権限が古いことがあるため，エラーを出したうえで取り直す
+   * @param onSuccess - 成功したときに，一覧の取り直しの代わりに行う処理
    */
-  async function sendMemberChange(memberId: string, init: RequestInit, fallback: string) {
+  async function sendMemberChange(
+    memberId: string,
+    init: RequestInit,
+    fallback: string,
+    onSuccess: () => void | Promise<void> = refetchMembers,
+  ) {
     setMessage('');
     setError('');
     try {
       const res = await apiFetch(`/api/members/${memberId}`, init);
-      if (res.ok || res.status === 404) {
+      if (res.ok) {
+        await onSuccess();
+      } else if (res.status === 404) {
         fetchMembers();
       } else {
         setError(await readApiErrorMessage(res, fallback));
+        if (res.status === 409 || res.status === 403) await refreshAfterRejection();
       }
     } catch (err) {
       console.error('Failed to update member:', err);
@@ -140,13 +193,84 @@ export default function MembersPage() {
     }
   }
 
-  async function handleRoleChange(memberId: string, newRole: string) {
-    await sendMemberChange(
-      memberId,
-      { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: newRole }) },
-      MEMBER_MESSAGES.roleChangeFailed,
-    );
+  /**
+   * 自分がマスターを降りると，この画面（とメンバーの API）を使えなくなるため，全員が開ける対戦履歴へ移る．
+   * 権限はレイアウトがサーバーで決めて配っており，画面の移動だけでは変わらないので取り直す
+   */
+  function leaveAfterStepDown() {
+    router.replace(orgPath(session.orgId, '/history'));
+    router.refresh();
   }
+
+  /**
+   * 一覧に反映されるまで権限のプルダウンを止める（反映前に続けて変えると，古い権限を API に照合させてしまい，
+   * 自分の変更なのに「ほかの人が変更した」と拒否されるため）
+   * @param member - 操作したときに画面に出ていた行（確認の要否を決めた権限を API に照合させる）
+   */
+  async function changeRole(member: Member, newRole: string) {
+    setSavingRole(true);
+    await sendMemberChange(
+      member.id,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole, currentRole: member.role }),
+      },
+      MEMBER_MESSAGES.roleChangeFailed,
+      member.id === session.userId ? leaveAfterStepDown : () => applyRoleChange(member.id, newRole),
+    );
+    setSavingRole(false);
+  }
+
+  /** 取り直しに失敗しても古い権限が残らないよう，手元の一覧にも反映しておく */
+  async function applyRoleChange(memberId: string, newRole: string) {
+    setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, role: newRole } : m)));
+    await refetchMembers();
+  }
+
+  /** マスターが関わる変更は，メンバー管理の権限そのものを渡す・外すことになるため確認を挟む */
+  async function handleRoleSelect(member: Member, newRole: string) {
+    if (newRole === 'master' || member.role === 'master') {
+      setPendingRoleChange({ member, newRole });
+      return;
+    }
+    await changeRole(member, newRole);
+  }
+
+  async function handleConfirmRoleChange() {
+    if (!pendingRoleChange) return;
+    const { member, newRole } = pendingRoleChange;
+    setPendingRoleChange(null);
+    await changeRole(member, newRole);
+  }
+
+  /** 確認ダイアログの文言（昇格・ほかのマスターの降格・自分がマスターを降りる） */
+  function roleChangeDialog() {
+    if (!pendingRoleChange) return { title: '', message: '', confirmLabel: '' };
+    const { member, newRole } = pendingRoleChange;
+    if (newRole === 'master') {
+      return {
+        title: 'マスターに変更',
+        message: `${member.email} をマスターにしますか？この人は、あなたを含むほかのマスターの権限も変更できるようになります。`,
+        confirmLabel: 'マスターにする',
+      };
+    }
+    const roleLabel = ROLE_LABELS[newRole];
+    if (member.id === session.userId) {
+      return {
+        title: 'マスターを降りる',
+        message: `自分の権限を${roleLabel}に変更しますか？メンバーの管理などができなくなります。マスターに戻るには、ほかのマスターに変更してもらう必要があります。`,
+        confirmLabel: 'マスターを降りる',
+      };
+    }
+    return {
+      title: 'マスターから変更',
+      message: `${member.email} の権限をマスターから${roleLabel}に変更しますか？メンバーの管理などができなくなります。`,
+      confirmLabel: '変更する',
+    };
+  }
+
+  const roleDialog = roleChangeDialog();
 
   async function handlePlayerChange(memberId: string, playerId: string) {
     await sendMemberChange(
@@ -305,15 +429,17 @@ export default function MembersPage() {
                     )}
                   </td>
                   <td className="py-2">
-                    {member.id === session.userId || member.role === 'master' || member.role === 'admin' ? (
+                    {!canChangeRole(member) ? (
                       <span>{ROLE_LABELS[member.role] ?? member.role}</span>
                     ) : (
                       <select
                         aria-label={`${member.email} の権限`}
                         value={member.role}
-                        onChange={(e) => handleRoleChange(member.id, e.target.value)}
-                        className="rounded border border-gray-300 px-2 py-1 text-sm"
+                        disabled={savingRole}
+                        onChange={(e) => handleRoleSelect(member, e.target.value)}
+                        className="rounded border border-gray-300 px-2 py-1 text-sm disabled:opacity-50"
                       >
+                        <option value="master">マスター</option>
                         <option value="editor">編集メンバー</option>
                         <option value="viewer">閲覧メンバー</option>
                       </select>
@@ -337,6 +463,16 @@ export default function MembersPage() {
           </table>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingRoleChange !== null}
+        title={roleDialog.title}
+        message={<span className="break-words">{roleDialog.message}</span>}
+        confirmLabel={roleDialog.confirmLabel}
+        confirmVariant="primary"
+        onConfirm={handleConfirmRoleChange}
+        onCancel={() => setPendingRoleChange(null)}
+      />
     </div>
   );
 }

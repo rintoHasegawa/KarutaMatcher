@@ -206,6 +206,20 @@ describe('POST /api/members', () => {
     expect((await res.json()).error).toBe('権限が不正です');
   });
 
+  // SPEC_02「マスターの昇格・降格」: 招待で付けられる権限は editor / viewer だけ
+  test.each(['master', 'admin'])('招待では %s を付けられず 400 で，招待も書き込みもしない', async (role) => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin();
+    mockAdminClient.current = admin;
+
+    const res = await invite({ ...INVITE, role });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('権限が不正です');
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+    expect(admin.calls.memberships?.insert).toBeUndefined();
+  });
+
   test.each([
     ['無い', undefined],
     ['null', null],

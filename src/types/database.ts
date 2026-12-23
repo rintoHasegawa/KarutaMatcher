@@ -731,6 +731,17 @@ export type Database = {
         }
         Returns: undefined
       }
+      change_member_role: {
+        Args: {
+          p_actor_id: string
+          p_org_id: string
+          p_player_id?: string | null
+          p_role: string
+          p_set_player?: boolean
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       commit_match_draft: {
         Args: {
           p_date: string
