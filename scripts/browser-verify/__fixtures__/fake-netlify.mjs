@@ -2,7 +2,7 @@
 // 実ネットワーク・実 Supabase に一切触れずに run.mjs を通しで動かすための差し替えをまとめる．
 //   - globalThis.fetch を staging（Netlify 上のアプリ．src/proxy.ts の Basic 認証で保護）の模倣に差し替える
 //   - .env ファイルの読み込みを無効化する（CI には .env.verify.staging が無いため）
-//   - ./session.mjs（Supabase へ接続する）をスタブに差し替える
+//   - ./verify-run.mjs（Supabase へ接続する）をスタブに差し替える
 //   - FAKE_FAST_TIMERS=1 のときはポーリングの待ち時間を詰める
 //
 // 動作は環境変数で指定する．
@@ -21,12 +21,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // テストは .env ファイルの有無に依存しない（必要な値は子プロセスの env で渡す）
 process.loadEnvFile = () => {};
 
-// session.mjs は読み込み時に Supabase へ接続するためスタブへ差し替える
+// verify-run.mjs は検証データの用意・後始末で Supabase へ接続するためスタブへ差し替える
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === './session.mjs') {
+    if (specifier === './verify-run.mjs') {
       return {
-        url: pathToFileURL(path.join(HERE, 'session-stub.mjs')).href,
+        url: pathToFileURL(path.join(HERE, 'verify-run-stub.mjs')).href,
         shortCircuit: true,
       };
     }

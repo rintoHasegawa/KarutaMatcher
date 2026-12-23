@@ -19,7 +19,7 @@
 //
 // 何度実行しても重複しない: 行は seed.sql の id で「無ければ入れる」（既にある行は書き換えない）．
 // staging で触って変わった行を seed の状態に戻すときは --reset を付ける．
-// かるた会の名前は verify- で始まらない（staging 検証ランナーの後始末 cleanupVerifyData で消されない）．
+// かるた会の名前は verify- で始まらない（ブラウザ検証のデータと区別するため）．
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -191,7 +191,7 @@ export function pickOrgRows(rows, orgId) {
     throw new Error(`seed.sql にかるた会 ${orgId} がありません`);
   }
   if (organizations[0].name.startsWith('verify-')) {
-    // verify- で始まると staging 検証ランナーの後始末で消されてしまう
+    // verify- はブラウザ検証のデータの接頭辞で，残りの掃除（scripts/browser-verify/cleanup.mjs）の対象になる
     throw new Error(`かるた会の名前が verify- で始まっています: ${organizations[0].name}`);
   }
 

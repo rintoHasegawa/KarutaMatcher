@@ -54,6 +54,9 @@ beforeEach(async () => {
   vi.stubEnv('VERIFY_BASE_URL', 'http://localhost:3000');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://127.0.0.1:54321');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'dummy-service-role-key');
+  // ランナー経由と同じく，実行 ID と実行用の会は環境変数で渡す（無いと読み込み時に会を作りに行く）
+  vi.stubEnv('VERIFY_RUN_ID', '260101000000-abcdef');
+  vi.stubEnv('VERIFY_RUN_ORG_ID', 'verify-run-org');
   session = await import('./session.mjs');
 });
 

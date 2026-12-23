@@ -105,13 +105,16 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | スモークスイート（`scripts/browser-verify/smoke/*.mjs`）を順に実行し，ファイルごとの PASS / FAIL と合計を出す |
 | `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke --shard=1/2` | スモークスイートを 2 台に分けたうちの 1 台目の分だけを実行する（CI の `smoke` 用．#330）．名前順の一覧を 1 → 2 → 2 → 1 と折り返して配るので，シナリオを足しても必ずどれか 1 台に入る．不正な指定・当たるシナリオが 0 件・ファイル 1 つの指定との組み合わせは失敗する |
 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | staging 環境に対して実行する（`.env.verify.staging` が必要．`main` の反映を最大 15 分待ってから流す） |
+| `node scripts/browser-verify/cleanup.mjs` | 残っている検証データ（異常終了・直接実行の残り）を実行 ID ごとに一覧する（何も消さない．他のセッションが実行中のものも出る）．staging は `VERIFY_ENV=staging` を付ける |
+| `node scripts/browser-verify/cleanup.mjs <実行 ID>` | 指定した実行のデータだけを消す．実行 ID の無い `verify-` のかるた会は，かるた会の id を渡して消す |
 | `node scripts/browser-verify/run.mjs --dry-run <パス>` | 接続せず，読み取った接続先・シナリオ一覧・出力先だけを表示する（設定の確認用） |
 | `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
 | `bash .devcontainer/post-create.sh` | devcontainer の初期セットアップ（npm install・各 CLI の導入・Git フック）を再実行する．コンテナ作成時の失敗から復旧するとき用（冪等） |
 
-※ `--all` はディレクトリ指定と同義（ディレクトリを渡せば付けなくても配下の `*.mjs` を一括実行する）．ディレクトリ指定では配下の本数に関わらず出力先が `<出力ベース>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれ，シナリオごとに `PASS` / `FAIL` / `ERROR`（結果不明: `result.json` が無い・異常終了）を表示する（1 件だけの実行でも状態行を 1 行出す）．
+※ `--all` はディレクトリ指定と同義（ディレクトリを渡せば付けなくても配下の `*.mjs` を一括実行する）．ディレクトリ指定では配下の本数に関わらず出力先が `<出力ベース>/<シナリオ名>/run-<日時>-<乱数>/` とシナリオごとに分かれ，シナリオごとに `PASS` / `FAIL` / `ERROR`（結果不明: `result.json` が無い・異常終了）を表示する（1 件だけの実行でも状態行を 1 行出す）．
 ※ verifier が読むプロジェクト固有の情報（環境・ロール・テストデータの規約・待ち方・既知のノイズ・禁止操作・シナリオ例）は検証プロファイル `.claude/verify-profile.md` にまとめている．
-※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` が対象環境の Supabase の Admin API でテストユーザー（`browser-verify-<role>@example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
+※ 実行ごとに専用のかるた会（`verify-run-<実行 ID>`）と検証用ユーザーを作り，終わったら成否・中断に関わらずその実行のものだけを消す（`scripts/browser-verify/verify-run.mjs`．Issue #333・#334）．シードのテストかるた会は使わないので，画面を使いながらでも，複数の実行を同時にでも流せる．ただし，この方式より前のブランチのランナーは `verify-` のデータを全部消すため，同時に流さない．
+※ ログインは Google OAuth を通らず，`scripts/browser-verify/session.mjs` が対象環境の Supabase の Admin API でテストユーザー（`browser-verify-<role>@run-<実行 ID>.example.test`）を作成してセッション cookie を注入する．シナリオ・スクリーンショットは `.browser-verify/`（gitignore 済み）に出力される．
 ※ staging 実行には `.env.verify.staging`（staging の保護を通り抜けるシークレット `STAGING_BYPASS_SECRET` と staging Supabase のキー）が必要．作り方は [ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」．接続先は staging（`https://staging--karuta-matcher.netlify.app`）と staging Supabase のみ許可され，本番は `VERIFY_ENV` に何を指定しても拒否される（`scripts/browser-verify/guard.mjs`）．
 ※ staging のデプロイ反映は `GET /api/health`（`{ commit, env }` を返すログイン不要のエンドポイント．staging では通り抜けのヘッダーで到達する）で判定する．マイグレーションを含む場合は Actions「Supabase Migration」の成功も待つため `gh` の認証が必要．
 
@@ -229,7 +232,7 @@ staging の DB には seed も `dev_autojoin` トリガーも無く，Google ロ
 ※ リポジトリ直下の `.env.verify.staging`（[ENV_02](ENV_02_環境構築手順.md)「staging 検証用の環境変数」）の `NEXT_PUBLIC_SUPABASE_URL` と `SUPABASE_SERVICE_ROLE_KEY` だけを使う．URL が staging（`iyqxjjopmjjnbgpsuiby.supabase.co`）でなければ書き込まずに止まる（本番・ローカルは対象外）．ワークツリーで実行するときは元の作業ディレクトリから `.env.verify.staging` をコピーする．
 ※ 指定したメールアドレスのユーザーが staging にいなければ何も書き込まずに止まる（ユーザーは作らない）．先にそのアカウントで staging（`https://staging--karuta-matcher.netlify.app`）に Google ログインしてから実行する．
 ※ データは実行時に seed.sql をパースして取り出す．マイグレーションで `players`・`matches` 等の列を足したら，`scripts/staging-seed.mjs` の `TABLE_COLUMNS` にも足す（列の数が合わないと書き込む前に止まる）．
-※ かるた会の名前は `verify-` で始まらないため，staging 検証ランナーの後始末（`cleanupVerifyData`）では消えない．
+※ かるた会の名前は `verify-` で始まらないため，ブラウザ検証の後始末・残りの掃除（`cleanup.mjs`）では消えない．
 
 ## ローカル Supabase (Local Supabase)
 

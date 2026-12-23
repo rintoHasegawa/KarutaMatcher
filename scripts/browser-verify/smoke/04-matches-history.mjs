@@ -1,6 +1,6 @@
 // スモーク: 対戦決定と対戦履歴の正常系（薄く）．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/04-matches-history.mjs
-// 検証で作った verify- の選手だけで対戦を組む（シード・フィクスチャの選手に対戦を残さない）．
+// 検証で作った verify- の選手だけで対戦を組む（最初から入っている選手には対戦を付けない）．
 import { BASE_URL, assert } from '../session.mjs';
 import {
   addParticipants,

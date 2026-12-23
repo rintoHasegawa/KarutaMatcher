@@ -1,8 +1,8 @@
 // スモーク: 統計・設定・メンバー管理をロール別に開き，導線の出方とモバイル幅の崩れを見る．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/05-screens-roles.mjs
 // 対戦履歴の一覧のチェックは対戦が 1 件以上あることが前提．無ければ verify- の選手で対戦を 1 件作る
-// （04 に頼らず単独でも流せるようにする．staging のフィクスチャには対戦が無い．Issue #248）．
-// 作った選手・対戦はランナーの後始末（cleanupVerifyData）で消える．
+// （04 に頼らず単独でも流せるようにする．実行用の会には最初は対戦が無い．Issue #248）．
+// 作った選手・対戦はランナーの後始末で会ごと消える．
 import { BASE_URL, VIEWPORTS, assert } from '../session.mjs';
 import {
   apiHeaders,
@@ -42,9 +42,8 @@ function todayLocal() {
 }
 
 /**
- * 対戦履歴に対戦が 1 件以上あるようにする．既にあれば何もしない（シードや 04 の対戦を使う）．
- * 無ければ verify- の選手 2 名を API で作り，今日の対戦を 1 件保存する
- * （シード・フィクスチャの選手で組むと後始末で消えずに残るため，自分で作った選手だけで組む）．
+ * 対戦履歴に対戦が 1 件以上あるようにする．既にあれば何もしない（04 の対戦を使う）．
+ * 無ければ verify- の選手 2 名を API で作り，今日の対戦を 1 件保存する．
  */
 async function ensureMatchExists(page) {
   const list = await page.request.get(`${BASE_URL}/api/matches`, { headers: apiHeaders() });
@@ -151,7 +150,7 @@ await withBrowser({ role: 'master', viewport: VIEWPORTS.mobile }, async (page) =
   }
 
   // 対戦履歴の追加画面はペアを追加すると表が出て，固定幅の列ではみ出していた（Issue #154）．
-  // 既存の選手（シード・フィクスチャ）を 2 名選んでペアを 1 組作るだけで保存はしないため，DB にデータは残らない
+  // 既存の選手（実行用の会に入っている選手）を 2 名選んでペアを 1 組作るだけで保存はしないため，DB にデータは残らない
   await check('モバイル幅(390px)で対戦履歴の追加画面にペアを追加しても横スクロールが出ない', page, async () => {
     // URL 直打ちの初回表示は選手の取得が 401 になることがあるため（Issue #96），一覧の「追加」から開く
     await open(page, orgUrl('/history'));

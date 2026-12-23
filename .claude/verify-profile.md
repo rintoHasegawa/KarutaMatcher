@@ -6,7 +6,7 @@
 ## 種別・検証手段 (Target & Method)
 
 Web アプリケーション（Next.js App Router）．ヘッドレスブラウザ（Playwright ＋ Chromium）で対象環境を操作する．API の確認はブラウザのリクエスト機能（`page.request`．ログイン cookie が乗る）で行う．
-ヘルパーとランナーは `scripts/browser-verify/`（`guard.mjs`・`session.mjs`・`run.mjs`・`smoke-helpers.mjs`）．
+ヘルパーとランナーは `scripts/browser-verify/`（`guard.mjs`・`verify-run.mjs`・`session.mjs`・`run.mjs`・`cleanup.mjs`・`smoke-helpers.mjs`）．
 対象環境は環境変数 `VERIFY_ENV` で切り替える（`local`（既定）= ローカルの開発サーバー，`staging` = `main` の Netlify staging デプロイ）．
 
 ## 仕様の参照先 (Where to Find Expected Behavior)
@@ -36,12 +36,12 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - **資格情報**: `.env.verify.staging`（gitignore 済み．人間が用意する．雛形 `.env.verify.staging.example`）から読む．無ければ**検証不能**とし，作り方（`docs/02_ENV/ENV_02_環境構築手順.md`「staging 検証用の環境変数」）を人間に案内する
 - **staging の保護**: staging はアプリ側の Basic 認証（`src/proxy.ts`）で守られている．ランナーの素の `fetch`（到達確認・デプロイ待ち）と Playwright（ヘルパー）は，`.env.verify.staging` の `STAGING_BYPASS_SECRET` をヘッダー `x-staging-bypass` に入れて全リクエストに付ける（`scripts/browser-verify/guard.mjs` の `bypassHeaders`）．シークレットが無い・誤っていると `/api/health` を含む全ルートが **401** になる．到達判定は `GET /api/health` が JSON を返すかで行う
 - **接続失敗の切り分け**: ランナーが「対象 URL に接続できません」「staging への反映を N 分待ちましたが完了しませんでした」で止まったら，まず直前の `⚠` 行（`/api/health` の失敗理由）を読む．`/api/health が 401` なら通り抜けのシークレット不備（Netlify 側の `STAGING_BYPASS_SECRET` と違う），`ENOTFOUND` なら URL・ネットワーク．デプロイ側の問題かは `x-staging-bypass` を付けた素の `fetch` で `/api/health` の `commit` を直接見れば 1 分で判る．デプロイ自体は Actions「Deploy Staging」で確認する
-- **固定データ（フィクスチャ）**: staging にはシードも `dev_autojoin` トリガーも無い．`TEST_ORG_ID` はヘルパーが読み込み時に解決し，かるた会 `verify-fixture` と選手 `verify-fixture-1`〜`6`（級・区分はばらす）を**無ければ作り・不足分を補う**．フィクスチャは後始末の削除対象から除外される（毎回作り直さない）
+- **固定データは無い**: staging にはシードも `dev_autojoin` トリガーも無いが，`TEST_ORG_ID` はローカルと同じく実行ごとに作る専用のかるた会なので，違いを意識しなくてよい．以前使っていた固定のかるた会 `verify-fixture`（選手 `verify-fixture-1`〜`6`）は今は使わないが，残っていても消さない
 - **デプロイ待ち**: ランナーは `GET /api/health` の `commit` が `origin/main` と一致するまで（マイグレーションを含む場合は Actions「Supabase Migration」の success まで）最大 15 分待つ．待ちたくない場合のみ `--no-wait-deploy` を付ける．タイムアウトは終了コード 2（検証不能）．反映済みなら数秒で「反映を確認しました」になる．**未反映のコミットを実際に待つ経路と，マイグレーションを含むデプロイの Actions 待ちは 2026-09-19 時点で未観測**（初回実走時は `main` が反映済みだった）．次にその経路を通ったら所要時間をここに記録する
-- **所要時間の目安**: スモークスイート全体で約 3 分半（01-auth 12 秒・02 30 秒・03 45〜50 秒・04 40 秒・05 90 秒．06-attendance・07-collab は staging 未計測（2026-12-21 にローカルで 01〜06 全体が約 60 秒））．フィクスチャは空の staging DB からの初回作成でも数秒，2 回目以降は補充確認のみで 1〜2 秒
-- **検証データ**: staging に残っても実害はないが，ランナーが `verify-` データを物理削除する（フィクスチャは除く）．削除できなかったものは報告の「後始末」に必ず書く（共有環境のため）．画面から削除した選手はソフトデリート行として残り，ランナーの後始末で初めて物理削除される．**ランナーを介さずシナリオを単体実行したときは，後始末（`cleanupVerifyData()` 相当）を必ず自分で実行し**，`organizations` が `verify-fixture` のみ・`players` が `verify-fixture-*` のみになったことを確認してから報告する
-- **同時実行の禁止**: 後始末は `verify-` で始まるデータを名前で一括削除するため，複数の検証（別セッション・CI）を同時に staging で走らせると互いの一時データを消し合う．staging 検証は 1 本ずつ走らせる
-- **フィクスチャは消さない**: staging DB はフィクスチャ以外ほぼ空なので，消すと次回の初回実行が再作成から始まる（作成自体は冪等で安全だが無駄）．また，フィクスチャがあるため**選手 0 名・対戦 0 件の「0 件表示」の分岐は staging では通らない**．0 件表示の確認はローカルか人間に回す
+- **所要時間の目安**: スモークスイート全体で約 3 分半（01-auth 12 秒・02 30 秒・03 45〜50 秒・04 40 秒・05 90 秒．06-attendance・07-collab は staging 未計測（2026-12-21 にローカルで 01〜06 全体が約 60 秒））．実行用のかるた会の用意と後始末は staging では未計測
+- **検証データ**: staging に残っても実害はないが，ランナーがその実行のデータを物理削除する（「テストデータの規約」の後始末）．削除できなかったものは報告の「後始末」に必ず書く（共有環境のため）．**ランナーを介さずシナリオを直接実行したときは，表示された `cleanup.mjs` のコマンドで必ず自分で消し**，`VERIFY_ENV=staging node scripts/browser-verify/cleanup.mjs` の一覧に自分の実行 ID が無いことを確認してから報告する
+- **同時実行**: 実行ごとにかるた会と検証用ユーザーが分かれるため，複数の検証（別セッション等）を同時に走らせてもよい
+- **0 件表示**: 実行用のかるた会には最初から選手が 6 名いるため，**選手 0 名の「0 件表示」の分岐は `TEST_ORG_ID` では通らない**（対戦は最初 0 件）．確かめるときは `createVerifyOrg()` で空のかるた会を作る
 - **何を確認するか**: staging では「変更箇所 × staging でしか確認できないこと」に絞る（絞り込みルールは `.claude/skills/verify/SKILL.md` の「staging 検証（L3）」）．ブリーフに項目が列挙されていればそれだけを確認し，「スモークスイート全体」と指示された場合のみ `--all` で全件流す．`supabase/config.toml` の Auth 設定はどちらの環境でも検証できないので「人間が確認すべき残り項目」に回す
 
 ## 実行コマンド (Run Command)
@@ -49,7 +49,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - 使い捨てシナリオの置き場所: `.browser-verify/<概要（kebab-case）>/scenario.mjs`（`.gitignore` 済み）．切り分け用の追加シナリオは同じディレクトリに `scenario-<用途>.mjs` として置いてよい
 - コミット済みのスモークスイート: `scripts/browser-verify/smoke/`（`01-auth` 認証・リダイレクト / `02-organizations` かるた会ハブ（かるた会は作れないこと・所属 0 件の案内を含む） / `03-players` 選手管理 / `04-matches-history` 対戦決定・履歴 / `05-screens-roles` 各画面とロール / `06-attendance` 出欠 / `07-collab` 共同編集）．**編集・追加は `/implement` 経由で行い，検証中には書き換えない**
   - スモークは CI の `smoke` ジョブでも PR ごとに流れる（`docs/02_ENV/ENV_04_開発コマンド.md`「CI」）．verifier は今回の変更に固有の確認に集中し，再発しうる不具合を見つけたら「スモークに移す候補」として報告に書く（分担は `.claude/rules/testing.md`「確認の役割分担」）
-  - 各シナリオは単独でも流せる．05 の対戦履歴のチェックは，対戦が 1 件も無ければ `verify-p`・`verify-q` の選手と今日の対戦を API で作ってから確かめる（staging のフィクスチャには対戦が無いため．後始末はランナーが行う）
+  - 各シナリオは単独でも流せる．05 の対戦履歴のチェックは，対戦が 1 件も無ければ `verify-p`・`verify-q` の選手と今日の対戦を API で作ってから確かめる（実行用のかるた会には最初は対戦が無いため．後始末はランナーが行う）
   - ロールで出し分ける導線が「見えない」ことを確かめるチェックは，一覧の描画とロールの反映（`smoke-helpers.mjs` の `waitRoleApplied`．全ロールに出るナビ「対戦履歴」が見えるまで待つ）を待ってから数え，同じ手順で master には見えることも確かめる（描画前に数えると 0 件で確かめないまま通るため．Issue #248）．新しく否定のチェックを書くときも同じ形にする
 - 実行コマンド:
 
@@ -59,18 +59,22 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
   | ローカルでスモークスイート全体 | `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` |
   | staging でスモークを 1 件 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/01-auth.mjs` |
   | staging でスモークスイート全体 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` |
+  | 残っている検証データの一覧（何も消さない） | `[VERIFY_ENV=staging] node scripts/browser-verify/cleanup.mjs` |
+  | 指定した実行のデータだけを消す | `[VERIFY_ENV=staging] node scripts/browser-verify/cleanup.mjs <実行 ID>` |
   | 接続せず設定だけ確認 | `[VERIFY_ENV=staging] node scripts/browser-verify/run.mjs --dry-run <パス>` |
 
 - 出欠のスモーク `06-attendance`（Issue #276）は，調整さんから取り込み済みの状態のダミーの出欠表（`verify-出欠表`）を service role で DB に直接作り，取り込み日時（`fetched_at`）を未来にして対戦決定画面の自動の取り込みを止める．**調整さんの実ページにはアクセスしない**（「最新を取り込む」「調整さんで開く」は押さない）．回答者・選手は `verify-a`〜`verify-d`・`verify-n` のダミー名だけを使う．出欠表の一覧・詳細（○△× の表・警告 2 種類）・対戦決定の時間帯選択（○ だけを参加者に選び △ は印だけ．印は「一覧から選ぶ」のパネルで見る）・ペアが消える時間帯を選んだときの確認（キャンセルと変更）・「選手として登録」から戻ったときの照合を確かめる．`smoke/` のスイート全体（`--all`）に含まれる
-- 共同編集のスモーク `07-collab`（Issue #320）は，master と editor のブラウザを同時に開き，参加者の選択・決めた組み合わせ・ペアの解除が相手の画面に反映されることと，在席表示が画面の移動・ブラウザを閉じる操作で消えることを確かめる．下書きは会ごとに 1 行で，`TEST_ORG_ID` の下書きには開発者の作業中のものがありうるため，専用のかるた会 `verify-共同編集` を毎回作って使う（後始末で下書きごと消える）．対戦決定の画面に依存する操作は，シナリオ内の関数と `smoke-helpers.mjs`（参加者の追加 `addParticipants`・`waitParticipants`．04・06 と共通）にまとめてある
+- 共同編集のスモーク `07-collab`（Issue #320）は，master と editor のブラウザを同時に開き，参加者の選択・決めた組み合わせ・ペアの解除が相手の画面に反映されることと，在席表示が画面の移動・ブラウザを閉じる操作で消えることを確かめる．下書きは会ごとに 1 行で，`TEST_ORG_ID` の下書きには前のシナリオの内容が残っているため，`createVerifyOrg('共同編集')` で別のかるた会を毎回作って使う（後始末で下書きごと消える）．対戦決定の画面に依存する操作は，シナリオ内の関数と `smoke-helpers.mjs`（参加者の追加 `addParticipants`・`waitParticipants`．04・06 と共通）にまとめてある
 - ディレクトリを指定すると配下の `*.mjs` を名前順に実行し，最後にファイルごとの PASS / FAIL / ERROR と合計を出す（`--all` はディレクトリ指定と同義で，付けなくても一括実行される）
-- 集計の `ERROR` は**結果不明**（`result.json` が無い・判定に失敗が無いのに異常終了）を意味する．ログイン・フィクスチャの初期化で落ちた場合はここに出るので，PASS 0 / FAIL 0 を「成功」と読み替えない
-- 出力先: 使い捨てシナリオ 1 件は `.browser-verify/<概要>/run-<日時>/`，スモークスイートは `.browser-verify/smoke/<シナリオ名>/run-<日時>/`（リポジトリ内には書かない）．ディレクトリを指定した一括実行では，使い捨てシナリオでも `.browser-verify/<概要>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれる．実行ごとに別ディレクトリへ出力され，前回の証拠は上書きされない
+- 集計の `ERROR` は**結果不明**（`result.json` が無い・判定に失敗が無いのに異常終了）を意味する．ログイン等の初期化で落ちた場合はここに出るので，PASS 0 / FAIL 0 を「成功」と読み替えない
+- 出力先: 使い捨てシナリオ 1 件は `.browser-verify/<概要>/run-<日時>-<乱数>/`，スモークスイートは `.browser-verify/smoke/<シナリオ名>/run-<日時>-<乱数>/`（リポジトリ内には書かない）．ディレクトリを指定した一括実行では，使い捨てシナリオでも `.browser-verify/<概要>/<シナリオ名>/run-<日時>-<乱数>/` とシナリオごとに分かれる．実行ごとに別ディレクトリへ出力され，前回の証拠は上書きされない
 - 出力されるもの: `result.json`（`env`・`baseUrl`・判定の一覧・`problems`）・`NN-pass.png` / `NN-fail.png`（チェックごとの全画面スクリーンショット）・`dev-server.log`（ランナーが dev サーバーを起動した場合のみ．`--all` では最初のシナリオの出力先に置かれる）
 - ランナーの動き:
-  - `local`: `.env.local` を読む → ローカル Supabase の稼働を確認 → dev サーバーが無ければ起動（自分で起動したものだけ終了時に停止）→ シナリオ実行
-  - `staging`: `.env.verify.staging` を読む → `main` の反映を待つ（上記「デプロイ待ち」）→ 対象 URL の到達性を確認 → フィクスチャを用意 → シナリオ実行
-  - どちらも最後に **成否に関わらず `verify-` で始まるデータを物理削除**して削除件数を表示する（フィクスチャは除く）．終了コードは FAIL があれば 1，前提不備は 2
+  - `local`: `.env.local` を読む → ローカル Supabase の稼働を確認 → dev サーバーが無ければ起動（自分で起動したものだけ終了時に停止）→ 実行用のかるた会を用意 → シナリオ実行
+  - `staging`: `.env.verify.staging` を読む → `main` の反映を待つ（上記「デプロイ待ち」）→ 対象 URL の到達性を確認 → 実行用のかるた会を用意 → シナリオ実行
+  - どちらも最初に実行 ID を表示し，最後に **成否に関わらずその実行のデータだけを物理削除**して削除件数を表示する．終了コードは FAIL があれば 1，前提不備は 2
+  - Ctrl-C（SIGINT）・SIGTERM・SIGHUP で中断したときも，実行中のシナリオを止めて後始末をしてから終わる（終了コード 130・143・129．後始末中にもう一度 Ctrl-C すると後始末をあきらめる）．強制終了（SIGKILL・コンテナの停止等）では残るので，`cleanup.mjs` で消す
+  - **ランナーを介さずシナリオを直接実行した場合**（`node <シナリオ> <出力先>`．dev サーバーは起動しない）は，その場で新しい実行用のかるた会を作る．**後始末はしない**（他のデータも消さない）．残るのはその実行のかるた会と検証用ユーザーで，消すコマンドが最初に stderr に出る．`VERIFY_RUN_ID=<表示された実行 ID>` を付けて再実行すると同じかるた会を使い回せる．通常はランナーを使う
 
 ## 前提条件と確認方法 (Preconditions)
 
@@ -89,9 +93,10 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 ## 認証方法・ロール (Auth & Roles)
 
-- 認証は Google OAuth のみで，ヘッドレスブラウザでは通せない．ヘルパー `launchLoggedIn({ role, viewport })` が，対象環境の Supabase の Admin API で検証用ユーザー（`browser-verify-<role>@example.test`）を作り，magiclink の OTP を検証して得たセッションを cookie に注入したブラウザを返す（本番コードは無変更）
+- 認証は Google OAuth のみで，ヘッドレスブラウザでは通せない．ヘルパー `launchLoggedIn({ role, viewport })` が，対象環境の Supabase の Admin API でこの実行の検証用ユーザー（`browser-verify-<role>@run-<実行 ID>.example.test`）を作り，magiclink の OTP を検証して得たセッションを cookie に注入したブラウザを返す（本番コードは無変更）
 - `role`: `'master'`（既定）/ `'editor'` / `'viewer'` / `null`（未ログイン）．`TEST_ORG_ID` のかるた会に指定ロールで所属する．ロールごとに別ユーザーなので，権限の確認はロールごとにセッションを分ける（`admin` ロールは用意していない）
-- `TEST_ORG_ID` は環境で変わる: `local` はシードの「テストかるた会」（`c0000000-0000-0000-0000-000000000001`），`staging` はフィクスチャ `verify-fixture`（ヘルパーが必要なら作る）．**値をシナリオに直接書かず必ず `TEST_ORG_ID` を使う**
+- 検証用ユーザーは実行ごとに分かれ，後始末で消える（共有すると，同時に走る実行どうしでログイン用のトークンを無効にし合い，相手のかるた会が所属の一覧に混ざるため）．画面に出る名前（メールアドレスの @ より前）は `browser-verify-<role>` で変わらない
+- `TEST_ORG_ID` は**この実行専用のかるた会**（`verify-run-<実行 ID>`）で，ローカルでも staging でも実行ごとに変わる．最初から入っているのは区分テンプレート（社会人〜小学生）と選手 6 名（`verify-あ`〜`verify-か`．A〜F 級）だけで，対戦・下書き・出欠表は無い．**値をシナリオに直接書かず必ず `TEST_ORG_ID` を使う**
 - `viewport`: `VIEWPORTS.desktop`（1280x800，既定）/ `VIEWPORTS.mobile`（390x844）
 - 認証情報の扱い: 検証用ユーザーは `local` ではローカル Supabase，`staging` では staging Supabase にのみ作られる（どちらも実ユーザーとは別）．本番の資格情報は使わない．Google ログインを通る実経路は検証できないため「人間が確認すべき残り項目」に回す
 - サーバー生成の magiclink で `/auth/callback` を通すことはできない（implicit フローで `#access_token` が返り，`exchangeCodeForSession` が待つ `?code=` が付かない）．コールバックは「code 無し・無効な code で `/login?error=auth` に戻る」ことだけ確認できる（`smoke/01-auth.mjs`）
@@ -99,14 +104,15 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 ## テストデータの規約 (Test Data Rules)
 
 - 命名: 検証で作るデータ（選手・かるた会等）の名前は必ず `verify-` で始める（選手名は 8 文字以内なので `verify-1` のように収める）
-- かるた会は画面・API からは作れない（作成は運営だけ．`POST /api/organizations` は常に 403）．検証に別のかるた会が要るときは，ヘルパーの `adminClient()` で `organizations` に `verify-` で始まる会を直接作る
-- 後始末: ランナーがシナリオ終了後に，`verify-` で始まる選手・かるた会・出欠表と従属レコード（対戦・休み・区分テンプレート・出欠表の候補と回答等）を**成否に関わらず物理削除**する．画面からの削除はソフトデリートで行が残り，pre-push フック（`scripts/dump-seed.sh`）が `supabase/seed.sql` に書き出してしまうため，シナリオ内で削除して済ませない
-- **ランナーの後始末は，他のセッションの `verify-` データも消す**（ローカル DB は全ワークツリーで共有）．ランナーを流す前に，別のセッションが検証中でないことを `pgrep -af browser-verify` 等で確かめる（ランナーを介さず直接実行しているシナリオもあるため，`run.mjs` だけを探さない）
-- **04・06 は `TEST_ORG_ID` の下書きを使うため，誰かがテストかるた会の対戦決定の画面を使っている間は流さない**．互いの参加者の選択を書き換え合ううえ，画面の日付は「下書きの日付と今日の新しい方」になるため，日本時間のブラウザが保存した下書きがあると，UTC で動くスモーク（日本時間 0:00〜8:59 は前日になる）の 06 が「時間帯の選択肢が出ない」で落ちる（2026-12-24 に発生．CI は DB が独立しているので起きない）．失敗時のスクリーンショットに他の人の在席表示が出ていれば，これを疑う
-- 触ってはいけないデータ: シードデータ（テストかるた会の既存選手・対戦・区分テンプレート）とフィクスチャ（`verify-fixture` のかるた会・`verify-fixture-` で始まる選手）は編集・削除しない．更新系・削除系の確認は自分で作った `verify-` データに対して行う
-- **対戦・休みを作るときは，自分で作った `verify-` の選手だけで組む**（シード・フィクスチャの選手に紐づく対戦は後始末で消えず残る）
+- 選手・対戦・出欠表は `TEST_ORG_ID` のかるた会に作る．後始末は名前ではなく**会**で見分けるため，シードのテストかるた会等，ほかの会に作ったものは消えない
+- かるた会は画面・API からは作れない（作成は運営だけ．`POST /api/organizations` は常に 403）．別のかるた会が要るときは，ヘルパーの `createVerifyOrg('<ラベル>')` で作る（`verify-run-<実行 ID>-<ラベル>` という名前の空の会ができ，その id が返る）．**`adminClient()` で `organizations` に直接入れない**（実行 ID が名前に入らず，ランナーの後始末で消えない．作ってしまったら `cleanup.mjs <かるた会の id>` で消す）
+- 後始末: ランナーがシナリオ終了後に，**その実行のかるた会**（`TEST_ORG_ID` と `createVerifyOrg` で作った会）を従属レコード（選手・対戦・団体戦・休み・下書き・出欠表・区分テンプレート・変更履歴等）ごと，**その実行の検証用ユーザー**とあわせて，**成否に関わらず物理削除**する．画面からの削除はソフトデリートで行が残るため，シナリオ内で削除して済ませない
+- 残りの確認と削除: `node scripts/browser-verify/cleanup.mjs` が残っている検証データを実行 ID・開始からの時間とともに一覧する（消さない）．**一覧には他のセッションが実行中のものも出る**ので，自分の実行 ID だけを引数に渡して消す．なお，残っていても `scripts/dump-seed.sh` は `verify-` のデータを `supabase/seed.sql` に書き出さない（Issue #180）
+- **同時実行**: 同じ DB に対して複数の検証を同時に流してよい．テストかるた会の画面を誰かが使っていてもよい（どのシナリオもテストかるた会を使わない）
+  - 例外: この方式（Issue #333・#334）より前のブランチのランナーは，後始末で `verify-` のデータを**他の実行のものも含めてすべて消す**．そのブランチのワークツリーでは，`main` を取り込むまで，他の検証と同時にランナーを流さない（`pgrep -af browser-verify` で確かめる）
+- 触ってはいけないデータ: シードデータ（テストかるた会の既存選手・対戦・下書き・区分テンプレート）・以前の固定のかるた会 `verify-fixture`・他の実行のかるた会（`verify-run-<自分以外の実行 ID>`）は編集・削除しない
 - 削除できなかったデータ（ランナーが `⚠` を出した場合）は，報告の「後始末」に明記する
-- 検証用ユーザー `browser-verify-<role>@example.test` とテストかるた会への membership はヘルパーが作ったまま残る（仕様．`seed.sql` のダンプ対象外なので混入しない）．残存を後始末漏れとして報告しなくてよい
+- 以前の方式の検証用ユーザー `browser-verify-<role>@example.test` と，そのテストかるた会への所属がローカル DB に残っていることがある（今は使わない．後始末漏れとして報告しなくてよい）
 
 ## 待ち方・操作の癖 (Waiting & Selectors)
 
@@ -191,11 +197,13 @@ await finish(allProblems);
 
 ヘルパー（`scripts/browser-verify/session.mjs`）:
 
-- `launchLoggedIn({ role, viewport, orgId })` → `{ browser, context, page, problems }`．`orgId` は所属させるかるた会（既定は `TEST_ORG_ID`．シナリオ専用の会を `adminClient()` で作ったときに渡す）．`problems` にはコンソールエラー・ページ例外・HTTP 4xx/5xx が随時積まれる（FAIL とは同一視せず，原因を読んで判定する）
+- `launchLoggedIn({ role, viewport, orgId })` → `{ browser, context, page, problems }`．`orgId` は所属させるかるた会（既定は `TEST_ORG_ID`．シナリオ専用の会を `createVerifyOrg()` で作ったときに渡す）．`problems` にはコンソールエラー・ページ例外・HTTP 4xx/5xx が随時積まれる（FAIL とは同一視せず，原因を読んで判定する）
 - `createReporter(outDir)` → `{ check, screenshot, finish }`
   - `check(名前, page, fn)`: `fn` が例外を投げたら FAIL．成否どちらでもスクリーンショットを残し，次のチェックへ進む．名前は「何がどうなるべきか」を書く．画面を伴わないチェック（API のみ）は `page` に `null` を渡す（スクリーンショットを省略）
   - `finish(problems)`: `result.json` を書き，FAIL があれば終了コード 1
 - `assert(条件, メッセージ)`: 偽なら例外．依存は `playwright` 本体のみで `@playwright/test` の `expect` は**使えない**
-- 定数: `BASE_URL`，`TEST_ORG_ID`，`VIEWPORTS.desktop` / `VIEWPORTS.mobile`
-- 後始末（`verify-` データの削除・起動したサーバーの停止）はランナーが行うため，シナリオには書かない
+- `createVerifyOrg(ラベル)` → `TEST_ORG_ID` とは別の空のかるた会を作り，その id を返す．名前だけが要るときは `verifyOrgName(ラベル)`
+- `adminClient()` → service role のクライアント（画面・API から作れないデータの用意に使う）
+- 定数: `BASE_URL`，`TEST_ORG_ID`，`RUN_ID`（実行 ID），`VIEWPORTS.desktop` / `VIEWPORTS.mobile`
+- 後始末（この実行のデータの削除・起動したサーバーの停止）はランナーが行うため，シナリオには書かない
 - 診断用に意図的に例外を投げて観測値を出す場合，結果 JSON では FAIL になる．報告でその旨を明記する

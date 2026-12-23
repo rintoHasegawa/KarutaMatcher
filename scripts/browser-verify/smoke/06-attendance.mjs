@@ -5,7 +5,7 @@
 // （/api/attendance-sheets/day の auto．直前に取り込んだ出欠表は取り直さない）を止める．
 // 「最新を取り込む」ボタンは押さない（押すと調整さんへ取りに行きうる）．
 // 選手・回答者の名前は verify- のダミーだけを使う（実在の個人名を画面・スクリーンショットに出さない）．
-// 作った出欠表・選手はランナーの後始末（cleanupVerifyData）で消える．
+// 作った出欠表・選手はランナーの後始末で会ごと消える．
 import { randomBytes } from 'node:crypto';
 
 import { BASE_URL, TEST_ORG_ID, adminClient, assert } from '../session.mjs';
@@ -31,7 +31,7 @@ const PLAYER_C = 'verify-c'; // 時間帯 1 で ×
 const AMBIGUOUS = 'verify-d'; // 同じ名前の選手を 2 人作る（どちらか決められない警告）
 const UNMATCHED = 'verify-n'; // 選手がいない（一致する選手がいない警告 →「選手として登録」）
 
-// 時間帯は他の出欠表と重なりにくい値にする（シード等に同じ日の出欠表があっても選び分けられるように）
+// 時間帯は他の出欠表と重なりにくい値にする（同じ日の出欠表があっても選び分けられるように）
 const SLOT_1 = '23:10-23:30';
 const SLOT_2 = '23:30-23:50';
 
