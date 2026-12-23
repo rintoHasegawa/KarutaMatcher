@@ -48,17 +48,10 @@ export default async function OrgLayout({
     email: user.email ?? '',
   };
 
-  // 在席表示の名前は変更履歴の操作者名（resolveUserNames）と同じ決め方にそろえる
-  const meta = user.user_metadata ?? {};
-  const displayName =
-    (typeof meta.full_name === 'string' && meta.full_name) ||
-    (typeof meta.name === 'string' && meta.name) ||
-    session.email;
-
   return (
     <AuthProvider session={session}>
       <OrgProvider orgId={orgId}>
-        <RealtimeProvider orgId={orgId} userId={user.id} displayName={displayName}>
+        <RealtimeProvider orgId={orgId} userId={user.id}>
           <Header showAiConnections={isMcpEnabled()} />
           <PresenceBar />
           <main className="flex-1">{children}</main>

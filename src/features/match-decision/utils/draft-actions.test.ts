@@ -146,6 +146,23 @@ describe('参加者・出欠', () => {
     expect(next).toMatchObject({ attendanceChoiceId: pid(101), participantIds: [P1, P2, P3], pairs: [PAIR_A] });
   });
 
+  test('読み直した出欠は，適用するときに選ばれている時間帯の参加者だけを選び直す', () => {
+    const refresh: DraftAction = {
+      type: 'refreshAttendanceSlots',
+      slots: [
+        { choiceId: pid(101), playerIds: [P1, P2] },
+        { choiceId: pid(102), playerIds: [P3, P4] },
+      ],
+    };
+    // 読み直しを待つ間に，他の人が時間帯を 101 から 102 に替えていた
+    const changed = applyAll(BASE, { type: 'applyAttendanceSlot', choiceId: pid(102), playerIds: [P3] });
+    expect(apply(changed, refresh)).toMatchObject({ attendanceChoiceId: pid(102), participantIds: [P3, P4] });
+    // 「使わない」・読み直した出欠に無い時間帯なら何も変えない
+    expect(apply(BASE, refresh)).toBe(BASE);
+    const other = applyAll(BASE, { type: 'setAttendanceChoice', choiceId: pid(103) });
+    expect(apply(other, refresh)).toBe(other);
+  });
+
   test('加える操作は今の参加者に足し，全解除は全員とペアを外す．「使わない」は参加者を変えない', () => {
     expect(applyAll(BASE, { type: 'addParticipants', playerIds: [P6, P7] }).participantIds).toEqual([
       ...BASE.participantIds,

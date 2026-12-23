@@ -89,7 +89,7 @@ function deferred<T = void>() {
 
 function wrapper({ children }: { children: React.ReactNode }) {
   return (
-    <RealtimeProvider orgId={ORG} userId="me" displayName="自分">
+    <RealtimeProvider orgId={ORG} userId="me">
       {children}
     </RealtimeProvider>
   );
@@ -239,29 +239,25 @@ describe('RealtimeProvider', () => {
     expect(listener).toHaveBeenCalledTimes(3);
   });
 
-  test('参加すると自分の在席（userId・名前）を知らせ，updatePresence で画面を足して知らせ直す', async () => {
+  test('参加すると自分の在席（userId．名前は載せない）を知らせ，updatePresence で画面を足して知らせ直す', async () => {
     const { result, channel } = await renderJoined();
     channel.setState('SUBSCRIBED');
     await waitFor(() => expect(channel.track).toHaveBeenCalled());
-    expect(channel.track).toHaveBeenLastCalledWith(
-      expect.objectContaining({ userId: 'me', name: '自分' }),
-    );
+    expect(channel.track).toHaveBeenLastCalledWith({ userId: 'me', path: null });
 
     act(() => result.current!.updatePresence({ path: '/o/x/players' }));
     await waitFor(() =>
-      expect(channel.track).toHaveBeenLastCalledWith(
-        expect.objectContaining({ userId: 'me', name: '自分', path: '/o/x/players' }),
-      ),
+      expect(channel.track).toHaveBeenLastCalledWith({ userId: 'me', path: '/o/x/players' }),
     );
   });
 
-  test('updatePresence で userId・名前は書き換えられない', async () => {
+  test('updatePresence で userId は書き換えられない', async () => {
     const { result, channel } = await renderJoined();
     channel.setState('SUBSCRIBED');
-    act(() => result.current!.updatePresence({ userId: 'other', name: '偽名', path: '/p' }));
+    act(() => result.current!.updatePresence({ userId: 'other', path: '/p' }));
     await waitFor(() =>
       expect(channel.track).toHaveBeenLastCalledWith(
-        expect.objectContaining({ userId: 'me', name: '自分', path: '/p' }),
+        expect.objectContaining({ userId: 'me', path: '/p' }),
       ),
     );
   });
@@ -280,17 +276,17 @@ describe('RealtimeProvider', () => {
   test('Presence の同期で members を更新する（形の違う在席情報は除く）', async () => {
     const { result, channel } = await renderJoined();
     channel.syncPresence({
-      me: [{ userId: 'me', name: '自分', path: '/p' }],
+      me: [{ userId: 'me', path: '/p' }],
       u1: [
-        { userId: 'u1', name: '山田', path: '/p' },
-        { userId: 'u1', name: '山田', path: '/q' },
+        { userId: 'u1', path: '/p' },
+        { userId: 'u1', path: '/q' },
       ],
-      bad: [{ name: 'IDなし', path: '/p' }],
+      bad: [{ path: '/p' }],
     });
     expect(result.current?.members).toEqual([
-      { userId: 'me', name: '自分', path: '/p' },
-      { userId: 'u1', name: '山田', path: '/p' },
-      { userId: 'u1', name: '山田', path: '/q' },
+      { userId: 'me', path: '/p' },
+      { userId: 'u1', path: '/p' },
+      { userId: 'u1', path: '/q' },
     ]);
     expect(result.current?.selfUserId).toBe('me');
   });
@@ -345,7 +341,7 @@ describe('RealtimeProvider', () => {
 
   test('子要素をそのまま描画する', async () => {
     const { getByText } = render(
-      <RealtimeProvider orgId={ORG} userId="me" displayName="自分">
+      <RealtimeProvider orgId={ORG} userId="me">
         <p>中身</p>
       </RealtimeProvider>,
     );

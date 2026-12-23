@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
+import { memberPlayerDbErrorResponse, validateMemberPlayer } from '@/lib/api/member-player';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 import type { UserRole } from '@/lib/auth/roles';
+import type { TablesUpdate } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -51,27 +53,35 @@ async function checkTarget(
   return { ok: true };
 }
 
-/** メンバーの権限を変更する */
+/**
+ * メンバーの権限（role）・結びつける選手（playerId．null で未設定に戻す）を変更する．
+ * 指定した項目だけを変える（どちらか 1 つは必須）
+ */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(MANAGE_ROLES);
   if (auth instanceof NextResponse) return auth;
-  const { session, audit } = auth;
+  const { supabase, session, audit } = auth;
 
-  // 自分自身の権限は変更不可
-  if (id === session.userId) {
-    return NextResponse.json({ error: '自分の権限は変更できません' }, { status: 400 });
-  }
-
-  // 壊れた JSON は例外で 500 にせず，入力の誤りとして 400 を返す
   const body = await readJsonObject(request);
   if (!body) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
-  const { role } = body;
 
-  if (typeof role !== 'string' || !MUTABLE_ROLES.includes(role as UserRole)) {
-    return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
+  const { role, playerId } = body;
+  const isSelf = id === session.userId;
+  const updateData: TablesUpdate<'memberships'> = {};
+
+  // 選手だけの変更でなければ権限の変更として検証する（どちらも無い場合もここで弾く）
+  if (role !== undefined || playerId === undefined) {
+    // 自分自身の権限は変更不可
+    if (isSelf) {
+      return NextResponse.json({ error: '自分の権限は変更できません' }, { status: 400 });
+    }
+    if (typeof role !== 'string' || !MUTABLE_ROLES.includes(role as UserRole)) {
+      return NextResponse.json({ error: '権限が不正です' }, { status: 400 });
+    }
+    updateData.role = role;
   }
 
   // UUID の形でない ID は DB に問い合わせると 500 になるため、存在しないメンバーとして 404
@@ -81,20 +91,32 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const adminClient = createAdminClient(audit);
 
-  const target = await checkTarget(adminClient, id, session.orgId);
-  if (!target.ok) return target.response;
+  // 自分の選手は master / admin 自身が設定する（ほかの master / admin からは変えられないため，
+  // 認めないとかるた会の作成者がずっと未設定になる）。自分の所属・ロールは authenticate で確認済み
+  if (!isSelf) {
+    const target = await checkTarget(adminClient, id, session.orgId);
+    if (!target.ok) return target.response;
+  }
 
-  // 読み取りと更新の間に対象が master に昇格された場合に備え、更新でもロールで絞る
+  if (playerId !== undefined) {
+    if (playerId !== null) {
+      const playerError = await validateMemberPlayer(supabase, session.orgId, playerId, id);
+      if (playerError) return playerError;
+    }
+    updateData.player_id = playerId as string | null;
+  }
+
+  // 読み取りと更新の間に対象のロールが変わった場合に備え、更新でもロールで絞る
   const { data, error } = await adminClient
     .from('memberships')
-    .update({ role })
+    .update(updateData)
     .eq('user_id', id)
     .eq('org_id', session.orgId)
-    .in('role', MUTABLE_ROLES)
+    .in('role', isSelf ? MANAGE_ROLES : MUTABLE_ROLES)
     .select('user_id');
 
   if (error) {
-    return serverError(error);
+    return memberPlayerDbErrorResponse(error) ?? serverError(error);
   }
 
   // 0 件（読み取り後に外された・ロールが変わった）は 404

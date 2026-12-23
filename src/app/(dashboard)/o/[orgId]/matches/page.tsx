@@ -24,6 +24,13 @@ import type { AttendanceDaySlot } from '@/types/attendance';
 /** 次の試合番号に影響するテーブル */
 const MATCH_NO_TABLES: readonly RealtimeTable[] = ['matches'];
 
+/** 時間帯に ○ と答えた選手の ID */
+function yesPlayerIds(slot: AttendanceDaySlot): string[] {
+  return Object.entries(slot.answers)
+    .filter(([, answer]) => answer === ATTENDANCE_ANSWER.YES)
+    .map(([id]) => id);
+}
+
 export default function MatchesPage() {
   const router = useRouter();
   const orgId = useOrgId();
@@ -33,7 +40,7 @@ export default function MatchesPage() {
   const { nextMatchNo, refreshSilently: refreshNextMatchNo } = useNextMatchNo(today);
   useRealtimeRefresh(MATCH_NO_TABLES, refreshNextMatchNo);
   const { sortOrder } = useSortSettings();
-  // 対戦の日の候補を含む出欠表（調整さん）を開いたときに取り込み直す
+  // 対戦の日の候補を含む出欠表を読む（調整さんの出欠表は開いたときに取り込み直す）
   const {
     day: attendanceDay,
     refreshing: attendanceRefreshing,
@@ -79,18 +86,21 @@ export default function MatchesPage() {
     dispatch({
       type: 'applyAttendanceSlot',
       choiceId: slot.choiceId,
-      playerIds: Object.entries(slot.answers)
-        // 削除済み等で選手一覧にいない選手は選ばない（対戦決定画面で参加者として扱えない）
-        .filter(([id, answer]) => answer === ATTENDANCE_ANSWER.YES && playerIds.has(id))
-        .map(([id]) => id),
+      // 削除済み等で選手一覧にいない選手は選ばない（対戦決定画面で参加者として扱えない）
+      playerIds: yesPlayerIds(slot).filter((id) => playerIds.has(id)),
     });
   };
 
   const handleRefreshAttendance = async () => {
     const result = await refreshAttendance();
-    // 時間帯を選んでいれば，取り込み直した回答で選び直す（最新の ○ を反映する）
-    const slot = result?.slots.find((s) => s.choiceId === attendanceChoiceId);
-    if (slot) applyAttendanceSlot(slot);
+    if (!result) return;
+    // 時間帯を選んでいれば，取り込み直した（読み直した）回答で選び直す（最新の ○ を反映する）．
+    // 待っている間に時間帯が替わることがあるため，どの時間帯かは下書きに適用するときに決める
+    // （選手一覧にいない選手も，そのときに外れる）
+    dispatch({
+      type: 'refreshAttendanceSlots',
+      slots: result.slots.map((slot) => ({ choiceId: slot.choiceId, playerIds: yesPlayerIds(slot) })),
+    });
   };
 
   if (isRedirecting) return null;

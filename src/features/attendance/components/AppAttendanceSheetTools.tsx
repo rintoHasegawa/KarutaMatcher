@@ -4,8 +4,10 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import type { AttendanceSheetDetail } from '@/types/attendance';
+import type { AttendanceResponse, AttendanceSheetDetail } from '@/types/attendance';
 import { answersByChoiceId, type AnswerInput, type AppChoiceInput } from '@/utils/attendance-choice';
+
+import { useAttendancePlayerNames } from '../hooks/use-attendance-player-names';
 
 import { AppAttendanceSheetForm } from './AppAttendanceSheetForm';
 import { AttendanceAnswerForm } from './AttendanceAnswerForm';
@@ -20,6 +22,37 @@ type AppAttendanceSheetToolsProps = {
   saveResponse: (responseId: string, input: AnswerInput) => Promise<boolean>;
   deleteResponse: (responseId: string) => Promise<boolean>;
 };
+
+type ResponseEditFormProps = {
+  choices: AttendanceSheetDetail['choices'];
+  response: AttendanceResponse;
+  submitting: boolean;
+  onSubmit: (input: AnswerInput) => void;
+  onCancel: () => void;
+};
+
+/** 回答を直すフォーム．選手名は使うときだけ読めばよいため，フォームを開いたときに読む */
+function ResponseEditForm({ choices, response, submitting, onSubmit, onCancel }: ResponseEditFormProps) {
+  const { playerNames, error } = useAttendancePlayerNames();
+  return (
+    <>
+      {error && <p className="mb-2 text-xs text-amber-700">{error}</p>}
+      <AttendanceAnswerForm
+        choices={choices}
+        playerNames={playerNames}
+        initial={{
+          name: response.name,
+          comment: response.comment,
+          answers: answersByChoiceId(choices, response.answers),
+        }}
+        submitLabel="保存"
+        submitting={submitting}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
+    </>
+  );
+}
 
 /**
  * アプリの出欠表の操作（Issue #274）．
@@ -143,16 +176,10 @@ export function AppAttendanceSheetTools({
           {editingResponse ? (
             <div className="mt-3">
               <p className="mb-2 text-sm font-medium text-gray-800">{editingResponse.name} さんの回答を直す</p>
-              <AttendanceAnswerForm
+              <ResponseEditForm
                 key={editingResponse.id}
                 choices={sheet.choices}
-                playerNames={[]}
-                initial={{
-                  name: editingResponse.name,
-                  comment: editingResponse.comment,
-                  answers: answersByChoiceId(sheet.choices, editingResponse.answers),
-                }}
-                submitLabel="保存"
+                response={editingResponse}
                 submitting={busy}
                 onSubmit={async (input) => {
                   if (await saveResponse(editingResponse.id, input)) setEditingResponseId(null);

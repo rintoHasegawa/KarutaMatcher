@@ -4,11 +4,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
-const mockAdmin = vi.hoisted(() => ({ getUserById: vi.fn() }));
-vi.mock('@/lib/supabase/admin', () => ({
-  createAdminClient: vi.fn(() => ({ auth: { admin: { getUserById: mockAdmin.getUserById } } })),
-}));
-
 import {
   asDataRecord,
   attachRestoredOperations,
@@ -16,7 +11,6 @@ import {
   operationNameSources,
   parseRestoreTarget,
   resolveAuditNames,
-  resolveUserNames,
   restoreRpcArgs,
   toAuditChange,
   toRestoreResult,
@@ -291,32 +285,12 @@ describe('toRestoreResult', () => {
   });
 });
 
-describe('resolveUserNames', () => {
-  test('Google の表示名 → name → メールアドレスの順に使い，引けない利用者は含めない', async () => {
-    mockAdmin.getUserById.mockImplementation(async (id: string) => {
-      if (id === 'u-full') return { data: { user: { email: 'a@x', user_metadata: { full_name: '山田太郎', name: 'n' } } }, error: null };
-      if (id === 'u-name') return { data: { user: { email: 'b@x', user_metadata: { name: '佐藤' } } }, error: null };
-      if (id === 'u-mail') return { data: { user: { email: 'c@x', user_metadata: {} } }, error: null };
-      return { data: { user: null }, error: { message: 'not found' } };
-    });
-    expect(await resolveUserNames(['u-full', 'u-name', 'u-mail', 'u-gone'])).toEqual({
-      'u-full': '山田太郎',
-      'u-name': '佐藤',
-      'u-mail': 'c@x',
-    });
-  });
-
-  test('空なら問い合わせない', async () => {
-    expect(await resolveUserNames([])).toEqual({});
-    expect(mockAdmin.getUserById).not.toHaveBeenCalled();
-  });
-});
-
 describe('resolveAuditNames', () => {
   test('行の値 → 現在のテーブル → 変更履歴の過去の値 の順に名前を引く（いずれもこの会に限る）', async () => {
     const DELETED = '33333333-3333-4333-8333-333333333333';
     const client = createMockSupabaseClient({
       tables: {
+        memberships: [{ data: [{ user_id: U1, players: { name: '高橋' } }] }],
         players: [{ data: [{ id: P2, name: '佐藤（現在）' }] }],
         audit_logs: [
           {
@@ -325,7 +299,6 @@ describe('resolveAuditNames', () => {
         ],
       },
     });
-    mockAdmin.getUserById.mockResolvedValue({ data: { user: { email: 'u@x', user_metadata: {} } }, error: null });
 
     const names = await resolveAuditNames(
       asClient(client),
@@ -340,8 +313,97 @@ describe('resolveAuditNames', () => {
     expect(names.players[P1]).toBe('山田');
     expect(names.players[P2]).toBe('佐藤（現在）');
     expect(names.players[DELETED]).toBe('鈴木');
-    expect(names.users).toEqual({ [U1]: 'u@x' });
+    // 操作者名は，この会で結びついた選手の名前
+    expect(names.users).toEqual({ [U1]: '高橋' });
+    expect(client.calls.memberships.eq).toContainEqual(['org_id', 'org-1']);
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-1']);
     expect(client.calls.audit_logs.eq).toContainEqual(['org_id', 'org-1']);
+  });
+
+  test('メンバーの行に結びついた選手の名前も引く（変更前・変更後の両方）', async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        memberships: [{ data: [{ user_id: U1, players: { name: '佐藤' } }] }],
+        players: [
+          {
+            data: [
+              { id: P1, name: '山田' },
+              { id: P2, name: '佐藤' },
+            ],
+          },
+        ],
+      },
+    });
+    const records = [
+      { user_id: U1, player_id: P1 },
+      { user_id: U1, player_id: P2 },
+    ];
+    const names = await resolveAuditNames(asClient(client), 'org-1', [{ tableName: 'memberships', records }], []);
+    expect(names.players).toEqual({ [P1]: '山田', [P2]: '佐藤' });
+    expect(client.calls.players.in).toEqual([['id', [P1, P2]]]);
+    expect(names.users).toEqual({ [U1]: '佐藤' });
+  });
+
+  describe('出欠表の取り込み元（attendanceSheetSources．Issue #300）', () => {
+    const S1 = 'dddddddd-1111-4111-8111-111111111111';
+    const S2 = 'dddddddd-2222-4222-8222-222222222222';
+    const S3 = 'dddddddd-3333-4333-8333-333333333333';
+    const S4 = 'dddddddd-4444-4444-8444-444444444444';
+    const choices = (...sheetIds: string[]) => [
+      { tableName: 'attendance_choices', records: sheetIds.map((sheet_id) => ({ sheet_id })) },
+    ];
+
+    test('候補の変更が無ければ引かない', async () => {
+      const client = createMockSupabaseClient();
+      const names = await resolveAuditNames(
+        asClient(client),
+        'org-1',
+        [
+          { tableName: 'attendance_sheets', records: [{ id: S1 }] },
+          { tableName: 'attendance_responses', records: [{ sheet_id: S1 }] },
+        ],
+        [],
+      );
+
+      expect(client.from).not.toHaveBeenCalled();
+      expect(names).not.toHaveProperty('attendanceSheetSources');
+    });
+
+    test('今ある出欠表はこの会のテーブルから引き，全部引ければ変更履歴は読まない', async () => {
+      const client = createMockSupabaseClient({
+        tables: { attendance_sheets: [{ data: [{ id: S1, source: 'app' }, { id: S2, source: 'chouseisan' }] }] },
+      });
+      const names = await resolveAuditNames(asClient(client), 'org-1', choices(S1, S2, S1), []);
+
+      expect(names.attendanceSheetSources).toEqual({ [S1]: 'app', [S2]: 'chouseisan' });
+      expect(client.calls.attendance_sheets.eq).toContainEqual(['org_id', 'org-1']);
+      expect(client.calls.attendance_sheets.in).toContainEqual(['id', [S1, S2]]);
+      expect(client.from).toHaveBeenCalledTimes(1);
+    });
+
+    test('削除済みの出欠表は変更履歴から引く（source の無い記録は調整さん，記録も無ければ含めない）', async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          attendance_sheets: [{ data: [{ id: S1, source: 'chouseisan' }] }],
+          audit_logs: [
+            {
+              data: [
+                { record_id: S2, old_data: { title: 'アプリ', source: 'app' }, new_data: null },
+                // 新しい記録を優先する
+                { record_id: S2, old_data: null, new_data: { title: 'アプリ' } },
+                { record_id: S3, old_data: { title: '古い表' }, new_data: null },
+              ],
+            },
+          ],
+        },
+      });
+      const names = await resolveAuditNames(asClient(client), 'org-1', choices(S1, S2, S3, S4), []);
+
+      expect(names.attendanceSheetSources).toEqual({ [S1]: 'chouseisan', [S2]: 'app', [S3]: 'chouseisan' });
+      const { eq, in: inCalls, order } = client.calls.audit_logs;
+      expect(eq).toEqual(expect.arrayContaining([['org_id', 'org-1'], ['table_name', 'attendance_sheets']]));
+      expect(inCalls).toContainEqual(['record_id', [S2, S3, S4]]);
+      expect(order).toContainEqual(['seq', { ascending: false }]);
+    });
   });
 });

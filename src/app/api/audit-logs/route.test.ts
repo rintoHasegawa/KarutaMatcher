@@ -66,6 +66,11 @@ function rpcOp(lastSeq: number) {
   };
 }
 
+/** 閲覧者のクライアント．linked は操作者の名前を引く所属の行（選手つき） */
+function viewerClient(...linked: unknown[]) {
+  return createAuthedMockClient(VIEWER, { tables: { memberships: [{ data: linked }] } });
+}
+
 function req(query = ''): NextRequest {
   return makeRequest(`http://localhost/api/audit-logs${query}`);
 }
@@ -82,7 +87,7 @@ describe('GET /api/audit-logs', () => {
   });
 
   test('viewer も閲覧できる．操作を整形し，操作者名を解決して返す', async () => {
-    const client = withRpc(createAuthedMockClient(VIEWER), [rpcOp(5)]);
+    const client = withRpc(viewerClient({ user_id: U1, players: { name: '山田' } }), [rpcOp(5)]);
     mockApiClient.current = client;
 
     const res = await GET(req());
@@ -96,7 +101,7 @@ describe('GET /api/audit-logs', () => {
       changeCount: 1,
       changes: [{ seq: 5, action: 'INSERT', tableName: 'matches', recordId: REC }],
     });
-    expect(body.names.users[U1]).toBe(`${U1}@example.com`);
+    expect(body.names.users).toEqual({ [U1]: '山田' });
     expect(body.nextCursor).toBeNull();
     expect(client.rpc).toHaveBeenCalledWith(
       'list_audit_operations',
@@ -104,9 +109,16 @@ describe('GET /api/audit-logs', () => {
     );
   });
 
+  test('操作者の選手が未設定なら，メールアドレスの @ より前だけを返す（メール全体は応答に含めない）', async () => {
+    mockApiClient.current = withRpc(viewerClient({ user_id: U1, players: null }), [rpcOp(5)]);
+    const text = await (await GET(req())).text();
+    expect(JSON.parse(text).names.users).toEqual({ [U1]: U1 });
+    expect(text).not.toContain('@example.com');
+  });
+
   test('1 件多く返ってきたら次のページがあり，nextCursor はページ末尾の seq', async () => {
     const rows = Array.from({ length: AUDIT_PAGE_SIZE + 1 }, (_, i) => rpcOp(100 - i));
-    mockApiClient.current = withRpc(createAuthedMockClient(VIEWER), rows);
+    mockApiClient.current = withRpc(viewerClient(), rows);
 
     const body = await (await GET(req())).json();
 
@@ -151,6 +163,7 @@ describe('GET /api/audit-logs', () => {
     const client = withRpc(
       createAuthedMockClient(VIEWER, {
         tables: {
+          memberships: [{ data: [] }],
           audit_logs: [
             {
               data: [

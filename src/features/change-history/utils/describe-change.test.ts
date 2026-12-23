@@ -141,6 +141,18 @@ describe('describeChange', () => {
     expect(text).toBe('メンバー 山田太郎 の権限を 閲覧メンバー→編集メンバー');
   });
 
+  test('メンバーの選手の設定（選手は名前）', () => {
+    const text = describeChange(
+      change({
+        tableName: 'memberships',
+        oldData: { user_id: U1, role: 'viewer', player_id: null },
+        newData: { user_id: U1, role: 'viewer', player_id: P1 },
+      }),
+      NAMES,
+    );
+    expect(text).toBe('メンバー 山田太郎 の選手を （なし）→山田');
+  });
+
   test('技術的な語（テーブル名・ID）を出さない', () => {
     const text = describeChange(change({ action: 'DELETE', oldData: MATCH }), NAMES);
     expect(text).not.toMatch(/matches|m1|o1/);

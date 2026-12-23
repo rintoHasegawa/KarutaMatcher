@@ -54,7 +54,7 @@ describe('PrivacyPolicyPage', () => {
     expect(screen.getByText(/制定日.*2026年12月15日/)).toBeInTheDocument();
   });
 
-  test('改定日 2026年12月22日 が表示される（決めている途中の状態をサーバーに保存することを追記した日）', () => {
+  test('改定日 2026年12月22日 が表示される（表示する名前とメンバー・選手の対応，決めている途中の状態の保存を追記した日）', () => {
     render(<PrivacyPolicyPage />);
 
     expect(screen.getByText(/改定日.*2026年12月22日/)).toBeInTheDocument();
@@ -65,6 +65,16 @@ describe('PrivacyPolicyPage', () => {
 
     const heading = screen.getByRole('heading', { level: 2, name: /^1\. 取得する情報/ });
     expect(heading.parentElement!.textContent).toMatch(/決めている途中の状態.*かるた会のメンバーで共有/);
+  });
+
+  test('1 節で，メンバーと選手の対応を持つことと，他のメンバーに表示する名前を示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^1\. 取得する情報/ });
+    const text = heading.parentElement!.textContent ?? '';
+    expect(text).toMatch(/メンバーがどの選手にあたるか/);
+    expect(text).toMatch(/メールアドレスの「@」より前の部分を表示します/);
+    expect(text).toMatch(/Google アカウントの名前は表示しません/);
   });
 
   test('6 節で，提供は許可した AI サービスへの読み取りだけで，「AI 連携」画面から解除できることを示す', () => {

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { createAdminClient } from '@/lib/supabase/admin';
+import { ATTENDANCE_SOURCE } from '@/constants/attendance';
+import { resolveMemberNames } from '@/lib/supabase/member';
 import type { Database } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
@@ -152,8 +153,13 @@ export type AuditNames = {
   players: Record<string, string>;
   gradeOptions: Record<string, string>;
   gradeTemplates: Record<string, string>;
-  /** 利用者 ID → 表示名（Google の表示名，無ければメールアドレス） */
+  /** 利用者 ID → 表示名（結びついた選手の名前，未設定ならメールアドレスの @ より前） */
   users: Record<string, string>;
+  /**
+   * 出欠表 ID → 取り込み元（chouseisan / app）．候補の行は取り込み元を持たないため，要約の書き分けに使う．
+   * 候補の変更があるときだけ付く（引けなかった出欠表は含めない）
+   */
+  attendanceSheetSources?: Record<string, string>;
 };
 
 /** 名前の解決に使う行の値（変更前・変更後・現在・戻す先のいずれか） */
@@ -191,7 +197,7 @@ type NamedTable = keyof typeof NAME_COLUMNS;
  *
  * 削除済み（物理削除を含む）でも名前が出るよう，(1) 渡された行の値，(2) 現在のテーブル，
  * (3) 変更履歴に残る過去の値 の順に探す。いずれもこの会（orgId）の行に限る。
- * 利用者は auth のユーザー情報から表示名を引く（service role が必要なため admin client を使う）。
+ * 利用者は，この会で結びついた選手の名前にする（resolveMemberNames）。
  */
 export async function resolveAuditNames(
   supabase: SupabaseClient<Database>,
@@ -210,6 +216,7 @@ export async function resolveAuditNames(
     grade_templates: {},
   };
   const users = new Set<string>();
+  const choiceSheetIds = new Set<string>();
   userIds.forEach((id) => addId(users, id));
 
   for (const { tableName, records } of sources) {
@@ -242,6 +249,10 @@ export async function resolveAuditNames(
           break;
         case 'memberships':
           addId(users, record.user_id);
+          addId(ids.players, record.player_id);
+          break;
+        case 'attendance_choices':
+          addId(choiceSheetIds, record.sheet_id);
           break;
       }
     }
@@ -297,28 +308,45 @@ export async function resolveAuditNames(
     players: names.players,
     gradeOptions: names.grade_options,
     gradeTemplates: names.grade_templates,
-    users: await resolveUserNames([...users]),
+    users: await resolveMemberNames(supabase, orgId, [...users]),
+    ...(choiceSheetIds.size > 0 && {
+      attendanceSheetSources: await resolveAttendanceSheetSources(supabase, orgId, [...choiceSheetIds]),
+    }),
   };
 }
 
-/** auth のユーザー情報から表示名を引く（見つからない利用者は含めない） */
-export async function resolveUserNames(userIds: string[]): Promise<Record<string, string>> {
-  if (userIds.length === 0) return {};
-  const admin = createAdminClient();
-  const entries = await Promise.all(
-    userIds.map(async (id) => {
-      const { data, error } = await admin.auth.admin.getUserById(id);
-      if (error || !data?.user) return null;
-      const meta = data.user.user_metadata ?? {};
-      const displayName =
-        (typeof meta.full_name === 'string' && meta.full_name) ||
-        (typeof meta.name === 'string' && meta.name) ||
-        data.user.email ||
-        '';
-      return displayName ? ([id, displayName] as const) : null;
-    }),
-  );
-  return Object.fromEntries(entries.filter((e): e is readonly [string, string] => e !== null));
+/**
+ * 出欠表 ID → 取り込み元を引く．削除された出欠表は変更履歴に残る値から引く（どちらにも無ければ含めない）
+ */
+async function resolveAttendanceSheetSources(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  sheetIds: string[],
+): Promise<Record<string, string>> {
+  const sources: Record<string, string> = {};
+  const { data: sheets } = await supabase
+    .from('attendance_sheets')
+    .select('id, source')
+    .eq('org_id', orgId)
+    .in('id', sheetIds);
+  sheets?.forEach((s) => (sources[s.id] = s.source));
+
+  const missing = sheetIds.filter((id) => !(id in sources));
+  if (missing.length === 0) return sources;
+  const { data: logs } = await supabase
+    .from('audit_logs')
+    .select('record_id, old_data, new_data')
+    .eq('org_id', orgId)
+    .eq('table_name', 'attendance_sheets')
+    .in('record_id', missing)
+    .order('seq', { ascending: false });
+  for (const log of logs ?? []) {
+    const sheet = asDataRecord(log.new_data) ?? asDataRecord(log.old_data);
+    if (!sheet || log.record_id in sources) continue;
+    // source の列を足す前の記録には値が無い（その頃の出欠表はすべて調整さん）
+    sources[log.record_id] = stringField(sheet, 'source') ?? ATTENDANCE_SOURCE.CHOUSEISAN;
+  }
+  return sources;
 }
 
 /** 復元の指定（操作を選んで戻す／日時を指定して戻す） */

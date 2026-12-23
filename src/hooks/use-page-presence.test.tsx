@@ -22,8 +22,8 @@ vi.mock('@/contexts/realtime-context', () => ({
 
 import { usePagePresence } from './use-page-presence';
 
-function meta(userId: string, name: string, path: string | null): PresenceMeta {
-  return { userId, name, path };
+function meta(userId: string, path: string | null): PresenceMeta {
+  return { userId, path };
 }
 
 beforeEach(() => {
@@ -48,30 +48,30 @@ describe('usePagePresence', () => {
 
   test('同じ画面を開いている自分以外のメンバーを返す（他の画面の人・自分は除く）', () => {
     members = [
-      meta('me', '自分', '/p'),
-      meta('u1', '山田', '/p'),
-      meta('u2', '佐藤', '/other'),
-      meta('u3', '鈴木', '/p'),
+      meta('me', '/p'),
+      meta('u1', '/p'),
+      meta('u2', '/other'),
+      meta('u3', '/p'),
     ];
     const { result } = renderHook(() => usePagePresence('/p'));
-    expect(result.current.map((m) => m.name)).toEqual(['山田', '鈴木']);
+    expect(result.current.map((m) => m.userId)).toEqual(['u1', 'u3']);
   });
 
   test('同じユーザーが複数のタブで開いていても 1 人にまとめる', () => {
-    members = [meta('u1', '山田', '/p'), meta('u1', '山田', '/p'), meta('u1', '山田', '/other')];
+    members = [meta('u1', '/p'), meta('u1', '/p'), meta('u1', '/other')];
     const { result } = renderHook(() => usePagePresence('/p'));
     expect(result.current).toHaveLength(1);
     expect(result.current[0].userId).toBe('u1');
   });
 
   test('自分の別タブが同じ画面にいても自分は含めない', () => {
-    members = [meta('me', '自分', '/p'), meta('me', '自分', '/p')];
+    members = [meta('me', '/p'), meta('me', '/p')];
     const { result } = renderHook(() => usePagePresence('/p'));
     expect(result.current).toEqual([]);
   });
 
   test('path が null なら空', () => {
-    members = [meta('u1', '山田', null)];
+    members = [meta('u1', null)];
     const { result } = renderHook(() => usePagePresence(null));
     expect(result.current).toEqual([]);
   });

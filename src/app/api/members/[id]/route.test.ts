@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { MEMBER_MESSAGES } from '@/constants/messages';
 import { makeRequest } from '@/test-utils/request';
 
 import {
@@ -446,5 +447,141 @@ describe('PATCH /api/members/[id] のボディの形式', () => {
 
     mockApiClient.current = createAuthedMockClient({ ...USER, role: 'editor' });
     expect((await send('{"a":')).status).toBe(403);
+  });
+});
+
+/**
+ * 仕様（SPEC_02「ログインユーザーと選手の結びつけ」）: 設定できるのは master / admin だけで，相手は editor / viewer と
+ * 自分自身に限る．選べるのは同じかるた会の，ゲストでも削除済みでもない選手（違えば 400）で，他のメンバーに設定済みなら 409
+ */
+describe('PATCH /api/members/[id] の選手の設定', () => {
+  const SELF = createAuthUser({ role: 'master', id: '00000000-0000-4000-8000-0000000000c1' });
+  const PLAYER_ID = '00000000-0000-4000-8000-0000000000a1';
+  const FOUND: QueryResult = { data: { is_guest: false } };
+  const UPDATED: QueryResult = { data: [{ user_id: MEMBER_ID }] };
+
+  /** 選手の検証で読む 選手・その選手に結びついたメンバー の結果を仕込む */
+  function setup({
+    player = FOUND,
+    linked = { data: null },
+    admin = adminWith(UPDATED),
+  }: { player?: QueryResult; linked?: QueryResult; admin?: ReturnType<typeof createMockSupabaseClient> } = {}) {
+    const client = createAuthedMockClient(SELF, { tables: { players: [player], memberships: [linked] } });
+    mockApiClient.current = client;
+    mockAdminClient.current = admin;
+    return { client, admin };
+  }
+
+  function patch(id: string, body: unknown) {
+    return PATCH(buildRequest(id, { method: 'PATCH', body: JSON.stringify(body) }), makeParams(id));
+  }
+
+  test.each([
+    ['選手だけ', { playerId: PLAYER_ID }, { player_id: PLAYER_ID }],
+    ['null で解除', { playerId: null }, { player_id: null }],
+    ['権限と選手の両方', { role: 'viewer', playerId: PLAYER_ID }, { role: 'viewer', player_id: PLAYER_ID }],
+  ])('%s: 指定した項目だけを更新する', async (_label, body, expected) => {
+    const { admin } = setup();
+
+    const res = await patch(MEMBER_ID, body);
+
+    expect(res.status).toBe(200);
+    expect(admin.calls.memberships.update).toEqual([[expected]]);
+    expect(admin.calls.memberships.eq).toContainEqual(['org_id', SELF.orgId]);
+  });
+
+  test.each([
+    ['権限も選手も無い', '{}'],
+    ['JSON でない', 'not json'],
+    ['オブジェクトでない', '[]'],
+  ])('本文が%s なら 400 で更新しない', async (_label, body) => {
+    const { admin } = setup();
+    const res = await PATCH(buildRequest(MEMBER_ID, { method: 'PATCH', body }), makeParams(MEMBER_ID));
+    expect(res.status).toBe(400);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  test.each(['editor', 'viewer'])('%s は自分の選手も設定できず 403', async (role) => {
+    mockApiClient.current = createAuthedMockClient({ ...SELF, role });
+    const admin = adminWith(UPDATED);
+    mockAdminClient.current = admin;
+
+    expect((await patch(SELF.id, { playerId: PLAYER_ID })).status).toBe(403);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  test.each(['master', 'admin'])('ほかの %s の選手は 403 で更新しない', async (role) => {
+    const { admin } = setup({ admin: adminWith(UPDATED, targetRow(role)) });
+    expect((await patch(MEMBER_ID, { playerId: PLAYER_ID })).status).toBe(403);
+    expect(admin.calls.memberships.update).toBeUndefined();
+  });
+
+  test('自分（master）の選手は設定できる．更新は master / admin の行に絞る', async () => {
+    const { admin } = setup({
+      admin: createMockSupabaseClient({ tables: { memberships: [{ data: [{ user_id: SELF.id }] }] } }),
+    });
+
+    const res = await patch(SELF.id, { playerId: PLAYER_ID });
+
+    expect(res.status).toBe(200);
+    expect(admin.calls.memberships.update).toEqual([[{ player_id: PLAYER_ID }]]);
+    expect(admin.calls.memberships.eq).toContainEqual(['user_id', SELF.id]);
+    const [column, roles] = admin.calls.memberships.in[0] as [string, string[]];
+    expect(column).toBe('role');
+    expect([...roles].sort()).toEqual(['admin', 'master']);
+  });
+
+  test('自分の選手に権限の変更を混ぜると 400 で，選手も変えない', async () => {
+    const { admin } = setup();
+    const res = await patch(SELF.id, { role: 'viewer', playerId: PLAYER_ID });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('自分の権限は変更できません');
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  test.each<[string, unknown, QueryResult]>([
+    ['UUID の形でない文字列', 'abc', FOUND],
+    ['空文字', '', FOUND],
+    ['文字列でない値', 123, FOUND],
+    ['見つからない選手', PLAYER_ID, { data: null }],
+    ['ゲスト', PLAYER_ID, { data: { is_guest: true } }],
+  ])('選手の指定が%s なら 400 で更新しない', async (_label, playerId, player) => {
+    const { admin } = setup({ player });
+    const res = await patch(MEMBER_ID, { playerId });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.invalidPlayer);
+    expect(admin.calls.memberships.update).toBeUndefined();
+  });
+
+  test('選手はこの会の削除済みでない行から探す（別の会・削除済みは見つからない扱い）', async () => {
+    const { client } = setup();
+    await patch(MEMBER_ID, { playerId: PLAYER_ID });
+    expect(client.calls.players.eq).toEqual(
+      expect.arrayContaining([
+        ['id', PLAYER_ID],
+        ['org_id', SELF.orgId],
+      ]),
+    );
+    expect(client.calls.players.is).toEqual([['deleted_at', null]]);
+  });
+
+  test('他のメンバーに設定済みの選手は 409，本人に設定済みなら成功する', async () => {
+    const { admin } = setup({ linked: { data: { user_id: SELF.id } } });
+    const res = await patch(MEMBER_ID, { playerId: PLAYER_ID });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.playerTaken);
+    expect(admin.calls.memberships.update).toBeUndefined();
+
+    setup({ linked: { data: { user_id: MEMBER_ID } } });
+    expect((await patch(MEMBER_ID, { playerId: PLAYER_ID })).status).toBe(200);
+  });
+
+  test.each([
+    ['一意制約', 'duplicate key value violates unique constraint "memberships_player_id_key"', 409],
+    ['選べない選手のトリガー', 'membership_player_not_selectable', 400],
+    ['複合外部キー', 'violates foreign key constraint "memberships_player_fkey"', 400],
+  ])('検証の後に DB の%sで拒否されたら，500 でなく入力の誤りとして返す', async (_label, message, status) => {
+    setup({ admin: adminWith({ data: null, error: { message } }) });
+    expect((await patch(MEMBER_ID, { playerId: PLAYER_ID })).status).toBe(status);
   });
 });

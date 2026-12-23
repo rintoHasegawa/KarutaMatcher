@@ -539,6 +539,7 @@ export type Database = {
           created_at: string
           id: string
           org_id: string
+          player_id: string | null
           role: string
           user_id: string
         }
@@ -546,6 +547,7 @@ export type Database = {
           created_at?: string
           id?: string
           org_id: string
+          player_id?: string | null
           role?: string
           user_id: string
         }
@@ -553,6 +555,7 @@ export type Database = {
           created_at?: string
           id?: string
           org_id?: string
+          player_id?: string | null
           role?: string
           user_id?: string
         }
@@ -563,6 +566,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "organizations"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "memberships_player_fkey"
+            columns: ["player_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "players"
+            referencedColumns: ["id", "org_id"]
           },
         ]
       }

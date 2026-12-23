@@ -10,11 +10,11 @@ import { createClient } from '@/lib/supabase/client';
 /**
  * 1 つのタブが Presence で知らせる在席情報．
  * 段階 3（入力欄単位の共有）では updatePresence で「どの入力欄を編集中か」等を足す想定のため，
- * userId・name・path 以外の項目も持てるようにしている
+ * userId・path 以外の項目も持てるようにしている．
+ * 名前は載せない（送る側が自由に書けて他の人を名乗れるため．受け取った側が userId から useMemberNames で引く）
  */
 export type PresenceMeta = {
   userId: string;
-  name: string;
   /** 開いている画面のパス（クエリは含まない） */
   path: string | null;
   [key: string]: unknown;
@@ -67,7 +67,7 @@ function readPresenceMembers(channel: RealtimeChannel): PresenceMeta[] {
   const state = channel.presenceState<PresenceMeta>();
   return Object.values(state)
     .flat()
-    .filter((meta) => typeof meta.userId === 'string' && typeof meta.name === 'string');
+    .filter((meta) => typeof meta.userId === 'string');
 }
 
 /**
@@ -78,13 +78,10 @@ function readPresenceMembers(channel: RealtimeChannel): PresenceMeta[] {
 export function RealtimeProvider({
   orgId,
   userId,
-  displayName,
   children,
 }: {
   orgId: string;
   userId: string;
-  /** 他のメンバーの画面に出す自分の名前 */
-  displayName: string;
   children: React.ReactNode;
 }) {
   const [status, setStatus] = useState<RealtimeStatus>('connecting');
@@ -93,12 +90,12 @@ export function RealtimeProvider({
   const draftListenersRef = useRef(new Set<DraftChangeListener>());
   const channelRef = useRef<RealtimeChannel | null>(null);
   const joinedRef = useRef(false);
-  const presenceRef = useRef<PresenceMeta>({ userId, name: displayName, path: null });
+  const presenceRef = useRef<PresenceMeta>({ userId, path: null });
 
-  // 名前・ユーザーは在席情報の土台なので，変わったら差し替える（path 等の他の項目は残す）
+  // ユーザーは在席情報の土台なので，変わったら差し替える（path 等の他の項目は残す）
   useEffect(() => {
-    presenceRef.current = { ...presenceRef.current, userId, name: displayName };
-  }, [userId, displayName]);
+    presenceRef.current = { ...presenceRef.current, userId };
+  }, [userId]);
 
   const notify = useCallback((table: RealtimeTable | null) => {
     for (const listener of listenersRef.current) listener(table);
@@ -194,10 +191,10 @@ export function RealtimeProvider({
 
   const updatePresence = useCallback(
     (patch: Partial<PresenceMeta>) => {
-      presenceRef.current = { ...presenceRef.current, ...patch, userId, name: displayName };
+      presenceRef.current = { ...presenceRef.current, ...patch, userId };
       void track();
     },
-    [track, userId, displayName],
+    [track, userId],
   );
 
   const subscribeDbChanges = useCallback((listener: DbChangeListener) => {

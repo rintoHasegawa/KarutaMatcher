@@ -41,6 +41,8 @@ export type DraftAction =
   | { type: 'addParticipants'; playerIds: string[] }
   | { type: 'clearParticipants' }
   | { type: 'applyAttendanceSlot'; choiceId: string; playerIds: string[] }
+  /** 読み直した出欠で，適用するときに選ばれている時間帯の参加者を選び直す（読み直しを待つ間に他の人が替えた時間帯を戻さない） */
+  | { type: 'refreshAttendanceSlots'; slots: { choiceId: string; playerIds: string[] }[] }
   | { type: 'setAttendanceChoice'; choiceId: string | null }
   // ペア
   | { type: 'createPair'; playerIds: [string, string] }
@@ -112,6 +114,10 @@ function applyToDraft(draft: DraftState, action: DraftAction, players: MatchPlay
       return { ...draft, participantIds: [] };
     case 'applyAttendanceSlot':
       return { ...draft, attendanceChoiceId: action.choiceId, participantIds: action.playerIds };
+    case 'refreshAttendanceSlots': {
+      const slot = action.slots.find((s) => s.choiceId === draft.attendanceChoiceId);
+      return slot ? { ...draft, participantIds: slot.playerIds } : draft;
+    }
     case 'setAttendanceChoice':
       return { ...draft, attendanceChoiceId: action.choiceId };
     default: {
@@ -130,6 +136,7 @@ type StateAction = Exclude<
       | 'addParticipants'
       | 'clearParticipants'
       | 'applyAttendanceSlot'
+      | 'refreshAttendanceSlots'
       | 'setAttendanceChoice';
   }
 >;

@@ -95,20 +95,15 @@ describe('OrgLayout（かるた会スコープ layout の membership 検証）',
     return null;
   }
 
-  test.each([
-    ['full_name があれば full_name', { full_name: '山田太郎', name: 'yamada' }, '山田太郎'],
-    ['full_name が無ければ name', { name: 'yamada' }, 'yamada'],
-    ['どちらも無ければメールアドレス', {}, 'u@example.com'],
-    ['空文字・文字列でない値は使わない', { full_name: '', name: 123 }, 'u@example.com'],
-  ])('会のチャンネル（RealtimeProvider）を会 ID・ユーザー ID・在席表示の名前つきで組み込む（%s）', async (_l, meta, expected) => {
+  test('会のチャンネル（RealtimeProvider）を会 ID・ユーザー ID だけで組み込む（Google の氏名・メールアドレスは渡さない）', async () => {
     mockServerClient.current = serverClientFor(
-      { id: 'user-1', email: 'u@example.com', user_metadata: meta },
+      { id: 'user-1', email: 'u@example.com', user_metadata: { full_name: '山田太郎' } },
       { role: 'viewer' },
     );
 
-    const element = await callLayout('org-1');
-    const provider = findRealtimeProvider(element);
+    const provider = findRealtimeProvider(await callLayout('org-1'));
+
     expect(provider).not.toBeNull();
-    expect(provider!.props).toMatchObject({ orgId: 'org-1', userId: 'user-1', displayName: expected });
+    expect({ ...provider!.props, children: undefined }).toEqual({ orgId: 'org-1', userId: 'user-1' });
   });
 });

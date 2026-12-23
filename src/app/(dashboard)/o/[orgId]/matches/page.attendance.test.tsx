@@ -231,6 +231,29 @@ describe('MatchesPage: 出欠（調整さん）の時間帯', () => {
     expect(dayBodies.at(-1)).toEqual({ date: TODAY, refresh: 'force' });
   });
 
+  test('「最新を取り込む」の応答を待つ間に「使わない」にしたら，元の時間帯に戻さない', async () => {
+    setupServer();
+    const user = userEvent.setup();
+    await renderPage();
+    await user.selectOptions(slotSelect(), C1);
+
+    let respond = () => {};
+    const handle = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url) === '/api/attendance-sheets/day') await new Promise<void>((resolve) => (respond = resolve));
+      return handle(url, init);
+    });
+    await user.click(screen.getByRole('button', { name: '最新を取り込む' }));
+    await user.selectOptions(slotSelect(), '');
+    await user.click(screen.getByText('お選手'));
+    const before = selectedNames();
+
+    respond();
+    await waitFor(() => expect(screen.getByRole('button', { name: '最新を取り込む' })).toBeEnabled());
+    expect(slotSelect()).toHaveValue('');
+    expect(selectedNames()).toEqual(before);
+  });
+
   test('時間帯を選んでいないときの「最新を取り込む」は選択を変えない', async () => {
     setupServer();
     const user = userEvent.setup();
