@@ -7,8 +7,8 @@ import { BASE_URL, TEST_ORG_ID, createReporter, launchLoggedIn } from './session
 /** 画面遷移・API の待ち時間の上限（dev サーバーの初回コンパイルを見込む） */
 export const TIMEOUT = 30_000;
 
-/** かるた会スコープの URL を組み立てる */
-export const orgUrl = (subPath = '') => `${BASE_URL}/o/${TEST_ORG_ID}${subPath}`;
+/** かるた会スコープの URL を組み立てる（既定は TEST_ORG_ID のかるた会） */
+export const orgUrl = (subPath = '', orgId = TEST_ORG_ID) => `${BASE_URL}/o/${orgId}${subPath}`;
 
 /** API を直接叩くときのヘッダー（x-org-id が無いと 401 になる） */
 export const apiHeaders = () => ({ 'x-org-id': TEST_ORG_ID });
