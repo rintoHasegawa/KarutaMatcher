@@ -36,6 +36,7 @@ import type { MatchRecord } from '../utils/types';
 import { loadSearchTimeLimit, saveSearchTimeLimit } from './match-decision-session';
 import { computeDecision } from './match-decision-compute';
 import { activeTeamGroups } from './match-decision-reducers';
+import { usePairLossConfirm } from './use-pair-loss-confirm';
 
 /** 選択中の選手の位置 */
 export type PlayerSelection =
@@ -182,6 +183,17 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
 
   const pairRefs = (indices: number[]) =>
     indices.flatMap((i) => (state.decidedPairs[i] ? [pairRef(state.decidedPairs[i])] : []));
+
+  // ── 参加者 ──
+  // 外した選手のペア・休みは下書きの正規化が解除し，ペアの相手は未対戦に戻る
+
+  const setParticipant = (playerId: string, on: boolean) =>
+    dispatchAndDeselect({ type: 'setParticipant', playerId, on });
+
+  const addParticipants = (playerIds: string[]) => dispatchAndDeselect({ type: 'addParticipants', playerIds });
+
+  const participantsClear = usePairLossConfirm(dispatchAndDeselect);
+  const clearParticipants = () => participantsClear.request({ type: 'clearParticipants' });
 
   // ── ペア管理系 ──
 
@@ -361,6 +373,7 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     matchNoError,
     /** まだサーバーに届いていない操作があるか（ある間は保存できない） */
     hasPending,
+    clearLastCommit: draft.clearLastCommit,
     selectedPlayers,
     unmatchedPlayers,
     isOdd,
@@ -368,6 +381,11 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     selectSidebarPlayer,
     selectPairPlayer,
     clearSelection,
+    setParticipant,
+    addParticipants,
+    clearParticipants,
+    /** 全解除でペアが消えるときの確認 */
+    clearParticipantsConfirm: participantsClear.confirm,
     removePair,
     clearAllPairs,
     toggleLock,

@@ -60,6 +60,35 @@ describe('UnmatchedSidebar', () => {
   });
 });
 
+describe('UnmatchedSidebar から参加者を外す', () => {
+  test('× を押すとその選手を外し，選手の選択はしない', async () => {
+    const onRemoveParticipant = vi.fn();
+    const onSelectPlayer = vi.fn();
+    render(<UnmatchedSidebar {...defaultProps} onSelectPlayer={onSelectPlayer} onRemoveParticipant={onRemoveParticipant} />);
+    await userEvent.click(screen.getByRole('button', { name: '鈴木花子を参加から外す' }));
+    expect(onRemoveParticipant.mock.calls).toEqual([['p2']]);
+    expect(onSelectPlayer).not.toHaveBeenCalled();
+  });
+
+  test('右クリックのメニューからも外せ，希望の項目もある', async () => {
+    const onRemoveParticipant = vi.fn();
+    render(<UnmatchedSidebar {...defaultProps} onRemoveParticipant={onRemoveParticipant} />);
+    fireEvent.contextMenu(screen.getByText('山田太郎'));
+    expect(screen.getByRole('button', { name: '希望なし' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '参加から外す' }));
+    expect(onRemoveParticipant.mock.calls).toEqual([['p1']]);
+  });
+
+  test('参加者が 0 人なら「全員対戦済み」ではなく，参加者を選ぶ案内を出す', () => {
+    const { rerender } = render(<UnmatchedSidebar {...defaultProps} unmatchedPlayers={[]} participantCount={0} />);
+    expect(screen.getByText(/参加者がいません/)).toBeInTheDocument();
+    expect(screen.queryByText('全員対戦済みです')).not.toBeInTheDocument();
+
+    rerender(<UnmatchedSidebar {...defaultProps} unmatchedPlayers={[]} participantCount={2} />);
+    expect(screen.getByText('全員対戦済みです')).toBeInTheDocument();
+  });
+});
+
 describe('UnmatchedSidebar のドラッグ＆ドロップ', () => {
   const card = () => screen.getByText('山田太郎').closest('button')!;
 

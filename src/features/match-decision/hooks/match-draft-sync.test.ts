@@ -468,6 +468,101 @@ describe('確定', () => {
   });
 });
 
+/** 仕様: 保存の表示は，この端末で次の操作を始めるまで出す．他の人の変更では消さない */
+describe('保存した直後の対戦（lastCommit）', () => {
+  const SAVED = { date: TODAY, matchNo: 1 };
+  const clear: DraftAction = { type: 'clearParticipants' };
+
+  async function setupSaved() {
+    const sync = await setup();
+    await sync.commit(TODAY);
+    expect(sync.getSnapshot().lastCommit).toEqual(SAVED);
+    return sync;
+  }
+
+  test('保存する前は無く，保存できたら日付と試合番号を持つ', async () => {
+    const sync = await setup();
+    expect(sync.getSnapshot().lastCommit).toBeNull();
+    await sync.commit(TODAY);
+    expect(sync.getSnapshot().lastCommit).toEqual(SAVED);
+  });
+
+  test.each([
+    ['JSON でない', () => new Response('<html>', { status: 201 })],
+    ['番号が無い', () => jsonRes({ ...server.row }, 201)],
+  ])('保存の応答が読めなければ（%s）番号なしで持つ', async (_label, reply) => {
+    const sync = await setup();
+    server.on.commit.push((respond) => {
+      respond();
+      return reply();
+    });
+    await expect(sync.commit(TODAY)).resolves.toEqual({ ok: true });
+    expect(sync.getSnapshot()).toMatchObject({
+      lastCommit: { date: TODAY, matchNo: null },
+      draft: draftAfterCommit(BASE),
+    });
+  });
+
+  test('他の人の変更を取り込んでも，選手一覧・日付が変わっても消えない', async () => {
+    const sync = await setupSaved();
+    server.writeByOther({ ...server.draft(), participantIds: [P1, P2] });
+    sync.notifyVersion(server.row.version);
+    await settle();
+    expect(sync.getSnapshot().draft?.participantIds).toEqual([P1, P2]);
+    sync.refreshPlayers();
+    sync.resync();
+    sync.setToday('2026-12-23');
+    await settle();
+    expect(sync.getSnapshot().lastCommit).toEqual(SAVED);
+  });
+
+  test.each<[string, DraftAction]>([
+    ['下書きが変わる操作', join(P5)],
+    ['すでにその状態の操作', join(P1)],
+    ['対象が無くなった操作', lock(P1, P2)],
+  ])('この端末の次の操作（%s）で消える', async (_label, action) => {
+    const sync = await setupSaved();
+    sync.dispatch(action);
+    expect(sync.getSnapshot().lastCommit).toBeNull();
+  });
+
+  test('clearLastCommit で消え，下書きは変えない．何も無ければ知らせない', async () => {
+    const sync = await setupSaved();
+    const listener = vi.fn();
+    sync.subscribe(listener);
+    sync.clearLastCommit();
+    expect(sync.getSnapshot()).toMatchObject({ lastCommit: null, hasPending: false });
+    expect(listener).toHaveBeenCalledTimes(1);
+    sync.clearLastCommit();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  test('次の保存に失敗したら，前の保存の表示は残さない', async () => {
+    const sync = await setupSaved();
+    server.writeByOther(BASE);
+    sync.notifyVersion(server.row.version);
+    await settle();
+    expect(sync.getSnapshot().lastCommit).toEqual(SAVED);
+
+    server.on.commit.push(() => jsonRes({ error: '失敗' }, 400));
+    await expect(sync.commit(TODAY)).resolves.toEqual({ ok: false, message: '失敗' });
+    expect(sync.getSnapshot().lastCommit).toBeNull();
+  });
+
+  test('消えるペアの数は，送れていない操作も含めた今の表示で数える．取得前は 0', async () => {
+    server = createMatchDraftServer({ players: PLAYERS, draft: BASE, date: TODAY });
+    const sync = startSync();
+    expect(sync.countLostPairs(clear)).toBe(0);
+    await settle();
+    expect(sync.countLostPairs(clear)).toBe(2);
+    const release = hold('put');
+    sync.dispatch({ type: 'removePair', pair: { p1: P1, p2: P2 } });
+    expect(sync.countLostPairs(clear)).toBe(1);
+    await settle();
+    await release();
+  });
+});
+
 test('2 つの端末が別々のペアを操作すると，通知を通して両方の画面に両方が反映される', async () => {
   const a = await setup();
   const b = startSync();

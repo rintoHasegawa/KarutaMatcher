@@ -17,6 +17,7 @@ import {
   orgUrl,
   TIMEOUT,
   waitLoaded,
+  waitParticipants,
 } from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
@@ -130,16 +131,22 @@ async function createSheet(playerIdByName) {
   return sheet.id;
 }
 
-/** 対戦決定画面の参加者の枠（「参加（N）」）・未参加の枠（「未参加（N）」）（ParticipantSelector.tsx） */
-const panel = (page, heading) =>
-  page.locator('div.rounded-lg').filter({ has: page.getByRole('heading', { name: heading }) });
-const joinedPanel = (page) => panel(page, /^参加（\d+）$/);
-const notJoinedPanel = (page) => panel(page, /^未参加（\d+）$/);
-/** 枠の中の選手の名前（ボタンの先頭の span が名前．名前順に並べて返す） */
-const panelPlayerNames = async (scope) =>
-  (await scope.getByRole('button').evaluateAll((buttons) => buttons.map((b) => b.querySelector('span')?.textContent?.trim() ?? ''))).sort();
-/** 枠の中の選手のボタン（名前で引く） */
-const playerButton = (scope, name) => scope.getByRole('button').filter({ hasText: name });
+/** 「一覧から選ぶ」のパネル（ParticipantListDialog.tsx）を開いて fn を実行し，閉じる */
+async function withParticipantList(page, fn) {
+  await page.getByRole('button', { name: '一覧から選ぶ' }).click();
+  const list = page.getByRole('dialog', { name: '参加者を一覧から選ぶ' });
+  await list.waitFor({ timeout: TIMEOUT });
+  await fn(list);
+  await list.getByRole('button', { name: '閉じる' }).click();
+  await list.waitFor({ state: 'hidden', timeout: TIMEOUT });
+}
+
+/** 一覧の選手のボタン（名前で引く．参加中は aria-pressed が true） */
+const listButton = (page, list, name, pressed) =>
+  list.getByRole('button', { pressed }).filter({ has: page.getByText(name, { exact: true }) });
+
+/** 決めかけのペアが消える前の確認（PairLossConfirmDialog.tsx） */
+const pairLossDialog = (page) => page.getByRole('dialog').filter({ hasText: '参加者を変更' });
 
 /** 時間帯の選択肢（「<時間帯>（○ N 人）」．同じ日の出欠表が複数あると先頭に出欠表の名前が付く）を選ぶ */
 async function selectSlot(page, time) {
@@ -219,27 +226,32 @@ await withBrowser({ role: 'master' }, async (page) => {
 
   await check('対戦決定で時間帯を選ぶと ○ の選手だけが参加者に選ばれ，△ の選手は印だけ付く', page, async () => {
     await openViaNav(page, '対戦決定');
+    // TEST_ORG_ID の下書きに決めかけのペアが残っていると，時間帯を選んだときに確認が出る
+    // （○ の選手はここで作ったばかりなので，残っているペアは必ず消える）
+    const hadPairs = (await page.locator('[data-pair-card]').count()) > 0;
     await selectSlot(page, SLOT_1);
+    if (hadPairs) await pairLossDialog(page).getByRole('button', { name: '変更する' }).click();
 
     // 時間帯 1 で選手に当たった ○ は verify-a だけ（verify-d は同名の選手が複数・verify-n は選手がいないため当たらない）
-    const joined = joinedPanel(page);
-    await joined.getByRole('heading', { name: '参加（1）' }).waitFor({ timeout: TIMEOUT });
-    const joinedA = playerButton(joined, PLAYER_A);
-    await joinedA.waitFor({ timeout: TIMEOUT });
-    assert((await joinedA.getByTitle('出欠: ○').count()) === 1, `${PLAYER_A} に ○ の印が無い`);
-    const names = await panelPlayerNames(joined);
-    assert(JSON.stringify(names) === JSON.stringify([PLAYER_A]), `参加者が想定外: ${names.join(' / ')}`);
+    await waitParticipants(page, [PLAYER_A]);
 
-    const notJoined = notJoinedPanel(page);
-    const notJoinedB = playerButton(notJoined, PLAYER_B);
-    await notJoinedB.waitFor({ timeout: TIMEOUT });
-    assert((await notJoinedB.getByTitle('出欠: △').count()) === 1, `${PLAYER_B} に △ の印が無い`);
-    // × の選手は未参加のまま印も付かない
-    const notJoinedC = playerButton(notJoined, PLAYER_C);
-    await notJoinedC.waitFor({ timeout: TIMEOUT });
-    assert((await notJoinedC.getByTitle(/^出欠:/).count()) === 0, `${PLAYER_C}（×）に印が付いている`);
-    // 同名の選手（どちらか決められない）は ○ でも参加者に選ばれない
-    assert((await playerButton(joined, AMBIGUOUS).count()) === 0, `同名の ${AMBIGUOUS} が参加者に選ばれている`);
+    // ○・△ の印は参加者の一覧に出る
+    await withParticipantList(page, async (list) => {
+      await list.getByText(/^1 \/ \d+ 人選択中$/).waitFor({ timeout: TIMEOUT });
+      const joinedA = listButton(page, list, PLAYER_A, true);
+      await joinedA.waitFor({ timeout: TIMEOUT });
+      assert((await joinedA.getByTitle('出欠: ○').count()) === 1, `${PLAYER_A} に ○ の印が無い`);
+      const notJoinedB = listButton(page, list, PLAYER_B, false);
+      await notJoinedB.waitFor({ timeout: TIMEOUT });
+      assert((await notJoinedB.getByTitle('出欠: △').count()) === 1, `${PLAYER_B} に △ の印が無い`);
+      // × の選手は未参加のまま印も付かない
+      const notJoinedC = listButton(page, list, PLAYER_C, false);
+      await notJoinedC.waitFor({ timeout: TIMEOUT });
+      assert((await notJoinedC.getByTitle(/^出欠:/).count()) === 0, `${PLAYER_C}（×）に印が付いている`);
+      // 同名の選手（どちらか決められない）は ○ でも 2 人とも参加者に選ばれない
+      const ambiguous = await listButton(page, list, AMBIGUOUS, false).count();
+      assert(ambiguous === 2, `未参加の同名の ${AMBIGUOUS} が ${ambiguous} 人（期待: 2 人）`);
+    });
 
     // 対戦決定画面にも 2 種類の警告が出る（AttendanceSlotSelector.tsx）
     await page.getByText(/一致する選手がいない名前:/).waitFor({ timeout: TIMEOUT });
@@ -264,21 +276,39 @@ await withBrowser({ role: 'master' }, async (page) => {
 
     // 登録後は対戦決定画面に戻り，選んでいた時間帯のまま，新しく当たった ○ の選手が参加者に加わる
     await page.waitForURL((url) => url.pathname.endsWith('/matches'), { timeout: TIMEOUT });
-    // 戻った直後は保存していた選択（verify-a）が先に出て，新しく当たった選手はその後に加わる．
-    // 人数の見出しだけを待つと加わる前の状態をつかみうるため，加わった選手が出てから参加者の顔ぶれを確かめる
-    const joined = joinedPanel(page);
-    const joinedN = playerButton(joined, UNMATCHED);
-    await joinedN.waitFor({ timeout: TIMEOUT });
-    assert((await joinedN.getByTitle('出欠: ○').count()) === 1, `${UNMATCHED} に ○ の印が無い`);
-    const names = await panelPlayerNames(joined);
-    assert(
-      JSON.stringify(names) === JSON.stringify([PLAYER_A, UNMATCHED].sort()),
-      `参加者が想定外: ${names.join(' / ')}`,
-    );
-    await joined.getByRole('heading', { name: '参加（2）' }).waitFor({ timeout: TIMEOUT });
+    // 戻った直後は下書きに残っている参加者（verify-a）が先に出て，新しく当たった選手はその後に加わる．
+    // 人数と全員分の名前を待つので，加わる前の状態では通らない（手で選んでいない人が加わっても通らない）
+    await waitParticipants(page, [PLAYER_A, UNMATCHED]);
+    await withParticipantList(page, async (list) => {
+      const joinedN = listButton(page, list, UNMATCHED, true);
+      await joinedN.waitFor({ timeout: TIMEOUT });
+      assert((await joinedN.getByTitle('出欠: ○').count()) === 1, `${UNMATCHED} に ○ の印が無い`);
+    });
     // 一致する選手がいない名前は無くなる（同名の警告は残る）
     await page.getByText(`同じ名前の選手が複数います: ${AMBIGUOUS}`).waitFor({ timeout: TIMEOUT });
     assert((await page.getByText(/一致する選手がいない名前:/).count()) === 0, '一致する選手がいない名前の警告が残っている');
+  });
+
+  await check('決めかけのペアが消える時間帯を選ぶと確認が出て，キャンセルなら何も変わらず，続けると参加者が替わる', page, async () => {
+    const pairs = page.locator('[data-pair-card]');
+    const slot = page.getByLabel('出欠（調整さん）の時間帯');
+    await page.getByRole('button', { name: '対戦を決める' }).click();
+    await page.getByRole('heading', { name: '対戦ペア（1組）' }).waitFor({ timeout: TIMEOUT });
+    const before = await slot.inputValue();
+
+    // 時間帯 2 の ○ は verify-b・verify-c で，組んだ 2 人はどちらも外れる
+    const dialog = pairLossDialog(page);
+    await selectSlot(page, SLOT_2);
+    await dialog.getByText('1 組', { exact: true }).waitFor({ timeout: TIMEOUT });
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+    await dialog.waitFor({ state: 'hidden', timeout: TIMEOUT });
+    assert((await slot.inputValue()) === before, 'キャンセルしたのに時間帯が替わっている');
+    assert((await pairs.count()) === 1, 'キャンセルしたのにペアが消えている');
+
+    await selectSlot(page, SLOT_2);
+    await dialog.getByRole('button', { name: '変更する' }).click();
+    await waitParticipants(page, [PLAYER_B, PLAYER_C]);
+    assert((await pairs.count()) === 0, '参加者が替わったのにペアが残っている');
   });
 
   await check('登録した選手は出欠表の詳細でも当たっている（一致する選手がいない警告が消える）', page, async () => {

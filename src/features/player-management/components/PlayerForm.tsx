@@ -140,7 +140,7 @@ export function PlayerForm({
           アクティブ
         </label>
         {!formData.isActive && (
-          <span className="text-xs text-gray-500">（対戦決定の参加者選択に表示されません）</span>
+          <span className="text-xs text-gray-500">（対戦決定の参加者の一覧に最初は表示されません）</span>
         )}
       </div>
 

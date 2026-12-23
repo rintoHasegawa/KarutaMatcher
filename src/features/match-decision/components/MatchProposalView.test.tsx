@@ -1,5 +1,5 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { CONSECUTIVE_MATCH_NOTE } from '@/constants/match';
@@ -105,5 +105,19 @@ describe('MatchProposalView', () => {
 
     await userEvent.click(lockButtons[1]);
     expect(onToggle).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('MatchProposalView から参加者を外す', () => {
+  test.each([
+    ['左の選手', '山田太郎', 'p1', new Set<number>()],
+    ['右の選手', '鈴木花子', 'p2', new Set<number>()],
+    ['固定中のペアの選手', '山田太郎', 'p1', new Set([0])],
+  ])('%sをメニューから外せる', async (_label, name, id, lockedIndices) => {
+    const onRemoveParticipant = vi.fn();
+    render(<MatchProposalView {...defaultProps} lockedIndices={lockedIndices} onRemoveParticipant={onRemoveParticipant} />);
+    fireEvent.contextMenu(screen.getByText(name, { exact: false }));
+    await userEvent.click(screen.getByRole('button', { name: '参加から外す' }));
+    expect(onRemoveParticipant.mock.calls).toEqual([[id]]);
   });
 });

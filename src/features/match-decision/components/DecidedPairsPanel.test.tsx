@@ -2,7 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { MATCH_HISTORY_LOAD_MESSAGES, MATCH_NO_MESSAGES } from '@/constants/messages';
 import { PAIR_DRAG_TYPE, TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 
 import type { MatchPair, MatchPlayer } from '../utils/types';
@@ -559,5 +559,61 @@ describe('DecidedPairsPanel の保存の確認ダイアログ', () => {
 
     expect(onSave).not.toHaveBeenCalled();
     expect(dialog).not.toHaveAttribute('open');
+  });
+});
+
+describe('DecidedPairsPanel の参加者の不足・履歴の取得の失敗', () => {
+  const decide = () => screen.getByRole('button', { name: '対戦を決める' });
+  const load = { ready: true, failed: false, retrying: false, onRetry: vi.fn() };
+
+  test.each([
+    [0, true],
+    [1, true],
+    [2, false],
+  ])('参加者が %i 人のとき「2 人以上選んでください」を出すか: %s', (participantCount, shown) => {
+    render(
+      <DecidedPairsPanel
+        {...defaultProps}
+        participantCount={participantCount}
+        unmatchedCount={participantCount}
+        reshuffleCount={participantCount}
+      />,
+    );
+    expect(screen.queryByText('参加者を 2 人以上選んでください') !== null).toBe(shown);
+    if (shown) expect(decide()).toBeDisabled();
+    else expect(decide()).toBeEnabled();
+  });
+
+  test('履歴を 1 度も取得できていなければ，警告を出して「対戦を決める」を押せない．手動のペアの操作・再試行はできる', async () => {
+    const onRetry = vi.fn();
+    const onRemovePair = vi.fn();
+    render(
+      <DecidedPairsPanel
+        {...defaultProps}
+        decidedPairs={pairs}
+        onRemovePair={onRemovePair}
+        historyLoad={{ ...load, ready: false, failed: true, onRetry }}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.loadFailed);
+    expect(decide()).toBeDisabled();
+    await userEvent.click(screen.getAllByLabelText('ペアを解除')[0]);
+    expect(onRemovePair).toHaveBeenCalledWith(0);
+    await userEvent.click(screen.getByRole('button', { name: '再試行' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  test('取り直しの失敗では警告だけ出し，前回の履歴で決められる', () => {
+    render(<DecidedPairsPanel {...defaultProps} historyLoad={{ ...load, failed: true }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.refreshFailed);
+    expect(decide()).toBeEnabled();
+  });
+
+  test('「確定・保存」の確認を開いたことを伝える', async () => {
+    const onOpenSaveConfirm = vi.fn();
+    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} unmatchedCount={0} onOpenSaveConfirm={onOpenSaveConfirm} />);
+    expect(onOpenSaveConfirm).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: '確定・保存' }));
+    expect(onOpenSaveConfirm).toHaveBeenCalledTimes(1);
   });
 });

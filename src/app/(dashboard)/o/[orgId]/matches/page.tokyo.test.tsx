@@ -5,7 +5,7 @@ import { LOCAL_TODAY_REFRESH_INTERVAL_MS } from '@/constants/date';
 import { renderWithAuth } from '@/test-utils/auth';
 import { createMatchDraftServer, draftOf, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
 
-// 仕様（Issue #196）: 参加者選択の画面に出す今日の日付は利用者のローカル時刻の日付．
+// 仕様（Issue #196）: 対戦を決める画面に出す今日の日付は利用者のローカル時刻の日付．
 // 本ファイルは TZ=Asia/Tokyo 固定（vitest.config.ts の tz-tokyo プロジェクト）で実行される．
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
@@ -55,7 +55,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
 
     renderPage();
 
-    expect(await screen.findByText('あ選手')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '参加者（0名）' })).toBeInTheDocument();
     expect(screen.getByText('2026-12-16')).toBeInTheDocument();
     expect(await screen.findByText('第4試合')).toBeInTheDocument();
   });
@@ -67,7 +67,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
 
     renderPage();
 
-    expect(await screen.findByText('あ選手')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '参加者（0名）' })).toBeInTheDocument();
     expect(screen.getByText('2026-12-15')).toBeInTheDocument();
     expect(await screen.findByText('第8試合')).toBeInTheDocument();
 
@@ -109,7 +109,7 @@ describe('MatchesPage の今日の日付（日本時間の早朝）', () => {
 
     renderPage();
 
-    expect(await screen.findByText(`参加（${selected}）`)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: `参加者（${selected}名）` })).toBeInTheDocument();
     expect(screen.getByText('2026-12-16')).toBeInTheDocument();
   });
 });

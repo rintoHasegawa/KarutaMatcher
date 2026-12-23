@@ -9,9 +9,8 @@ import { useMatchDraftSync, type MatchDraft } from '../hooks/use-match-draft';
 const MatchDraftContext = createContext<MatchDraft | null>(null);
 
 /**
- * 対戦決定の下書き（かるた会ごとに 1 つ）を，参加者の選択と対戦を決める画面に供給する．
- * 2 つの画面で同じものを使うのは，画面を移るときに，まだ送れていない操作を失ったり
- * 送る前の古い下書きを読み直したりしないため（matches/layout.tsx に置く）
+ * 対戦決定の下書き（かるた会ごとに 1 つ）を，対戦を決める画面に供給する
+ * （matches/layout.tsx に置く）
  */
 export function MatchDraftProvider({ children }: { children: React.ReactNode }) {
   // かるた会が変わったら作り直す（前の会の下書きを新しい会に持ち込まない）

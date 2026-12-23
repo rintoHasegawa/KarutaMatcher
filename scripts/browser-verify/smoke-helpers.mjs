@@ -34,11 +34,9 @@ export const NAV_PATHS = {
 const READY_MARKERS = {
   // src/app/(dashboard)/o/[orgId]/matches/page.tsx
   '/matches': (page) => [
-    page.getByRole('heading', { name: '参加者を選択' }),
+    page.getByRole('heading', { name: /^参加者（\d+名）$/ }),
     page.getByText('選手が登録されていません'),
   ],
-  // src/app/(dashboard)/o/[orgId]/matches/decide/page.tsx（参加者不足の表示にも同じ戻り導線が出る）
-  '/matches/decide': (page) => [page.getByRole('link', { name: /参加者選択に戻る/ })],
   // src/features/match-history/components/MatchHistoryTable.tsx（0 件 / グループ表示 / 選手名フィルター時のフラット表示）
   '/history': (page) => [
     page.getByText('対戦履歴がありません'),
@@ -162,6 +160,35 @@ export async function openViaNav(page, label, { urlPattern, path = NAV_PATHS[lab
  */
 export async function waitRoleApplied(page) {
   await page.getByRole('link', { name: '対戦履歴', exact: true }).waitFor({ timeout: TIMEOUT });
+}
+
+// ── 対戦決定の画面の参加者（04・06・07 で共通．src/features/match-decision/components/） ──
+
+/** 参加者の検索欄（ParticipantSearch.tsx）から，候補を押して 1 人ずつ参加者に加える */
+export async function addParticipants(page, names) {
+  for (const name of names) {
+    await page.getByRole('combobox', { name: '参加者を検索して追加' }).fill(name);
+    await page
+      .getByRole('listbox', { name: '追加できる選手' })
+      .getByRole('option')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .first()
+      .click({ timeout: TIMEOUT });
+  }
+}
+
+/**
+ * ちょうど names の選手だけが参加者になっている表示を待つ（全員が未対戦のとき用．画面は操作しない）．
+ * 人数の見出しと全員分のカードの両方を見るため，別の人が混ざっていれば通らない
+ */
+export async function waitParticipants(page, names) {
+  await page
+    .getByRole('heading', { name: `参加者（${names.length}名）`, exact: true })
+    .waitFor({ timeout: TIMEOUT });
+  for (const name of names) {
+    // 未対戦の選手のカードにある「×」（UnmatchedSidebar.tsx）
+    await page.getByRole('button', { name: `${name}を参加から外す`, exact: true }).waitFor({ timeout: TIMEOUT });
+  }
 }
 
 /** 横スクロールが出ていないかを測る（判定は呼び出し側） */

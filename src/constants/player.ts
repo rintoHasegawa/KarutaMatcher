@@ -33,3 +33,17 @@ export const ACTIVE_FILTER_OPTIONS = [
 ] as const;
 
 export type ActiveFilter = (typeof ACTIVE_FILTER_OPTIONS)[number]['value'];
+
+/** 五十音の行（よみの順に並べた選手の見出しに使う．濁点・半濁点は外して照合する） */
+export const KANA_ROWS = [
+  { label: 'あ行', chars: 'ぁあぃいぅうぇえぉお' },
+  { label: 'か行', chars: 'かきくけこゕゖ' },
+  { label: 'さ行', chars: 'さしすせそ' },
+  { label: 'た行', chars: 'たちっつてと' },
+  { label: 'な行', chars: 'なにぬねの' },
+  { label: 'は行', chars: 'はひふへほ' },
+  { label: 'ま行', chars: 'まみむめも' },
+  { label: 'や行', chars: 'ゃやゅゆょよ' },
+  { label: 'ら行', chars: 'らりるれろ' },
+  { label: 'わ行', chars: 'ゎわゐゑをん' },
+] as const;

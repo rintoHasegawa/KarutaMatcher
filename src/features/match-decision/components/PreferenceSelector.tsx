@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 
 import { MATCH_PREFERENCE_LABELS } from '@/constants/match';
 import type { MatchPreference } from '../utils/types';
@@ -50,7 +50,10 @@ export function PreferenceBadge({ preference }: PreferenceBadgeProps) {
 type PreferenceMenuProps = {
   playerId: string;
   currentPreference: MatchPreference | undefined;
-  onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
+  /** 省略すると対戦希望の項目を出さない */
+  onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
+  /** 渡すと「参加から外す」を出す */
+  onRemoveParticipant?: (playerId: string) => void;
   children: React.ReactNode;
 };
 
@@ -61,6 +64,7 @@ export function PreferenceMenu({
   playerId,
   currentPreference,
   onSetPreference,
+  onRemoveParticipant,
   children,
 }: PreferenceMenuProps) {
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
@@ -117,8 +121,24 @@ export function PreferenceMenu({
     return () => document.removeEventListener('mousedown', handleClick);
   }, [menuPos, closeMenu]);
 
+  // 画面の下端・右端の近くで開くと項目（参加から外す等）が隠れるため，収まる位置までずらす
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menuPos || !menu) return;
+    // スクロールバーの幅を含まない clientWidth で測る
+    const maxLeft = document.documentElement.clientWidth - menu.offsetWidth;
+    const maxTop = window.innerHeight - menu.offsetHeight;
+    menu.style.left = `${Math.max(0, Math.min(menuPos.x, maxLeft))}px`;
+    menu.style.top = `${Math.max(0, Math.min(menuPos.y, maxTop))}px`;
+  }, [menuPos]);
+
   const handleSelect = (pref: MatchPreference | null) => {
-    onSetPreference(playerId, pref);
+    onSetPreference?.(playerId, pref);
+    closeMenu();
+  };
+
+  const handleRemoveParticipant = () => {
+    onRemoveParticipant?.(playerId);
     closeMenu();
   };
 
@@ -136,29 +156,44 @@ export function PreferenceMenu({
           className="fixed z-50 min-w-[140px] rounded-md border border-gray-200 bg-white py-1 shadow-lg"
           style={{ left: menuPos.x, top: menuPos.y }}
         >
-          <button
-            type="button"
-            onClick={() => handleSelect(null)}
-            className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 ${
-              currentPreference === undefined ? 'font-bold text-gray-900' : 'text-gray-600'
-            }`}
-          >
-            希望なし
-          </button>
-          {(Object.entries(MATCH_PREFERENCE_LABELS) as [MatchPreference, string][]).map(
-            ([value, label]) => (
+          {onSetPreference && (
+            <>
               <button
-                key={value}
                 type="button"
-                onClick={() => handleSelect(value)}
-                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-100 ${
-                  currentPreference === value ? 'font-bold text-gray-900' : 'text-gray-600'
+                onClick={() => handleSelect(null)}
+                className={`block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-100 ${
+                  currentPreference === undefined ? 'font-bold text-gray-900' : 'text-gray-600'
                 }`}
               >
-                <PreferenceBadge preference={value} />
-                {label}
+                希望なし
               </button>
-            ),
+              {(Object.entries(MATCH_PREFERENCE_LABELS) as [MatchPreference, string][]).map(
+                ([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => handleSelect(value)}
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-gray-100 ${
+                      currentPreference === value ? 'font-bold text-gray-900' : 'text-gray-600'
+                    }`}
+                  >
+                    <PreferenceBadge preference={value} />
+                    {label}
+                  </button>
+                ),
+              )}
+            </>
+          )}
+          {onRemoveParticipant && (
+            <button
+              type="button"
+              onClick={handleRemoveParticipant}
+              className={`block w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 ${
+                onSetPreference ? 'mt-1 border-t border-gray-200' : ''
+              }`}
+            >
+              参加から外す
+            </button>
           )}
         </div>
       )}

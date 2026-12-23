@@ -41,6 +41,14 @@ export const MATCH_NO_MESSAGES = {
   fetchFailedAssignOnSave: '試合番号を取得できませんでした（保存時に次の番号を割り当てます）',
 } as const;
 
+/** 組み合わせの計算に使う対戦履歴（対戦・休み）の取得の失敗メッセージ */
+export const MATCH_HISTORY_LOAD_MESSAGES = {
+  /** 1 度も取得できていない（対戦を決められない） */
+  loadFailed: '対戦履歴を取得できなかったため、「対戦を決める」を使えません。参加者の選択と手動でのペア作りはできます',
+  /** 取り直しに失敗し，前回の履歴を使っている */
+  refreshFailed: '対戦履歴の更新に失敗しました。最新の対戦が組み合わせに反映されない可能性があります',
+} as const;
+
 /** 選手（players）の登録・編集の失敗メッセージ */
 export const PLAYER_MESSAGES = {
   createFailed: '選手の登録に失敗しました。時間をおいて再度お試しください',
