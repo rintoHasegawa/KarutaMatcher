@@ -355,6 +355,7 @@ describe('MembersPage の選手の設定', () => {
   });
 
   test('招待は選手を選ぶまで送れず，選んだ選手を本文に載せる', async () => {
+    changeResponse = { ok: true, status: 201, json: async () => ({ success: true, invited: true }) };
     const user = await renderWith([me]);
     const select = screen.getByRole('combobox', { name: '選手' });
     await within(select).findByRole('option', { name: '山田' });
@@ -371,6 +372,94 @@ describe('MembersPage の選手の設定', () => {
       ['/api/members', 'POST', { email: 'new@example.com', role: 'editor', playerId: yamada.id }],
     ]);
     expect(select).toHaveValue('');
+  });
+
+  /** 招待フォームに入力して送る */
+  async function submitInvite(user: ReturnType<typeof userEvent.setup>) {
+    const select = screen.getByRole('combobox', { name: '選手' });
+    await within(select).findByRole('option', { name: '山田' });
+    await user.type(screen.getByLabelText('メールアドレス'), 'new@example.com');
+    await user.selectOptions(select, '山田');
+    await user.click(screen.getByRole('button', { name: '招待する' }));
+  }
+
+  test('登録済みの人を追加したら「メンバーに追加しました」と出し，招待メールを送ったとは出さない', async () => {
+    changeResponse = { ok: true, status: 201, json: async () => ({ success: true, invited: false }) };
+    const user = await renderWith([me]);
+
+    await submitInvite(user);
+
+    expect(await screen.findByText('メンバーに追加しました')).toBeInTheDocument();
+    expect(screen.queryByText('招待メールを送信しました')).toBeNull();
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('');
+  });
+
+  /** SPEC_01「招待に失敗したとき（API のエラー・通信エラー）」: エラーを出し，入力を残したまま再送信できる */
+  const notJson = async () => {
+    throw new SyntaxError('Unexpected token < in JSON');
+  };
+  test.each<[string, () => Promise<unknown>, string]>([
+    [
+      'API のエラー（409・既にメンバー）',
+      async () => ({ ok: false, status: 409, json: async () => ({ error: MEMBER_MESSAGES.alreadyMember }) }),
+      MEMBER_MESSAGES.alreadyMember,
+    ],
+    [
+      'API のエラー（本文に error が無い）',
+      async () => ({ ok: false, status: 500, json: async () => ({}) }),
+      MEMBER_MESSAGES.inviteFailed,
+    ],
+    [
+      'API のエラー（本文が JSON でない）',
+      async () => ({ ok: false, status: 502, json: notJson }),
+      MEMBER_MESSAGES.inviteFailed,
+    ],
+    [
+      '通信エラー（応答が届かない）',
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      AUTH_MESSAGES.networkError,
+    ],
+    [
+      '通信エラー（成功応答の本文を読めない）',
+      async () => ({ ok: true, status: 201, json: notJson }),
+      AUTH_MESSAGES.networkError,
+    ],
+  ])('招待の失敗: %s ならエラーを出し，入力を残したまま再送信できる', async (_name, fail, expected) => {
+    const user = await renderWith([me]);
+    // 1 回目の送信は，「送信中...」を確かめるまで応答を保留してから失敗させる
+    let respond = () => {};
+    const held = new Promise<void>((resolve) => {
+      respond = resolve;
+    });
+    let posts = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (!init?.method) return listRes(url, [me], PLAYERS);
+      posts += 1;
+      return posts === 1 ? held.then(fail) : Promise.resolve(changeResponse);
+    });
+    await user.selectOptions(screen.getByLabelText('権限'), 'viewer');
+
+    await submitInvite(user);
+    expect(screen.getByRole('button', { name: '送信中...' })).toBeDisabled();
+    respond();
+
+    // 「送信中...」のまま止まらず，エラーが出て，もう一度押せる
+    expect(await screen.findByRole('button', { name: '招待する' })).toBeEnabled();
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(MEMBER_MESSAGES.invited)).toBeNull();
+    expect(screen.queryByText(MEMBER_MESSAGES.added)).toBeNull();
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('new@example.com');
+    expect(screen.getByLabelText('権限')).toHaveValue('viewer');
+    expect(screen.getByRole('combobox', { name: '選手' })).toHaveValue(yamada.id);
+
+    // 入力し直さずに押すと同じ内容が送られ，成功したらエラーは消える
+    changeResponse = { ok: true, status: 201, json: async () => ({ success: true, invited: true }) };
+    await user.click(screen.getByRole('button', { name: '招待する' }));
+
+    expect(await screen.findByText(MEMBER_MESSAGES.invited)).toBeInTheDocument();
+    expect(screen.queryByText(expected)).toBeNull();
+    const request = ['/api/members', 'POST', { email: 'new@example.com', role: 'viewer', playerId: yamada.id }];
+    expect(sent()).toEqual([request, request]);
   });
 
   test('選べる選手がいなければ，先に選手管理で登録するよう案内する', async () => {

@@ -87,15 +87,15 @@ function NewPlayerContent() {
 
   return (
     <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
-      <h1 className="mb-6 text-2xl font-bold">選手登録</h1>
-      {attendanceName && (
-        <p className="mb-4 max-w-lg break-words text-sm text-gray-600">
-          出欠表（調整さん）の「{attendanceName}」を選手として登録します。名前（または読み）が調整さんの名前と同じなら、この名前の出欠がこの選手に当たります。
-          名前を変えると出欠に当たりません。その場合（名前が長くて入らないときを含む）は、調整さん側の名前も登録する名前と同じに直してください。
-        </p>
-      )}
-      {/* フォームは入力欄が横に伸びすぎないよう狭い幅に止める（左端はヘッダーにそろえる） */}
-      <div className="max-w-lg">
+      {/* 入力欄が横に伸びすぎないよう狭い幅に止め、見出しごと画面の中央に置く */}
+      <div className="mx-auto max-w-lg">
+        <h1 className="mb-6 text-2xl font-bold">選手登録</h1>
+        {attendanceName && (
+          <p className="mb-4 break-words text-sm text-gray-600">
+            出欠表（調整さん）の「{attendanceName}」を選手として登録します。名前（または読み）が調整さんの名前と同じなら、この名前の出欠がこの選手に当たります。
+            名前を変えると出欠に当たりません。その場合（名前が長くて入らないときを含む）は、調整さん側の名前も登録する名前と同じに直してください。
+          </p>
+        )}
         <PlayerForm
           formData={formData}
           errors={errors}

@@ -3,18 +3,20 @@
 import { useSession } from '@/contexts/auth-context';
 import type { UserRole } from '@/lib/auth/roles';
 
-/** 指定したロール以上のユーザーにのみ children を表示する */
+/** 指定したロールのユーザーにのみ children を表示する（それ以外には fallback を表示する．既定は何も出さない） */
 export function RoleGuard({
   roles,
   children,
+  fallback = null,
 }: {
   roles: UserRole[];
   children: React.ReactNode;
+  fallback?: React.ReactNode;
 }) {
   const session = useSession();
 
   if (!roles.includes(session.role)) {
-    return null;
+    return <>{fallback}</>;
   }
 
   return <>{children}</>;

@@ -187,6 +187,23 @@ Dependabot の PR は `/deps-update` で処理する．以下は依存を手で�
 | `gh workflow run deploy-staging.yml --ref main` | `main` の先頭を staging に出し直す（配信の失敗後・Netlify の環境変数を変えた後等．通常は `main` への push で自動配信される） |
 | `gh run watch` | 直近のワークフロー実行（リリース等）の完了を待つ |
 
+## かるた会の作成 (Creating an Organization)
+
+かるた会はアプリからは作れず，運営がこのコマンドで作る（理由は [SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md)「かるた会の作成」）．
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run org:create -- --env <環境> --name "<かるた会の名前>" --master <メールアドレス>` | 作る内容を確認する（読み取りだけで，何も書き込まない） |
+| 上に `--apply` を付ける | かるた会を作り，指定した人をマスターにする．途中で失敗したら作った会を消す |
+
+1. マスターになる人に，対象の環境のアプリに一度 Google ログインしてもらう
+2. `--apply` を付けずに実行し，環境・名前・マスターを確かめる
+3. `--apply` を付けて実行する．マスターがかるた会一覧を開き直すと，作ったかるた会が表示される
+
+※ `--env` は必須で，`local`・`staging`・`production` のいずれか．接続先はそれぞれ `.env.local`・`.env.verify.staging`・`.env.ops.production.local`（[ENV_02](ENV_02_環境構築手順.md)「環境変数の設定」）だけから読み，シェルの環境変数は見ない．URL が指定した環境のものでなければ接続せずに止まる．
+※ 次のときは何も書き込まずに止まる: マスターになる人がまだ Google ログインしていない，同じ名前のかるた会が既にある，名前が空・50 文字を超える・`verify-` で始まる（ブラウザ検証の後始末で消されるため）．
+※ 終了コードは 0 = 成功・1 = 失敗・2 = 前提不備（引数・環境変数ファイル・接続先）．
+
 ## staging のデモデータ (Staging Demo Data)
 
 staging の DB には seed も `dev_autojoin` トリガーも無く，Google ログインしてもどのかるた会にも所属しない．手作業でデータを作らずに staging の画面を確かめるためのコマンド．
@@ -216,7 +233,7 @@ staging の DB には seed も `dev_autojoin` トリガーも無く，Google ロ
 | `node scripts/check-migrations.mjs [--head <rev>] [--base <rev>]` | マイグレーションの版の重なり（と，`--base` を付けたときは `<rev>` の最新の版以前の版を足していないか）を確かめる．引数なしは作業ツリーの重なりだけ．例: `node scripts/check-migrations.mjs --head HEAD --base origin/main`．終了コードは 0 = 問題なし・1 = 問題あり・2 = 確かめられない（CI と pre-push フックが使う．Issue #234） |
 
 ※ `db reset` はローカル DB を丸ごと初期化するため，`auth.users`（＝ログイン済みユーザー）も消える．そのままだと再ログイン時に作られる新規ユーザーはどのかるた会にも所属せず，RLS により何も表示されない．これを避けるため，ローカル専用シード `supabase/seeds/dev_autojoin.sql` が「新規ログインを自動でシードの『テストかるた会』に master として所属させる」トリガーを仕込む．したがって **`db reset` 後は Google ログインするだけでテストかるた会（選手・対戦入り）にアクセスできる**．
-※ このトリガーはローカル限定（seed は本番 `db reset` で走らず，本番マイグレーションにも含まれない）．どのかるた会にも所属していない新規ユーザーの画面（かるた会一覧 `/organizations` の作成導線）をローカルで確認したいときは，`config.toml` の `sql_paths` から `./seeds/dev_autojoin.sql` を外すか同ファイルの `CREATE TRIGGER` を消して `db reset` する．
+※ このトリガーはローカル限定（seed は本番 `db reset` で走らず，本番マイグレーションにも含まれない）．どのかるた会にも所属していない新規ユーザーの画面（かるた会一覧 `/organizations` の招待・運営への連絡の案内）をローカルで確認したいときは，`config.toml` の `sql_paths` から `./seeds/dev_autojoin.sql` を外すか同ファイルの `CREATE TRIGGER` を消して `db reset` する．
 ※ `supabase/migrations/` に足したマイグレーションの版が `main` の最新以前のまま push すると，pre-push フックが警告する（push は続く）．CI では失敗してマージできない．表示される `git mv` で新しい版に改名する（手元 DB に改名前の版で当てていたら `npm run db:sync` で作り直す）
 
 ## ワークツリーでの開発 (Development in Worktrees)

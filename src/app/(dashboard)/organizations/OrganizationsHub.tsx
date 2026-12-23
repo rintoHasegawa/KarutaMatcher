@@ -6,10 +6,9 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { HELP_PATH } from '@/constants/help';
 import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
-import { AUTH_MESSAGES } from '@/constants/messages';
+import { ORGANIZATION_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
-import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
-import { useSubmitGuard } from '@/hooks/use-submit-guard';
+import { PRIVACY_CONTACT_EMAIL } from '@/constants/privacy';
 import { createClient } from '@/lib/supabase/client';
 
 type Membership = {
@@ -26,7 +25,8 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 /**
- * かるた会一覧ハブ。所属するかるた会に入る導線と、新規作成フォームを提供する。
+ * かるた会一覧ハブ。所属するかるた会に入る導線を提供する。
+ * かるた会の作成は運営だけが行うため、所属が無い人には招待の依頼と運営への連絡を案内する。
  * アクティブ org には依存しないため /api/organizations を直接叩く。
  */
 export function OrganizationsHub({
@@ -39,60 +39,26 @@ export function OrganizationsHub({
 
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [loading, setLoading] = useState(true);
-  const [orgName, setOrgName] = useState('');
-  const [error, setError] = useState('');
-  // 作成は state だけだと再レンダリング前の連打（Enter キー連打含む）で二重作成されうるため同期ガードを使う
-  const { submitting: creating, beginSubmit, endSubmit } = useSubmitGuard();
+  const [loadFailed, setLoadFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const fetchMemberships = useCallback(async () => {
-    const res = await fetch('/api/organizations');
-    if (res.ok) {
-      const data = await res.json();
-      setMemberships(data);
+    try {
+      const res = await fetch('/api/organizations');
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      setMemberships(await res.json());
+    } catch (err) {
+      // 所属が無い人向けの案内（運営への連絡）を，取得できなかっただけの人に出さない
+      console.error('Failed to fetch organizations:', err);
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     void Promise.resolve().then(fetchMemberships);
   }, [fetchMemberships]);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-
-    if (orgName.trim().length > ORG_NAME_MAX_LENGTH) {
-      setError(`かるた会名は${ORG_NAME_MAX_LENGTH}文字以内で入力してください`);
-      return;
-    }
-
-    if (!beginSubmit()) return;
-
-    try {
-      const res = await fetch('/api/organizations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orgName: orgName.trim() }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error ?? '登録に失敗しました。時間をおいて再度お試しください');
-        endSubmit();
-        return;
-      }
-
-      // 成功時は endSubmit しない（遷移が完了するまで作成ボタンを無効のままにする）
-      router.push(orgPath(data.id, '/matches'));
-      router.refresh();
-    } catch (err) {
-      console.error('Failed to create organization:', err);
-      setError(AUTH_MESSAGES.networkError);
-      endSubmit();
-    }
-  }
 
   async function handleSignOut() {
     setSigningOut(true);
@@ -105,7 +71,7 @@ export function OrganizationsHub({
   const hasMemberships = memberships.length > 0;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-10">
+    <div className="mx-auto w-full max-w-2xl px-4 py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold">かるた会</h1>
         <div className="flex items-center gap-4">
@@ -132,6 +98,10 @@ export function OrganizationsHub({
         <h2 className="text-sm font-medium text-gray-500">所属するかるた会</h2>
         {loading ? (
           <p className="mt-4 text-sm text-gray-500">読み込み中...</p>
+        ) : loadFailed ? (
+          <p className="mt-4 rounded bg-red-50 px-3 py-2 text-sm text-red-600">
+            {ORGANIZATION_MESSAGES.fetchFailed}
+          </p>
         ) : hasMemberships ? (
           <ul className="mt-2 divide-y rounded border border-gray-200">
             {memberships.map((m) => (
@@ -153,44 +123,29 @@ export function OrganizationsHub({
             ))}
           </ul>
         ) : (
-          <p className="mt-4 rounded bg-gray-50 px-4 py-6 text-center text-sm text-gray-600">
-            まだどのかるた会にも所属していません。下のフォームから新しく作成できます。
-          </p>
-        )}
-      </div>
-
-      <div className="mt-10">
-        <h2 className="text-sm font-medium text-gray-500">かるた会を作成</h2>
-        <p className="mt-1 text-xs text-gray-500">
-          かるた会名を入力すると、あなたがマスターとして登録されます
-        </p>
-        <form onSubmit={handleCreate} className="mt-4 space-y-4">
-          {error && (
-            <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
-          )}
-          <div>
-            <label htmlFor="orgName" className="block text-sm font-medium text-gray-700">
-              かるた会名
-            </label>
-            <input
-              id="orgName"
-              type="text"
-              required
-              maxLength={ORG_NAME_MAX_LENGTH}
-              value={orgName}
-              onChange={(e) => setOrgName(e.target.value)}
-              className="mt-1 block w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-              placeholder="例: 東京かるた会"
-            />
+          <div className="mt-4 space-y-5 rounded bg-gray-50 px-4 py-6 text-sm text-gray-600">
+            <p>まだどのかるた会にも入っていません。</p>
+            <div>
+              <h3 className="font-bold text-gray-900">かるた会に入りたい人</h3>
+              <p className="mt-1">
+                かるた会の先生や代表の人に、ログインに使ったメールアドレスを伝えて、招待してもらってください。
+              </p>
+            </div>
+            <div>
+              <h3 className="font-bold text-gray-900">新しくかるた会を始めたい人（代表の方）</h3>
+              <p className="mt-1">
+                運営（
+                <a
+                  href={`mailto:${PRIVACY_CONTACT_EMAIL}`}
+                  className="break-all text-blue-600 underline"
+                >
+                  {PRIVACY_CONTACT_EMAIL}
+                </a>
+                ）に、かるた会の名前とログインに使ったメールアドレスを送ってください。
+              </p>
+            </div>
           </div>
-          <button
-            type="submit"
-            disabled={creating}
-            className="w-full rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {creating ? '作成中...' : 'かるた会を作成する'}
-          </button>
-        </form>
+        )}
       </div>
     </div>
   );

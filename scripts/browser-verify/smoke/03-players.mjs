@@ -41,10 +41,10 @@ async function waitForList(page) {
 }
 
 /**
- * 一覧の描画とロールの反映を待ってから，ロールで出し分ける導線（「選手を登録」・行の「編集」）を数える．
+ * 一覧の描画とロールの反映を待ってから，ロールで出し分ける導線（「選手を登録」・選手名の編集リンク・行の「削除」）を数える．
  * 描画前に数えると 0 件になり，viewer の否定の判定が確かめないまま通る（Issue #248）．
  * master と viewer で同じ手順を使い，master では見えることを確かめて待ち方が足りていることを担保する．
- * 行が 0 件だと「編集」が 0 件なのは当然になるため，選手の行があることも返す（シード・フィクスチャの選手がいる）
+ * 行が 0 件だと編集・削除の導線が 0 件なのは当然になるため，選手の行があることも返す（シード・フィクスチャの選手がいる）
  */
 async function countRoleGatedControls(page) {
   await waitForList(page);
@@ -52,7 +52,8 @@ async function countRoleGatedControls(page) {
   await waitRoleApplied(page);
   return {
     register: await page.getByRole('button', { name: '選手を登録', exact: true }).count(),
-    edit: await page.getByRole('button', { name: '編集', exact: true }).count(),
+    edit: await page.locator('tbody a[href$="/edit"]').count(),
+    del: await page.getByRole('button', { name: '削除', exact: true }).count(),
     // 見出し行（thead）を除いた選手の行
     rows: await page.locator('tbody tr').count(),
   };
@@ -68,12 +69,13 @@ await withBrowser({ role: 'master' }, async (page) => {
   });
 
   // viewer の否定の判定（下の viewer のチェック）と同じ待ち方で，master には導線が見えること
-  await check('master には一覧の描画後に「選手を登録」と行の「編集」が見える（viewer の判定の比較）', page, async () => {
+  await check('master には一覧の描画後に「選手を登録」と行の編集・削除の導線が見える（viewer の判定の比較）', page, async () => {
     await open(page, LIST_URL);
-    const { register, edit, rows } = await countRoleGatedControls(page);
+    const { register, edit, del, rows } = await countRoleGatedControls(page);
     assert(rows > 0, '選手の行が 0 件（比較に使う選手がいない）');
     assert(register === 1, `「選手を登録」が ${register} 件`);
-    assert(edit === rows, `「編集」が ${edit} 件（選手の行 ${rows} 件）`);
+    assert(edit === rows, `選手名の編集リンクが ${edit} 件（選手の行 ${rows} 件）`);
+    assert(del === rows, `「削除」が ${del} 件（選手の行 ${rows} 件）`);
   });
 
   await check('選手を登録すると一覧に 1 行だけ追加される（連打しても POST は 1 回）', page, async () => {
@@ -97,7 +99,7 @@ await withBrowser({ role: 'master' }, async (page) => {
   await check('選手を編集すると変更が一覧に反映される', page, async () => {
     await open(page, LIST_URL);
     const row = page.getByRole('row').filter({ hasText: 'verify-1' });
-    await row.getByRole('button', { name: '編集' }).click();
+    await row.getByRole('link', { name: 'verify-1', exact: true }).click();
     await page.waitForURL((url) => url.pathname.endsWith('/edit'), { timeout: TIMEOUT });
     await page.getByRole('button', { name: '更新' }).waitFor({ timeout: TIMEOUT });
     await page.getByLabel('名前', { exact: true }).fill('verify-2');
@@ -153,10 +155,11 @@ await withBrowser({ role: 'viewer' }, async (page) => {
 
   await check('viewer でも選手一覧は閲覧できる（編集・削除の導線は出ない）', page, async () => {
     await open(page, LIST_URL);
-    const { edit, rows } = await countRoleGatedControls(page);
-    // 行が無いと編集ボタンが 0 件なのは当然になり，確かめたことにならない
+    const { edit, del, rows } = await countRoleGatedControls(page);
+    // 行が無いと編集・削除の導線が 0 件なのは当然になり，確かめたことにならない
     assert(rows > 0, '選手の行が 0 件（閲覧できていない）');
-    assert(edit === 0, `viewer に編集ボタンが ${edit} 件見えている`);
+    assert(edit === 0, `viewer に選手名の編集リンクが ${edit} 件見えている`);
+    assert(del === 0, `viewer に削除ボタンが ${del} 件見えている`);
   });
 });
 

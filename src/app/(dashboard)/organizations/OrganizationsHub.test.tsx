@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { AUTH_MESSAGES } from '@/constants/messages';
+import { ORGANIZATION_MESSAGES } from '@/constants/messages';
+import { PRIVACY_CONTACT_EMAIL } from '@/constants/privacy';
 
 const push = vi.fn();
 const refresh = vi.fn();
@@ -17,227 +18,131 @@ vi.mock('@/lib/supabase/client', () => ({
 
 import { OrganizationsHub } from './OrganizationsHub';
 
-/**
- * 仕様（SPEC_01「フォーム送信の二重送信防止」/ Issue #95）:
- * かるた会の作成は，同一ティックの 2 連打・120ms 間隔の連打・Enter キー連打のいずれでも
- * POST が 1 回しか飛ばない．失敗時（res.ok が false・通信エラー）は再送信できる状態に戻る．
- * 成功して遷移する経路では作成中を解除しない．
- */
-
-const ORGS_PATH = '/api/organizations';
+const JOIN_HEADING = /かるた会に入りたい人/;
+const START_HEADING = /新しくかるた会を始めたい人/;
 
 function okRes(data: unknown) {
-  return { ok: true, json: async () => data };
+  return { ok: true, status: 200, json: async () => data };
 }
 
-function ngRes(data: unknown = { error: 'かるた会を作成できませんでした' }) {
-  return { ok: false, status: 500, json: async () => data };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
-    resolve = res;
-  });
-  return { promise, resolve };
-}
-
-/**
- * 所属一覧 GET は空配列，POST は引数どおりに応答する fetch モックを用意する
- * @param postResponse - POST に返すもの（Promise・関数を渡すと保留・通信エラーを再現できる）
- */
-function setupFetch(postResponse: unknown = okRes({ id: 'new-org' })) {
+/** 所属一覧の GET の応答を決める（既定は所属 0 件） */
+function setupFetch(respond: () => Promise<unknown> = async () => okRes([])) {
   const fetchMock = fetch as ReturnType<typeof vi.fn>;
-  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-    if (String(url) === ORGS_PATH && init?.method === 'POST') {
-      const value = typeof postResponse === 'function' ? postResponse() : postResponse;
-      return value instanceof Promise ? value : Promise.resolve(value);
-    }
-    return Promise.resolve(okRes([]));
-  });
+  fetchMock.mockImplementation(respond);
   return fetchMock;
 }
 
-function postCount() {
-  const fetchMock = fetch as ReturnType<typeof vi.fn>;
-  return fetchMock.mock.calls.filter(
-    ([url, init]) => String(url) === ORGS_PATH && (init as RequestInit | undefined)?.method === 'POST',
-  ).length;
-}
-
-function nameInput() {
-  return screen.getByLabelText('かるた会名');
-}
-
-function submitButton() {
-  return screen.getByRole('button', { name: /かるた会を作成する|作成中/ });
-}
-
-function formElement() {
-  const form = submitButton().closest('form');
-  if (!form) throw new Error('form が見つかりません');
-  return form;
-}
-
-/** ブラウザの submit と同じイベントを発火する（ボタンの disabled を経由しない経路） */
-function dispatchSubmit(form: HTMLFormElement) {
-  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-}
-
-async function renderHub(user: ReturnType<typeof userEvent.setup>) {
+async function renderLoaded() {
   render(<OrganizationsHub />);
   await waitFor(() => expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument());
-  await user.type(nameInput(), '東京かるた会');
 }
 
-describe('OrganizationsHub: かるた会作成の二重送信防止', () => {
+function expectNoGuide() {
+  expect(screen.queryByRole('heading', { name: JOIN_HEADING })).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: START_HEADING })).not.toBeInTheDocument();
+  expect(screen.queryByText(new RegExp(PRIVACY_CONTACT_EMAIL))).not.toBeInTheDocument();
+}
+
+/** かるた会を作る操作（入力欄・フォーム・作成ボタン）が無いこと */
+function expectNoCreateControls(container: HTMLElement = document.body) {
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(container.querySelector('form')).toBeNull();
+  expect(screen.queryByRole('button', { name: /作成|作る/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /作成|作る/ })).not.toBeInTheDocument();
+}
+
+/** 仕様: SPEC_01「かるた会一覧（/organizations）」/ Issue #318 */
+describe('OrganizationsHub: 所属するかるた会の表示', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
     push.mockClear();
-    refresh.mockClear();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  test('作成すると POST が 1 回飛び，作成したかるた会へ遷移する', async () => {
-    setupFetch(okRes({ id: 'new-org' }));
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    await user.click(submitButton());
-
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/o/new-org/matches'));
-    expect(postCount()).toBe(1);
-    const postInit = (fetch as ReturnType<typeof vi.fn>).mock.calls.find(
-      ([url, init]) => String(url) === ORGS_PATH && (init as RequestInit | undefined)?.method === 'POST',
-    )![1] as RequestInit;
-    expect(JSON.parse(String(postInit.body))).toEqual({ orgName: '東京かるた会' });
-  });
-
-  test('同一ティックで submit が 2 回発火しても POST は 1 回だけ', async () => {
-    const pending = deferred<unknown>();
-    setupFetch(pending.promise);
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    const form = formElement();
-    await act(async () => {
-      dispatchSubmit(form);
-      dispatchSubmit(form);
-    });
-
-    expect(postCount()).toBe(1);
-
-    await act(async () => {
-      pending.resolve(okRes({ id: 'new-org' }));
-      await pending.promise;
-    });
-    expect(push).toHaveBeenCalledTimes(1);
-  });
-
-  test('120ms 間隔の連打でも POST は 1 回だけ', async () => {
-    const pending = deferred<unknown>();
-    setupFetch(pending.promise);
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    const form = formElement();
-    await act(async () => {
-      dispatchSubmit(form);
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 120));
-    });
-    await act(async () => {
-      dispatchSubmit(form);
-    });
-
-    expect(postCount()).toBe(1);
-  });
-
-  test('入力欄での Enter キー連打でも POST は 1 回だけ', async () => {
-    const pending = deferred<unknown>();
-    setupFetch(pending.promise);
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    await user.type(nameInput(), '{Enter}{Enter}{Enter}');
-
-    expect(postCount()).toBe(1);
-  });
-
-  test('作成中はボタンが無効化され「作成中...」になる', async () => {
-    const pending = deferred<unknown>();
-    setupFetch(pending.promise);
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    await user.click(submitButton());
-
-    expect(screen.getByRole('button', { name: '作成中...' })).toBeDisabled();
-    await user.click(submitButton());
-    expect(postCount()).toBe(1);
-  });
-
-  test('成功して遷移待ちの間に submit が再発火しても POST は増えず，ボタンは無効のまま', async () => {
-    setupFetch(okRes({ id: 'new-org' }));
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    await user.click(submitButton());
-    await waitFor(() => expect(push).toHaveBeenCalledTimes(1));
-
-    await act(async () => {
-      dispatchSubmit(formElement());
-    });
-
-    expect(postCount()).toBe(1);
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: '作成中...' })).toBeDisabled();
-  });
-
-  test('API がエラーを返すと遷移せずエラーを表示し，再送信できる状態に戻る', async () => {
-    setupFetch(ngRes({ error: 'かるた会を作成できませんでした' }));
-    const user = userEvent.setup();
-    await renderHub(user);
-
-    await user.click(submitButton());
-
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'かるた会を作成する' })).toBeEnabled(),
+  test('所属があれば名前・権限を並べ，「入る」でその会へ遷移する．案内と作成の操作は出さない', async () => {
+    const fetchMock = setupFetch(async () =>
+      okRes([
+        { id: 'org-a', name: '東京かるた会', role: 'master' },
+        { id: 'org-b', name: '大阪かるた会', role: 'viewer' },
+      ]),
     );
-    expect(screen.getByText('かるた会を作成できませんでした')).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+    const user = userEvent.setup();
+    await renderLoaded();
 
-    setupFetch(okRes({ id: 'new-org' }));
-    await user.click(submitButton());
+    const [first, second] = screen.getAllByRole('listitem');
+    expect(within(first).getByText('東京かるた会')).toBeInTheDocument();
+    expect(within(first).getByText('マスター')).toBeInTheDocument();
+    expect(within(second).getByText('大阪かるた会')).toBeInTheDocument();
+    expect(within(second).getByText('閲覧メンバー')).toBeInTheDocument();
+    expectNoGuide();
+    expectNoCreateControls();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/o/new-org/matches'));
-    expect(postCount()).toBe(2);
+    await user.click(within(second).getByRole('button', { name: '入る' }));
+    expect(push).toHaveBeenCalledWith('/o/org-b/matches');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test('通信エラー（fetch が reject）でも遷移せず，再送信できる状態に戻る', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    setupFetch(() => Promise.reject(new Error('network down')));
-    const user = userEvent.setup();
-    await renderHub(user);
+  test('所属 0 件なら，入りたい人と始めたい人を見出しで分けて案内する', async () => {
+    setupFetch();
+    await renderLoaded();
 
-    await user.click(submitButton());
+    const join = screen.getByRole('heading', { name: JOIN_HEADING }).parentElement!;
+    expect(join).toHaveTextContent(/先生や代表の人/);
+    expect(join).toHaveTextContent(/メールアドレス/);
+    expect(join).toHaveTextContent(/招待/);
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'かるた会を作成する' })).toBeEnabled(),
-    );
-    expect(screen.getByText(AUTH_MESSAGES.networkError)).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
-    expect(consoleError).toHaveBeenCalled();
+    const start = screen.getByRole('heading', { name: START_HEADING }).parentElement!;
+    expect(start).toHaveTextContent(/運営/);
+    expect(start).toHaveTextContent(/かるた会の名前/);
+    expect(start).toHaveTextContent(/メールアドレス/);
+  });
 
-    setupFetch(okRes({ id: 'new-org' }));
-    await user.click(submitButton());
+  test('運営の連絡先は「始めたい人」の側だけにあり，プライバシーポリシーの問い合わせ先への mailto リンクになる', async () => {
+    setupFetch();
+    await renderLoaded();
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith('/o/new-org/matches'));
-    expect(postCount()).toBe(2);
+    const contact = screen.getByRole('link', { name: PRIVACY_CONTACT_EMAIL });
+    expect(contact).toHaveAttribute('href', `mailto:${PRIVACY_CONTACT_EMAIL}`);
+    expect(screen.getByRole('heading', { name: START_HEADING }).parentElement).toContainElement(contact);
+  });
+
+  test('所属 0 件の画面に「マスター」等の用語を使わず，作成の操作も置かない', async () => {
+    setupFetch();
+    await renderLoaded();
+
+    expect(document.body).not.toHaveTextContent(/マスター|管理者|権限/);
+    expectNoCreateControls();
+  });
+
+  test.each([
+    [
+      '500 が返った',
+      async () => ({ ok: false, status: 500, json: async () => ({ error: 'db error' }) }),
+    ],
+    ['通信に失敗した', () => Promise.reject(new Error('network down'))],
+  ])('一覧の取得で%sときは再読み込みを促すエラーを出し，所属 0 件の案内は出さない', async (_label, respond) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setupFetch(respond);
+    await renderLoaded();
+
+    expect(screen.getByText(ORGANIZATION_MESSAGES.fetchFailed)).toBeInTheDocument();
+    expect(ORGANIZATION_MESSAGES.fetchFailed).toMatch(/再読み込み/);
+    expectNoGuide();
+    expect(screen.queryByText(/まだどのかるた会にも/)).not.toBeInTheDocument();
+    expectNoCreateControls();
+  });
+
+  test('読み込み中は所属 0 件の案内を出さない', async () => {
+    const fetchMock = setupFetch(() => new Promise(() => {}));
+    render(<OrganizationsHub />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    expect(screen.getByText('読み込み中...')).toBeInTheDocument();
+    expectNoGuide();
   });
 });
 

@@ -92,7 +92,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const adminClient = createAdminClient(audit);
 
   // 自分の選手は master / admin 自身が設定する（ほかの master / admin からは変えられないため，
-  // 認めないとかるた会の作成者がずっと未設定になる）。自分の所属・ロールは authenticate で確認済み
+  // 認めないとマスターがずっと未設定になる）。自分の所属・ロールは authenticate で確認済み
   if (!isSelf) {
     const target = await checkTarget(adminClient, id, session.orgId);
     if (!target.ok) return target.response;

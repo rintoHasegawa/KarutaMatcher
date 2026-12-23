@@ -45,6 +45,32 @@ function invitingAdmin(tables: Record<string, QueryResult[]> = {}): MockSupabase
   return admin;
 }
 
+type AuthUserRow = { id: string; email: string; email_confirmed_at?: string };
+
+/** 登録済み（確認済み）の人と，招待済みでまだ一度もログインしていない人 */
+const REGISTERED: AuthUserRow = { id: 'existing', email: INVITE.email, email_confirmed_at: '2026-01-01T00:00:00Z' };
+const UNCONFIRMED: AuthUserRow = { id: 'existing', email: INVITE.email };
+
+function otherUsers(count: number): AuthUserRow[] {
+  return Array.from({ length: count }, (_, i) => ({ id: `other-${i}`, email: `other-${i}@example.com` }));
+}
+
+/** 実際の listUsers と同じく，page・perPage（既定 50 件）で区切って返す */
+function listUsersInPages(admin: MockSupabaseClient, users: AuthUserRow[]) {
+  admin.auth.admin.listUsers.mockImplementation(async ({ page = 1, perPage = 50 } = {}) => ({
+    data: { users: users.slice((page - 1) * perPage, page * perPage) },
+    error: null,
+  }));
+}
+
+/** 認証ユーザーが既にいる service role クライアント（招待すると，再送と同じく既存の ID を返す） */
+function adminWithUsers(users: AuthUserRow[], tables: Record<string, QueryResult[]> = {}): MockSupabaseClient {
+  const admin = createMockSupabaseClient({ tables });
+  listUsersInPages(admin, users);
+  admin.auth.admin.inviteUserByEmail.mockResolvedValue({ data: { user: { id: 'existing' } }, error: null });
+  return admin;
+}
+
 function invite(body: unknown) {
   return POST(buildRequest({ method: 'POST', body: JSON.stringify(body) }));
 }
@@ -126,6 +152,23 @@ describe('GET /api/members', () => {
     ]);
     // 一覧はアクティブ org（session.orgId）で絞られている
     expect(client.calls.memberships.eq).toContainEqual(['org_id', USER.orgId]);
+  });
+
+  test('認証ユーザーが 1000 件を超えても，2 ページ目のメンバーのメールアドレスを出す', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        memberships: [
+          { data: [{ user_id: 'late', role: 'editor', created_at: '', player_id: null, players: null }] },
+        ],
+      },
+    });
+    const admin = createMockSupabaseClient();
+    listUsersInPages(admin, [...otherUsers(1000), { id: 'late', email: 'late@example.com' }]);
+    mockAdminClient.current = admin;
+
+    const res = await GET();
+
+    expect((await res.json())[0].email).toBe('late@example.com');
   });
 
   test('memberships 取得エラー時は 500', async () => {
@@ -211,24 +254,40 @@ describe('POST /api/members', () => {
     const res = await invite(INVITE);
 
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ success: true });
+    expect(await res.json()).toEqual({ success: true, invited: true });
+    expect(admin.auth.admin.inviteUserByEmail).toHaveBeenCalledWith(INVITE.email, expect.anything());
     expect(admin.calls.memberships.insert).toEqual([
       [{ user_id: 'new-user', org_id: USER.orgId, role: 'viewer', player_id: PLAYER_ID }],
     ]);
   });
 
-  test('招待エラー（登録済み）なら 400', async () => {
+  test.each([
+    ['エラーコード', { code: 'email_exists', message: 'conflict' }],
+    ['エラー文', { message: 'A user with this email address has already been registered' }],
+  ])('探した直後に登録された（%s で判定）なら 409 で，所属を作らず誰も削除しない', async (_label, error) => {
     mockApiClient.current = inviterClient();
     const admin = createMockSupabaseClient();
-    admin.auth.admin.inviteUserByEmail.mockResolvedValue({
-      data: null,
-      error: { message: 'User already been registered' },
-    });
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({ data: null, error });
     mockAdminClient.current = admin;
 
     const res = await invite(INVITE);
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('このメールアドレスは既に登録されています');
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.justRegistered);
+    expect(admin.from).not.toHaveBeenCalled();
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  test('招待メールの送信に失敗したら 500 で，所属を作らない', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = createMockSupabaseClient();
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({ data: null, error: { message: 'smtp error' } });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.from).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -242,7 +301,7 @@ describe('POST /api/members', () => {
     ['同時に選手が削除・ゲスト化された', 'membership_player_not_selectable', 400, MEMBER_MESSAGES.invalidPlayer],
   ])('memberships 登録失敗（%s）は招待ユーザーをロールバックする', async (_label, dbError, status, message) => {
     mockApiClient.current = inviterClient();
-    const admin = invitingAdmin({ memberships: [{ data: null, error: { message: dbError } }] });
+    const admin = invitingAdmin({ memberships: [{ error: { message: dbError } }, { data: [] }] });
     mockAdminClient.current = admin;
 
     const res = await invite(INVITE);
@@ -250,6 +309,209 @@ describe('POST /api/members', () => {
     expect(res.status).toBe(status);
     expect((await res.json()).error).toBe(message);
     expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith('new-user');
+    // 削除してよいかは，会を絞らずに本人の所属だけで確かめる
+    expect(admin.calls.memberships.eq).toEqual([['user_id', 'new-user']]);
+  });
+});
+
+/**
+ * 仕様（SPEC_02「メンバーの招待」）: 登録済みの人はメールを送らずに所属させ，未確認の人には送り直す．
+ * 所属の登録に失敗したとき，認証ユーザーを削除するのは今回の招待で新しく作った場合だけ．
+ */
+describe('POST /api/members の既に認証ユーザーがいる人', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  test('登録済みの人は，招待メールを送らずに所属させ，invitations に記録しない', async () => {
+    const client = inviterClient();
+    mockApiClient.current = client;
+    const admin = adminWithUsers([REGISTERED]);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ success: true, invited: false });
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+    expect(admin.calls.memberships.insert).toEqual([
+      [{ user_id: 'existing', org_id: USER.orgId, role: 'viewer', player_id: PLAYER_ID }],
+    ]);
+    expect(client.calls.invitations).toBeUndefined();
+  });
+
+  test('招待済みで未確認の人には招待メールを送り直して所属させ，invitations に記録する', async () => {
+    const client = inviterClient();
+    mockApiClient.current = client;
+    const admin = adminWithUsers([UNCONFIRMED]);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ success: true, invited: true });
+    expect(admin.auth.admin.inviteUserByEmail).toHaveBeenCalledTimes(1);
+    expect(admin.calls.memberships.insert).toEqual([
+      [{ user_id: 'existing', org_id: USER.orgId, role: 'viewer', player_id: PLAYER_ID }],
+    ]);
+    expect(client.calls.invitations.insert).toEqual([
+      [{ org_id: USER.orgId, email: INVITE.email, role: 'viewer', invited_by: USER.id }],
+    ]);
+  });
+
+  test.each([
+    ['入力が大文字まじり', 'A@Example.COM', REGISTERED],
+    ['登録側が大文字まじり', INVITE.email, { ...REGISTERED, email: 'A@Example.COM' }],
+  ])('大文字小文字が違っても登録済みの人として扱う（%s）', async (_label, email, user) => {
+    mockApiClient.current = inviterClient();
+    const admin = adminWithUsers([user]);
+    mockAdminClient.current = admin;
+
+    const res = await invite({ ...INVITE, email });
+
+    expect(await res.json()).toEqual({ success: true, invited: false });
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
+  test('1000 件を超えた先にいる登録済みの人も見つける', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = adminWithUsers([...otherUsers(1000), REGISTERED]);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(await res.json()).toEqual({ success: true, invited: false });
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['登録済み', REGISTERED],
+    ['未確認', UNCONFIRMED],
+  ])('既にこの会のメンバー（%s）なら 409 で，招待も書き込みもしない', async (_label, user) => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [{ data: { is_guest: false } }],
+        // [0]=選手に結びついたメンバー, [1]=この人の所属
+        memberships: [{ data: null }, { data: { user_id: 'existing' } }],
+      },
+    });
+    mockApiClient.current = client;
+    const admin = adminWithUsers([user]);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.alreadyMember);
+    // この会の，この人の所属で判定している
+    expect(client.calls.memberships.eq.slice(-2)).toEqual([
+      ['org_id', USER.orgId],
+      ['user_id', 'existing'],
+    ]);
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(admin.from).not.toHaveBeenCalled();
+    for (const calls of Object.values(client.calls)) {
+      for (const method of ['insert', 'update', 'upsert', 'delete']) expect(calls).not.toHaveProperty(method);
+    }
+  });
+
+  test('認証ユーザーを探せなければ 500 で，招待も書き込みもしない', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin();
+    admin.auth.admin.listUsers.mockResolvedValue({ data: { users: [] }, error: { message: 'fail' } });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  test('既にメンバーかを確かめられなければ 500 で，招待も書き込みもしない', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        players: [{ data: { is_guest: false } }],
+        memberships: [{ data: null }, { error: { message: 'fail' } }],
+      },
+    });
+    const admin = adminWithUsers([UNCONFIRMED]);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
+  // 所属が無いと答えても（{ data: [] }）削除しないことを確かめる
+  test.each<[string, AuthUserRow, Record<string, QueryResult[]>]>([
+    ['登録済み・所属の登録', REGISTERED, { memberships: [{ error: { message: 'fail' } }, { data: [] }] }],
+    ['未確認・所属の登録', UNCONFIRMED, { memberships: [{ error: { message: 'fail' } }, { data: [] }] }],
+    ['登録済み・users 行の登録', REGISTERED, { users: [{ error: { message: 'fail' } }], memberships: [{ data: [] }] }],
+    ['未確認・users 行の登録', UNCONFIRMED, { users: [{ error: { message: 'fail' } }], memberships: [{ data: [] }] }],
+  ])('前からいる人（%s）は，失敗してもアカウントを削除しない', async (_label, user, tables) => {
+    const client = inviterClient();
+    mockApiClient.current = client;
+    const admin = adminWithUsers([user], tables);
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(client.calls.invitations).toBeUndefined();
+  });
+});
+
+describe('POST /api/members の新しく作った人のロールバック', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  test('users 行の登録に失敗したときも，所属を作らずに削除する', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin({ users: [{ error: { message: 'fail' } }], memberships: [{ data: [] }] });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.calls.memberships.insert).toBeUndefined();
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith('new-user');
+  });
+
+  test.each<[string, QueryResult]>([
+    ['どこかの会に所属している', { data: [{ org_id: 'org-2' }] }],
+    ['所属を確かめられない', { error: { message: 'fail' } }],
+  ])('%s ときは削除しない', async (_label, belongs) => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin({ memberships: [{ error: { message: 'insert fail' } }, belongs] });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(500);
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  test('同時の招待で先に所属が付いていたら 409 で，削除しない', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin({
+      memberships: [
+        { error: { message: 'duplicate key value violates unique constraint "memberships_user_id_org_id_key"' } },
+        { data: [{ org_id: USER.orgId }] },
+      ],
+    });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.alreadyMember);
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 });
 

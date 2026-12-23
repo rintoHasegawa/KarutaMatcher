@@ -131,7 +131,7 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
   });
 
   it('正規経路（service role）からの membership 作成は引き続き成功する', async () => {
-    // かるた会作成（/api/organizations）とメンバー招待（/api/members）は
+    // かるた会の作成（運営用の scripts/create-org.mjs）とメンバー招待（/api/members）は
     // どちらも service role で INSERT するため、RLS 変更の影響を受けない
     const { error } = await admin.from('memberships').insert({
       user_id: attackerId,

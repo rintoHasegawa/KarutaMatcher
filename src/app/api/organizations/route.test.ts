@@ -1,10 +1,8 @@
 // @vitest-environment node
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { NextRequest } from 'next/server';
 
-import { makeRequest } from '@/test-utils/request';
+import { ORGANIZATION_MESSAGES } from '@/constants/messages';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
-import { ORG_NAME_MAX_LENGTH } from '@/constants/organization';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
 const mockAdminClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -27,10 +25,6 @@ function apiClientFor(userId: string | null, tables = {}) {
     error: userId ? null : { message: 'no user' },
   });
   return client;
-}
-
-function buildRequest(init?: RequestInit): NextRequest {
-  return makeRequest('http://localhost/api/organizations', init);
 }
 
 beforeEach(() => {
@@ -99,158 +93,52 @@ describe('GET /api/organizations', () => {
   });
 });
 
-describe('POST /api/organizations', () => {
-  function postBody(orgName: unknown) {
-    return buildRequest({ method: 'POST', body: JSON.stringify({ orgName }) });
-  }
-
-  test('未認証なら 401', async () => {
-    mockApiClient.current = apiClientFor(null);
-    const res = await POST(postBody('新しい会'));
-    expect(res.status).toBe(401);
-  });
-
-  test('かるた会名が空なら 400', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    const res = await POST(postBody(''));
-    expect(res.status).toBe(400);
-  });
-
-  test('かるた会名が空白のみなら 400', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    const res = await POST(postBody('   '));
-    expect(res.status).toBe(400);
-  });
-
-  test('かるた会名が最大長を超えるなら 400', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    const res = await POST(postBody('あ'.repeat(ORG_NAME_MAX_LENGTH + 1)));
-    expect(res.status).toBe(400);
-  });
-
-  test('正常時は org を作成し、作成者を master として membership に追加して 201 を返す', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    const admin = createMockSupabaseClient({
-      tables: {
-        organizations: [{ data: { id: 'org-new' } }],
-        users: [{ data: null, error: null }],
-        memberships: [{ data: null, error: null }],
-      },
-    });
-    mockAdminClient.current = admin;
-
-    const res = await POST(postBody('  新しい会  '));
-
-    expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({ id: 'org-new' });
-    // org 名は trim して保存される
-    expect(admin.calls.organizations.insert).toContainEqual([{ name: '新しい会' }]);
-    // 作成者を master として membership 登録
-    expect(admin.calls.memberships.insert).toContainEqual([
-      { user_id: 'user-1', org_id: 'org-new', role: 'master' },
-    ]);
-  });
-
-  test('複数回作成できる（既に所属していても 409 で拒否しない）', async () => {
-    const makeAdmin = (id: string) =>
-      createMockSupabaseClient({
-        tables: {
-          organizations: [{ data: { id } }],
-          users: [{ data: null, error: null }],
-          memberships: [{ data: null, error: null }],
-        },
-      });
-
-    mockApiClient.current = apiClientFor('user-1');
-    mockAdminClient.current = makeAdmin('org-1');
-    const res1 = await POST(postBody('会1'));
-    expect(res1.status).toBe(201);
-
-    mockApiClient.current = apiClientFor('user-1');
-    mockAdminClient.current = makeAdmin('org-2');
-    const res2 = await POST(postBody('会2'));
-    expect(res2.status).toBe(201);
-    expect(await res2.json()).toEqual({ id: 'org-2' });
-  });
-
-  test('org 作成失敗時は 500', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: { organizations: [{ data: null, error: { message: 'insert fail' } }] },
-    });
-    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
-    expect(res.status).toBe(500);
-  });
-
-  test('membership 作成失敗時は org をロールバックして 500', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    const admin = createMockSupabaseClient({
-      tables: {
-        organizations: [{ data: { id: 'org-new' } }],
-        users: [{ data: null, error: null }],
-        memberships: [{ data: null, error: { message: 'membership fail' } }],
-      },
-    });
-    mockAdminClient.current = admin;
-
-    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
-
-    expect(res.status).toBe(500);
-    // 作成済みの org を削除してロールバックする
-    expect(admin.calls.organizations.delete).toEqual([[]]);
-    expect(admin.calls.organizations.eq).toContainEqual(['id', 'org-new']);
-  });
-});
-
-describe('POST /api/organizations の変更履歴の操作者', () => {
-  test('作成者を操作者として service role のクライアントに渡す', async () => {
-    mockApiClient.current = apiClientFor('user-1');
-    mockAdminClient.current = createMockSupabaseClient({
-      tables: {
-        organizations: [{ data: { id: 'org-new' } }],
-        users: [{ data: null, error: null }],
-        memberships: [{ data: null, error: null }],
-      },
-    });
-
-    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ orgName: '会' }) }));
-
-    expect(res.status).toBe(201);
-    expect(createAdminClient).toHaveBeenCalledWith({
-      actorId: 'user-1',
-      operationId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i),
-    });
-  });
-});
-
 /**
- * 期待（Issue #308）: 壊れた JSON・オブジェクトでないボディは 400「リクエストの形式が不正です」で，DB に書き込まない．
- * 認証エラー（401）はボディの検証より先に返す
+ * 仕様（SPEC_02「かるた会の作成」/ Issue #318）: アプリの利用者はロールに関わらずかるた会を作れない．
+ * 未ログインなら 401，ログイン済みなら常に 403 を返して何も書き込まない
  */
-describe('POST /api/organizations のボディの形式', () => {
-  function send(raw: string) {
-    return POST(makeRequest('http://localhost/api/organizations', { method: 'POST', body: raw }));
+describe('POST /api/organizations', () => {
+  function expectNoDbAccess(client: ReturnType<typeof apiClientFor>) {
+    expect(client.from).not.toHaveBeenCalled();
+    expect(createAdminClient).not.toHaveBeenCalled();
   }
 
-  test.each([
-    ['壊れた JSON', '{"a":'],
-    ['空', ''],
-    ['null', 'null'],
-    ['配列', JSON.stringify([{ orgName: '会' }])],
-  ])('ボディが %s なら 400 で書き込まない', async (_label, raw) => {
+  test('未ログインなら 401 で，何も書き込まない', async () => {
+    const client = apiClientFor(null);
+    mockApiClient.current = client;
+
+    const res = await POST();
+
+    expect(res.status).toBe(401);
+    expectNoDbAccess(client);
+  });
+
+  test('ログイン済みなら 403 で運営への連絡を案内し，何も書き込まない', async () => {
     const client = apiClientFor('user-1');
     mockApiClient.current = client;
 
-    const res = await send(raw);
+    const res = await POST();
 
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe('リクエストの形式が不正です');
-    expect(client.from).not.toHaveBeenCalled();
-    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: ORGANIZATION_MESSAGES.createForbidden });
+    expectNoDbAccess(client);
   });
 
-  test('未認証なら壊れた JSON でも 401', async () => {
-    mockApiClient.current = apiClientFor(null);
-    expect((await send('{"a":')).status).toBe(401);
+  test.each(['admin', 'master'])('既存の会の %s でも 403 で，何も書き込まない', async (role) => {
+    const client = apiClientFor('user-1', {
+      memberships: [{ data: [{ org_id: 'org-a', role, organizations: { name: '会A' } }] }],
+    });
+    mockApiClient.current = client;
+
+    const res = await POST();
+
+    expect(res.status).toBe(403);
+    // 所属・ロールを読むことは妨げない．書き込みが無いことだけを確かめる
+    for (const log of Object.values(client.calls)) {
+      for (const method of ['insert', 'upsert', 'update', 'delete']) {
+        expect(log[method]).toBeUndefined();
+      }
+    }
+    expect(createAdminClient).not.toHaveBeenCalled();
   });
 });
