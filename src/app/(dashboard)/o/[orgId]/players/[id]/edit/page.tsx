@@ -135,9 +135,9 @@ export default function EditPlayerPage() {
 
   return (
     <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
-      <h1 className="mb-6 text-2xl font-bold">選手編集</h1>
-      {/* フォームは入力欄が横に伸びすぎないよう狭い幅に止める（左端はヘッダーにそろえる） */}
-      <div className="max-w-lg">
+      {/* 入力欄が横に伸びすぎないよう狭い幅に止め、見出しごと画面の中央に置く */}
+      <div className="mx-auto max-w-lg">
+        <h1 className="mb-6 text-2xl font-bold">選手編集</h1>
         <PlayerForm
           formData={formData}
           errors={errors}
