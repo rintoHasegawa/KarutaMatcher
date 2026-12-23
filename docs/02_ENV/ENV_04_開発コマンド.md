@@ -83,7 +83,8 @@ supabase start
 | コマンド | 内容 |
 | --- | --- |
 | `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要）．最後に `npm run test:tz` も実行する |
-| `npm run test:unit` | `supabase/tests/` と `.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ）．最後に `npm run test:tz` も実行する |
+| `npm run test:unit` | `supabase/tests/`・`scripts/setup-hooks/`・`.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ）．最後に `npm run test:tz` も実行する |
+| `npm run test:hooks` | pre-push フックのテスト（`scripts/setup-hooks/`）だけを実行する（DB 不要）．Git のリポジトリを何度も作るため時間がかかり，`test:unit` から分けている（#315）．`scripts/` 配下を変えたときは `test:unit` とあわせて実行する |
 | `npm run test:tz` | 日本時間（`TZ=Asia/Tokyo`）に固定して動かすテスト（`*.tokyo.test.ts(x)`）だけを実行する（`vitest.tz-tokyo.config.ts`）．通常の `vitest run` からは除外されている |
 | `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可）．パスワードのログインはフックで拒否されるため，テスト用ユーザーはマジックリンクでログインさせる（`supabase/tests/audit-test-helpers.ts` の `signInWithMagicLink`） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
@@ -135,8 +136,8 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 
 | ジョブ | 内容 |
 | --- | --- |
-| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`．日本語のファイル名が引用・8 進エスケープされないよう `core.quotePath=false` を付ける．Issue #216）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` を実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
-| `test` | マイグレーションの版の確認 → `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` |
+| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`．日本語のファイル名が引用・8 進エスケープされないよう `core.quotePath=false` を付ける．Issue #216）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test` と，`test` の中のフックのテストを実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
+| `test` | マイグレーションの版の確認 → `npm ci` → `npm run lint` → `npm run typecheck` → `npm run test:unit` → `npm run test:hooks`（関係する変更のときだけ．下記） |
 | `db-test` | マイグレーションの版の確認 → `npm ci` → Supabase CLI の導入 → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
 
 ※ 実行するかの決め方（判定の本体は `scripts/ci-changes.mjs`）:
@@ -148,11 +149,13 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 | `supabase/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml`・`scripts/ci-changes.mjs`・`scripts/check-migrations.mjs`・`.devcontainer/post-create.sh` | 実行 | 実行 |
 | `main` への push・差分が取れない・`changes` が失敗した | 実行 | 実行 |
 
+※ フックのテスト（`npm run test:hooks`．#315）は，`scripts/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml` のどれかが変わったときと，全ジョブを実行するとき（上の表の最後の行）だけ動く．失敗したら必須チェックの `test` が失敗するよう，ジョブを分けず `test` の中のステップにしている．フックのテストが `scripts/` の外のファイルを読むようになったら，`scripts/ci-changes.mjs` の一覧にも足す．
 ※ マイグレーションの版の確認（`node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github`．Issue #234）: `supabase/migrations/` の版（ファイル名の先頭の数字）が重なっていないこと，PR で足したマイグレーション（PR 先のブランチに無いファイル）の版が PR 先のブランチの最新の版より新しいことを確かめ，問題があれば理由と改名のコマンドを出して失敗する．PR では `refs/pull/N/merge` を第 1 親（PR 先のブランチの先頭）と，`main` への push では直前の `main` と比べる（マージ後に見つかっても止められないが，リリース前に気付ける）．`changes` で変更箇所の判定に関係なく実行して早く失敗を見せ，必須チェックの `test`・`db-test` でも先頭（`npm ci` の前）で同じ確認をする（`changes` が失敗すると `test`・`db-test` は全部実行されるため，そこで失敗させないとマージを止められない）．第 1 親が取れないときは重なりだけを確かめる
 ※ `test`・`db-test` はルールセット `protect-main` の必須チェックである．ワークフローの `on.*.paths` で絞るとチェックが「待ち」のままになりマージできなくなるため，ジョブ単位の `if:` でスキップしている（スキップされたジョブは成功扱い）．ジョブ名を変えない．`db-test` の結果に影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
 ※ ユニットテストは外部サービスをモックしている．RLS テストはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
 ※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは 4 つの `version` も同時に上げる．
+※ テストの既定の環境は jsdom で，ファイルごとの起動に時間がかかる．DOM を使わないテスト（API Routes・`src/lib/`・`src/utils/` 等）は，ファイルの先頭に `// @vitest-environment node` を書く（#315）．`isolate: false` はテスト間でモックや状態が混ざるおそれがあるため使わない．CI で `vitest --changed` も使わない（import をたどって選ぶため，`ci.yml` や SQL をファイルとして読むテストが漏れる）．
 ※ 日付・時刻の境界（日本時間 0:00〜8:59 等）を確かめるテストは，ファイル名を `*.tokyo.test.ts(x)` にする．vitest のワーカーの中で `process.env.TZ` を変えても反映されないため，`vitest.tz-tokyo.config.ts` が子プロセス（`pool: 'forks'`）に `TZ=Asia/Tokyo` を渡して動かす．時刻は `vi.useFakeTimers()` と `vi.setSystemTime()` で固定する（#196）．
 ※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npm run test:unit` と `npm run test:db` を使う．
 

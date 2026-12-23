@@ -1,3 +1,4 @@
+// @vitest-environment node
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 

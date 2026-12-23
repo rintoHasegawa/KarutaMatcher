@@ -3,14 +3,18 @@ name: CI
 # PR と main への push で lint・型チェック・テスト（Vitest）を実行する。
 #   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
 #   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
+#              → pre-push フックのテスト（npm run test:hooks。関係する変更のときだけ。Issue #315）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
-#   - changes: PR の変更ファイルから test・db-test を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
+#   - changes: PR の変更ファイルから test・db-test と、test の中のフックのテストを実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
 #       あわせてマイグレーションの版の重なり・逆転を確かめる（scripts/check-migrations.mjs。Issue #234）
 #       test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 #       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
 #                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
 #                変わったときだけ実行
-#       main への push、差分が取れない・判定に失敗したときは全ジョブを実行する（安全側）
+#       フックのテスト（hooks_test）: scripts/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・
+#                tsconfig.json・src/test-utils/**）・ci.yml が変わったときだけ実行。時間がかかるため分けている。
+#                ジョブは分けず test の中のステップにする（失敗したら必須チェックの test を失敗させるため）
+#       main への push、差分が取れない・判定に失敗したときは全ジョブ（フックのテストも含む）を実行する（安全側）
 #   マイグレーションの版の確認（Issue #234）: changes・test・db-test の最初のほうで同じ確認をする。
 #       changes では変更箇所の判定に関係なく実行し、早く失敗を見せる。changes が失敗しても test・db-test は
 #       実行される（上記の安全側）ため、必須チェックの test・db-test でも先頭で確かめて失敗させる（npm ci の前。数秒）。
@@ -45,6 +49,7 @@ jobs:
     outputs:
       test: ${{ steps.filter.outputs.test }}
       db_test: ${{ steps.filter.outputs.db_test }}
+      hooks_test: ${{ steps.filter.outputs.hooks_test }}
     steps:
       # PR では refs/pull/N/merge（PR 先のブランチへのマージ結果）を取得する。
       # 第 1 親（HEAD^1 = PR 先のブランチ）との差分を取るため、親まで含めて 2 コミット分を取得する
@@ -109,9 +114,14 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      # supabase/tests/（実 DB が必要な RLS テスト）は db-test ジョブで実行する
+      # supabase/tests/（実 DB が必要な RLS テスト）は db-test ジョブで、scripts/setup-hooks/（フックのテスト）は次のステップで実行する
       - name: Unit tests
         run: npm run test:unit
+
+      # pre-push フックのテスト（Issue #315）。changes が成功しなかったときは、ジョブの if と同じく実行する
+      - name: Hook tests
+        if: ${{ needs.changes.result != 'success' || needs.changes.outputs.hooks_test == 'true' }}
+        run: npm run test:hooks
 
   db-test:
     needs: changes

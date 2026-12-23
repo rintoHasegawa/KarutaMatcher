@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 出欠表の詳細・削除 API（GET / DELETE /api/attendance-sheets/[id]）のテスト．
  * 仕様: SPEC_01「出欠」の API 表（詳細は候補・回答・対応の状態．削除は master 以上），

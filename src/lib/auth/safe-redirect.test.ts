@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { ORGANIZATIONS_PATH } from '@/constants/org';

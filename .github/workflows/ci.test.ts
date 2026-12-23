@@ -271,7 +271,7 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     expect(changesCode).toMatch(/node scripts\/ci-changes\.mjs --all/);
   });
 
-  test('outputs に test と db_test を判定ステップの出力から出す', () => {
+  test('outputs に test・db_test・hooks_test を判定ステップの出力から出す', () => {
     const id = changesSteps
       .map((step) => stepValue(step, 'id'))
       .find((value) => value !== undefined);
@@ -281,6 +281,9 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     );
     expect(changesCode).toMatch(
       new RegExp(`^ {6}db_test: \\$\\{\\{ steps\\.${id}\\.outputs\\.db_test \\}\\}$`, 'm'),
+    );
+    expect(changesCode).toMatch(
+      new RegExp(`^ {6}hooks_test: \\$\\{\\{ steps\\.${id}\\.outputs\\.hooks_test \\}\\}$`, 'm'),
     );
   });
 
@@ -311,6 +314,37 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
       );
     },
   );
+});
+
+describe('ci.yml: pre-push フックのテスト（Issue #315）', () => {
+  const HOOKS = 'npm run test:hooks';
+
+  test('必須チェックの test ジョブの中で 1 回だけ実行する（別ジョブに分けない）', () => {
+    expect(testSteps.filter(runIs(HOOKS))).toHaveLength(1);
+    // 複数行の run や他のジョブを含め，ワークフロー全体でも 1 箇所だけ
+    expect(code.match(/test:hooks/g)).toHaveLength(1);
+  });
+
+  test('npm ci の後に実行する', () => {
+    expectInOrder([stepIndex(testSteps, runIs('npm ci')), stepIndex(testSteps, runIs(HOOKS))]);
+  });
+
+  test('changes が成功しなかったとき，または hooks_test が true のときに実行する', () => {
+    const step = testSteps.find(runIs(HOOKS)) ?? [];
+    expect((stepValue(step, 'if') ?? '').replace(/\s+/g, ' ')).toBe(
+      "${{ needs.changes.result != 'success' || needs.changes.outputs.hooks_test == 'true' }}",
+    );
+  });
+
+  test('test ジョブとそのステップは continue-on-error で失敗を隠さない', () => {
+    expect(jobBlock(lines, 'test').join('\n')).not.toMatch(/continue-on-error/);
+  });
+
+  test('ユニットテスト（test:unit）は hooks_test の判定に関係なく実行する', () => {
+    const step = testSteps.find(runIs('npm run test:unit'));
+    expect(step).toBeDefined();
+    expect(stepValue(step ?? [], 'if')).toBeUndefined();
+  });
 });
 
 describe('ci.yml: マイグレーションの版の確認（Issue #234）', () => {
@@ -396,6 +430,28 @@ describe('package.json: CI から呼ぶスクリプト', () => {
   test('test:unit は supabase/tests（実 DB が必要な RLS テスト）を除外する', () => {
     expect(scripts['test:unit']).toMatch(/^vitest run\b/);
     expect(scripts['test:unit']).toMatch(/--exclude[ =]['"]?supabase\/tests(\/\*\*)?['"]?(\s|$)/);
+  });
+
+  // test:unit の除外と test:hooks の対象が食い違うと，どちらでも動かないテストができる（Issue #315）
+  test('test:unit は scripts/setup-hooks を除外し，test:hooks がそのディレクトリを対象にする', () => {
+    const excludes = [...scripts['test:unit'].matchAll(/--exclude[ =]['"]?([^'"\s]+)['"]?/g)].map(
+      (match) => match[1],
+    );
+    // これ以外を除外すると，CI のどこでも動かないテストができる
+    expect([...excludes].sort()).toEqual(['.claude/**', 'scripts/setup-hooks/**', 'supabase/tests/**']);
+    expect(scripts['test:hooks']).toMatch(
+      /^vitest run --dir[ =]['"]?scripts\/setup-hooks\/?['"]?( --exclude[ =]['"]?\.claude\/\*\*['"]?)?$/,
+    );
+  });
+
+  test('scripts/setup-hooks にテストファイルがある（test:hooks が空振りしない）', () => {
+    const files = readdirSync(path.resolve(__dirname, '../../scripts/setup-hooks'));
+    expect(files.filter((file) => /\.test\.mjs$/.test(file)).length).toBeGreaterThan(0);
+  });
+
+  test('test（npm run test）は何も除外せず全部を実行する', () => {
+    expect(scripts.test).toMatch(/^vitest run(\s*&&|$)/);
+    expect(scripts.test).not.toMatch(/--exclude|--dir/);
   });
 
   test('test:db は supabase/tests だけを対象にする', () => {

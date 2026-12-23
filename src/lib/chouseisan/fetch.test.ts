@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest';
 
 import { CHOUSEISAN_FETCH_TIMEOUT_MS, CHOUSEISAN_MAX_RESPONSE_BYTES } from '@/constants/attendance';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { MCP_UNTRUSTED_DATA_TAG } from '@/constants/mcp';

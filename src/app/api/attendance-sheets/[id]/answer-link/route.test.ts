@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 回答用 URL の作り直し API（POST /api/attendance-sheets/[id]/answer-link）のテスト．
  * 仕様: SPEC_01「出欠」の API 表（master 以上．アプリの出欠表の回答用 URL を作り直し，前の URL は使えなくなる．

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 出欠の回答用 URL の API（GET / POST /api/attendance-answer/[token]．ログイン不要）のテスト．
  * 仕様: SPEC_01「出欠」の API 表，SPEC_02「認証不要な公開エンドポイント」と

@@ -1,6 +1,7 @@
 // CI（.github/workflows/ci.yml）で，変更ファイルから実行が必要なジョブを判定する（Issue #205）．
 // ドキュメントだけの変更で test（lint・型チェック・ユニットテスト）を，DB に関係ない変更で
 // db-test（ローカル Supabase での RLS テスト）をスキップし，待ち時間と Actions の実行時間を減らす．
+// 時間のかかる pre-push フックのテスト（npm run test:hooks）は，test ジョブの中で関係する変更のときだけ実行する（Issue #315）．
 //
 // 使い方:
 //   git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | node scripts/ci-changes.mjs
@@ -8,7 +9,7 @@
 //   git の C スタイルの引用（"docs/\351..." のような 8 進エスケープ）が来ても復号して判定する（Issue #216）
 //   node scripts/ci-changes.mjs --all                                 判定せずに全ジョブを実行する（main への push 等）
 // 出力: GITHUB_OUTPUT（環境変数でファイルが指定されていればそこに追記，無ければ標準出力）へ
-//   test=true|false と db_test=true|false を書く．
+//   test=true|false・db_test=true|false・hooks_test=true|false を書く．
 // 安全側に倒す: 変更ファイルが 1 件も無い（差分が取れなかった可能性がある）ときは全ジョブを実行する．
 // GitHub Actions のランナーに入っている node だけで動くよう，node: の組み込みモジュール以外に依存しない．
 import { appendFileSync } from 'node:fs';
@@ -45,6 +46,27 @@ const DB_TEST_FILES = [
 export function affectsDbTest(file) {
   return (
     DB_TEST_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) || DB_TEST_FILES.includes(file)
+  );
+}
+
+// pre-push フックのテスト（scripts/setup-hooks/．npm run test:hooks）の結果に影響しうるファイル．
+// テストがコピー・実行・読み込みする実リポジトリのファイルは，すべて scripts/ 配下にある
+// （setup-hooks.sh・hooks/pre-push・check-seed-diff.mjs・check-migrations.mjs）．
+// テストは test ジョブの中で実行するため，isDocOnly に当てはまるファイルは入れない（入れても test がスキップされ動かない）
+const HOOKS_TEST_PATH_PREFIXES = ['scripts/', 'src/test-utils/'];
+const HOOKS_TEST_FILES = [
+  'package.json',
+  'package-lock.json',
+  'vitest.config.ts',
+  'tsconfig.json',
+  '.github/workflows/ci.yml',
+];
+
+/** pre-push フックのテスト（npm run test:hooks）の結果に影響しうるファイルか */
+export function affectsHooksTest(file) {
+  return (
+    HOOKS_TEST_PATH_PREFIXES.some((prefix) => file.startsWith(prefix)) ||
+    HOOKS_TEST_FILES.includes(file)
   );
 }
 
@@ -102,21 +124,22 @@ export function parseFileList(text) {
 }
 
 /**
- * 変更ファイルから実行が必要なジョブを判定する
+ * 変更ファイルから実行が必要なジョブ（hooksTest は test ジョブの中のステップ）を判定する
  * @param {string[]} files 変更ファイルのリポジトリルートからのパス
- * @returns {{ test: boolean, dbTest: boolean }}
+ * @returns {{ test: boolean, dbTest: boolean, hooksTest: boolean }}
  */
 export function decideJobs(files) {
-  if (files.length === 0) return { test: true, dbTest: true };
+  if (files.length === 0) return { test: true, dbTest: true, hooksTest: true };
   return {
     test: !files.every(isDocOnly),
     dbTest: files.some(affectsDbTest),
+    hooksTest: files.some(affectsHooksTest),
   };
 }
 
 /** GITHUB_OUTPUT 形式の行にする */
-export function formatOutputs({ test, dbTest }) {
-  return `test=${test}\ndb_test=${dbTest}\n`;
+export function formatOutputs({ test, dbTest, hooksTest }) {
+  return `test=${test}\ndb_test=${dbTest}\nhooks_test=${hooksTest}\n`;
 }
 
 async function readStdin() {
@@ -128,14 +151,16 @@ async function readStdin() {
 async function main() {
   const all = process.argv.includes('--all');
   const files = all ? [] : parseFileList(await readStdin());
-  const decision = all ? { test: true, dbTest: true } : decideJobs(files);
+  const decision = all ? { test: true, dbTest: true, hooksTest: true } : decideJobs(files);
   const outputs = formatOutputs(decision);
 
   if (!all) {
     console.error(`[ci-changes] 変更ファイル ${files.length} 件`);
     for (const file of files) console.error(`  ${file}`);
   }
-  console.error(`[ci-changes] test=${decision.test} db_test=${decision.dbTest}`);
+  console.error(
+    `[ci-changes] test=${decision.test} db_test=${decision.dbTest} hooks_test=${decision.hooksTest}`,
+  );
 
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
   else process.stdout.write(outputs);

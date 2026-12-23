@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { GUEST_ORG_NAME_MAX_LENGTH } from '@/constants/player';
