@@ -11,11 +11,13 @@
 //   local:   .env.local を読み，ローカル Supabase の稼働を確認し，dev サーバーが無ければ起動する
 //            （自分で起動したものだけ終了時に停止する．人間が起動済みのものには触らない）
 //   staging: .env.verify.staging を読み，対象 URL へ main の最新コミットが反映されるまで待ってから実行する
-// シナリオ終了後，名前が verify- で始まる検証データを物理削除する（フィクスチャは除外）．
-// 出力先は実行ごとに run-<日時>/ を作り，そのパスを argv[2] としてシナリオに渡す
+// 実行ごとに専用のかるた会を作り，シナリオには環境変数（VERIFY_RUN_ID・VERIFY_RUN_ORG_ID）で渡す．
+// 終わったら，成否に関わらずその実行のデータだけを物理削除する（verify-run.mjs．他の実行のデータには触れない）．
+// Ctrl-C 等で中断したときも後始末をしてから終わる．強制終了で残ったものは cleanup.mjs で消す．
+// 出力先は実行ごとに run-<日時>-<乱数>/ を作り，そのパスを argv[2] としてシナリオに渡す
 // （再実行しても前回のスクリーンショット・result.json を上書きしない）．
 // ディレクトリ指定（一括実行）では，配下の本数に関わらず
-// <出力ベース>/<シナリオ名>/run-<日時>/ とシナリオごとに分ける（出力の上書きを防ぐ）．
+// <出力ベース>/<シナリオ名>/run-<日時>-<乱数>/ とシナリオごとに分ける（出力の上書きを防ぐ）．
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -29,6 +31,14 @@ import {
   bypassHeaders as stagingBypassHeaders,
 } from './guard.mjs';
 import { parseShard, selectShard } from './shard.mjs';
+import {
+  cleanupCommand,
+  cleanupRun,
+  ensureRunOrg,
+  formatCounts,
+  newRunId,
+  runOrgName,
+} from './verify-run.mjs';
 
 const SMOKE_DIR = path.join(REPO_ROOT, 'scripts/browser-verify/smoke');
 /** staging のデプロイ待ちの上限（Actions 上のビルド・Netlify へのデプロイ + マイグレーション） */
@@ -103,9 +113,9 @@ function collectScenarios(targetPath) {
 
 /**
  * 出力先ディレクトリ．コミット済みのスモークスイートはリポジトリ内に書かず
- * .browser-verify/smoke/<シナリオ名>/run-<日時>/ に出す．
+ * .browser-verify/smoke/<シナリオ名>/run-<日時>-<乱数>/ に出す．
  * 一括実行（ディレクトリ指定）では，出力先が 1 つに重なって上書きされないよう
- * <出力ベース>/<シナリオ名>/run-<日時>/ とシナリオごとに分ける．
+ * <出力ベース>/<シナリオ名>/run-<日時>-<乱数>/ とシナリオごとに分ける．
  */
 function outDirFor(scenarioPath, stamp, isBatch) {
   const isSmoke = scenarioPath.startsWith(`${SMOKE_DIR}${path.sep}`);
@@ -294,6 +304,39 @@ async function waitForDeploy() {
   }
 }
 
+/** 中断のシグナルと，そのときの終了コード（128 + シグナル番号） */
+const SIGNAL_EXIT_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+/** 中断したとき，シナリオが自分で終わるのを待つ時間 */
+const KILL_WAIT_MS = 10_000;
+/** 受け取った中断のシグナル（最初の 1 つ） */
+let interruptedBy = null;
+/** 実行中のシナリオの子プロセス */
+let scenarioProcess = null;
+
+/** 中断されたら，実行中のシナリオを止めて後始末へ進む（以降のシナリオは実行しない） */
+function handleInterrupts() {
+  let interruptedAt = 0;
+  for (const signal of Object.keys(SIGNAL_EXIT_CODES)) {
+    process.on(signal, () => {
+      if (interruptedBy) {
+        // 後始末の途中でもう一度 Ctrl-C されたら，あきらめて終わる（1 回の操作で重ねて届いた分は無視する）
+        if (signal !== 'SIGINT' || Date.now() - interruptedAt < 1000) return;
+        console.error(`後始末を中止しました．残りは次のコマンドで消せます: ${cleanupCommand(runId)}`);
+        process.exit(SIGNAL_EXIT_CODES[signal]);
+      }
+      interruptedBy = signal;
+      interruptedAt = Date.now();
+      // 端末が閉じられた（SIGHUP）後は表示に失敗しうるが，後始末は続ける
+      process.stderr.on('error', () => {});
+      console.error(`\n${signal} を受け取りました．後始末をしてから終了します`);
+      const child = scenarioProcess;
+      if (!child) return;
+      child.kill('SIGTERM');
+      setTimeout(() => child.kill('SIGKILL'), KILL_WAIT_MS).unref();
+    });
+  }
+}
+
 let devServer = null;
 
 function stopDevServer() {
@@ -337,16 +380,20 @@ async function prepareLocal(logDir) {
 
 /**
  * シナリオを 1 件実行し，終了コードと結果の集計を返す．
+ * runEnv は実行 ID と実行用のかるた会を渡す環境変数．
  * status は PASS / FAIL（判定の失敗あり）/ ERROR（結果不明: result.json が無い，
  * または判定に失敗が無いのに異常終了した．初期化・後始末で落ちた場合）．
  */
-function runScenario(scenarioPath, outDir) {
+function runScenario(scenarioPath, outDir, runEnv) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [scenarioPath, outDir], {
       cwd: REPO_ROOT,
+      env: { ...process.env, ...runEnv },
       stdio: 'inherit',
     });
+    scenarioProcess = child;
     child.on('exit', (code) => {
+      scenarioProcess = null;
       const exitCode = code ?? 1;
       let pass = 0;
       let failCount = 0;
@@ -368,7 +415,10 @@ function runScenario(scenarioPath, outDir) {
   });
 }
 
-const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+const runId = newRunId();
+const startedAt = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+// 同じ秒に始めた別の実行と出力先が重ならないよう，実行 ID の乱数の部分を付ける
+const stamp = `${startedAt}-${runId.split('-')[1]}`;
 const plan = scenarios.map((scenarioPath) => ({
   scenarioPath,
   outDir: outDirFor(scenarioPath, stamp, isBatch),
@@ -392,24 +442,43 @@ if (VERIFY_ENV === 'staging') {
   await prepareLocal(plan[0].outDir);
 }
 
-// 環境変数を読み込んだ後に import する（session.mjs は読み込み時に接続先の判定とフィクスチャの用意を行う）
-let cleanupVerifyData;
+/** この実行のデータだけを消す．成否を返す */
+async function cleanup() {
+  try {
+    const removed = await cleanupRun(runId);
+    console.error(`後始末: 実行 ${runId} のデータを削除（${formatCounts(removed)}）`);
+    return true;
+  } catch (err) {
+    console.error(
+      `⚠ 後始末に失敗しました（実行 ${runId} のデータが残っています）: ${err.message}\n` +
+        `次のコマンドで消してください: ${cleanupCommand(runId)}`,
+    );
+    return false;
+  }
+}
+
+handleInterrupts();
+console.error(`実行 ID: ${runId}（かるた会 ${runOrgName(runId)}）`);
+let orgId;
 try {
-  ({ cleanupVerifyData } = await import('./session.mjs'));
+  orgId = await ensureRunOrg(runId);
 } catch (err) {
   stopDevServer();
-  fail(`検証ヘルパーを初期化できませんでした: ${err.message}`);
+  await cleanup();
+  fail(`実行用のかるた会を用意できませんでした: ${err.message}`);
 }
+const runEnv = { VERIFY_RUN_ID: runId, VERIFY_RUN_ORG_ID: orgId };
 
 const summaries = [];
 for (const { scenarioPath, outDir } of plan) {
+  if (interruptedBy) break;
   if (isBatch) console.error(`\n--- ${path.relative(REPO_ROOT, scenarioPath)} ---`);
-  const result = await runScenario(scenarioPath, outDir);
+  const result = await runScenario(scenarioPath, outDir, runEnv);
   if (result.status === 'ERROR') {
     console.error(
       `⚠ ERROR（結果不明）: ${path.relative(REPO_ROOT, scenarioPath)}` +
         `（終了コード ${result.code}・result.json ${result.hasResult ? 'あり' : 'なし'}）．` +
-        `初期化（ログイン・フィクスチャ）で落ちていないか上のログと ` +
+        `初期化（ログイン等）で落ちていないか上のログと ` +
         `${path.relative(REPO_ROOT, outDir)} を確認してください`,
     );
   }
@@ -421,19 +490,8 @@ stopDevServer();
 // FAIL（判定の失敗）と ERROR（結果不明）はどちらも失敗扱い
 let exitCode = summaries.some((s) => s.status !== 'PASS') ? 1 : 0;
 
-// 検証データを残すと pre-push フックが seed.sql に書き出してしまうため，成否に関わらず消す
-try {
-  const removed = await cleanupVerifyData();
-  console.error(
-    `後始末: verify- データを削除（選手 ${removed.players} 件・かるた会 ${removed.organizations} 件・` +
-      `出欠表 ${removed.attendanceSheets ?? 0} 件）`,
-  );
-} catch (err) {
-  console.error(
-    `⚠ ${err.message}（verify- で始まるデータが残っています．ローカルは push 前に手動で削除してください）`,
-  );
-  exitCode = 1;
-}
+// 検証データは残さない（成否・中断に関わらず消す）
+if (!(await cleanup())) exitCode = 1;
 
 // 状態行は単発実行でも必ず出す（result.json を書く前に落ちた実行にも手掛かりを残す）
 const showTotals = summaries.length > 1;
@@ -453,6 +511,11 @@ if (showTotals) {
   console.error(
     `合計: PASS ${pass} / FAIL ${failed} / ERROR ${errored} 件（シナリオ ${summaries.length} 件）`,
   );
+}
+
+if (interruptedBy) {
+  console.error(`${interruptedBy} で中断しました（全 ${plan.length} 件のうち ${summaries.length} 件まで実行）`);
+  exitCode = SIGNAL_EXIT_CODES[interruptedBy];
 }
 
 process.exit(exitCode);

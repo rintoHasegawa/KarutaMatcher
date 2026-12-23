@@ -37,7 +37,7 @@ export const ORG_NAME_MAX_LENGTH = 50;
 /** 作った会でのロール */
 export const MASTER_ROLE = 'master';
 
-/** ブラウザ検証の後始末（cleanupVerifyData）が会ごと消す名前の接頭辞 */
+/** ブラウザ検証のデータの接頭辞（残りの掃除 scripts/browser-verify/cleanup.mjs で会ごと消す対象になる） */
 const VERIFY_PREFIX = 'verify-';
 
 /**

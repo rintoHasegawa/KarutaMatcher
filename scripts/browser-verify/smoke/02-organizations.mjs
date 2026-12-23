@@ -1,14 +1,14 @@
 // スモーク: かるた会ハブ（表示・かるた会へ入る・作成できないこと・所属 0 件の案内）．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/02-organizations.mjs
-import { BASE_URL, TEST_ORG_ID, assert } from '../session.mjs';
+import { BASE_URL, TEST_ORG_ID, assert, verifyOrgName } from '../session.mjs';
 import { createSuite, open, TIMEOUT } from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
 
 const HUB_URL = `${BASE_URL}/organizations`;
 const ORGS_API_URL = `${BASE_URL}/api/organizations`;
-// 万一作られてしまっても，ランナーの後始末で消えるよう verify- で始める
-const NEW_ORG_NAME = 'verify-かるた会';
+// 万一作られてしまっても，ランナーの後始末で消えるよう実行 ID を入れる
+const NEW_ORG_NAME = verifyOrgName('かるた会');
 
 /** ログイン中のユーザーが所属するかるた会の一覧を API で取る */
 async function fetchOrganizations(page) {

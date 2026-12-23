@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -13,13 +13,14 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, test } from 'vitest';
 
 // ランナー（run.mjs）の staging 接続まわりの挙動を検証する．
 // run.mjs はトップレベルスクリプトなので子プロセスとして起動し，
-// プリロード（__fixtures__/fake-netlify.mjs）で fetch・session.mjs・.env 読み込みを差し替える．
+// プリロード（__fixtures__/fake-netlify.mjs）で fetch・verify-run.mjs・.env 読み込みを差し替える．
 // PATH に偽の git / gh を置くため，実ネットワーク・実 staging・実 Supabase には一切接続しない．
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -528,6 +529,210 @@ describe('run.mjs: --shard（Issue #330）', () => {
     expect(stderr).toContain('--shard はディレクトリを指定したときだけ使えます');
     expect(stdout).not.toContain('dummy scenario finished');
     expect(code).toBe(2);
+  }, 45_000);
+});
+
+describe('run.mjs: 実行ごとの会の用意と後始末（Issue #333・#334）', () => {
+  // スタブ（verify-run-stub.mjs）の newRunId・ensureRunOrg が返す値
+  const RUN_ID = '260101000000-abcdef';
+  const ORG_ID = 'stub-org-id';
+  const children = [];
+
+  afterEach(() => {
+    // 途中で失敗したテストのランナーを残さない（止めるのは自分が起動したものだけ）
+    for (const child of children.splice(0)) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
+  });
+
+  /** シナリオを 2 件置いた作業ディレクトリと，その実行に渡す環境変数 */
+  function createRun(overrides = {}) {
+    const ws = createWorkspace();
+    const suite = path.join(ws.dir, 'suite');
+    mkdirSync(suite);
+    for (const name of ['s1.mjs', 's2.mjs']) {
+      copyFileSync(path.join(FIXTURES, 'run-scenario.mjs'), path.join(suite, name));
+    }
+    const runLog = path.join(ws.dir, 'run.log');
+    const env = stagingEnv(ws, { FAKE_RUN_LOG: runLog, ...overrides });
+    const readEvents = () => readJsonLines(runLog);
+    return { ws, suite, env, readEvents, eventNames: () => readEvents().map((e) => e.event) };
+  }
+
+  const runSuite = ({ ws, env, suite }) => runRunner(ws, env, ['--all', '--no-wait-deploy'], suite);
+
+  /** ランナーを起動し，指定の出来事が記録されるまで待つ */
+  async function startUntil({ suite, env, eventNames }, event) {
+    const child = spawn(
+      process.execPath,
+      ['--import', PRELOAD, RUN, suite, '--all', '--no-wait-deploy'],
+      { cwd: HERE, env, stdio: ['ignore', 'ignore', 'pipe'] },
+    );
+    children.push(child);
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
+    const closed = new Promise((resolve) => {
+      child.on('close', (code) => resolve({ code, stderr }));
+    });
+    const deadline = Date.now() + 15_000;
+    while (!eventNames().includes(event)) {
+      if (Date.now() > deadline) throw new Error(`${event} が始まりません: ${stderr}`);
+      await sleep(20);
+    }
+    return { child, closed };
+  }
+
+  function isAlive(pid) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  test('全シナリオに同じ実行 ID と会を渡し，すべて終わってからその ID で後始末する', () => {
+    const run = createRun();
+
+    const { code } = runSuite(run);
+
+    expect(code).toBe(0);
+    const scenario = { event: 'scenario', pid: expect.any(Number), runId: RUN_ID, orgId: ORG_ID };
+    expect(run.readEvents()).toEqual([
+      { event: 'ensure', runId: RUN_ID },
+      { event: 'ensure-done', runId: RUN_ID },
+      scenario,
+      scenario,
+      { event: 'cleanup', runId: RUN_ID },
+      { event: 'cleanup-done', runId: RUN_ID },
+    ]);
+  }, 45_000);
+
+  test.each([
+    ['判定に失敗', 'fail'],
+    ['途中で異常終了', 'crash'],
+  ])(
+    'シナリオが%sしても，その ID で後始末して終了コード 1',
+    (_label, mode) => {
+      const run = createRun({ FAKE_SCENARIO: mode });
+
+      const { code } = runSuite(run);
+
+      expect(code).toBe(1);
+      expect(run.readEvents().at(-1)).toEqual({ event: 'cleanup-done', runId: RUN_ID });
+    },
+    45_000,
+  );
+
+  test('シナリオが成功しても，後始末に失敗したら消し方を案内して終了コード 1', () => {
+    const run = createRun({ FAKE_CLEANUP: 'fail' });
+
+    const { code, stderr } = runSuite(run);
+
+    expect(code).toBe(1);
+    expect(stderr).toContain('fake cleanup failure');
+    expect(stderr).toContain(`node scripts/browser-verify/cleanup.mjs ${RUN_ID}`);
+  }, 45_000);
+
+  test.each([
+    ['後始末は成功', undefined],
+    ['後始末も失敗', 'fail'],
+  ])(
+    '会の用意に失敗したら，シナリオを実行せず後始末を試みて終了コード 2（%s）',
+    (_label, cleanup) => {
+      const run = createRun({ FAKE_ENSURE: 'fail', FAKE_CLEANUP: cleanup });
+
+      const { code, stderr } = runSuite(run);
+
+      expect(code).toBe(2);
+      expect(stderr).toContain('fake ensure failure');
+      expect(run.eventNames()).not.toContain('scenario');
+      expect(run.readEvents()).toContainEqual({ event: 'cleanup', runId: RUN_ID });
+    },
+    45_000,
+  );
+
+  test.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+    ['SIGHUP', 129],
+  ])(
+    '%s で中断すると，シナリオを止めて後始末をし，残りを実行せず終了コード %i',
+    async (signal, exitCode) => {
+      const run = createRun({ FAKE_SCENARIO: 'hang' });
+      const { child, closed } = await startUntil(run, 'scenario');
+
+      child.kill(signal);
+      const { code } = await closed;
+
+      expect(code).toBe(exitCode);
+      expect(run.eventNames()).toEqual([
+        'ensure',
+        'ensure-done',
+        'scenario',
+        'cleanup',
+        'cleanup-done',
+      ]);
+      expect(run.readEvents().at(-1).runId).toBe(RUN_ID);
+      expect(isAlive(run.readEvents()[2].pid)).toBe(false);
+    },
+    45_000,
+  );
+
+  test('SIGTERM を無視するシナリオも，止めてから後始末をする', async () => {
+    const run = createRun({ FAKE_SCENARIO: 'stubborn', FAKE_FAST_TIMERS: '1' });
+    const { child, closed } = await startUntil(run, 'scenario');
+
+    child.kill('SIGINT');
+    const { code } = await closed;
+
+    expect(code).toBe(130);
+    expect(isAlive(run.readEvents()[2].pid)).toBe(false);
+    expect(run.eventNames()).toEqual([
+      'ensure',
+      'ensure-done',
+      'scenario',
+      'cleanup',
+      'cleanup-done',
+    ]);
+  }, 45_000);
+
+  test('会の用意の途中で中断しても，用意した会を後始末し，シナリオは実行しない', async () => {
+    const run = createRun({ FAKE_ENSURE: 'slow' });
+    const { child, closed } = await startUntil(run, 'ensure');
+
+    child.kill('SIGINT');
+    const { code } = await closed;
+
+    expect(code).toBe(130);
+    expect(run.eventNames()).toEqual(['ensure', 'ensure-done', 'cleanup', 'cleanup-done']);
+  }, 45_000);
+
+  test('後始末の途中で中断されても，後始末を最後まで終える（続けて届いた分も無視する）', async () => {
+    const run = createRun({ FAKE_CLEANUP: 'slow' });
+    const { child, closed } = await startUntil(run, 'cleanup');
+
+    child.kill('SIGINT');
+    await sleep(50);
+    child.kill('SIGINT');
+    const { code } = await closed;
+
+    expect(code).toBe(130);
+    expect(run.eventNames().at(-1)).toBe('cleanup-done');
+  }, 45_000);
+
+  test('後始末の途中で間をおいてもう一度 Ctrl-C すると，消し方を案内してあきらめる', async () => {
+    const run = createRun({ FAKE_CLEANUP: 'hang' });
+    const { child, closed } = await startUntil(run, 'cleanup');
+
+    child.kill('SIGINT');
+    await sleep(1200);
+    child.kill('SIGINT');
+    const { code, stderr } = await closed;
+
+    expect(code).toBe(130);
+    expect(run.eventNames()).not.toContain('cleanup-done');
+    expect(stderr).toContain(`node scripts/browser-verify/cleanup.mjs ${RUN_ID}`);
   }, 45_000);
 });
 

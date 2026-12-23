@@ -5,7 +5,7 @@ import { describe, test, expect, vi, afterEach } from 'vitest';
 // （guard.mjs はこれらを使わないため，guard の検証には影響しない）
 const playwright = vi.hoisted(() => ({ contexts: [], extraHeaders: [] }));
 
-// session.mjs は staging では読み込み時に Supabase（フィクスチャの用意）へ問い合わせるため，
+// session.mjs はランナーを介さないと読み込み時に Supabase（実行用のかるた会の用意）へ問い合わせるため，
 // Supabase のクライアントもネットワークに出ない偽物に差し替える（実 staging には接続しない）
 vi.mock('@supabase/supabase-js', () => {
   const rows = {

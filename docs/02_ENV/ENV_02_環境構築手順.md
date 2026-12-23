@@ -195,7 +195,7 @@ cp .env.verify.staging.example .env.verify.staging
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase（staging）ダッシュボード → Project Settings → Data API の Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上 → API Keys の anon / publishable key |
-| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーとフィクスチャの作成，`npm run staging:seed` のデモデータ投入，`npm run org:create -- --env staging` に使う） |
+| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーと検証用のかるた会の作成・削除，`npm run staging:seed` のデモデータ投入，`npm run org:create -- --env staging` に使う） |
 | `VERIFY_BASE_URL` | staging アプリの URL（`https://staging--karuta-matcher.netlify.app`．[ENV_05](ENV_05_環境とリリース運用.md)） |
 | `STAGING_BYPASS_SECRET` | Netlify の環境変数（Deploy Previews / Branch deploys）の `STAGING_BYPASS_SECRET` と同じ値（[ENV_03](ENV_03_管理者用環境構築手順.md)「staging の保護」．管理者から受け取る） |
 

@@ -1,6 +1,6 @@
 // スモーク: 認証・リダイレクト・ヘルスチェック（local / staging 共通）．
 //   node scripts/browser-verify/run.mjs scripts/browser-verify/smoke/01-auth.mjs
-import { BASE_URL, assert } from '../session.mjs';
+import { BASE_URL, assert, verifyOrgName } from '../session.mjs';
 import { apiHeaders, createSuite, orgUrl, TIMEOUT } from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
@@ -35,7 +35,7 @@ await withBrowser({ role: null }, async (page) => {
     const players = await page.request.get(`${BASE_URL}/api/players`, { headers: apiHeaders() });
     assert(players.status() === 401, `GET /api/players status=${players.status()}`);
     const orgs = await page.request.post(`${BASE_URL}/api/organizations`, {
-      data: { orgName: 'verify-未ログイン' },
+      data: { orgName: verifyOrgName('未ログイン') },
     });
     assert(orgs.status() === 401, `POST /api/organizations status=${orgs.status()}`);
   });

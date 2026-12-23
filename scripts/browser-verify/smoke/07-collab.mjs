@@ -4,10 +4,10 @@
 // 反映を待つ側の画面は操作も再読み込みもしない（取り直しで偶然通らないように）．
 // 通知を取りこぼさないよう，互いの在席表示が出てから（= 両方が Realtime に参加してから）操作する．
 //
-// 下書きは会ごとに 1 行で，TEST_ORG_ID の下書きには開発者の作業中のものがありうる．行だけを消すと
-// version が 1 に戻り，開いたままの画面が新しい内容を古いと誤る．そのため専用のかるた会を毎回作って使う．
-// 会は verify- で始まるため，ランナーの後始末（cleanupVerifyData）で選手・下書きごと消える．
-import { adminClient, assert } from '../session.mjs';
+// 下書きは会ごとに 1 行で，TEST_ORG_ID の下書きには前のシナリオの内容が残っている．選手の人数も固定したいため，
+// TEST_ORG_ID とは別の専用のかるた会を毎回作って使う．
+// 会の名前には実行 ID が入るため，ランナーの後始末で選手・下書きごと消える．
+import { adminClient, assert, createVerifyOrg } from '../session.mjs';
 import {
   addParticipants,
   createSuite,
@@ -20,22 +20,19 @@ import {
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
 
-const ORG_NAME = 'verify-共同編集';
 // 選手名は 8 文字以内（PLAYER_NAME_MAX_LENGTH）
 const MASTER_PICKS = ['verify-s', 'verify-t'];
 const EDITOR_PICKS = ['verify-u', 'verify-w'];
 const PLAYERS = [...MASTER_PICKS, ...EDITOR_PICKS];
 
-/** 専用のかるた会と選手を DB に作り，会の id を返す（会は画面・API からは作れない） */
+/** 専用のかるた会と選手を DB に作り，会の id を返す */
 async function createOrg() {
-  const admin = adminClient();
-  const org = await admin.from('organizations').insert({ name: ORG_NAME }).select('id').single();
-  if (org.error) throw new Error(`専用のかるた会の作成に失敗: ${org.error.message}`);
-  const players = await admin.from('players').insert(
-    PLAYERS.map((name) => ({ org_id: org.data.id, name, name_kana: 'べりふぁい', rank: 'C' })),
+  const id = await createVerifyOrg('共同編集');
+  const players = await adminClient().from('players').insert(
+    PLAYERS.map((name) => ({ org_id: id, name, name_kana: 'べりふぁい', rank: 'C' })),
   );
   if (players.error) throw new Error(`選手の作成に失敗: ${players.error.message}`);
-  return org.data.id;
+  return id;
 }
 
 // ── 対戦決定の画面に依存する操作（画面の構成が変わったら，ここと smoke-helpers.mjs の参加者の操作を直す） ──
