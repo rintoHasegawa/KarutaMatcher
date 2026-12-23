@@ -47,11 +47,11 @@ staging（検証）と production（本番）の 2 環境を運用する．git �
   - Restrict deletions: 有効（ブランチの削除を禁止）
   - Block force pushes: 有効
   - Require a pull request before merging: 有効．承認は 0 人（1 人で開発しているため．1 人以上にすると自分の PR をマージできない）
-  - Require status checks to pass: 有効．必須チェックは CI（`.github/workflows/ci.yml`）の `test` と `db-test`（ブラウザのスモーク `smoke` は，安定を確かめてから判断するため入れていない．#319）．「ブランチを最新にしてから」（strict）は無効
+  - Require status checks to pass: 有効．必須チェックは CI（`.github/workflows/ci.yml`）の `test`（`lint`・`unit-test`・`hooks-test` の結果をまとめるジョブ．#330）と `db-test`（ブラウザのスモーク `smoke` は，安定を確かめてから判断するため入れていない．#319）．「ブランチを最新にしてから」（strict）は無効
   - 迂回できる人（bypass）: なし
 - CI を必須にしているため，`/commit merge` は `gh pr checks --watch` で CI の完了を待ってからマージする（`.claude/skills/commit/push-merge.md`「マージの実行」）．`/deps-update` は CI 緑をゲートにしているため変更不要
 - team モードに切り替えるときは，承認を 1 人以上にする
-- CI のジョブ名を変えたときは，必須チェックの名前も合わせて変える（古い名前のままだと，そのチェックが来ないため全ての PR がマージできなくなる）
+- 必須チェックのジョブ（`test`・`db-test`）の名前を変えたときは，必須チェックの名前も合わせて変える（古い名前のままだと，そのチェックが来ないため全ての PR がマージできなくなる）
 - 作り直すときは以下を実行する（`gh api repos/{owner}/{repo}/rulesets` で一覧，既存のものは `-X PUT .../rulesets/<id>` で更新）:
 
   ```bash

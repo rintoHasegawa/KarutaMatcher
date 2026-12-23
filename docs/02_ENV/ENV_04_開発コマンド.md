@@ -83,7 +83,8 @@ supabase start
 | コマンド | 内容 |
 | --- | --- |
 | `npm run test` | 全テストを 1 回実行する（Vitest．`supabase/tests/` の RLS テストを含むため，ローカル Supabase の起動が必要）．最後に `npm run test:tz` も実行する |
-| `npm run test:unit` | `supabase/tests/`・`scripts/setup-hooks/`・`.claude/` を除いたテストを実行する（DB 不要．CI の `test` ジョブと同じ）．最後に `npm run test:tz` も実行する |
+| `npm run test:unit` | `supabase/tests/`・`scripts/setup-hooks/`・`.claude/` を除いたテストを実行する（DB 不要．CI の `unit-test` ジョブの 2 台分と同じ）．`npm run test:unit:main` → `npm run test:tz` の順に実行する |
+| `npm run test:unit:main` | `test:unit` のうち `test:tz` を除いた部分だけを実行する．`-- --shard=1/2` のように渡すと一部だけを実行できる（CI で 2 台に分けるために使う．#330） |
 | `npm run test:hooks` | pre-push フックのテスト（`scripts/setup-hooks/`）だけを実行する（DB 不要）．Git のリポジトリを何度も作るため時間がかかり，`test:unit` から分けている（#315）．`scripts/` 配下を変えたときは `test:unit` とあわせて実行する |
 | `npm run test:tz` | 日本時間（`TZ=Asia/Tokyo`）に固定して動かすテスト（`*.tokyo.test.ts(x)`）だけを実行する（`vitest.tz-tokyo.config.ts`）．通常の `vitest run` からは除外されている |
 | `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可）．パスワードのログインはフックで拒否されるため，テスト用ユーザーはマジックリンクでログインさせる（`supabase/tests/audit-test-helpers.ts` の `signInWithMagicLink`） |
@@ -102,6 +103,7 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 | `/verify staging full` | staging でスモークスイート全体を流す（リリースタグ前・定期実行用） |
 | `node scripts/browser-verify/run.mjs <シナリオ.mjs>` | 検証シナリオを 1 件実行する．dev サーバーが無ければ起動し，終了時に停止する（ローカル Supabase は事前に `supabase start` が必要） |
 | `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | スモークスイート（`scripts/browser-verify/smoke/*.mjs`）を順に実行し，ファイルごとの PASS / FAIL と合計を出す |
+| `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke --shard=1/2` | スモークスイートを 2 台に分けたうちの 1 台目の分だけを実行する（CI の `smoke` 用．#330）．名前順の一覧を 1 → 2 → 2 → 1 と折り返して配るので，シナリオを足しても必ずどれか 1 台に入る．不正な指定・当たるシナリオが 0 件・ファイル 1 つの指定との組み合わせは失敗する |
 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` | staging 環境に対して実行する（`.env.verify.staging` が必要．`main` の反映を最大 15 分待ってから流す） |
 | `node scripts/browser-verify/run.mjs --dry-run <パス>` | 接続せず，読み取った接続先・シナリオ一覧・出力先だけを表示する（設定の確認用） |
 | `npx playwright install --with-deps chromium` | 検証用 Chromium を導入する（devcontainer 作成時に自動実行される．手動で入れ直す場合のみ） |
@@ -132,18 +134,21 @@ Claude（verifier エージェント）がヘッドレス Chromium でアプリ�
 ## CI (Continuous Integration)
 
 PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「CI」）が次のジョブを実行する．Dependabot の PR も対象．手元で同じ確認をするときは上記のコマンドを同じ順に実行する．
-まず `changes` が PR の変更ファイルを調べ，`test`・`db-test`・`smoke` のうち必要なものだけを並列に実行する（Issue #205・#319）．
+まず `changes` が PR の変更ファイルを調べ，`lint`・`unit-test`・`hooks-test`・`db-test`・`smoke` のうち必要なものだけを並列に実行する（Issue #205・#319・#330）．最後に `test` が `lint`・`unit-test`・`hooks-test` の結果をまとめる．
 
 | ジョブ | 内容 |
 | --- | --- |
-| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`．日本語のファイル名が引用・8 進エスケープされないよう `core.quotePath=false` を付ける．Issue #216）を `scripts/ci-changes.mjs` に渡し，`test`・`db-test`・`smoke` と，`test` の中のフックのテストを実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
-| `test` | マイグレーションの版の確認 → `npm ci` → `npm run lint` と `npm run typecheck`（同時に実行．下記）→ `npm run test:unit` → `npm run test:hooks`（関係する変更のときだけ．下記） |
+| `changes` | PR の変更ファイル（`refs/pull/N/merge` の第 1 親との `git diff`．日本語のファイル名が引用・8 進エスケープされないよう `core.quotePath=false` を付ける．Issue #216）を `scripts/ci-changes.mjs` に渡し，どのジョブを実行するかを決める（`npm ci` はしない）．続けてマイグレーションの版を確かめる（下記） |
+| `lint` | マイグレーションの版の確認 → `npm ci` → `npm run lint` と `npm run typecheck`（同時に実行．下記） |
+| `unit-test`（2 台） | `npm ci` → `npm run test:unit:main -- --shard=1/2`（2 台目は `2/2`）．2 台目は続けて `npm run test:tz` も実行する |
+| `hooks-test` | `npm ci` → `npm run test:hooks`（関係する変更のときだけ．下記） |
+| `test` | `lint`・`unit-test`・`hooks-test` の結果をまとめる**必須チェック**．自分ではテストを実行しない（下記） |
 | `db-test` | マイグレーションの版の確認 → Supabase CLI の導入 → イメージの先読みを開始（下記）→ `npm ci` → `supabase start`（DB・Auth・REST・Kong のみ．マイグレーションと seed も適用される）→ `npm run test:db` |
-| `smoke` | Supabase CLI の導入 → イメージの先読みを開始（下記）→ `npm ci` → Chromium の導入 → `supabase start`（`db-test` と同じサービス）→ `supabase status` の値で `.env.local` を作成 → `npm run build` → `npm run start` → スモークスイート全体（「ブラウザ検証」の `run.mjs --all`）．**必須チェックではない**（下記） |
+| `smoke`（2 台） | Supabase CLI の導入 → イメージの先読みを開始（下記）→ `npm ci` → `supabase start`（`db-test` と同じサービス）と Chromium の導入（同時に実行．下記）→ `supabase status` の値で `.env.local` を作成 → `npm run build` → `npm run start` → スモークスイートの半分（「ブラウザ検証」の `run.mjs --all` に `--shard=1/2`・`2/2` を付ける．DB は台ごとに別）．**必須チェックではない**（下記） |
 
 ※ 実行するかの決め方（判定の本体は `scripts/ci-changes.mjs`）:
 
-| 変更の中身 | `test` | `db-test` | `smoke` |
+| 変更の中身 | `lint`・`unit-test` | `db-test` | `smoke` |
 | --- | --- | --- | --- |
 | ドキュメントだけ（`docs/**`・ルートの `*.md`・`.claude/**/*.md`・`LICENSE`） | スキップ | スキップ | スキップ |
 | 上記以外（`src/` 配下の `.md` も含む） | 実行 | 変更が下の行に当たるときだけ | 変更が下の行に当たるときだけ |
@@ -151,14 +156,19 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 | `src/**`・`public/**`・`supabase/**`・`scripts/browser-verify/**`・`package.json`・`package-lock.json`・`next.config.ts`・`postcss.config.mjs`・`tsconfig.json`・`ci.yml`・`scripts/ci-changes.mjs`・`scripts/ci-prefetch-images.mjs`・`.devcontainer/post-create.sh`（テストだけに使う `*.test.*`・`src/test-utils/**`・`supabase/tests/**` は除く） | 実行 | 上の行に当たるときだけ | 実行 |
 | `main` への push・差分が取れない・`changes` が失敗した | 実行 | 実行 | 実行 |
 
-※ フックのテスト（`npm run test:hooks`．#315）は，`scripts/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml` のどれかが変わったときと，全ジョブを実行するとき（上の表の最後の行）だけ動く．失敗したら必須チェックの `test` が失敗するよう，ジョブを分けず `test` の中のステップにしている．フックのテストが `scripts/` の外のファイルを読むようになったら，`scripts/ci-changes.mjs` の一覧にも足す．
-※ マイグレーションの版の確認（`node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github`．Issue #234）: `supabase/migrations/` の版（ファイル名の先頭の数字）が重なっていないこと，PR で足したマイグレーション（PR 先のブランチに無いファイル）の版が PR 先のブランチの最新の版より新しいことを確かめ，問題があれば理由と改名のコマンドを出して失敗する．PR では `refs/pull/N/merge` を第 1 親（PR 先のブランチの先頭）と，`main` への push では直前の `main` と比べる（マージ後に見つかっても止められないが，リリース前に気付ける）．`changes` で変更箇所の判定に関係なく実行して早く失敗を見せ，必須チェックの `test`・`db-test` でも先頭（`npm ci` の前）で同じ確認をする（`changes` が失敗すると `test`・`db-test` は全部実行されるため，そこで失敗させないとマージを止められない）．第 1 親が取れないときは重なりだけを確かめる
+※ フックのテスト（`npm run test:hooks`．#315）は，`scripts/**`・`src/test-utils/**`・`package.json`・`package-lock.json`・`vitest.config.ts`・`tsconfig.json`・`ci.yml` のどれかが変わったときと，全ジョブを実行するとき（上の表の最後の行）だけ動く．失敗すると必須チェックの `test` も失敗する．フックのテストが `scripts/` の外のファイルを読むようになったら，`scripts/ci-changes.mjs` の一覧にも足す．
+※ マイグレーションの版の確認（`node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github`．Issue #234）: `supabase/migrations/` の版（ファイル名の先頭の数字）が重なっていないこと，PR で足したマイグレーション（PR 先のブランチに無いファイル）の版が PR 先のブランチの最新の版より新しいことを確かめ，問題があれば理由と改名のコマンドを出して失敗する．PR では `refs/pull/N/merge` を第 1 親（PR 先のブランチの先頭）と，`main` への push では直前の `main` と比べる（マージ後に見つかっても止められないが，リリース前に気付ける）．`changes` で変更箇所の判定に関係なく実行して早く失敗を見せ，必須チェックに効く `lint`（`test` がまとめる）と `db-test` でも先頭（`npm ci` の前）で同じ確認をする（`changes` が失敗すると `lint`・`db-test` は必ず実行されるため，そこで失敗させないとマージを止められない）．第 1 親が取れないときは重なりだけを確かめる
 ※ `test`・`db-test` はルールセット `protect-main` の必須チェックである．ワークフローの `on.*.paths` で絞るとチェックが「待ち」のままになりマージできなくなるため，ジョブ単位の `if:` でスキップしている（スキップされたジョブは成功扱い）．ジョブ名を変えない．`db-test` の結果に影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
+※ `test` は，`lint`・`unit-test`・`hooks-test` をまとめるジョブである（Issue #330）．`unit-test` のように複数の台に分けたジョブは名前が `unit-test (1)` のようになり，必須チェックの名前と一致しないため，同じ名前 `test` のジョブを残している．
+  - 保証すること: `changes` の判定と実際の結果を突き合わせ，動くはずのジョブが成功し，動かないはずのジョブがスキップされたときだけ成功する．1 台でも失敗・取り消し・時間切れになったとき，動くはずのジョブがスキップされたときは失敗する．スキップされた必須チェックは成功扱いになるため，`test` 自身は `if: always()` で必ず動かす（ドキュメントだけの変更でも動き，成功する）
+  - `changes` が失敗したときは全ジョブが動くので，すべての成功を求める．`changes` の失敗だけでは `test` は失敗しない（版の確認の失敗は `lint`・`db-test` の同じ確認で検出する）
+  - **必須にしたいジョブを足すときは，`test` の `needs` と，判定のステップ（`env` と `check` の行）の両方に足す**．足さないと，そのジョブが失敗してもマージできる
+※ `unit-test`・`smoke` の台数を変えるときは，`ci.yml` の `matrix` の `shard` の一覧だけを変える（`--shard` の分母は台数から決まる）．
 ※ `smoke`（Issue #319）は必須チェックに入れていない（失敗してもルールセットはマージを止めない．CI での安定を確かめてから別途判断する）．ただし `/commit merge` は `gh pr checks --watch` で全チェックを待つため，`smoke` の完了も待ち，失敗すれば止まって報告する．
-※ `smoke` が失敗したときは，その実行のページの Artifacts「browser-smoke」（7 日で消える）に，スクリーンショット・`result.json`・アプリのログ（`app.log`）・イメージの先読みのログ（`supabase-images.log`）が残る．手元では `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` で同じシナリオを流せる．`next dev` ではなく本番ビルドで動かすのは，画面ごとの初回コンパイルの待ちと，StrictMode の二重実行による 401（#96）で不安定になるのを避けるため．アプリの動きに影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
+※ `smoke` が失敗したときは，その実行のページの Artifacts「browser-smoke-1」「browser-smoke-2」（失敗した台の分だけ．7 日で消える）に，スクリーンショット・`result.json`・アプリのログ（`app.log`）・イメージの先読みのログ（`supabase-images.log`）が残る．手元では `node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` で同じシナリオを流せる．`next dev` ではなく本番ビルドで動かすのは，画面ごとの初回コンパイルの待ちと，StrictMode の二重実行による 401（#96）で不安定になるのを避けるため．アプリの動きに影響する設定ファイルを新しく足したときは，`scripts/ci-changes.mjs` の一覧にも足す．
 ※ リポジトリが public のため，フォークからの PR でもシークレットが渡らない構成にしている（`pull_request_target` を使わない・`secrets.*` を参照しない・`permissions` は `contents: read` のみ）．この前提は `.github/workflows/ci.test.ts` が検査しているので，崩す変更を入れるとテストが落ちる．
-※ ユニットテストは外部サービスをモックしている．RLS テストとスモークはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `test` ジョブで接続できずに落ちる）．
-※ `test` の lint と型チェックは同時に実行する（Issue #327）．型チェックの出力は lint の出力の後にまとめて出る．片方が失敗しても両方の結果を出してから，ジョブを失敗させる．
+※ ユニットテストは外部サービスをモックしている．RLS テストとスモークはランナー上のローカル Supabase と，CLI が発行するローカル専用の鍵を使う．どちらもリモートの DB・シークレットを必要としない．実 DB を使うテストは `supabase/tests/` に置く（それ以外の場所に置くと `unit-test` ジョブで接続できずに落ちる）．
+※ `lint` の lint と型チェック（Issue #327），`smoke` の `supabase start` と Chromium の導入（Issue #330）は，それぞれ同時に実行する．後者（型チェック・Chromium の導入）の出力は，前者の出力の後にまとめて出る．片方が失敗しても両方の結果を出してから，ジョブを失敗させる．Chromium の導入（apt）は配布サーバーが遅いことがあり，その間は `supabase start` が終わっていても次へ進まない．
 ※ `db-test`・`smoke` のイメージの先読み（`scripts/ci-prefetch-images.mjs`．Issue #327）: `supabase start` が使うイメージの取得を，`npm ci` 等と並行してバックグラウンドで進める．版は `supabase services -o json` から取るため，CLI の版を上げても書き換えは要らない（版が出ない Kong は先読みしない）．失敗してもジョブは止まらず，足りない分は `supabase start` が取得する．効いているかは「Show image prefetch log」のステップで分かる．`supabase start` の `-x` を変えて使うサービスを増減したときは，スクリプトの一覧も合わせる．
 ※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは，これらのワークフローの `version`（`ci.yml` は `db-test` と `smoke` の 2 箇所）も同時に上げる．
 ※ テストの既定の環境は jsdom で，ファイルごとの起動に時間がかかる．DOM を使わないテスト（API Routes・`src/lib/`・`src/utils/` 等）は，ファイルの先頭に `// @vitest-environment node` を書く（#315）．`isolate: false` はテスト間でモックや状態が混ざるおそれがあるため使わない．CI で `vitest --changed` も使わない（import をたどって選ぶため，`ci.yml` や SQL をファイルとして読むテストが漏れる）．
