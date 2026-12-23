@@ -83,7 +83,7 @@ async function unwrap(query, label) {
 /**
  * staging のフィクスチャ（かるた会 verify-fixture と選手 verify-fixture-N）を用意し，その org id を返す．
  * staging にはシードも dev_autojoin トリガーも無いため，検証側で冪等に作る．
- * かるた会の作成は src/app/api/organizations/route.ts の POST と同じく name のみを指定する
+ * かるた会の作成は運営用スクリプト scripts/create-org.mjs と同じく（id 以外は）name のみを指定する
  * （sort_order 等は DB 既定値，grade_template_id は後から紐付ける）．
  */
 async function ensureFixtureOrg() {

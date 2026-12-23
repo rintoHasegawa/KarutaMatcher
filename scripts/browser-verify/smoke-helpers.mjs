@@ -62,7 +62,7 @@ const READY_MARKERS = {
   // src/app/(dashboard)/organizations/OrganizationsHub.tsx
   '/organizations': (page) => [
     page.getByRole('button', { name: '入る' }),
-    page.getByText('まだどのかるた会にも所属していません'),
+    page.getByText('まだどのかるた会にも入っていません'),
   ],
 };
 

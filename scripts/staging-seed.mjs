@@ -290,7 +290,8 @@ export function readStagingConfig(envText) {
   return { url: env.NEXT_PUBLIC_SUPABASE_URL, serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY };
 }
 
-async function unwrap(query, label) {
+/** Supabase の結果から data を取り出す．エラーなら label を付けて例外にする */
+export async function unwrap(query, label) {
   const { data, error } = await query;
   if (error) throw new Error(`${label}に失敗: ${error.message}`);
   return data;
@@ -304,7 +305,7 @@ async function assertColumnsExist(admin) {
 }
 
 /** メールアドレス（大文字小文字は区別しない）で auth.users を探す．見つからなければ null */
-async function findAuthUser(admin, email) {
+export async function findAuthUser(admin, email) {
   const target = email.toLowerCase();
   const perPage = 1000;
   for (let page = 1; ; page++) {
@@ -388,7 +389,7 @@ async function seedOrg(admin, data) {
 
 /** ユーザーをかるた会に master として所属させる（既に所属していればロールを master にする） */
 async function ensureMembership(admin, userId, orgId) {
-  // auth ユーザーとの橋渡しの users 行（src/app/api/organizations/route.ts と同じく冪等に確保）
+  // auth ユーザーとの橋渡しの users 行（scripts/create-org.mjs と同じく冪等に確保）
   await unwrap(admin.from('users').upsert({ id: userId }, { onConflict: 'id' }), 'users 行の作成');
   await unwrap(
     admin
