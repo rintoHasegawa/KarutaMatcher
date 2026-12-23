@@ -183,18 +183,18 @@ async function ensureVerifyUser(admin, role) {
   return email;
 }
 
-/** 検証用ユーザーを TEST_ORG_ID に指定ロールで所属させる（dev_autojoin は常に master のため上書きする） */
-async function ensureMembership(admin, userId, role) {
+/** 検証用ユーザーをかるた会に指定ロールで所属させる（TEST_ORG_ID では dev_autojoin が常に master にするため上書きする） */
+async function ensureMembership(admin, userId, orgId, role) {
   await unwrap(admin.from('users').upsert({ id: userId }), '検証用ユーザー行の作成');
   await unwrap(
     admin
       .from('memberships')
-      .upsert({ user_id: userId, org_id: TEST_ORG_ID, role }, { onConflict: 'user_id,org_id' }),
+      .upsert({ user_id: userId, org_id: orgId, role }, { onConflict: 'user_id,org_id' }),
     '検証用ユーザーのロール設定',
   );
 }
 
-async function createSessionCookies(role) {
+async function createSessionCookies(role, orgId) {
   if (!ROLES.includes(role)) throw new Error(`role は ${ROLES.join(' / ')} のいずれか: ${role}`);
 
   const admin = adminClient();
@@ -205,7 +205,7 @@ async function createSessionCookies(role) {
   });
   if (linkError) throw linkError;
 
-  await ensureMembership(admin, link.user.id, role);
+  await ensureMembership(admin, link.user.id, orgId, role);
 
   const jar = new Map();
   const ssr = createServerClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
@@ -226,13 +226,18 @@ async function createSessionCookies(role) {
 }
 
 /**
- * テストかるた会（TEST_ORG_ID）に指定ロールで所属するログイン済みの
+ * かるた会（既定は TEST_ORG_ID）に指定ロールで所属するログイン済みの
  * { browser, context, page, problems } を返す．
  * problems にはコンソールエラー・ページ例外・HTTP 4xx/5xx が随時積まれる．
  * role: null で未ログインのブラウザを返す．
+ * シナリオ専用のかるた会（adminClient() で作った verify- の会）を使うときは orgId に渡す．
  */
-export async function launchLoggedIn({ role = 'master', viewport = VIEWPORTS.desktop } = {}) {
-  const cookies = role ? await createSessionCookies(role) : [];
+export async function launchLoggedIn({
+  role = 'master',
+  viewport = VIEWPORTS.desktop,
+  orgId = TEST_ORG_ID,
+} = {}) {
+  const cookies = role ? await createSessionCookies(role, orgId) : [];
   const browser = await chromium.launch();
   // staging の保護を通すため，ページ・page.request の両方にヘッダを効かせる
   const context = await browser.newContext({
