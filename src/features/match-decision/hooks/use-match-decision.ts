@@ -1,11 +1,13 @@
 'use client';
 
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 
-import { apiFetch } from '@/lib/api/client';
+import type { RealtimeTable } from '@/constants/realtime';
+import { MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
 import { MATCH_DATE_MESSAGES } from '@/constants/messages';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
-import { useLocalToday } from '@/hooks/use-local-today';
+import { recheckLocalToday, useLocalToday } from '@/hooks/use-local-today';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { localToday } from '@/utils/local-date';
 
 import type {
@@ -16,35 +18,24 @@ import type {
   ReferencePeriod,
   TeamGroup,
 } from '../utils/types';
-
+import { useMatchDraft } from '../contexts/match-draft-context';
+import { pairRef, type DraftAction } from '../utils/draft-actions';
+import { emptyDraft, hydrateDraft } from '../utils/draft-state';
+import {
+  clickPairPlayer,
+  clickRest,
+  clickSidebarPlayer,
+  resolveSelection,
+  swapAction,
+  type ClickResult,
+  type LocalSelection,
+} from '../utils/player-selection';
 import type { RestRecord } from '../utils/rest-scoring';
 import type { MatchRecord } from '../utils/types';
 
-import { SESSION_KEY, saveToSession, buildInitialState } from './match-decision-session';
+import { loadSearchTimeLimit, saveSearchTimeLimit } from './match-decision-session';
 import { computeDecision } from './match-decision-compute';
-
-import {
-  handleSelectSidebarPlayer,
-  handleSelectPairPlayer,
-  handleRemovePair,
-  handleToggleLock,
-  handleSetRestPlayer,
-  handleToggleRestLock,
-  handleSwapPlayers,
-  handleReplaceWithUnmatched,
-  handleSwapWithRest,
-  handleReplaceRestFromSidebar,
-  handleSelectRestPlayer,
-  handleClearAllPairs,
-  handleSetPreference,
-  handleClearAllPreferences,
-  handleCreateTeamGroup,
-  handleDissolveTeamGroup,
-  handleSwapPairSides,
-  handleAddPairsToTeamGroup,
-  handleRemovePairFromTeamGroup,
-  activeTeamGroups,
-} from './match-decision-reducers';
+import { activeTeamGroups } from './match-decision-reducers';
 
 /** 選択中の選手の位置 */
 export type PlayerSelection =
@@ -73,51 +64,59 @@ export type MatchDecisionState = {
   teamGroups?: TeamGroup[];
 };
 
-/** 対戦決定の状態管理フック */
-export function useMatchDecision(
-  allPlayers: MatchPlayer[],
-  history: MatchRecord[],
-  restHistory: RestRecord[],
-  initialSelectedIds?: Set<string>,
-) {
+/** 次の試合番号に影響するテーブル */
+const MATCH_NO_TABLES: readonly RealtimeTable[] = ['matches'];
+
+/** 下書きを取得する前の状態 */
+const EMPTY_STATE = hydrateDraft(emptyDraft(), []);
+
+/**
+ * 対戦決定の状態管理フック．
+ * 参加者・ペア・休み・団体戦・対戦希望・参照期間は，かるた会で共有する下書き（useMatchDraft）が持ち，
+ * 操作は選手 ID で対象を指す DraftAction にして送る．選択中の選手・探索時間・保存中の状態は端末ごとに持つ
+ */
+export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord[]) {
+  const draft = useMatchDraft();
+  const { dispatch, commit, hasPending } = draft;
   // 表示（バナーの日付・試合番号）と保存に使う日付．サーバー描画中は null（未確定）で，
   // 開いたまま日をまたいだら自動で新しい日付に変わる
-  const today = useLocalToday();
-  const { nextMatchNo, error: matchNoError, refresh: refreshNextMatchNo } = useNextMatchNo(today);
+  const deviceToday = useLocalToday();
+  const today = draft.date;
+  const {
+    nextMatchNo,
+    error: matchNoError,
+    refresh: refreshNextMatchNo,
+    refreshSilently: refreshNextMatchNoSilently,
+  } = useNextMatchNo(today);
+  // 他の端末が対戦を保存したら，表示中の試合番号を進める
+  useRealtimeRefresh(MATCH_NO_TABLES, refreshNextMatchNoSilently);
 
-  const [state, setState] = useState<MatchDecisionState>(() =>
-    buildInitialState(allPlayers, initialSelectedIds),
+  const [localSelection, setLocalSelection] = useState<LocalSelection | null>(null);
+  const [searchTimeLimit, setSearchTimeLimitState] = useState(loadSearchTimeLimit);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const sharedState = draft.state ?? EMPTY_STATE;
+  const state = useMemo<MatchDecisionState>(
+    () => ({
+      ...sharedState,
+      searchTimeLimit,
+      selection: resolveSelection(sharedState, localSelection),
+      saving,
+      error,
+    }),
+    [sharedState, searchTimeLimit, localSelection, saving, error],
   );
-
-  // 状態変更時に sessionStorage に保存
-  useEffect(() => {
-    saveToSession({
-      decidedPairs: state.decidedPairs,
-      lockedIndices: state.lockedIndices,
-      restPlayer: state.restPlayer,
-      restLocked: state.restLocked,
-      referencePeriod: state.referencePeriod,
-      searchTimeLimit: state.searchTimeLimit,
-      preferences: state.preferences,
-      teamGroups: state.teamGroups,
-    });
-  }, [
-    state.decidedPairs,
-    state.lockedIndices,
-    state.restPlayer,
-    state.restLocked,
-    state.referencePeriod,
-    state.searchTimeLimit,
-    state.preferences,
-    state.teamGroups,
-  ]);
 
   const teamGroups = useMemo(
     () => activeTeamGroups(state.teamGroups ?? [], state.decidedPairs),
     [state.teamGroups, state.decidedPairs],
   );
 
-  const selectedPlayers = allPlayers.filter((p) => state.selectedIds.has(p.id));
+  const selectedPlayers = useMemo(
+    () => state.allPlayers.filter((p) => state.selectedIds.has(p.id)),
+    [state.allPlayers, state.selectedIds],
+  );
 
   const pairedPlayerIds = useMemo(() => {
     const ids = new Set<string>();
@@ -151,247 +150,208 @@ export function useMatchDecision(
 
   // ── 選択系 ──
 
-  const selectSidebarPlayer = useCallback((playerId: string) => {
-    setState((prev) => ({ ...prev, ...handleSelectSidebarPlayer(prev, playerId) }));
-  }, []);
+  const applyClick = (result: ClickResult) => {
+    if ('action' in result) dispatch(result.action);
+    setLocalSelection('action' in result ? null : result.selection);
+  };
 
-  const selectPairPlayer = useCallback(
-    (pairIndex: number, position: 'player1' | 'player2', playerId: string) => {
-      setState((prev) => ({ ...prev, ...handleSelectPairPlayer(prev, pairIndex, position, playerId) }));
-    },
-    [],
-  );
+  const selectSidebarPlayer = (playerId: string) =>
+    applyClick(clickSidebarPlayer(state.selection, playerId));
 
-  const clearSelection = useCallback(() => {
-    setState((prev) => ({ ...prev, selection: null }));
-  }, []);
+  const selectPairPlayer = (_pairIndex: number, _position: 'player1' | 'player2', playerId: string) =>
+    applyClick(clickPairPlayer(state, state.selection, playerId));
+
+  const selectRestPlayer = () => applyClick(clickRest(state, state.selection));
+
+  const clearSelection = useCallback(() => setLocalSelection(null), []);
+
+  // ── 操作 ──
+  // 画面の部品は添字で対象を渡すため，操作した時点の状態で選手 ID に直してから送る
+
+  /** 選択中の選手の居場所が変わる操作（選択を消してから送る） */
+  const dispatchAndDeselect = (action: DraftAction) => {
+    setLocalSelection(null);
+    dispatch(action);
+  };
+
+  /** 添字のペアへの操作を送る（ペアが無ければ何もしない） */
+  const withPair = (index: number, run: (pair: MatchPair) => void) => {
+    const pair = state.decidedPairs[index];
+    if (pair) run(pair);
+  };
+
+  const pairRefs = (indices: number[]) =>
+    indices.flatMap((i) => (state.decidedPairs[i] ? [pairRef(state.decidedPairs[i])] : []));
 
   // ── ペア管理系 ──
 
-  const removePair = useCallback((index: number) => {
-    setState((prev) => ({ ...prev, ...handleRemovePair(prev, index) }));
-  }, []);
+  const removePair = (index: number) =>
+    withPair(index, (pair) => dispatchAndDeselect({ type: 'removePair', pair: pairRef(pair) }));
 
-  const clearAllPairs = useCallback(() => {
-    setState((prev) => ({ ...prev, ...handleClearAllPairs() }));
-  }, []);
+  const clearAllPairs = () => dispatchAndDeselect({ type: 'clearPairs' });
 
-  const toggleLock = useCallback((index: number) => {
-    setState((prev) => ({ ...prev, ...handleToggleLock(prev, index) }));
-  }, []);
+  const toggleLock = (index: number) =>
+    withPair(index, (pair) =>
+      dispatch({ type: 'setPairLocked', pair: pairRef(pair), locked: !state.lockedIndices.has(index) }),
+    );
 
-  const setRestPlayer = useCallback((player: MatchPlayer | null) => {
-    setState((prev) => ({ ...prev, ...handleSetRestPlayer(prev, player) }));
-  }, []);
+  // ── 休み ──
 
-  const toggleRestLock = useCallback(() => {
-    setState((prev) => ({ ...prev, ...handleToggleRestLock(prev) }));
-  }, []);
+  const setRestPlayer = (player: MatchPlayer | null) => {
+    if (player) dispatchAndDeselect({ type: 'assignRest', playerId: player.id });
+    else if (state.restPlayer) dispatchAndDeselect({ type: 'clearRest', playerId: state.restPlayer.id });
+  };
 
-  const selectRestPlayer = useCallback(() => {
-    setState((prev) => {
-      const update = handleSelectRestPlayer(prev);
-      return update ? { ...prev, ...update } : prev;
-    });
-  }, []);
+  const toggleRestLock = () => {
+    if (!state.restPlayer) return;
+    dispatch({ type: 'setRestLocked', playerId: state.restPlayer.id, locked: !state.restLocked });
+  };
 
+  /**
+   * @param pairPlayerId - 休みにする選手（掴んでいる間に添字がずれても別の選手に当たらないように使う）
+   * @param draggedRestId - 休みの欄から掴んだ選手（掴んでいる間に休みが替わったら操作を捨てるために使う）
+   */
+  const swapWithRest = (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    pairPlayerId?: string,
+    draggedRestId?: string,
+  ) =>
+    withPlayer(pairIndex, position, pairPlayerId, (playerId) =>
+      dispatchAndDeselect({
+        type: 'movePlayerToRest',
+        playerId,
+        restId: draggedRestId ?? state.restPlayer?.id ?? null,
+      }),
+    );
 
-  const swapWithRest = useCallback(
-    (pairIndex: number, position: 'player1' | 'player2') => {
-      setState((prev) => {
-        const update = handleSwapWithRest(prev, pairIndex, position);
-        return update ? { ...prev, ...update } : prev;
-      });
-    },
-    [],
-  );
+  const replaceRestFromSidebar = (playerId: string) => dispatchAndDeselect({ type: 'assignRest', playerId });
 
-  const replaceRestFromSidebar = useCallback(
-    (sidebarPlayerId: string) => {
-      setState((prev) => {
-        const update = handleReplaceRestFromSidebar(prev, sidebarPlayerId);
-        return update ? { ...prev, ...update } : prev;
-      });
-    },
-    [],
-  );
+  // ── 設定・対戦希望 ──
 
-  const setReferencePeriod = useCallback((period: ReferencePeriod) => {
-    setState((prev) => ({ ...prev, referencePeriod: period }));
-  }, []);
+  const setReferencePeriod = (period: ReferencePeriod) => dispatch({ type: 'setReferencePeriod', period });
 
   const setSearchTimeLimit = useCallback((ms: number) => {
-    setState((prev) => ({ ...prev, searchTimeLimit: ms }));
+    saveSearchTimeLimit(ms);
+    setSearchTimeLimitState(ms);
   }, []);
 
-  // ── 対戦希望系 ──
+  const setPreference = (playerId: string, preference: MatchPreference | null) =>
+    dispatch({ type: 'setPreference', playerId, preference });
 
-  const setPreference = useCallback((playerId: string, preference: MatchPreference | null) => {
-    setState((prev) => ({ ...prev, ...handleSetPreference(prev, playerId, preference) }));
-  }, []);
-
-  const clearAllPreferences = useCallback(() => {
-    setState((prev) => ({ ...prev, ...handleClearAllPreferences() }));
-  }, []);
+  const clearAllPreferences = () => dispatch({ type: 'clearPreferences' });
 
   // ── 団体戦 ──
 
-  const createTeamGroup = useCallback(
-    (pairIndices: number[], team1Name: string, team2Name: string) => {
-      const group: TeamGroup = { id: crypto.randomUUID(), team1Name, team2Name };
-      setState((prev) => {
-        const update = handleCreateTeamGroup(prev, pairIndices, group);
-        return update ? { ...prev, ...update } : prev;
-      });
-    },
-    [],
-  );
+  const createTeamGroup = (pairIndices: number[], team1Name: string, team2Name: string) => {
+    const group: TeamGroup = { id: crypto.randomUUID(), team1Name, team2Name };
+    dispatch({ type: 'createTeamGroup', group, pairs: pairRefs(pairIndices) });
+  };
 
-  const dissolveTeamGroup = useCallback((groupId: string) => {
-    setState((prev) => ({ ...prev, ...handleDissolveTeamGroup(prev, groupId) }));
-  }, []);
+  const dissolveTeamGroup = (groupId: string) => dispatch({ type: 'dissolveTeamGroup', groupId });
 
-  const swapPairSides = useCallback((pairIndex: number) => {
-    setState((prev) => {
-      const update = handleSwapPairSides(prev, pairIndex);
-      return update ? { ...prev, ...update } : prev;
-    });
-  }, []);
+  const swapPairSides = (pairIndex: number) =>
+    withPair(pairIndex, ({ player1, player2 }) =>
+      dispatch({ type: 'setPairSides', p1: player2.id, p2: player1.id }),
+    );
 
-  const addPairsToTeamGroup = useCallback((groupId: string, pairIndices: number[]) => {
-    setState((prev) => {
-      const update = handleAddPairsToTeamGroup(prev, groupId, pairIndices);
-      return update ? { ...prev, ...update } : prev;
-    });
-  }, []);
+  const addPairsToTeamGroup = (groupId: string, pairIndices: number[]) =>
+    dispatch({ type: 'addPairsToTeamGroup', groupId, pairs: pairRefs(pairIndices) });
 
-  const removePairFromTeamGroup = useCallback((pairIndex: number) => {
-    setState((prev) => {
-      const update = handleRemovePairFromTeamGroup(prev, pairIndex);
-      return update ? { ...prev, ...update } : prev;
-    });
-  }, []);
+  const removePairFromTeamGroup = (pairIndex: number) =>
+    withPair(pairIndex, (pair) => dispatch({ type: 'removePairFromTeamGroup', pair: pairRef(pair) }));
 
   // ── ドラッグ系 ──
 
-  const swapPlayers = useCallback(
-    (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => {
-      setState((prev) => {
-        const update = handleSwapPlayers(prev, pairIndex, position, newPlayerId);
-        return update ? { ...prev, ...update } : prev;
-      });
-    },
-    [],
-  );
+  /** ペアの選手を操作する．playerId が渡されればそれを，無ければ添字の位置にいる選手を使う */
+  function withPlayer(
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    playerId: string | undefined,
+    run: (playerId: string) => void,
+  ) {
+    const id = playerId ?? state.decidedPairs[pairIndex]?.[position].id;
+    if (id !== undefined) run(id);
+  }
 
-  const replaceWithUnmatched = useCallback(
-    (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => {
-      setState((prev) => {
-        const update = handleReplaceWithUnmatched(prev, pairIndex, position, unmatchedPlayerId);
-        return update ? { ...prev, ...update } : prev;
-      });
-    },
-    [],
-  );
+  const swapPlayers = (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    newPlayerId: string,
+    draggedPlayerId?: string,
+  ) =>
+    withPlayer(pairIndex, position, draggedPlayerId, (playerId) => {
+      const action = swapAction(state, playerId, newPlayerId);
+      if (action) dispatch(action);
+    });
+
+  const replaceWithUnmatched = (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    unmatchedPlayerId: string,
+    draggedPlayerId?: string,
+  ) =>
+    withPlayer(pairIndex, position, draggedPlayerId, (playerId) =>
+      dispatch({ type: 'replacePlayer', outId: playerId, inId: unmatchedPlayerId }),
+    );
 
   // ── アルゴリズム ──
 
-  const decideMatches = useCallback(() => {
-    setState((prev) => computeDecision(prev, history, restHistory));
-  }, [history, restHistory]);
+  const decideMatches = () => {
+    const lockedCount = state.lockedIndices.size;
+    const decided = computeDecision(state, history, restHistory);
+    setError(null);
+    // 探索は乱数と時間切れで結果が変わるため，計算した結果を操作として送る
+    dispatchAndDeselect({
+      type: 'applyDecision',
+      pairs: decided.decidedPairs.map((pair, i) => ({
+        ...pairRef(pair),
+        note: pair.note,
+        // computeDecision は固定したペアを先頭に並べる
+        fromLocked: i < lockedCount,
+      })),
+      restPlayerId: decided.restPlayer?.id ?? null,
+      restLocked: decided.restLocked,
+      previousPairing:
+        decided.previousPairing?.map((p) => ({ p1: p.player1Id, p2: p.player2Id })) ?? null,
+    });
+  };
 
   // ── 保存 ──
 
-  const saveMatches = useCallback(async () => {
+  const saveMatches = async (): Promise<boolean> => {
     // 表示している日付で保存する．保存の瞬間に取り直した日付を使うと，日をまたいで開いたままの
     // 画面では表示（前日）と記録（翌日の第 1 試合）が食い違う
-    if (today == null) {
-      setState((prev) => ({ ...prev, error: MATCH_DATE_MESSAGES.notReady }));
+    if (today === null) {
+      setError(MATCH_DATE_MESSAGES.notReady);
       return false;
     }
     // 表示の自動更新（一定間隔・画面に戻ったとき）より先に保存された場合も，表示と異なる日付では
-    // 保存しない．この setState の再描画で useLocalToday が新しい日付を返し，表示が更新される
-    if (localToday() !== today) {
-      setState((prev) => ({ ...prev, error: MATCH_DATE_MESSAGES.changed }));
+    // 保存しない．表示の日付は下書きの Provider が持つため，このフックの再描画だけでは変わらない．
+    // 取り直させないと，表示が前日のまま次の保存が通ってしまう（Issue #222）
+    if (localToday() !== deviceToday) {
+      recheckLocalToday();
+      setError(MATCH_DATE_MESSAGES.changed);
+      return false;
+    }
+    if (state.decidedPairs.length === 0) {
+      setError(MATCH_DRAFT_MESSAGES.noPairs);
       return false;
     }
 
-    setState((prev) => ({ ...prev, saving: true, error: null }));
-
-    try {
-      const pairs = state.decidedPairs;
-      if (pairs.length === 0) {
-        setState((prev) => ({ ...prev, saving: false, error: '対戦ペアがありません' }));
-        return false;
-      }
-
-      const nextRes = await apiFetch(`/api/matches/next-match-no?date=${today}`);
-      if (!nextRes.ok) {
-        const errData = await nextRes.json().catch(() => ({}));
-        throw new Error(errData.error || '試合番号の取得に失敗しました');
-      }
-      const { matchNo } = await nextRes.json();
-
-      // 団体戦はペアの teamIndex（teams の添字）で結び付けて，ペアと同時に作る
-      const teamIndexById = new Map(teamGroups.map((g, i) => [g.id, i]));
-      const pairsPayload = pairs.map((pair) => ({
-        player1Id: pair.player1.id,
-        player2Id: pair.player2.id,
-        player1Rank: pair.player1.rank,
-        player2Rank: pair.player2.rank,
-        note: pair.note,
-        ...(pair.teamGroupId !== undefined && teamIndexById.has(pair.teamGroupId)
-          ? { teamIndex: teamIndexById.get(pair.teamGroupId) }
-          : {}),
-      }));
-      const teamsPayload = teamGroups.map((g) => ({ team1Name: g.team1Name, team2Name: g.team2Name }));
-
-      const res = await apiFetch('/api/matches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          date: today,
-          matchNo,
-          pairs: pairsPayload,
-          restPlayerId: state.restPlayer?.id ?? null,
-          ...(teamsPayload.length > 0 ? { teams: teamsPayload } : {}),
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || '保存に失敗しました');
-      }
-
-      sessionStorage.removeItem(SESSION_KEY);
-      setState((prev) => ({
-        ...prev,
-        saving: false,
-        decidedPairs: [],
-        lockedIndices: new Set<number>(),
-        restPlayer: null,
-        restLocked: false,
-        preferences: new Map(),
-        teamGroups: [],
-      }));
-      // 同じ画面で続けて次の試合を決めるため、表示中の試合番号を保存後の番号に進める
-      refreshNextMatchNo();
-      return true;
-    } catch (err) {
-      const message =
-        err instanceof TypeError
-          ? 'サーバーに接続できませんでした。ページを再読み込みしてください'
-          : err instanceof Error
-            ? err.message
-            : '不明なエラー';
-      setState((prev) => ({
-        ...prev,
-        saving: false,
-        error: message,
-      }));
+    setSaving(true);
+    setError(null);
+    // 試合番号の採番・対戦の作成・下書きの片付けはサーバーが 1 トランザクションで行う
+    const result = await commit(today);
+    setSaving(false);
+    if (!result.ok) {
+      setError(result.message);
       return false;
     }
-  }, [state, today, teamGroups, refreshNextMatchNo]);
+    // 同じ画面で続けて次の試合を決めるため、表示中の試合番号を保存後の番号に進める
+    refreshNextMatchNo();
+    return true;
+  };
 
   return {
     ...state,
@@ -399,6 +359,8 @@ export function useMatchDecision(
     today,
     nextMatchNo,
     matchNoError,
+    /** まだサーバーに届いていない操作があるか（ある間は保存できない） */
+    hasPending,
     selectedPlayers,
     unmatchedPlayers,
     isOdd,

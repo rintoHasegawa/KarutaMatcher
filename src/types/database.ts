@@ -370,6 +370,41 @@ export type Database = {
           },
         ]
       }
+      match_drafts: {
+        Row: {
+          date: string
+          org_id: string
+          state: Json
+          updated_at: string
+          updated_by: string | null
+          version: number
+        }
+        Insert: {
+          date: string
+          org_id: string
+          state: Json
+          updated_at?: string
+          updated_by?: string | null
+          version: number
+        }
+        Update: {
+          date?: string
+          org_id?: string
+          state?: Json
+          updated_at?: string
+          updated_by?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_drafts_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       match_rests: {
         Row: {
           date: string
@@ -696,6 +731,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      commit_match_draft: {
+        Args: {
+          p_date: string
+          p_expected_version: number
+          p_next_state: Json
+          p_org_id: string
+          p_pairs: Json
+          p_rest_player_id: string | null
+          p_teams: Json
+        }
+        Returns: Json
+      }
       create_team_match: {
         Args: {
           p_date: string
@@ -766,6 +813,15 @@ export type Database = {
           p_operation_user_id?: string | null
           p_org_id: string
           p_since?: string
+        }
+        Returns: Json
+      }
+      save_match_draft: {
+        Args: {
+          p_date: string
+          p_expected_version: number
+          p_org_id: string
+          p_state: Json
         }
         Returns: Json
       }

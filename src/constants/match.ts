@@ -78,7 +78,3 @@ export const DEFAULT_RECENT_MATCHES = 10;
  * UNIQUE(org_id, date, match_no)（1 試合 1 休み）に対応し、衝突時は既存行を置換する。
  */
 export const MATCH_REST_CONFLICT_TARGET = 'org_id,date,match_no';
-
-
-/** 対戦決定の参加者選択で選んだ選手 ID を保存する sessionStorage のキー（参加者選択・対戦決定画面・出欠からの選手登録で共通） */
-export const SELECTED_PARTICIPANTS_STORAGE_KEY = 'selectedParticipantIds';

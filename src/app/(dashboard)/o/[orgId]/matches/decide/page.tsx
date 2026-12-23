@@ -1,87 +1,78 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 import { apiFetch } from '@/lib/api/client';
-import { playersApiPath } from '@/constants/api';
-import { SELECTED_PARTICIPANTS_STORAGE_KEY } from '@/constants/match';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
+import type { RealtimeTable } from '@/constants/realtime';
 import { useOrgId } from '@/contexts/org-context';
-import {
-  toMatchPlayer,
-  type MatchPlayer,
-  type MatchRecord,
-  type PlayerWithGrade,
-} from '@/features/match-decision/utils/types';
+import type { MatchRecord } from '@/features/match-decision/utils/types';
 import type { RestRecord } from '@/features/match-decision/utils/rest-scoring';
 import { MatchDecisionLayout } from '@/features/match-decision/components/MatchDecisionLayout';
+import { useMatchDraft } from '@/features/match-decision/contexts/match-draft-context';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
+
+/** 組み合わせの計算に使う履歴のテーブル */
+const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests'];
+
+/** 1 人では対戦を組めない */
+const MIN_PARTICIPANTS = 2;
 
 export default function MatchDecidePage() {
   const router = useRouter();
   const orgId = useOrgId();
   const isRedirecting = useViewerRedirect('/matches');
-  // 参加者は前画面が sessionStorage に書いた値で固定されるため、初回レンダー時に一度だけ読む
-  const [participantIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return [];
-    const stored = sessionStorage.getItem(SELECTED_PARTICIPANTS_STORAGE_KEY);
-    if (!stored) return [];
-    return JSON.parse(stored) as string[];
-  });
-  const [players, setPlayers] = useState<MatchPlayer[]>([]);
+  const { state, loadError } = useMatchDraft();
   const [history, setHistory] = useState<MatchRecord[]>([]);
   const [restHistory, setRestHistory] = useState<RestRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
 
+  const isDraftReady = state !== null;
+  const hasEnoughParticipants = state !== null && state.selectedIds.size >= MIN_PARTICIPANTS;
+  // 開いた後に他の人が参加者を減らしたときは，急に別の画面へ移らず，下の案内を出す
+  const [hasEntered, setHasEntered] = useState(false);
+  if (hasEnoughParticipants && !hasEntered) setHasEntered(true);
+
   // 参加者未選択のまま直接開かれた場合は参加者選択に戻す
   useEffect(() => {
-    if (participantIds.length < 2) {
+    if (isDraftReady && !hasEnoughParticipants && !hasEntered) {
       router.replace(orgPath(orgId, '/matches'));
     }
-  }, [participantIds, router, orgId]);
+  }, [isDraftReady, hasEnoughParticipants, hasEntered, router, orgId]);
+
+  const fetchHistory = useCallback(async () => {
+    const [historyRes, restRes] = await Promise.all([apiFetch('/api/matches'), apiFetch('/api/match-rests')]);
+    if (historyRes.ok) setHistory(await historyRes.json());
+    if (restRes.ok) setRestHistory(await restRes.json());
+  }, []);
 
   useEffect(() => {
-    if (isRedirecting) return;
-    if (participantIds.length < 2) return;
+    if (isRedirecting || !hasEntered) return;
 
-    async function fetchData() {
+    async function fetchInitial() {
       setLoading(true);
       try {
-        const [playersRes, historyRes, restRes] = await Promise.all([
-          apiFetch(playersApiPath()),
-          apiFetch('/api/matches'),
-          apiFetch('/api/match-rests'),
-        ]);
-
-        if (playersRes.ok) {
-          const data: PlayerWithGrade[] = await playersRes.json();
-          setPlayers(data.map(toMatchPlayer));
-        }
-
-        if (historyRes.ok) {
-          const data = await historyRes.json();
-          setHistory(data);
-        }
-
-        if (restRes.ok) {
-          const data = await restRes.json();
-          setRestHistory(data);
-        }
+        await fetchHistory();
       } finally {
         setLoading(false);
       }
     }
 
-    fetchData();
-  }, [isRedirecting, participantIds]);
+    fetchInitial();
+  }, [isRedirecting, hasEntered, fetchHistory]);
 
-  const selectedPlayers = players.filter((p) =>
-    participantIds.includes(p.id),
-  );
+  // 他の人が保存した対戦・休みも踏まえて組み合わせを決められるよう，履歴を取り直す
+  useRealtimeRefresh(HISTORY_TABLES, () => {
+    if (!hasEntered) return;
+    fetchHistory().catch((err: unknown) => {
+      console.error('Failed to refresh match history:', err);
+    });
+  });
 
   const handleSaved = () => {
     setSaved(true);
@@ -89,7 +80,10 @@ export default function MatchDecidePage() {
 
   if (isRedirecting) return null;
 
-  if (loading) {
+  // 取得できない理由は MatchDraftNotice（layout）が出す
+  if (!state && loadError) return null;
+
+  if (!state || (hasEntered && loading)) {
     return (
       <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
@@ -97,7 +91,7 @@ export default function MatchDecidePage() {
     );
   }
 
-  if (selectedPlayers.length < 2) {
+  if (!hasEnoughParticipants) {
     return (
       <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">有効な参加者が不足しています。</p>
@@ -123,7 +117,6 @@ export default function MatchDecidePage() {
       )}
 
       <MatchDecisionLayout
-        players={selectedPlayers}
         history={history}
         restHistory={restHistory}
         onSaved={handleSaved}

@@ -20,7 +20,12 @@ type UnmatchedSidebarProps = {
   preferences: PreferenceMap;
   onSelectPlayer: (playerId: string) => void;
   onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
-  onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
+  onReplaceFromPair?: (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    sidebarPlayerId: string,
+    draggedPlayerId?: string,
+  ) => void;
 };
 
 /** 左サイドバー: 未対戦の参加者一覧 */
@@ -114,7 +119,12 @@ type SidebarPlayerCardProps = {
   onSelect: () => void;
   onDragStart: (e: React.DragEvent) => void;
   onSetPreference: (playerId: string, preference: MatchPreference | null) => void;
-  onReplaceFromPair?: (pairIndex: number, position: 'player1' | 'player2', sidebarPlayerId: string) => void;
+  onReplaceFromPair?: (
+    pairIndex: number,
+    position: 'player1' | 'player2',
+    sidebarPlayerId: string,
+    draggedPlayerId?: string,
+  ) => void;
 };
 
 function SidebarPlayerCard({
@@ -147,7 +157,7 @@ function SidebarPlayerCard({
       const raw: unknown = JSON.parse(e.dataTransfer.getData('text/plain'));
       if (!isDragData(raw)) return;
       if (raw.source === 'pair') {
-        onReplaceFromPair(raw.pairIndex, raw.position, player.id);
+        onReplaceFromPair(raw.pairIndex, raw.position, player.id, raw.playerId);
       }
     } catch {
       // invalid drag data

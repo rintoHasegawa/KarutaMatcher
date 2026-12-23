@@ -33,6 +33,11 @@ type TeamGroupPanelProps = {
   onPairDropped?: () => void;
 };
 
+/** ペアを見分けるキー（左右の順は問わない） */
+function pairKey(pair: MatchPair): string {
+  return [pair.player1.id, pair.player2.id].sort().join(':');
+}
+
 /**
  * 対戦決定画面の団体戦の欄．
  * 団体戦ごとに入っているペアのカードを並べ，団体戦の作成・ペアの追加・ペアを外す・解除・ペアの左右の入れ替えができる
@@ -55,7 +60,8 @@ export function TeamGroupPanel({
   const [team2Name, setTeam2Name] = useState<string>(DEFAULT_TEAM_NAMES.team2);
   /** ペアを追加している団体戦の id（追加していないときは null） */
   const [addingTo, setAddingTo] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  /** 選んだペア（pairKey）．他の人の操作でペアが増減しても別のペアを指さないよう，添字では持たない */
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
   const teamGroupIds = new Set(teamGroups.map((g) => g.id));
@@ -73,17 +79,17 @@ export function TeamGroupPanel({
     setError(null);
   };
 
-  const toggle = (index: number) => {
+  const toggle = (key: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
 
   /** 選んだ後に「対戦を決める」等でペアが入れ替わった場合に備え，今の個人戦のペアだけに絞る */
-  const selectedIndividuals = () => [...selected].filter((i) => individualIndices.includes(i));
+  const selectedIndividuals = () => individualIndices.filter((i) => selected.has(pairKey(pairs[i])));
 
   const handleCreate = () => {
     const name1 = normalizeTeamName(team1Name);
@@ -142,8 +148,8 @@ export function TeamGroupPanel({
           {pairs[i].player2.name}
         </>
       ),
-      checked: selected.has(i),
-      onToggle: () => toggle(i),
+      checked: selected.has(pairKey(pairs[i])),
+      onToggle: () => toggle(pairKey(pairs[i])),
     }));
 
   if (pairs.length === 0) return null;
@@ -165,9 +171,9 @@ export function TeamGroupPanel({
             <PairDropZone
               key={group.id}
               enabled={canDropHere}
-              onDropPair={(index) => {
+              onDropPair={() => {
                 onPairDropped?.();
-                if (pairs[index]?.teamGroupId !== group.id) onAddPairs(group.id, [index]);
+                if (draggingPairIndex !== null) onAddPairs(group.id, [draggingPairIndex]);
               }}
               className="rounded-lg border p-3"
               idleClassName="border-indigo-200 bg-indigo-50/50"

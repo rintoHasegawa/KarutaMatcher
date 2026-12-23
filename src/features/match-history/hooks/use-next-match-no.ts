@@ -17,6 +17,8 @@ type UseNextMatchNoReturn = {
   error: string | null;
   /** 同じ日付の番号を取り直す（保存で番号が進んだ後に呼ぶ） */
   refresh: () => void;
+  /** 取り直している間も前の番号を出したままにする（他の人の保存を反映するとき） */
+  refreshSilently: () => void;
 };
 
 /**
@@ -47,6 +49,8 @@ export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
     setReloadKey((k) => k + 1);
   }, []);
 
+  const refreshSilently = useCallback(() => setReloadKey((k) => k + 1), []);
+
   useEffect(() => {
     // 未確定の日付で API を呼ばない（date=null を送ると不正な日付として失敗表示になる）
     if (date == null) return;
@@ -73,5 +77,6 @@ export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
     loading: current == null,
     error: current?.error ?? null,
     refresh,
+    refreshSilently,
   };
 }

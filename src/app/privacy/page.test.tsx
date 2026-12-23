@@ -54,10 +54,17 @@ describe('PrivacyPolicyPage', () => {
     expect(screen.getByText(/制定日.*2026年12月15日/)).toBeInTheDocument();
   });
 
-  test('改定日 2026年12月22日 が表示される（メンバーに表示する名前とメンバー・選手の対応を追記した日）', () => {
+  test('改定日 2026年12月22日 が表示される（表示する名前とメンバー・選手の対応，決めている途中の状態の保存を追記した日）', () => {
     render(<PrivacyPolicyPage />);
 
     expect(screen.getByText(/改定日.*2026年12月22日/)).toBeInTheDocument();
+  });
+
+  test('1 節で，対戦の組み合わせを決めている途中の状態を会ごとに保存し，メンバーで共有することを示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^1\. 取得する情報/ });
+    expect(heading.parentElement!.textContent).toMatch(/決めている途中の状態.*かるた会のメンバーで共有/);
   });
 
   test('1 節で，メンバーと選手の対応を持つことと，他のメンバーに表示する名前を示す', () => {

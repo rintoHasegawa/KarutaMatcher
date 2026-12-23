@@ -102,11 +102,33 @@ describe('DecidedPairsPanel', () => {
     expect(screen.getByText('保存中...')).toBeDisabled();
   });
 
+  test('まだサーバーに届いていない操作がある間は「確定・保存」を押せない（Issue #257）', () => {
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} unmatchedCount={0} hasPending />);
+    expect(screen.getByRole('button', { name: '確定・保存' })).toBeDisabled();
+
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} unmatchedCount={0} hasPending={false} />);
+    expect(screen.getByRole('button', { name: '確定・保存' })).toBeEnabled();
+  });
+
   test('休み選手が表示される', () => {
     render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} restPlayer={p1} isOdd={true} />);
 
     expect(screen.getByText(/休み/)).toBeInTheDocument();
   });
+
+  test('休みの欄から掴んだ選手をペアの選手に落とすと，落とした先の選手と掴んだ選手の両方を渡す（Issue #257）', () => {
+    const onSwapWithRest = vi.fn();
+    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} onSwapWithRest={onSwapWithRest} />);
+    const target = pairs[0].player1;
+
+    fireEvent.drop(screen.getByRole('button', { name: new RegExp(target.name) }), {
+      dataTransfer: { getData: () => JSON.stringify({ playerId: 'dragged-rest', source: 'rest' }) },
+    });
+
+    // 掴んでいる間に他の人が休みを替えたときに，操作を捨てられるようにする
+    expect(onSwapWithRest).toHaveBeenCalledWith(0, 'player1', target.id, 'dragged-rest');
+  });
+
   // Issue #192: 「対戦を決める」画面の上部に日付と次に保存される試合番号を表示する
   describe('日付・試合番号バナー', () => {
     test('日付と「第N試合」が表示される', () => {
@@ -296,6 +318,32 @@ describe('DecidedPairsPanel の団体戦', () => {
     expect(props.onAddPairsToTeamGroup).toHaveBeenCalledWith('g1', [0]);
   });
 
+  test('ドラッグ中に他の人の操作で前のペアが消えても，掴んだペアが団体戦に加わる（Issue #257）', () => {
+    const props = teamProps();
+    const { rerender } = render(<DecidedPairsPanel {...props} />);
+
+    const dt = pairDataTransfer(1);
+    fireEvent.dragStart(handleOf('佐藤一郎'), { dataTransfer: dt });
+    rerender(<DecidedPairsPanel {...props} decidedPairs={teamPairs.slice(1)} />);
+    const target = screen.getByText(/京都（左） vs 奈良（右）/);
+    fireEvent.dragOver(target, { dataTransfer: dt });
+    fireEvent.drop(target, { dataTransfer: dt });
+
+    expect(props.onAddPairsToTeamGroup).toHaveBeenCalledWith('g2', [0]);
+  });
+
+  test('団体戦にまとめるペアを選んでいる間に前のペアが消えても，選んだペアがまとまる（Issue #257）', async () => {
+    const props = teamProps({ teamGroups: [], decidedPairs: pairs });
+    const { rerender } = render(<DecidedPairsPanel {...props} />);
+
+    await userEvent.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    await userEvent.click(screen.getAllByRole('checkbox')[1]);
+    rerender(<DecidedPairsPanel {...props} decidedPairs={pairs.slice(1)} />);
+    await userEvent.click(screen.getByRole('button', { name: '団体戦にまとめる' }));
+
+    expect(props.onCreateTeamGroup).toHaveBeenCalledWith([0], 'チームA', 'チームB');
+  });
+
   test('団体戦のペアを別の団体戦の枠に落とすと移る', () => {
     const props = teamProps();
     render(<DecidedPairsPanel {...props} />);
@@ -379,7 +427,8 @@ describe('DecidedPairsPanel の団体戦', () => {
     const dt = playerDataTransfer();
     expect(fireEvent.dragOver(playerCard, { dataTransfer: dt })).toBe(false);
     fireEvent.drop(playerCard, { dataTransfer: dt });
-    expect(props.onSwap).toHaveBeenCalledWith(0, 'player1', 'p3');
+    // 掴んだ選手の ID も渡す（掴んでいる間に添字がずれても別の選手に当たらないように）
+    expect(props.onSwap).toHaveBeenCalledWith(0, 'player1', 'p3', 'p1');
     expect(props.onAddPairsToTeamGroup).not.toHaveBeenCalled();
   });
 });

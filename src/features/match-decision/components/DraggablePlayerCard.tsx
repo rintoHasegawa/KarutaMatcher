@@ -21,9 +21,9 @@ type DraggablePlayerCardProps = {
   disabled?: boolean;
   preference?: MatchPreference;
   onClick: () => void;
-  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string) => void;
+  onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string, draggedPlayerId?: string) => void;
   onReplaceFromSidebar?: (pairIndex: number, position: 'player1' | 'player2', unmatchedPlayerId: string) => void;
-  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2') => void;
+  onSwapWithRest?: (pairIndex: number, position: 'player1' | 'player2', pairPlayerId: string, draggedRestId: string) => void;
 };
 
 /** ドラッグ&ドロップ + クリックで交換対象を選ぶ選手カード */
@@ -69,9 +69,9 @@ export function DraggablePlayerCard({
       if (raw.source === 'sidebar' && onReplaceFromSidebar) {
         onReplaceFromSidebar(pairIndex, position, raw.playerId);
       } else if (raw.source === 'pair') {
-        onSwap(raw.pairIndex, raw.position, player.id);
+        onSwap(raw.pairIndex, raw.position, player.id, raw.playerId);
       } else if (raw.source === 'rest' && onSwapWithRest) {
-        onSwapWithRest(pairIndex, position);
+        onSwapWithRest(pairIndex, position, player.id, raw.playerId);
       }
     } catch {
       // invalid drag data

@@ -184,6 +184,13 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - 取り込み（候補・回答の置き換え）は DB 関数 `apply_attendance_snapshot` で行う．`SECURITY INVOKER`・`search_path` は空．EXECUTE は service_role だけに付け，`PUBLIC`・anon・authenticated から取り上げる（API がロールを確かめてから service role で呼ぶ）．関数内でも出欠表が引数のかるた会のものか（`id` と `org_id` の両方）を確かめ，選手 ID は対象かるた会の選手でなければ NULL にする
 - 別のかるた会の出欠表を指させない: 候補・回答は `(sheet_id, org_id)` → `attendance_sheets (id, org_id)` の複合外部キー．ID 指定の API（`/api/attendance-sheets/[id]` 等）は `org_id` でも絞り込み，別の会の ID・UUID の形でない ID は 404
 
+### 対戦決定の下書き（match_drafts）
+
+- 閲覧はかるた会のメンバー全員（viewer を含む．`is_org_member`），追加・更新は editor 以上（`current_user_role_in`）．anon には権限を付けない．DELETE は誰にも許さない（かるた会の削除で消える）
+- 他のテーブルと同じく，OAuth（AI クライアント）のトークンによる書き込みは RESTRICTIVE ポリシーで拒否する
+- 書き込みは DB 関数 `save_match_draft`・`commit_match_draft` を利用者の JWT で呼ぶ．どちらも `SECURITY INVOKER`・`search_path` は空で，RLS がそのまま効く．関数の中でもロール（editor 以上）と OAuth でないことを確かめ，違えばエラーにする（API は 403）．EXECUTE は authenticated だけ（`PUBLIC`・anon・service_role からは取り上げる）
+- 確定（`POST /api/match-draft/commit`）は，組み合わせをリクエストで受け取らず，サーバーの下書きから作る．下書きの選手がこのかるた会の削除されていない選手であることを確かめ，団体戦の ID はサーバーで付け直す
+
 ### audit_logs
 
 列の定義は [SPEC_01](SPEC_01_アーキテクチャ設計.md)「audit_logs」を参照．権限・公開範囲は本書「変更履歴 (Audit Log)」を参照．
@@ -262,10 +269,11 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 - チャンネルはかるた会ごとの private チャンネル `org:<かるた会 ID>` だけを使う．認可は `realtime.messages` の RLS で行う（`20261218000000_realtime_org_channel.sql`）
   - 受信（変更の通知・在席）: トピックのかるた会のメンバー（`is_org_member`）だけ
-  - 送信: Presence だけを，同じくそのかるた会のメンバーに許す．クライアントからの Broadcast（偽の `db_change` 等）は許さない．段階 2 で下書きの操作を送るときは，書き込み権限のロールに限った送信のポリシーを足す
+  - 送信: Presence だけを，同じくそのかるた会のメンバーに許す．クライアントからの Broadcast（偽の `db_change` 等）は許さない．下書きの変更も DB のトリガーから通知するため，クライアントの送信は許していない
   - トピックの形が `org:<UUID>` でなければ `realtime_topic_org_id` が NULL を返し，誰も通らない
 - 変更の通知の内容はテーブル名だけで，行の中身・操作者は載せない．画面は既存の API（RLS・権限チェック付き）で取り直す
-- 関数の権限: `realtime_topic_org_id` は authenticated だけが実行できる（RLS から使うため）．通知を送る `realtime_notify_audit_change` は anon・authenticated・service_role のどれからも実行できない
+- 対戦決定の下書きの通知（`draft_change`）の内容は version（番号）だけで，下書きの中身は載せない
+- 関数の権限: `realtime_topic_org_id` は authenticated だけが実行できる（RLS から使うため）．通知を送る `realtime_notify_audit_change`・`realtime_notify_match_draft_change` は anon・authenticated・service_role のどれからも実行できない
 - staging・本番の Supabase では，Realtime の設定「Allow public access」をオフにする（公開チャンネルを使わないため．オフにすると全チャンネルが RLS を通る）
 - 既知の制約:
   - Realtime は参加時に RLS を判定するため，チャンネルにいる間にかるた会から外されたメンバーは，トークンの更新（最大約 1 時間）か再接続まで受信を続ける．届くのはテーブル名と在席だけで，データは API で取り直すため外された時点で読めない
