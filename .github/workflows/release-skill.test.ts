@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * /deploy-prod スキル（.claude/skills/deploy-prod/）と，それが参照する設定・ワークフロー・ドキュメントの整合の回帰テスト
  *

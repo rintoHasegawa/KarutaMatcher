@@ -22,13 +22,15 @@ import {
 // CI の変更ファイル判定（Issue #205）を仕様に沿って検証する．
 //   test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 //   db-test: supabase/**・package.json・package-lock.json・vitest.config.ts・tsconfig.json・
-//            src/test-utils/**・.github/workflows/ci.yml・判定スクリプト・.devcontainer/post-create.sh
+//            src/test-utils/**・.github/workflows/ci.yml・判定スクリプト・
+//            イメージの先読みスクリプト（Issue #327）・.devcontainer/post-create.sh
 //            が変わったときだけ実行
 //   フックのテスト（hooks_test．Issue #315）: scripts/**・src/test-utils/**・package.json・package-lock.json・
 //            vitest.config.ts・tsconfig.json・.github/workflows/ci.yml が変わったときだけ実行．
 //            test ジョブの中のステップのため，hooks_test が true なら test も必ず true
 //   smoke（ブラウザのスモーク．Issue #319）: 画面の動作に影響しうる変更（src/**・public/**・supabase/**・
-//            scripts/browser-verify/**・依存・ビルドの設定・ci.yml・判定スクリプト・.devcontainer/post-create.sh）
+//            scripts/browser-verify/**・依存・ビルドの設定・ci.yml・判定スクリプト・
+//            イメージの先読みスクリプト・.devcontainer/post-create.sh）
 //            のときだけ実行．テストだけの変更（*.test.*・src/test-utils/**・supabase/tests/**）ではスキップ
 //   判定できない（差分が空・--all）ときは全ジョブを実行する
 
@@ -88,6 +90,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
     'scripts/check-migrations.mjs',
+    'scripts/ci-prefetch-images.mjs',
     '.devcontainer/post-create.sh',
   ])('%s は db-test に影響する', (file) => {
     expect(affectsDbTest(file)).toBe(true);
@@ -103,6 +106,7 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     '.github/workflows/ci.test.ts',
     'scripts/check-seed-diff.mjs',
     'scripts/check-migrations.test.mjs',
+    'scripts/ci-prefetch-images.test.mjs',
     '.devcontainer/devcontainer.json',
     // 前方一致の取り違え（似た名前のファイル・ディレクトリ）
     'src/package.json',
@@ -184,6 +188,7 @@ const SMOKE_FILES = [
   'tsconfig.json',
   '.github/workflows/ci.yml',
   'scripts/ci-changes.mjs',
+  'scripts/ci-prefetch-images.mjs',
   '.devcontainer/post-create.sh',
   // テストのファイル名・置き場所に似ているが，アプリに含まれるもの
   'src/lib/test.ts',
@@ -204,6 +209,7 @@ const TEST_ONLY_FILES = [
   'supabase/config.test.ts',
   'scripts/browser-verify/run.test.mjs',
   'scripts/ci-changes.test.mjs',
+  'scripts/ci-prefetch-images.test.mjs',
 ];
 
 describe('affectsSmoke: ブラウザのスモークに影響する変更か（Issue #319）', () => {
@@ -438,6 +444,7 @@ describe('decideJobs: 実行するジョブの判定', () => {
     '.github/workflows/ci.yml',
     'scripts/ci-changes.mjs',
     'scripts/check-migrations.mjs',
+    'scripts/ci-prefetch-images.mjs',
     '.devcontainer/post-create.sh',
   ])('%s の変更では db-test を実行する', (file) => {
     expect(decideJobs([file]).dbTest).toBe(true);

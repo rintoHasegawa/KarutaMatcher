@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, it, expect } from 'vitest';
 
 import { REFERENCE_PERIOD_TYPES } from '@/constants/match';

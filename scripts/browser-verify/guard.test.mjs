@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect, vi, afterEach } from 'vitest';
 
 // session.mjs の検証用．ブラウザ起動を偽物に差し替え，渡されたコンテキストの設定を記録する

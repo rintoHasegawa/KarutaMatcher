@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
 import { createMatch } from '@/test-utils/fixtures/match';

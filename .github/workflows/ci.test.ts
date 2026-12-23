@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * CI ワークフロー（.github/workflows/ci.yml）の回帰テスト
  *
@@ -8,7 +9,18 @@
  * devcontainer（post-create.sh の SUPABASE_VERSION）と揃っていることを守る．
  * YAML パーサーは依存に無いため，コメントを除いたテキストとして検査する．
  */
-import { readdirSync, readFileSync } from 'fs';
+import { spawnSync } from 'child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'fs';
+import os from 'os';
 import path from 'path';
 
 const ciPath = path.resolve(__dirname, 'ci.yml');
@@ -78,6 +90,45 @@ const runStartsWith = (prefix: string) => (step: string[]) =>
   (stepValue(step, 'run') ?? '').startsWith(prefix);
 const usesAction = (action: string) => (step: string[]) =>
   (stepValue(step, 'uses') ?? '').startsWith(`${action}@`);
+
+/** 複数行の run（`run: |`）の 1 行として command を実行するステップか（後ろのリダイレクト・|| 等は問わない） */
+const runsLine = (command: string) => (step: string[]) =>
+  step.some((line) => line.trim() === command || line.trim().startsWith(`${command} `));
+/** Supabase のイメージの先読み（Issue #327）を動かすステップか */
+const isPrefetch = (step: string[]) => step.join('\n').includes('scripts/ci-prefetch-images.mjs');
+
+/** ステップの run の中身（シェルスクリプト）を返す．1 行の run と `run: |` に対応する */
+function runScript(step: string[]): string {
+  const start = step.findIndex((line) => /^\s+(?:-\s+)?run:/.test(line));
+  if (start === -1) throw new Error('run の無いステップです');
+  const value = step[start].replace(/^\s+(?:-\s+)?run:\s*/, '');
+  if (value !== '|') return value;
+  const keyIndent = step[start].indexOf('run:');
+  const body: string[] = [];
+  for (const line of step.slice(start + 1)) {
+    if (line.trim() !== '' && line.search(/\S/) <= keyIndent) break;
+    body.push(line);
+  }
+  const indent = body[0]?.search(/\S/) ?? 0;
+  return `${body.map((line) => line.slice(indent)).join('\n')}\n`;
+}
+
+/** run を GitHub Actions の既定と同じ `bash -e` で動かす．PATH の先頭に偽のコマンドを置く */
+function runStep(step: string[], cwd: string, env: Record<string, string> = {}) {
+  return spawnSync('/bin/bash', ['-e', '-c', runScript(step)], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${path.join(cwd, 'bin')}:${process.env.PATH}`, ...env },
+  });
+}
+
+/** 偽のコマンドを cwd/bin に置く */
+function installFake(cwd: string, name: string, script: string): void {
+  mkdirSync(path.join(cwd, 'bin'), { recursive: true });
+  const file = path.join(cwd, 'bin', name);
+  writeFileSync(file, script);
+  chmodSync(file, 0o755);
+}
 
 /** 位置がすべて見つかり，昇順に並んでいることを検査する */
 function expectInOrder(indices: number[]): void {
@@ -164,23 +215,145 @@ describe('ci.yml: シークレット・権限', () => {
 });
 
 describe('ci.yml: test ジョブ', () => {
-  test.each(['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'])(
-    '%s を実行する',
+  test.each(['npm ci', 'npm run test:unit'])('%s を実行する', (command) => {
+    expect(stepIndex(testSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+  });
+
+  test.each(['npm run lint', 'npm run typecheck'])('%s を条件なしで 1 回だけ実行する', (command) => {
+    const steps = testSteps.filter(runsLine(command));
+    expect(steps).toHaveLength(1);
+    expect(stepValue(steps[0], 'if')).toBeUndefined();
+    expect(code.split('\n').filter((line) => line.includes(command))).toHaveLength(1);
+  });
+
+  test.each(['npm run lint', 'npm run typecheck'])(
+    '依存のインストール → %s → ユニットテストの順に実行する',
     (command) => {
-      expect(stepIndex(testSteps, runIs(command))).toBeGreaterThanOrEqual(0);
+      expectInOrder([
+        stepIndex(testSteps, runIs('npm ci')),
+        stepIndex(testSteps, runsLine(command)),
+        stepIndex(testSteps, runIs('npm run test:unit')),
+      ]);
     },
   );
 
-  test('依存のインストール → lint → 型チェック → ユニットテストの順に実行する', () => {
-    expectInOrder(
-      ['npm ci', 'npm run lint', 'npm run typecheck', 'npm run test:unit'].map((command) =>
-        stepIndex(testSteps, runIs(command)),
-      ),
-    );
-  });
-
   test('全テスト（npm run test）ではなく test:unit を実行する（RLS テストは db-test で実行する）', () => {
     expect(stepIndex(testSteps, runIs('npm run test'))).toBe(-1);
+  });
+});
+
+describe('ci.yml: lint と型チェックの同時実行（Issue #327）', () => {
+  // 偽の npm．互いの開始を待ち合わせるため，順番に実行すると相手を待ち切れず 90 で終わる
+  const FAKE_NPM = `#!/bin/bash
+case "$*" in
+  "run lint") me=lint; other=typecheck; status=$FAKE_LINT_STATUS ;;
+  "run typecheck") me=typecheck; other=lint; status=$FAKE_TYPECHECK_STATUS ;;
+  *) echo "unexpected: npm $*" >&2; exit 91 ;;
+esac
+: > "$FAKE_DIR/$me.started"
+for _ in {1..100}; do
+  [ -e "$FAKE_DIR/$other.started" ] && break
+  sleep 0.05
+done
+[ -e "$FAKE_DIR/$other.started" ] || { echo "$other が同時に動いていない" >&2; exit 90; }
+echo "$me: stdout"
+echo "$me: stderr" >&2
+exit "$status"
+`;
+  const step = testSteps.find(runsLine('npm run lint')) ?? [];
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'ci-lint-typecheck-'));
+    installFake(dir, 'npm', FAKE_NPM);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test.each([
+    ['両方成功', 0, 0],
+    ['lint だけ失敗', 1, 0],
+    ['型チェックだけ失敗', 0, 2],
+    ['両方失敗', 1, 2],
+  ])('%s: 同時に動かし，両方の出力を出して，失敗があればステップを失敗させる', (_name, lint, typecheck) => {
+    const result = runStep(step, dir, {
+      FAKE_DIR: dir,
+      FAKE_LINT_STATUS: String(lint),
+      FAKE_TYPECHECK_STATUS: String(typecheck),
+    });
+    const output = result.stdout + result.stderr;
+    for (const line of ['lint: stdout', 'lint: stderr', 'typecheck: stdout', 'typecheck: stderr']) {
+      expect(output).toContain(line);
+    }
+    // 90（同時に動いていない）・91（想定外の npm の呼び出し）になっていないこと
+    expect(output).not.toMatch(/同時に動いていない|unexpected: npm/);
+    if (lint === 0 && typecheck === 0) expect(result.status).toBe(0);
+    else expect(result.status).toBeGreaterThan(0);
+    // どちらが失敗したかを注釈で示す
+    expect(/^::error::lint/m.test(output)).toBe(lint !== 0);
+    expect(/^::error::型チェック/m.test(output)).toBe(typecheck !== 0);
+  });
+});
+
+describe.each([
+  ['db-test', dbTestSteps],
+  ['smoke', smokeSteps],
+] as const)('ci.yml: %s の Supabase のイメージの先読み（Issue #327）', (_job, steps) => {
+  // 偽の node．release ができるまで終わらない（最長 10 秒）
+  const FAKE_NODE = `#!/bin/bash
+echo "args: $*"
+echo "to stderr" >&2
+for _ in {1..200}; do
+  [ -e "$FAKE_DIR/release" ] && break
+  sleep 0.05
+done
+: > "$FAKE_DIR/done"
+exit 1
+`;
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'ci-prefetch-step-'));
+    installFake(dir, 'node', FAKE_NODE);
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('checkout・Supabase CLI の導入の後，npm ci と supabase start より前に 1 回だけ始める', () => {
+    expect(steps.filter(isPrefetch)).toHaveLength(1);
+    const prefetch = stepIndex(steps, isPrefetch);
+    const npmCi = stepIndex(steps, runIs('npm ci'));
+    expectInOrder([
+      stepIndex(steps, usesAction('actions/checkout')),
+      stepIndex(steps, usesAction('supabase/setup-cli')),
+      prefetch,
+      npmCi,
+      stepIndex(steps, runStartsWith('supabase start')),
+    ]);
+  });
+
+  test('バックグラウンドで動き，終わるのを待たずにステップが成功する．ログは supabase start の後に表示する', async () => {
+    const env = { FAKE_DIR: dir, RUNNER_TEMP: dir };
+    const result = runStep(steps.find(isPrefetch) ?? [], dir, env);
+    const finishedBeforeStepEnd = existsSync(path.join(dir, 'done'));
+    writeFileSync(path.join(dir, 'release'), '');
+    await vi.waitFor(() => expect(existsSync(path.join(dir, 'done'))).toBe(true), {
+      timeout: 8000,
+      interval: 50,
+    });
+    expect(finishedBeforeStepEnd).toBe(false);
+    expect(result.status).toBe(0);
+
+    const show = stepIndex(steps, (step) => /^cat .*supabase-images\.log/.test(stepValue(step, 'run') ?? ''));
+    expectInOrder([stepIndex(steps, runStartsWith('supabase start')), show]);
+    const shown = runStep(steps[show], dir, env);
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).toContain('args: scripts/ci-prefetch-images.mjs');
+    expect(shown.stdout).toContain('to stderr');
   });
 });
 

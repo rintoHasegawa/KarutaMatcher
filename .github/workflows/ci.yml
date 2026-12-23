@@ -2,7 +2,7 @@ name: CI
 
 # PR と main への push で lint・型チェック・テスト（Vitest）を実行する。
 #   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
-#   - test:    lint → 型チェック → ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
+#   - test:    lint と型チェック（同時に実行）→ ユニットテスト（npm run test:unit。Supabase 等の外部サービスはモック）
 #              → pre-push フックのテスト（npm run test:hooks。関係する変更のときだけ。Issue #315）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
 #   - smoke:   ランナー上でローカル Supabase とアプリ（本番ビルド）を起動し、ブラウザのスモーク
@@ -11,10 +11,10 @@ name: CI
 #       あわせてマイグレーションの版の重なり・逆転を確かめる（scripts/check-migrations.mjs。Issue #234）
 #       test:    ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 #       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
-#                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・Supabase CLI の版（.devcontainer/post-create.sh）が
-#                変わったときだけ実行
+#                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・イメージの先読みスクリプト・
+#                Supabase CLI の版（.devcontainer/post-create.sh）が変わったときだけ実行
 #       smoke:   画面の動作に影響しうる変更（src/**・public/**・supabase/**・scripts/browser-verify/**・依存・ビルドの設定・
-#                ci.yml と判定スクリプト・Supabase CLI の版）のときだけ実行。テストだけの変更ではスキップ
+#                ci.yml と判定スクリプト・イメージの先読みスクリプト・Supabase CLI の版）のときだけ実行。テストだけの変更ではスキップ
 #       フックのテスト（hooks_test）: scripts/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・
 #                tsconfig.json・src/test-utils/**）・ci.yml が変わったときだけ実行。時間がかかるため分けている。
 #                ジョブは分けず test の中のステップにする（失敗したら必須チェックの test を失敗させるため）
@@ -113,12 +113,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Lint
-        run: npm run lint
-
-      # next typegen で next-env.d.ts と .next/types を生成してから tsc を走らせる（next-env.d.ts は gitignore 対象）
-      - name: Type check
-        run: npm run typecheck
+      # lint と型チェックを同時に実行する（Issue #327）。出力が混ざらないよう、型チェックの出力はファイルに受けて lint の後に出す。
+      # 終了コードは別々に受け、片方が失敗しても両方の結果を出してから失敗させる（引数なしの wait は失敗を返さない）。
+      # npm run typecheck は next typegen で next-env.d.ts と .next/types を生成してから tsc を走らせる（どちらも lint の対象外）
+      - name: Lint and type check
+        run: |
+          typecheck_log="$(mktemp)"
+          npm run typecheck > "$typecheck_log" 2>&1 &
+          typecheck_pid=$!
+          lint_status=0
+          npm run lint || lint_status=$?
+          typecheck_status=0
+          wait "$typecheck_pid" || typecheck_status=$?
+          cat "$typecheck_log"
+          if [ "$lint_status" -ne 0 ]; then echo "::error::lint が失敗しました（終了コード $lint_status）"; fi
+          if [ "$typecheck_status" -ne 0 ]; then echo "::error::型チェックが失敗しました（終了コード $typecheck_status）"; fi
+          [ "$lint_status" -eq 0 ] && [ "$typecheck_status" -eq 0 ]
 
       # supabase/tests/（実 DB が必要な RLS テスト）は db-test ジョブで、scripts/setup-hooks/（フックのテスト）は次のステップで実行する
       - name: Unit tests
@@ -147,6 +157,17 @@ jobs:
       - name: Check migration versions
         run: node scripts/check-migrations.mjs --head HEAD --base HEAD^1 --github
 
+      # 版は devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える。
+      # 手元と同じ版で起動しないと、-x のサービス名や status の出力の違いで CI だけ失敗しうる
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+
+      # supabase start が使うイメージの取得を、npm ci 等と並行してバックグラウンドで始める（Issue #327）。
+      # 失敗しても、足りない分は supabase start が取得する（スクリプトの先頭のコメントを参照）。結果は起動の後に表示する
+      - name: Prefetch Supabase images
+        run: nohup node scripts/ci-prefetch-images.mjs > "$RUNNER_TEMP/supabase-images.log" 2>&1 < /dev/null &
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -158,18 +179,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # 版は devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える。
-      # 手元と同じ版で起動しないと、-x のサービス名や status の出力の違いで CI だけ失敗しうる
-      - uses: supabase/setup-cli@v3
-        with:
-          version: 2.117.0
-
       # RLS テストが使うのは DB・Auth（gotrue）・REST（postgrest）・Realtime と、それらを 54321 番で束ねる Kong のみ。
       # Realtime は supabase/tests/realtime_org_channel.test.ts がチャンネルへの参加・受信を確かめるのに使う
       # （除外すると参加が CHANNEL_ERROR になる）。それ以外のサービスは起動しない。
       # 起動時に migrations と seed（config.toml の [db.seed]）が適用される
       - name: Start local Supabase
         run: supabase start -x storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Show image prefetch log
+        if: always()
+        run: cat "$RUNNER_TEMP/supabase-images.log"
 
       # テストは SUPABASE_TEST_* が無ければローカルの既定値（127.0.0.1:54321 とデモ鍵）を使う。
       # CLI の版で既定の鍵が変わっても追従できるよう、起動したスタックの値を渡す（ローカル専用の値で秘密情報ではない）
@@ -207,6 +226,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # 版は db-test と同じく devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.117.0
+
+      # db-test と同じイメージの先読み（Issue #327）。supabase start が失敗したときも読めるよう、ログは Artifacts に入る場所に置く
+      - name: Prefetch Supabase images
+        run: |
+          mkdir -p .browser-verify
+          nohup node scripts/ci-prefetch-images.mjs > .browser-verify/supabase-images.log 2>&1 < /dev/null &
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -222,15 +252,13 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
 
-      # 版は db-test と同じく devcontainer（.devcontainer/post-create.sh の SUPABASE_VERSION）と揃える
-      - uses: supabase/setup-cli@v3
-        with:
-          version: 2.117.0
-
       # 画面が使うのも DB・Auth・REST・Realtime（共同編集・在席表示）と Kong だけなので、db-test と同じサービスを除く。
       # スモークはメールを送らず（ログインは Admin API で作ったトークンを検証する）、Storage も使わない
       - name: Start local Supabase
         run: supabase start -x storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: Show image prefetch log
+        run: cat .browser-verify/supabase-images.log
 
       # アプリとランナー（run.mjs）はどちらも .env.local を読む。起動したスタックの値で作る（ローカル専用の値で秘密情報ではない）。
       # NEXT_PUBLIC_* はビルド時に埋め込まれるため、ビルドより前に用意する
@@ -270,7 +298,7 @@ jobs:
         timeout-minutes: 15
         run: node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke
 
-      # スクリーンショット・result.json・アプリのログ。画面に出るのはシードと verify- のデータだけ。
+      # スクリーンショット・result.json・アプリとイメージの先読みのログ。画面に出るのはシードと verify- のデータだけ。
       # .browser-verify は「.」で始まるため、include-hidden-files が無いと 1 件もアップロードされない
       - name: Upload smoke results
         if: ${{ failure() }}
