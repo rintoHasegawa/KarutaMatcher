@@ -4,7 +4,7 @@
  */
 export const PRIVACY_POLICY_PATH = '/privacy';
 
-/** プライバシーポリシーに掲載する問い合わせ先（プロジェクト用 Gmail） */
+/** 運営の問い合わせ先（プロジェクト用 Gmail）。プライバシーポリシーと、かるた会一覧の案内に掲載する */
 export const PRIVACY_CONTACT_EMAIL = 'karutamatcher@gmail.com';
 
 /** プライバシーポリシーの制定日（表示用） */

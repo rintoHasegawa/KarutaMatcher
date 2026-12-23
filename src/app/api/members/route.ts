@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { MEMBER_MESSAGES } from '@/constants/messages';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { findAuthUserByEmail, listAllAuthUsers } from '@/lib/supabase/auth-user';
 import { authenticate } from '@/lib/auth/authenticate';
 import { memberPlayerDbErrorResponse, validateMemberPlayer } from '@/lib/api/member-player';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
@@ -25,10 +27,10 @@ export async function GET() {
 
   // auth.users からメールアドレスを一括取得
   const adminClient = createAdminClient();
-  const { data: authUsers } = await adminClient.auth.admin.listUsers();
-  const emailMap = new Map(
-    (authUsers?.users ?? []).map((u) => [u.id, u.email ?? '']),
-  );
+  const { users: authUsers, error: usersError } = await listAllAuthUsers(adminClient);
+  // メールアドレスが引けなくても，権限・選手の管理はできるよう一覧は返す
+  if (usersError) console.error('Failed to list auth users:', usersError);
+  const emailMap = new Map(authUsers.map((u) => [u.id, u.email ?? '']));
 
   const members = data.map((m) => ({
     id: m.user_id,
@@ -42,7 +44,33 @@ export async function GET() {
   return NextResponse.json(members);
 }
 
-/** メンバーを招待する（どの選手のアカウントかを必ず指定する） */
+/**
+ * 登録に失敗した招待で作られた認証ユーザーを削除する。
+ * 同じ人の招待が同時に行われると、先の招待が作って所属も付けたユーザーを「新しく作った」と
+ * 取り違えうるため、どこかのかるた会に所属している（または確かめられない）ときは削除しない。
+ */
+async function rollbackInvitedUser(
+  adminClient: ReturnType<typeof createAdminClient>,
+  userId: string,
+): Promise<void> {
+  const { data, error } = await adminClient
+    .from('memberships')
+    .select('org_id')
+    .eq('user_id', userId)
+    .limit(1);
+  if (error || (data ?? []).length > 0) {
+    console.error('Skipped deleting the invited user on rollback:', userId, error);
+    return;
+  }
+  const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId);
+  if (deleteError) console.error('Failed to delete the invited user on rollback:', deleteError);
+}
+
+/**
+ * メンバーを追加する（どの選手のアカウントかを必ず指定する）。
+ * 未登録の人・招待メールのリンクをまだ開いていない人には招待メールを送り、
+ * 登録済みの人はメールを送らずそのまま所属させる（応答の invited で区別する）。
+ */
 export async function POST(request: NextRequest) {
   const auth = await authenticate(MANAGE_ROLES);
   if (auth instanceof NextResponse) return auth;
@@ -73,49 +101,83 @@ export async function POST(request: NextRequest) {
 
   const adminClient = createAdminClient(audit);
 
-  // 招待メールを送信（Supabase Auth の invite 機能を使用）
-  const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
-    email,
-    { redirectTo: `${request.nextUrl.origin}/auth/callback` },
-  );
+  // 招待より先に探す．招待は，招待済みで未確認の人には再送して既存のユーザーを返すため，
+  // 応答だけでは「今回新しく作ったユーザーか」（＝失敗時に削除してよいか）が分からない
+  const { user: existingUser, error: findError } = await findAuthUserByEmail(adminClient, email);
+  if (findError) return serverError(findError);
 
-  if (inviteError) {
-    if (inviteError.message.includes('already been registered')) {
-      return NextResponse.json({ error: 'このメールアドレスは既に登録されています' }, { status: 400 });
+  if (existingUser) {
+    // 既存のロール・選手を上書きせず，招待メールも送らずに拒否する
+    const { data: current, error: currentError } = await supabase
+      .from('memberships')
+      .select('user_id')
+      .eq('org_id', session.orgId)
+      .eq('user_id', existingUser.id)
+      .maybeSingle();
+    if (currentError) return serverError(currentError);
+    if (current) {
+      return NextResponse.json({ error: MEMBER_MESSAGES.alreadyMember }, { status: 409 });
     }
-    return serverError(inviteError);
   }
 
-  // 招待ユーザーの users 行（プロフィール橋渡し）を冪等に確保する
-  await adminClient.from('users').upsert(
-    { id: inviteData.user.id },
-    { onConflict: 'id' },
-  );
+  // 登録済み（確認済み）の人には招待メールを送れない（Supabase Auth がエラーにする）
+  const invited = !existingUser?.email_confirmed_at;
+  let userId: string;
 
-  // memberships にこの org のメンバーとして登録
-  const { error: membershipError } = await adminClient.from('memberships').insert({
-    user_id: inviteData.user.id,
-    org_id: session.orgId,
-    role,
-    player_id: playerId as string,
-  });
+  if (existingUser && !invited) {
+    userId = existingUser.id;
+  } else {
+    const { data: inviteData, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
+      email,
+      { redirectTo: `${request.nextUrl.origin}/auth/callback` },
+    );
+
+    if (inviteError) {
+      // 上で探してから招待するまでの間に登録された場合．もう一度送れば登録済みの人として追加される
+      if (inviteError.code === 'email_exists' || inviteError.message.includes('already been registered')) {
+        return NextResponse.json({ error: MEMBER_MESSAGES.justRegistered }, { status: 409 });
+      }
+      return serverError(inviteError);
+    }
+    userId = inviteData.user.id;
+  }
+
+  // users 行（プロフィール橋渡し）を冪等に確保してから，この org のメンバーとして登録する
+  const { error: userRowError } = await adminClient
+    .from('users')
+    .upsert({ id: userId }, { onConflict: 'id' });
+  const { error: membershipError } = userRowError
+    ? { error: userRowError }
+    : await adminClient.from('memberships').insert({
+        user_id: userId,
+        org_id: session.orgId,
+        role,
+        player_id: playerId as string,
+      });
 
   if (membershipError) {
-    // ロールバック
-    await adminClient.auth.admin.deleteUser(inviteData.user.id);
+    console.error('Failed to add member:', membershipError);
+    // 前からいる人のアカウントは他のかるた会でも使われるため，削除するのは今回作ったユーザーだけ
+    if (!existingUser) await rollbackInvitedUser(adminClient, userId);
+
+    if (membershipError.message.includes('memberships_user_id_org_id_key')) {
+      return NextResponse.json({ error: MEMBER_MESSAGES.alreadyMember }, { status: 409 });
+    }
     return (
       memberPlayerDbErrorResponse(membershipError) ??
       NextResponse.json({ error: 'メンバーの登録に失敗しました' }, { status: 500 })
     );
   }
 
-  // invitations テーブルにも記録
-  await supabase.from('invitations').insert({
-    org_id: session.orgId,
-    email,
-    role,
-    invited_by: session.userId,
-  });
+  // 招待メールを送ったときだけ invitations にも記録する（登録済みの人の追加は変更履歴に残る）
+  if (invited) {
+    await supabase.from('invitations').insert({
+      org_id: session.orgId,
+      email,
+      role,
+      invited_by: session.userId,
+    });
+  }
 
-  return NextResponse.json({ success: true }, { status: 201 });
+  return NextResponse.json({ success: true, invited }, { status: 201 });
 }

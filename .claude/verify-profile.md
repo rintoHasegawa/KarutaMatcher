@@ -15,7 +15,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 - 機能仕様・画面構成・データ設計: `docs/04_SPEC/SPEC_01_アーキテクチャ設計.md`．認可（ロールごとに何ができるか）: `docs/04_SPEC/SPEC_02_セキュリティ・アクセス設計.md`
 - 画面の文言・ラベル・ボタン名: 対象画面のコンポーネント（`src/app/(dashboard)/...`・`src/features/<機能>/components/`）．エラーメッセージは `src/constants/messages.ts`
-- API の入力検証・ステータスコード: `src/app/api/<リソース>/route.ts`．入力の上限値（かるた会名 50 文字・選手名 8 文字等）は `src/constants/` の定数で確認し，推測で境界値を書かない
+- API の入力検証・ステータスコード: `src/app/api/<リソース>/route.ts`．入力の上限値（選手名 8 文字等）は `src/constants/` の定数で確認し，推測で境界値を書かない
 - 認証・リダイレクト: Next.js のミドルウェアは `src/middleware.ts` ではなく **`src/proxy.ts`**．未ログインで保護ページを開くと `/login?redirectTo=<元のパス>` へ送られる
 
 ## 検証対象の環境 (Target Environments)
@@ -47,7 +47,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 ## 実行コマンド (Run Command)
 
 - 使い捨てシナリオの置き場所: `.browser-verify/<概要（kebab-case）>/scenario.mjs`（`.gitignore` 済み）．切り分け用の追加シナリオは同じディレクトリに `scenario-<用途>.mjs` として置いてよい
-- コミット済みのスモークスイート: `scripts/browser-verify/smoke/`（`01-auth` 認証・リダイレクト / `02-organizations` かるた会ハブ / `03-players` 選手管理 / `04-matches-history` 対戦決定・履歴 / `05-screens-roles` 各画面とロール）．**編集・追加は `/implement` 経由で行い，検証中には書き換えない**
+- コミット済みのスモークスイート: `scripts/browser-verify/smoke/`（`01-auth` 認証・リダイレクト / `02-organizations` かるた会ハブ（かるた会は作れないこと・所属 0 件の案内を含む） / `03-players` 選手管理 / `04-matches-history` 対戦決定・履歴 / `05-screens-roles` 各画面とロール）．**編集・追加は `/implement` 経由で行い，検証中には書き換えない**
   - 各シナリオは単独でも流せる．05 の対戦履歴のチェックは，対戦が 1 件も無ければ `verify-p`・`verify-q` の選手と今日の対戦を API で作ってから確かめる（staging のフィクスチャには対戦が無いため．後始末はランナーが行う）
   - ロールで出し分ける導線が「見えない」ことを確かめるチェックは，一覧の描画とロールの反映（`smoke-helpers.mjs` の `waitRoleApplied`．全ロールに出るナビ「対戦履歴」が見えるまで待つ）を待ってから数え，同じ手順で master には見えることも確かめる（描画前に数えると 0 件で確かめないまま通るため．Issue #248）．新しく否定のチェックを書くときも同じ形にする
 - 実行コマンド:
@@ -97,6 +97,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 ## テストデータの規約 (Test Data Rules)
 
 - 命名: 検証で作るデータ（選手・かるた会等）の名前は必ず `verify-` で始める（選手名は 8 文字以内なので `verify-1` のように収める）
+- かるた会は画面・API からは作れない（作成は運営だけ．`POST /api/organizations` は常に 403）．検証に別のかるた会が要るときは，ヘルパーの `adminClient()` で `organizations` に `verify-` で始まる会を直接作る
 - 後始末: ランナーがシナリオ終了後に，`verify-` で始まる選手・かるた会・出欠表と従属レコード（対戦・休み・区分テンプレート・出欠表の候補と回答等）を**成否に関わらず物理削除**する．画面からの削除はソフトデリートで行が残り，pre-push フック（`scripts/dump-seed.sh`）が `supabase/seed.sql` に書き出してしまうため，シナリオ内で削除して済ませない
 - 触ってはいけないデータ: シードデータ（テストかるた会の既存選手・対戦・区分テンプレート）とフィクスチャ（`verify-fixture` のかるた会・`verify-fixture-` で始まる選手）は編集・削除しない．更新系・削除系の確認は自分で作った `verify-` データに対して行う
 - **対戦・休みを作るときは，自分で作った `verify-` の選手だけで組む**（シード・フィクスチャの選手に紐づく対戦は後始末で消えず残る）
@@ -118,7 +119,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 - Next.js のロゴ（画面左下の「N」ボタン）は dev ツールであり，スクリーンショットに写っていても崩れではない
 - `staging` では上の dev ツールは表示されない（本番ビルドのため．2026-09-18 の初回実走で確認済み）．（Netlify へ移行後の初回実走（2026-12-16）では，スモークスイート全体が約 3 分（184 秒）．01-auth 約 8 秒・02 約 21 秒・03 約 31 秒・04 約 16 秒・05 約 70 秒．反映済みのため待ち時間なし）
 - `staging` のランナー起動時に stderr へ `fatal: No names found, cannot describe anything.` が出るのは，リリースタグ未作成で `git describe --tags` が失敗しているだけ（マイグレーション判定はデプロイ済みコミットとの差分で行われるため動作に影響なし）．2026-12-16 に `v1.0.0` を作成したので以後は出ない
-- `staging` の `problems` に載る意図したエラーは，スモークでは 02-organizations の `http 400: POST /api/organizations`（空白のみのかるた会名）とそのコンソールエラー 1 組のみ．それ以外の 4xx/5xx が出たら不具合として扱う
+- `staging` の `problems` に載る意図したエラーは，スモークには無い（02-organizations の `POST /api/organizations` の 403 は `page.request` で確かめるため `problems` に載らない）．4xx/5xx が出たら不具合として扱う
 
 ## 禁止操作 (Prohibited Operations)
 
@@ -155,11 +156,10 @@ async function withBrowser(options, fn) {
 }
 
 await withBrowser({ role: 'master' }, async (page) => {
-  await check('空白のみのかるた会名は作成できずエラーが表示される', page, async () => {
+  await check('かるた会一覧の「入る」でかるた会の画面へ入れる', page, async () => {
     await page.goto(`${BASE_URL}/organizations`);
-    await page.getByLabel('かるた会名').fill('   ');
-    await page.getByRole('button', { name: 'かるた会を作成する' }).click();
-    await page.getByText('かるた会名は必須です').waitFor({ timeout: 5000 });
+    await page.getByRole('button', { name: '入る' }).first().click();
+    await page.waitForURL(/\/o\/[0-9a-f-]{36}\/matches$/, { timeout: 30_000 });
   });
 });
 

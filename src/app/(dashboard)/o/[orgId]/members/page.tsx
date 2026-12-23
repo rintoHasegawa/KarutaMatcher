@@ -95,24 +95,29 @@ export default function MembersPage() {
     setError('');
     setInviting(true);
 
-    const res = await apiFetch('/api/members', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: inviteEmail, role: inviteRole, playerId: selectedInvitePlayerId }),
-    });
+    try {
+      const res = await apiFetch('/api/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail, role: inviteRole, playerId: selectedInvitePlayerId }),
+      });
 
-    const data = await res.json();
+      if (!res.ok) {
+        setError(await readApiErrorMessage(res, MEMBER_MESSAGES.inviteFailed));
+        return;
+      }
 
-    if (!res.ok) {
-      setError(data.error ?? '招待に失敗しました');
-    } else {
-      setMessage('招待メールを送信しました');
+      const data = await res.json();
+      setMessage(data.invited ? MEMBER_MESSAGES.invited : MEMBER_MESSAGES.added);
       setInviteEmail('');
       setInvitePlayerId('');
       fetchMembers();
+    } catch (err) {
+      console.error('Failed to invite member:', err);
+      setError(AUTH_MESSAGES.networkError);
+    } finally {
+      setInviting(false);
     }
-
-    setInviting(false);
   }
 
   /**

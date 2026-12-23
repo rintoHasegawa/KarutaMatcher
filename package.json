@@ -18,7 +18,8 @@
     "test:watch": "vitest",
     "mutation": "stryker run",
     "db:sync": "bash scripts/db-sync.sh",
-    "staging:seed": "node scripts/staging-seed.mjs"
+    "staging:seed": "node scripts/staging-seed.mjs",
+    "org:create": "node scripts/create-org.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",

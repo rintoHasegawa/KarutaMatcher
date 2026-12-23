@@ -195,7 +195,7 @@ cp .env.verify.staging.example .env.verify.staging
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase（staging）ダッシュボード → Project Settings → Data API の Project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 同上 → API Keys の anon / publishable key |
-| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーとフィクスチャの作成，`npm run staging:seed` のデモデータ投入に使う） |
+| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key（検証用ユーザーとフィクスチャの作成，`npm run staging:seed` のデモデータ投入，`npm run org:create -- --env staging` に使う） |
 | `VERIFY_BASE_URL` | staging アプリの URL（`https://staging--karuta-matcher.netlify.app`．[ENV_05](ENV_05_環境とリリース運用.md)） |
 | `STAGING_BYPASS_SECRET` | Netlify の環境変数（Deploy Previews / Branch deploys）の `STAGING_BYPASS_SECRET` と同じ値（[ENV_03](ENV_03_管理者用環境構築手順.md)「staging の保護」．管理者から受け取る） |
 
@@ -204,6 +204,22 @@ cp .env.verify.staging.example .env.verify.staging
 - 設定できたかの確認: `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --dry-run --all scripts/browser-verify/smoke`（接続はせず，読み取った接続先と `protectionBypass: true` を表示する）．実際に接続するには `--dry-run` を外して 1 件流す（`… run.mjs scripts/browser-verify/smoke/01-auth.mjs`．約 20 秒）
 - 「対象 URL に接続できません」で止まったときは，直前に出る `⚠ /api/health を取得できません: …` の理由を見る．`⚠ /api/health が 401 を返しました` なら staging の保護を通れていない（`STAGING_BYPASS_SECRET` の値が Netlify 側と違うか，Netlify 側で変更・削除されている）．Supabase の鍵は Legacy（`eyJ…`）と新形式（`sb_publishable_…` / `sb_secret_…`）のどちらでも動く
 - マイグレーション適用の確認に GitHub Actions を参照するため `gh auth status` が通っていること
+
+### 運営用スクリプトの本番の環境変数 (Environment Variables for Production Operations)
+
+本番でかるた会を作る（`npm run org:create -- --env production`．[ENV_04](ENV_04_開発コマンド.md)「かるた会の作成」）運営だけが用意する．開発には不要．
+
+```bash
+cp .env.ops.production.example .env.ops.production.local
+```
+
+| キー | 取得元 |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase（本番 `fbgoamakfiijmcjhozzu`）ダッシュボード → Project Settings → Data API の Project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | 同上 → API Keys の service_role / secret key |
+
+- `.env.ops.production.local` は `.gitignore` の `.env.*.local` の対象．**値はリポジトリに入れない**．本番の全データを読み書きできるキーのため，使い終わったらファイルを消してよい
+- `.env.production.local` という名前にはしない（Next.js が `next build`・`next start` で自動で読み込み，手元のアプリが本番の DB につながるため）
 
 ## ローカル開発環境の起動 (Start Local Environment)
 
