@@ -7,18 +7,19 @@ import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import { PlayerSearchBar } from './PlayerSearchBar';
 
 describe('PlayerSearchBar', () => {
-  test('検索フィールドと並べ替えセレクトが表示される', () => {
+  // 仕様（Issue #326）: 並べ替えは表の見出しで行うため，並べ替えのプルダウンは出さない
+  test('検索フィールドとアクティブの絞り込みだけが表示される', () => {
     render(
       <PlayerSearchBar
         search=""
-        sortField="name"
         onSearchChange={vi.fn()}
-        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
+        activeFilter="active"
+        onActiveFilterChange={vi.fn()}
       />,
     );
 
     expect(screen.getByPlaceholderText('名前・よみ・ローマ字')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('名前順')).toBeInTheDocument();
+    expect(screen.getAllByRole('combobox')).toEqual([screen.getByDisplayValue('アクティブ')]);
   });
 
   test('検索入力で onSearchChange が呼ばれる', async () => {
@@ -28,9 +29,9 @@ describe('PlayerSearchBar', () => {
     render(
       <PlayerSearchBar
         search=""
-        sortField="name"
         onSearchChange={onSearchChange}
-        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
+        activeFilter="active"
+        onActiveFilterChange={vi.fn()}
       />,
     );
 
@@ -38,36 +39,20 @@ describe('PlayerSearchBar', () => {
     expect(onSearchChange).toHaveBeenCalledWith('テ');
   });
 
-  test('並べ替え変更で onSortFieldChange が呼ばれる', async () => {
+  test('アクティブの絞り込みを変えると onActiveFilterChange が呼ばれる', async () => {
     const user = userEvent.setup();
-    const onSortFieldChange = vi.fn();
-
+    const onActiveFilterChange = vi.fn();
     render(
       <PlayerSearchBar
         search=""
-        sortField="name"
         onSearchChange={vi.fn()}
-        onSortFieldChange={onSortFieldChange} activeFilter="active" onActiveFilterChange={vi.fn()}
+        activeFilter="active"
+        onActiveFilterChange={onActiveFilterChange}
       />,
     );
 
-    await user.selectOptions(screen.getByDisplayValue('名前順'), 'rank');
-    expect(onSortFieldChange).toHaveBeenCalledWith('rank');
-  });
-
-  test('区分順が選択肢に含まれる', () => {
-    render(
-      <PlayerSearchBar
-        search=""
-        sortField="name"
-        onSearchChange={vi.fn()}
-        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
-      />,
-    );
-
-    const select = screen.getByDisplayValue('名前順') as HTMLSelectElement;
-    const options = Array.from(select.options).map((o) => o.text);
-    expect(options).toContain('区分順');
+    await user.selectOptions(screen.getByRole('combobox'), 'all');
+    expect(onActiveFilterChange).toHaveBeenCalledWith('all');
   });
 
   // 仕様（今回合意）: 検索欄は打った文字を変換しない（カタカナ・ひらがな・ローマ字のまま渡す）
@@ -82,9 +67,9 @@ describe('PlayerSearchBar', () => {
     render(
       <PlayerSearchBar
         search=""
-        sortField="name"
         onSearchChange={onSearchChange}
-        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
+        activeFilter="active"
+        onActiveFilterChange={vi.fn()}
       />,
     );
 
@@ -97,9 +82,9 @@ describe('PlayerSearchBar', () => {
     render(
       <PlayerSearchBar
         search=""
-        sortField="name"
         onSearchChange={onSearchChange}
-        onSortFieldChange={vi.fn()} activeFilter="active" onActiveFilterChange={vi.fn()}
+        activeFilter="active"
+        onActiveFilterChange={vi.fn()}
       />,
     );
     const input = screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER);
