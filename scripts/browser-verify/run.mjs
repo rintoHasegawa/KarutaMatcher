@@ -2,6 +2,8 @@
 //   node scripts/browser-verify/run.mjs <シナリオ.mjs>
 //   node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke   （ディレクトリ配下を順に実行）
 //   VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke
+//   node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke --shard=1/2
+//                                              （2 台に分けたうちの 1 台目の分だけを実行．CI の smoke 用）
 //
 // --all はディレクトリ指定と同義（ディレクトリを渡せば付けなくても一括実行する．互換のため受け付けるだけ）．
 //
@@ -26,6 +28,7 @@ import {
   assertAllowed,
   bypassHeaders as stagingBypassHeaders,
 } from './guard.mjs';
+import { parseShard, selectShard } from './shard.mjs';
 
 const SMOKE_DIR = path.join(REPO_ROOT, 'scripts/browser-verify/smoke');
 /** staging のデプロイ待ちの上限（Actions 上のビルド・Netlify へのデプロイ + マイグレーション） */
@@ -40,7 +43,7 @@ const waitDeploy = VERIFY_ENV === 'staging' && !flags.has('--no-wait-deploy');
 
 if (!target) {
   console.error(
-    'usage: node scripts/browser-verify/run.mjs <scenario.mjs|dir> [--all] [--dry-run] [--no-wait-deploy]',
+    'usage: node scripts/browser-verify/run.mjs <scenario.mjs|dir> [--all] [--shard=<n>/<total>] [--dry-run] [--no-wait-deploy]',
   );
   process.exit(2);
 }
@@ -48,6 +51,13 @@ if (!target) {
 function fail(message) {
   console.error(message);
   process.exit(2);
+}
+
+let shard;
+try {
+  shard = parseShard(args);
+} catch (err) {
+  fail(err.message);
 }
 
 try {
@@ -114,6 +124,15 @@ try {
   ({ files: scenarios, isDirectory: isBatch } = collectScenarios(target));
 } catch (err) {
   fail(`シナリオを読めません: ${err.message}`);
+}
+
+if (shard) {
+  if (!isBatch) fail('--shard はディレクトリを指定したときだけ使えます');
+  const count = scenarios.length;
+  scenarios = selectShard(scenarios, shard);
+  const label = `--shard=${shard.index}/${shard.total}`;
+  if (!scenarios.length) fail(`${label} に当たるシナリオがありません（全 ${count} 件）`);
+  console.error(`${label}: 全 ${count} 件のうち ${scenarios.length} 件を実行します`);
 }
 
 if (dryRun) {

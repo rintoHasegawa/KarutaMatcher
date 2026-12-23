@@ -1,8 +1,9 @@
 // CI（.github/workflows/ci.yml）で，変更ファイルから実行が必要なジョブを判定する（Issue #205）．
-// ドキュメントだけの変更で test（lint・型チェック・ユニットテスト）を，DB に関係ない変更で
+// ドキュメントだけの変更で test（lint・型チェックの lint ジョブとユニットテストの unit-test ジョブ）を，DB に関係ない変更で
 // db-test（ローカル Supabase での RLS テスト）をスキップし，待ち時間と Actions の実行時間を減らす．
 // ブラウザのスモーク（smoke ジョブ）は，画面の動作に影響しうる変更のときだけ実行する（Issue #319）．
-// 時間のかかる pre-push フックのテスト（npm run test:hooks）は，test ジョブの中で関係する変更のときだけ実行する（Issue #315）．
+// 時間のかかる pre-push フックのテスト（npm run test:hooks．hooks-test ジョブ）は，関係する変更のときだけ実行する（Issue #315）．
+// 必須チェックの test ジョブは，ここで決めた test・hooks_test と各ジョブの結果を突き合わせて成否を決める（Issue #330）．
 //
 // 使い方:
 //   git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD | node scripts/ci-changes.mjs
@@ -55,7 +56,7 @@ export function affectsDbTest(file) {
 // pre-push フックのテスト（scripts/setup-hooks/．npm run test:hooks）の結果に影響しうるファイル．
 // テストがコピー・実行・読み込みする実リポジトリのファイルは，すべて scripts/ 配下にある
 // （setup-hooks.sh・hooks/pre-push・check-seed-diff.mjs・check-migrations.mjs）．
-// テストは test ジョブの中で実行するため，isDocOnly に当てはまるファイルは入れない（入れても test がスキップされ動かない）
+// isDocOnly に当てはまるファイルは入れない（ドキュメントだけの変更ではテストを動かさない）
 const HOOKS_TEST_PATH_PREFIXES = ['scripts/', 'src/test-utils/'];
 const HOOKS_TEST_FILES = [
   'package.json',
@@ -90,7 +91,7 @@ const SMOKE_FILES = [
   '.devcontainer/post-create.sh',
 ];
 
-/** Vitest のテストとその補助だけに使うファイルか（アプリの動作にもスモークの実行にも影響しない．型エラーは test ジョブの型チェックで見つかる） */
+/** Vitest のテストとその補助だけに使うファイルか（アプリの動作にもスモークの実行にも影響しない．型エラーは lint ジョブの型チェックで見つかる） */
 function isVitestOnly(file) {
   return (
     /\.test\.(ts|tsx|mjs)$/.test(file) ||
@@ -161,7 +162,7 @@ export function parseFileList(text) {
 }
 
 /**
- * 変更ファイルから実行が必要なジョブ（hooksTest は test ジョブの中のステップ）を判定する
+ * 変更ファイルから実行が必要なジョブ（hooksTest は hooks-test ジョブ）を判定する
  * @param {string[]} files 変更ファイルのリポジトリルートからのパス
  * @returns {{ test: boolean, dbTest: boolean, hooksTest: boolean, smoke: boolean }}
  */

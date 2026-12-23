@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -79,12 +80,13 @@ function readJsonLines(file) {
  * @param ws createWorkspace() の戻り値
  * @param env 子プロセスに渡す環境変数（undefined の値は渡さない）
  * @param args run.mjs へ渡す引数（既定はシナリオ 1 件とデプロイ待ちの無効化）
+ * @param target 実行対象のファイルかディレクトリ（既定は作業ディレクトリのシナリオ 1 件）
  */
-function runRunner(ws, env, args = ['--no-wait-deploy']) {
+function runRunner(ws, env, args = ['--no-wait-deploy'], target = ws.scenario) {
   const childEnv = Object.fromEntries(
     Object.entries(env).filter(([, value]) => value !== undefined),
   );
-  const result = spawnSync(process.execPath, ['--import', PRELOAD, RUN, ws.scenario, ...args], {
+  const result = spawnSync(process.execPath, ['--import', PRELOAD, RUN, target, ...args], {
     cwd: HERE,
     env: childEnv,
     encoding: 'utf8',
@@ -402,6 +404,130 @@ describe('run.mjs: --dry-run', () => {
 
     expect(stderr).toContain('"protectionBypass": false');
     expect(code).toBe(0);
+  }, 45_000);
+});
+
+describe('run.mjs: --shard（Issue #330）', () => {
+  const SMOKE_DIR = path.join(HERE, 'smoke');
+  const smokeScenarios = readdirSync(SMOKE_DIR)
+    .filter((file) => file.endsWith('.mjs'))
+    .sort()
+    .map((file) => `scripts/browser-verify/smoke/${file}`);
+
+  /** --dry-run が出す設定（JSON）の scenarios */
+  const scenariosOf = (stderr) => JSON.parse(stderr.slice(stderr.indexOf('{'))).scenarios;
+
+  /** シナリオを count 件置いたディレクトリ */
+  function createSuite(ws, count) {
+    const suite = path.join(ws.dir, 'suite');
+    mkdirSync(suite);
+    for (let i = 1; i <= count; i++) {
+      copyFileSync(path.join(FIXTURES, 'pass-scenario.mjs'), path.join(suite, `s${i}.mjs`));
+    }
+    return suite;
+  }
+
+  test('スモークの全シナリオが，2 台のどちらか 1 台だけに入る', () => {
+    const ws = createWorkspace();
+
+    const selected = [1, 2].map((index) => {
+      const { code, stderr, requests } = runRunner(
+        ws,
+        stagingEnv(ws),
+        ['--all', '--dry-run', `--shard=${index}/2`],
+        SMOKE_DIR,
+      );
+      expect(code).toBe(0);
+      expect(requests).toHaveLength(0);
+      return scenariosOf(stderr);
+    });
+
+    expect(smokeScenarios.length).toBeGreaterThanOrEqual(6);
+    for (const scenarios of selected) expect(scenarios.length).toBeGreaterThan(0);
+    // 重複があれば件数が増え，漏れがあれば減る
+    expect(selected.flat().sort()).toEqual(smokeScenarios);
+  }, 45_000);
+
+  test('--shard が無ければ，これまでどおり全シナリオを名前順に実行する', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr } = runRunner(ws, stagingEnv(ws), ['--all', '--dry-run'], SMOKE_DIR);
+
+    expect(code).toBe(0);
+    expect(scenariosOf(stderr)).toEqual(smokeScenarios);
+    expect(stderr).not.toContain('--shard');
+  }, 45_000);
+
+  test('dry run でないときも，受け持ちのシナリオだけを実行する', () => {
+    const ws = createWorkspace();
+    const suite = createSuite(ws, 3);
+
+    const ran = [1, 2].map((index) => {
+      const { code, stderr } = runRunner(
+        ws,
+        stagingEnv(ws),
+        ['--all', '--no-wait-deploy', `--shard=${index}/2`],
+        suite,
+      );
+      expect(code).toBe(0);
+      return [...stderr.matchAll(/^PASS \S*\/(s\d)\.mjs:/gm)].map((match) => match[1]);
+    });
+
+    expect(ran).toEqual([['s1'], ['s2', 's3']]);
+  }, 60_000);
+
+  test('当たるシナリオが 0 件なら，成功扱いにせず終了コード 2', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, requests } = runRunner(
+      ws,
+      stagingEnv(ws),
+      ['--all', '--no-wait-deploy', '--shard=2/2'],
+      createSuite(ws, 1),
+    );
+
+    expect(stderr).toContain('--shard=2/2 に当たるシナリオがありません');
+    expect(requests).toHaveLength(0);
+    expect(code).toBe(2);
+  }, 45_000);
+
+  test.each([
+    ['台数を超える番号', ['--shard=3/2']],
+    ['0 台目', ['--shard=0/2']],
+    ['値なし', ['--shard']],
+    ['空白区切り', ['--shard', '1/2']],
+    ['2 回の指定', ['--shard=1/2', '--shard=2/2']],
+  ])(
+    '不正な指定（%s）は，全シナリオを流さず終了コード 2',
+    (_label, shardArgs) => {
+      const ws = createWorkspace();
+
+      const { code, stderr, stdout, requests } = runRunner(
+        ws,
+        stagingEnv(ws),
+        ['--all', '--no-wait-deploy', ...shardArgs],
+        createSuite(ws, 2),
+      );
+
+      expect(stderr).toContain('--shard');
+      expect(stdout).not.toContain('dummy scenario finished');
+      expect(requests).toHaveLength(0);
+      expect(code).toBe(2);
+    },
+    45_000,
+  );
+
+  test('ファイル 1 つの指定とは併用できず，終了コード 2', () => {
+    const ws = createWorkspace();
+
+    const { code, stderr, stdout } = runRunner(ws, stagingEnv(ws), [
+      '--no-wait-deploy',
+      '--shard=1/2',
+    ]);
+
+    expect(stderr).toContain('--shard はディレクトリを指定したときだけ使えます');
+    expect(stdout).not.toContain('dummy scenario finished');
+    expect(code).toBe(2);
   }, 45_000);
 });
 

@@ -27,7 +27,7 @@ import {
 //            が変わったときだけ実行
 //   フックのテスト（hooks_test．Issue #315）: scripts/**・src/test-utils/**・package.json・package-lock.json・
 //            vitest.config.ts・tsconfig.json・.github/workflows/ci.yml が変わったときだけ実行．
-//            test ジョブの中のステップのため，hooks_test が true なら test も必ず true
+//            hooks-test ジョブで実行する（Issue #330）．ドキュメントは対象に含まれないため，hooks_test が true なら test も必ず true
 //   smoke（ブラウザのスモーク．Issue #319）: 画面の動作に影響しうる変更（src/**・public/**・supabase/**・
 //            scripts/browser-verify/**・依存・ビルドの設定・ci.yml・判定スクリプト・
 //            イメージの先読みスクリプト・.devcontainer/post-create.sh）
@@ -451,9 +451,9 @@ describe('decideJobs: 実行するジョブの判定', () => {
   });
 
   test.each(HOOKS_FILES)(
-    '%s の変更ではフックのテストと，それを含む test を実行する（ドキュメントと混ざっていても）',
+    '%s の変更ではフックのテストと，test（lint・ユニットテスト）を実行する（ドキュメントと混ざっていても）',
     (file) => {
-      // hooksTest だけ true で test が false だと，test ジョブごとスキップされてフックのテストが動かない
+      // フックに関係する変更はコードの変更なので，lint・ユニットテストだけがスキップされることは無い
       expect(decideJobs([file])).toMatchObject({ test: true, hooksTest: true });
       expect(decideJobs(['docs/PROGRESS.md', file, 'README.md'])).toMatchObject({
         test: true,
