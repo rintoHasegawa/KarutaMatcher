@@ -78,4 +78,15 @@ export const MEMBER_MESSAGES = {
   playersFetchFailed: '選手の一覧を取得できませんでした。ページを再読み込みしてください',
   invalidPlayer: '選手の指定が不正です。ゲスト・削除済みの選手は選べません',
   playerTaken: 'この選手は既に別のメンバーに設定されています',
+  notFound: 'メンバーが見つかりません',
+  /** 待っている間に自分が降格された場合にも出る */
+  manageForbidden: '権限がありません',
+  adminProtected: '管理者の権限は変更・削除できません',
+  masterDeleteForbidden:
+    'マスターは削除できません。先に権限を編集メンバーか閲覧メンバーに変更してください',
+  masterPlayerForbidden: 'ほかのマスター・管理者の選手は変更できません。本人が設定します',
+  /** 画面が見ていた権限が，今の権限と違うとき（画面は一覧を取り直す） */
+  roleChangedByOther:
+    'ほかの人がこのメンバーの権限を変更していたため、変更しませんでした。一覧で今の権限を確かめてください',
+  lastMaster: 'マスターがいなくなるため変更できません。先にほかの人をマスターにしてください',
 } as const;
