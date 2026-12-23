@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 対戦の日の出欠 API（POST /api/attendance-sheets/day）のテスト．
  * 仕様: SPEC_01「対戦決定」の出欠（調整さん）の反映・「出欠」の API 表（editor 以上），

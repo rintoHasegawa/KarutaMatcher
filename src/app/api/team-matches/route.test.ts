@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';

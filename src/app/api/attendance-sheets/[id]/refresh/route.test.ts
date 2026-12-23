@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 出欠表の取り込み直し API（POST /api/attendance-sheets/[id]/refresh）のテスト．
  * 仕様: SPEC_01「出欠」の API 表（editor 以上），SPEC_02 の権限表と「外部サービス（調整さん）からの取得」

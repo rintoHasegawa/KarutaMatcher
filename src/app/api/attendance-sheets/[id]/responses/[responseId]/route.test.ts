@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * アプリの出欠表の回答の修正・削除 API（PUT / DELETE /api/attendance-sheets/[id]/responses/[responseId]）のテスト．
  * 仕様: SPEC_01「出欠」の API 表（master 以上．名前を別の回答と同じにすると 409），

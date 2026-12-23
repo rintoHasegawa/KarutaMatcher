@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
   affectsDbTest,
+  affectsHooksTest,
   decideJobs,
   formatOutputs,
   isDocOnly,
@@ -22,6 +23,9 @@ import {
 //   db-test: supabase/**・package.json・package-lock.json・vitest.config.ts・tsconfig.json・
 //            src/test-utils/**・.github/workflows/ci.yml・判定スクリプト・.devcontainer/post-create.sh
 //            が変わったときだけ実行
+//   フックのテスト（hooks_test．Issue #315）: scripts/**・src/test-utils/**・package.json・package-lock.json・
+//            vitest.config.ts・tsconfig.json・.github/workflows/ci.yml が変わったときだけ実行．
+//            test ジョブの中のステップのため，hooks_test が true なら test も必ず true
 //   判定できない（差分が空・--all）ときは全ジョブを実行する
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -104,6 +108,55 @@ describe('affectsDbTest: db-test に影響する変更か', () => {
     'supabase-old/seed.sql',
   ])('%s は db-test に影響しない', (file) => {
     expect(affectsDbTest(file)).toBe(false);
+  });
+});
+
+// フックのテスト（npm run test:hooks）に影響するファイル（Issue #315）
+const HOOKS_FILES = [
+  'scripts/hooks/pre-push',
+  'scripts/setup-hooks.sh',
+  'scripts/setup-hooks/helpers.mjs',
+  'scripts/setup-hooks/entry.test.mjs',
+  'scripts/check-seed-diff.mjs',
+  'scripts/check-migrations.mjs',
+  'scripts/ci-changes.mjs',
+  'scripts/README.md',
+  'src/test-utils/setup.ts',
+  'src/test-utils/nested/helper.ts',
+  'package.json',
+  'package-lock.json',
+  'vitest.config.ts',
+  'tsconfig.json',
+  '.github/workflows/ci.yml',
+];
+
+describe('affectsHooksTest: フックのテストに影響する変更か（Issue #315）', () => {
+  test.each(HOOKS_FILES)('%s はフックのテストに影響する', (file) => {
+    expect(affectsHooksTest(file)).toBe(true);
+  });
+
+  test.each([
+    'src/app/page.tsx',
+    'src/lib/scripts/foo.ts',
+    'supabase/migrations/20260101000000_init.sql',
+    'supabase/seed.sql',
+    'docs/PROGRESS.md',
+    'docs/scripts/foo.md',
+    'README.md',
+    '.claude/hooks/guard.mjs',
+    '.github/workflows/release.yml',
+    '.github/workflows/ci.test.ts',
+    '.devcontainer/post-create.sh',
+    // 前方一致の取り違え（似た名前のファイル・ディレクトリ）
+    'scripts',
+    'scripts-old/foo.mjs',
+    'src/test-utils-extra/foo.ts',
+    'src/package.json',
+    'packages/package.json',
+    'tsconfig.build.json',
+    'vitest.tz-tokyo.config.ts',
+  ])('%s はフックのテストに影響しない', (file) => {
+    expect(affectsHooksTest(file)).toBe(false);
   });
 });
 
@@ -223,19 +276,19 @@ describe('実際の git の出力から判定する（Issue #216）', () => {
     const out = git(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
     expect(out).toMatch(/^"docs\/02_ENV\/ENV_04_\\/m); // 前提: 引用されている
     expect(parseFileList(out)).toContain('docs/02_ENV/ENV_04_開発コマンド.md');
-    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false });
+    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false, hooksTest: false });
   });
 
   test('ci.yml と同じ quotePath=false の出力でもドキュメントだけと判定する', () => {
     makeRepo();
     const out = git(['-c', 'core.quotePath=false', 'diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']);
     expect(out).not.toMatch(/"/);
-    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false });
+    expect(decideJobs(parseFileList(out))).toEqual({ test: false, dbTest: false, hooksTest: false });
   });
 });
 
 describe('decideJobs: 実行するジョブの判定', () => {
-  test('#241 相当（日本語名を含むドキュメントだけ．git の引用つき）なら test も db-test もスキップ', () => {
+  test('#241 相当（日本語名を含むドキュメントだけ．git の引用つき）なら test も db-test もフックのテストもスキップ', () => {
     const files = parseFileList(
       [
         '.claude/rules/git-conventions.md',
@@ -244,18 +297,18 @@ describe('decideJobs: 実行するジョブの判定', () => {
         '',
       ].join('\n'),
     );
-    expect(decideJobs(files)).toEqual({ test: false, dbTest: false });
+    expect(decideJobs(files)).toEqual({ test: false, dbTest: false, hooksTest: false });
   });
 
-  test('引用つきでも supabase/ の日本語名ファイルなら両方を実行する', () => {
+  test('引用つきでも supabase/ の日本語名ファイルなら test と db-test を実行する', () => {
     const files = parseFileList('"supabase/\\346\\227\\245.sql"\n');
     expect(files).toEqual(['supabase/日.sql']);
-    expect(decideJobs(files)).toEqual({ test: true, dbTest: true });
+    expect(decideJobs(files)).toEqual({ test: true, dbTest: true, hooksTest: false });
   });
 
-  test('ドキュメントだけの変更なら test も db-test もスキップ', () => {
+  test('ドキュメントだけの変更なら test も db-test もフックのテストもスキップ', () => {
     expect(decideJobs(['docs/PROGRESS.md', 'README.md', '.claude/rules/testing.md', 'LICENSE'])).toEqual(
-      { test: false, dbTest: false },
+      { test: false, dbTest: false, hooksTest: false },
     );
   });
 
@@ -263,6 +316,7 @@ describe('decideJobs: 実行するジョブの判定', () => {
     expect(decideJobs(['src/features/help/content/guide.md'])).toEqual({
       test: true,
       dbTest: false,
+      hooksTest: false,
     });
   });
 
@@ -270,24 +324,27 @@ describe('decideJobs: 実行するジョブの判定', () => {
     expect(decideJobs(['.claude/hooks/guard.mjs']).test).toBe(true);
   });
 
-  test('アプリのコードだけの変更では test のみ実行する', () => {
+  test('アプリのコードだけの変更では test のみ実行する（フックのテストも動かさない）', () => {
     expect(decideJobs(['src/app/page.tsx', 'docs/PROGRESS.md'])).toEqual({
       test: true,
       dbTest: false,
+      hooksTest: false,
     });
   });
 
-  test('supabase/ の変更では両方を実行する', () => {
+  test('supabase/ の変更では test と db-test を実行する（フックのテストは動かさない）', () => {
     expect(decideJobs(['supabase/migrations/20260101000000_init.sql'])).toEqual({
       test: true,
       dbTest: true,
+      hooksTest: false,
     });
   });
 
-  test('ドキュメントと DB の変更が混ざっていれば両方を実行する', () => {
+  test('ドキュメントと DB の変更が混ざっていれば test と db-test を実行する', () => {
     expect(decideJobs(['docs/PROGRESS.md', 'supabase/seed.sql'])).toEqual({
       test: true,
       dbTest: true,
+      hooksTest: false,
     });
   });
 
@@ -305,15 +362,50 @@ describe('decideJobs: 実行するジョブの判定', () => {
     expect(decideJobs([file]).dbTest).toBe(true);
   });
 
+  test.each(HOOKS_FILES)(
+    '%s の変更ではフックのテストと，それを含む test を実行する（ドキュメントと混ざっていても）',
+    (file) => {
+      // hooksTest だけ true で test が false だと，test ジョブごとスキップされてフックのテストが動かない
+      expect(decideJobs([file])).toMatchObject({ test: true, hooksTest: true });
+      expect(decideJobs(['docs/PROGRESS.md', file, 'README.md'])).toMatchObject({
+        test: true,
+        hooksTest: true,
+      });
+    },
+  );
+
+  test('フックのスクリプトだけの変更では db-test は実行しない', () => {
+    expect(decideJobs(['scripts/hooks/pre-push'])).toEqual({
+      test: true,
+      dbTest: false,
+      hooksTest: true,
+    });
+  });
+
+  test('アプリの変更にフックの変更が 1 件混ざればフックのテストを実行する', () => {
+    expect(decideJobs(['src/app/page.tsx', 'scripts/setup-hooks.sh', 'docs/PROGRESS.md'])).toEqual({
+      test: true,
+      dbTest: false,
+      hooksTest: true,
+    });
+  });
+
   test('変更ファイルが空（差分が取れなかった可能性）なら全ジョブを実行する', () => {
-    expect(decideJobs([])).toEqual({ test: true, dbTest: true });
+    expect(decideJobs([])).toEqual({ test: true, dbTest: true, hooksTest: true });
   });
 });
 
 describe('formatOutputs: GITHUB_OUTPUT 形式', () => {
-  test('test と db_test を 1 行ずつ書く', () => {
-    expect(formatOutputs({ test: true, dbTest: false })).toBe('test=true\ndb_test=false\n');
-    expect(formatOutputs({ test: false, dbTest: true })).toBe('test=false\ndb_test=true\n');
+  test('test → db_test → hooks_test の順に 1 行ずつ書く', () => {
+    expect(formatOutputs({ test: true, dbTest: false, hooksTest: false })).toBe(
+      'test=true\ndb_test=false\nhooks_test=false\n',
+    );
+    expect(formatOutputs({ test: false, dbTest: true, hooksTest: false })).toBe(
+      'test=false\ndb_test=true\nhooks_test=false\n',
+    );
+    expect(formatOutputs({ test: false, dbTest: false, hooksTest: true })).toBe(
+      'test=false\ndb_test=false\nhooks_test=true\n',
+    );
   });
 });
 
@@ -346,12 +438,12 @@ describe('CLI', () => {
     );
   }
 
-  test('標準入力の変更ファイルから判定し GITHUB_OUTPUT に書く（ドキュメントだけ → 両方 false）', () => {
+  test('標準入力の変更ファイルから判定し GITHUB_OUTPUT に書く（ドキュメントだけ → すべて false）', () => {
     const out = path.join(tmp, 'output');
     writeFileSync(out, '');
     const result = run({ input: 'docs/PROGRESS.md\nREADME.md\n', githubOutput: out });
     expect(result.status).toBe(0);
-    expect(readOutputs(out)).toEqual({ test: 'false', db_test: 'false' });
+    expect(readOutputs(out)).toEqual({ test: 'false', db_test: 'false', hooks_test: 'false' });
   });
 
   test('GITHUB_OUTPUT の既存の内容を消さずに追記する', () => {
@@ -359,13 +451,24 @@ describe('CLI', () => {
     writeFileSync(out, 'other=1\n');
     const result = run({ input: 'supabase/seed.sql\n', githubOutput: out });
     expect(result.status).toBe(0);
-    expect(readOutputs(out)).toEqual({ other: '1', test: 'true', db_test: 'true' });
+    expect(readOutputs(out)).toEqual({
+      other: '1',
+      test: 'true',
+      db_test: 'true',
+      hooks_test: 'false',
+    });
   });
 
   test('GITHUB_OUTPUT が無ければ標準出力に書く', () => {
     const result = run({ input: 'src/app/page.tsx\n' });
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe('test=true\ndb_test=false\n');
+    expect(result.stdout).toBe('test=true\ndb_test=false\nhooks_test=false\n');
+  });
+
+  test('フックのスクリプトの変更なら hooks_test=true を書く（Issue #315）', () => {
+    const result = run({ input: 'docs/PROGRESS.md\nscripts/hooks/pre-push\n' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('test=true\ndb_test=false\nhooks_test=true\n');
   });
 
   test('--all なら標準入力に関係なく全ジョブを実行する', () => {
@@ -373,21 +476,21 @@ describe('CLI', () => {
     writeFileSync(out, '');
     const result = run({ args: ['--all'], input: 'docs/PROGRESS.md\n', githubOutput: out });
     expect(result.status).toBe(0);
-    expect(readOutputs(out)).toEqual({ test: 'true', db_test: 'true' });
+    expect(readOutputs(out)).toEqual({ test: 'true', db_test: 'true', hooks_test: 'true' });
   });
 
-  test('引用つきの日本語名ドキュメントだけなら両方 false（Issue #216）', () => {
+  test('引用つきの日本語名ドキュメントだけならすべて false（Issue #216）', () => {
     const result = run({
       input: '.claude/template-overrides.md\n"docs/\\346\\227\\245.md"\n',
     });
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe('test=false\ndb_test=false\n');
+    expect(result.stdout).toBe('test=false\ndb_test=false\nhooks_test=false\n');
   });
 
   test('標準入力が空なら全ジョブを実行する（安全側）', () => {
     const result = run({ input: '' });
     expect(result.status).toBe(0);
-    expect(result.stdout).toBe('test=true\ndb_test=true\n');
+    expect(result.stdout).toBe('test=true\ndb_test=true\nhooks_test=true\n');
   });
 
   test('GITHUB_OUTPUT に書けないときは終了コード 0 以外で失敗する（ジョブを失敗させる）', () => {

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // このエンドポイントは認証を通さない（SPEC_02「認証不要な公開エンドポイント」）。

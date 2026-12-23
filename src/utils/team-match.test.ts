@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { TEAM_NAME_MAX_LENGTH } from '@/constants/team-match';

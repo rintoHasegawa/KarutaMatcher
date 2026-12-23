@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 出欠表の取り込み・照合（src/lib/supabase/attendance.ts）のテスト．
  * 仕様: SPEC_01「出欠（調整さんの出欠表の取り込み）」，SPEC_02「外部サービス（調整さん）からの取得」「出欠表」

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
 import { ATTENDANCE_NAME_PARAM, RETURN_TO_PARAM } from '@/constants/attendance';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * 出欠表の一覧・登録 API（GET / POST /api/attendance-sheets）のテスト．
  * 仕様: SPEC_01「出欠」の API 表，SPEC_02 の権限表（閲覧は全メンバー，登録・削除は master 以上）と

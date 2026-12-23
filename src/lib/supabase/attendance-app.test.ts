@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * アプリの出欠表の保存・回答用 URL の引き当て（src/lib/supabase/attendance-app.ts）のテスト．
  * 仕様: SPEC_01「attendance_choices」（アプリの候補の label は「12/2(水) 18:00-19:30」の形．

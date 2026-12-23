@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
 import { ATTENDANCE_MAX_CHOICES, ATTENDANCE_MAX_RESPONDENTS } from '@/constants/attendance';

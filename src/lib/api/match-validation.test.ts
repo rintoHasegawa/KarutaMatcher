@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { MAX_CARD_DIFF } from '@/constants/match';
