@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
@@ -15,20 +15,18 @@ import { PlayerSearchBar } from '@/features/player-management/components/PlayerS
 import { PlayerTable } from '@/features/player-management/components/PlayerTable';
 import type { PlayerWithGrade } from '@/features/player-management/hooks/use-players';
 import { usePlayers } from '@/features/player-management/hooks/use-players';
+import { usePlayerTableView } from '@/features/player-management/hooks/use-player-table-view';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 export default function PlayersPage() {
   const router = useRouter();
   const orgId = useOrgId();
-  const { players, loading, error, search, setSearch, sortField, setSortField, activeFilter, setActiveFilter, refetch } = usePlayers();
+  const { players, loading, error, search, setSearch, activeFilter, setActiveFilter, refetch } = usePlayers();
   const { sortOrder } = useSortSettings();
+  const view = usePlayerTableView(sortOrder);
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSortField(sortOrder[0]);
-  }, [sortOrder, setSortField]);
 
   async function handleDelete() {
     if (!deleteTarget) return;
@@ -64,11 +62,8 @@ export default function PlayersPage() {
       <div className="mb-4">
         <PlayerSearchBar
           search={search}
-          sortField={sortField}
-          sortOrder={sortOrder}
           activeFilter={activeFilter}
           onSearchChange={setSearch}
-          onSortFieldChange={setSortField}
           onActiveFilterChange={setActiveFilter}
         />
       </div>
@@ -85,6 +80,7 @@ export default function PlayersPage() {
       ) : (
         <PlayerTable
           players={players}
+          view={view}
           activeFilter={activeFilter}
           // 既定（キーワードなし・アクティブのみ）以外は絞り込み中とみなす．
           // 既定の表示で 0 件なら，会に選手がいない（新しい会）とみなして従来の文言を出す

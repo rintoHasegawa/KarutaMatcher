@@ -2,28 +2,20 @@
 
 import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
 import { Input } from '@/components/ui/Input';
-import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
 import { PLAYER_SEARCH_PLACEHOLDER, type ActiveFilter } from '@/constants/player';
-import type { SortField } from '@/constants/sort';
 
 type PlayerSearchBarProps = {
   search: string;
-  sortField: SortField;
-  sortOrder?: SortField[];
   activeFilter: ActiveFilter;
   onSearchChange: (value: string) => void;
-  onSortFieldChange: (value: SortField) => void;
   onActiveFilterChange: (value: ActiveFilter) => void;
 };
 
-/** 選手一覧の検索・並べ替え・フィルターバー */
+/** 選手一覧の検索・フィルターバー */
 export function PlayerSearchBar({
   search,
-  sortField,
-  sortOrder,
   activeFilter,
   onSearchChange,
-  onSortFieldChange,
   onActiveFilterChange,
 }: PlayerSearchBarProps) {
   return (
@@ -38,9 +30,6 @@ export function PlayerSearchBar({
       </div>
       <div className="w-full sm:w-36">
         <ActiveFilterSelect value={activeFilter} onChange={onActiveFilterChange} />
-      </div>
-      <div className="w-full sm:w-36">
-        <SortFieldSelect value={sortField} onChange={onSortFieldChange} order={sortOrder} />
       </div>
     </div>
   );

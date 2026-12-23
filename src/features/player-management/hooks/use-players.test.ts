@@ -176,6 +176,20 @@ describe('usePlayers の search パラメータ', () => {
     expect(query.get('active')).toBe('active');
   });
 
+  // 仕様（Issue #326）: 並べ替えは表の側で行い，同順位は受け取った順（読みの昇順）に並べる
+  test('並び順は初回も refetch も，いつも名前の昇順で取得する', async () => {
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      await result.current.refetch();
+    });
+
+    expect(playerQueries()).toHaveLength(2);
+    for (const query of playerQueries()) {
+      expect(query).toMatchObject({ sort_field: 'name', sort_order: 'asc' });
+    }
+  });
+
   test.each([
     ['半角スペースだけ', '   '],
     ['全角スペースだけ', '\u3000\u3000'],

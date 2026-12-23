@@ -7,25 +7,25 @@ import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import type { ActiveFilter } from '@/constants/player';
 import type { RealtimeTable } from '@/constants/realtime';
-import { DEFAULT_SORT_ORDER } from '@/constants/sort';
-import type { SortField } from '@/constants/sort';
 import type { Player as PlayerRow } from '@/types/tables';
 
 export type PlayerWithGrade = PlayerRow & {
-  grade_options: { label: string } | null;
+  grade_options: { label: string; sort_order: number } | null;
 };
 
 const FETCH_FAILED_MESSAGE = '選手の取得に失敗しました';
 
+// 並べ替えは表の側で行う．同順位を読みの昇順にするため，いつも名前順で受け取る
+const FETCH_SORT_FIELD = 'name';
+
 const PLAYER_LIST_TABLES: readonly RealtimeTable[] = ['players', 'grade_options', 'grade_templates'];
 
-/** 選手一覧の取得・検索・並べ替えを管理するフック */
+/** 選手一覧の取得・検索を管理するフック（players は読みの昇順） */
 export function usePlayers() {
   const [players, setPlayers] = useState<PlayerWithGrade[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<SortField>(DEFAULT_SORT_ORDER[0]);
   const [activeFilter, setActiveFilter] = useState<ActiveFilter>('active');
   const isMounted = useRef(false);
   // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
@@ -39,7 +39,7 @@ export function usePlayers() {
     const params = new URLSearchParams();
     // 空白だけのキーワードは検索なしとして扱う（一覧の 0 件表示の判定と合わせる）
     if (search.trim()) params.set('search', search.trim());
-    params.set('sort_field', sortField);
+    params.set('sort_field', FETCH_SORT_FIELD);
     params.set('sort_order', 'asc');
     params.set('active', activeFilter);
 
@@ -59,7 +59,7 @@ export function usePlayers() {
     } finally {
       setLoading(false);
     }
-  }, [search, sortField, activeFilter]);
+  }, [search, activeFilter]);
 
   useEffect(() => {
     if (!isMounted.current) {
@@ -75,7 +75,7 @@ export function usePlayers() {
 
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
-      params.set('sort_field', sortField);
+      params.set('sort_field', FETCH_SORT_FIELD);
       params.set('sort_order', 'asc');
       params.set('active', activeFilter);
 
@@ -109,7 +109,7 @@ export function usePlayers() {
     return () => {
       cancelled = true;
     };
-  }, [search, sortField, activeFilter, refreshKey]);
+  }, [search, activeFilter, refreshKey]);
 
   /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
   const refresh = useCallback(() => {
@@ -129,8 +129,6 @@ export function usePlayers() {
     error,
     search,
     setSearch,
-    sortField,
-    setSortField,
     activeFilter,
     setActiveFilter,
     refetch: fetchPlayers,

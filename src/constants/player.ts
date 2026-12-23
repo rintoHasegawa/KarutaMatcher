@@ -13,6 +13,15 @@ export const PLAYER_SEARCH_PLACEHOLDER = '名前・よみ・ローマ字';
 /** 削除済みの選手の名前の横に付ける表記（括弧は半角に揃える） */
 export const DELETED_PLAYER_LABEL = '(削除済み)';
 
+/** 区分が付いていない選手の区分の表記 */
+export const UNSET_GRADE_LABEL = '未設定';
+
+/** ゲストでない選手の種別の表記 */
+export const REGULAR_PLAYER_LABEL = '正規';
+
+/** 所属かるた会名の無いゲストの種別の表記 */
+export const GUEST_PLAYER_LABEL = 'ゲスト';
+
 /** 所属かるた会名の最大文字数 */
 export const GUEST_ORG_NAME_MAX_LENGTH = 6;
 

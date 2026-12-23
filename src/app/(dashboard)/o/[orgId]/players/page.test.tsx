@@ -1,14 +1,20 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { renderWithAuth } from '@/test-utils/auth';
-import { createPlayer } from '@/test-utils/fixtures/player';
+import { createPlayer, createPlayerWithGrade } from '@/test-utils/fixtures/player';
+import { emitDbChange } from '@/test-utils/realtime';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
+
+vi.mock(
+  '@/contexts/realtime-context',
+  async () => (await import('@/test-utils/realtime')).realtimeContextMock,
+);
 
 import PlayersPage from './page';
 
@@ -296,5 +302,138 @@ describe('PlayersPage（選手一覧）の 0 件表示', () => {
     await settle();
 
     expect(await screen.findByText(PLAYER_MESSAGES.empty)).toBeInTheDocument();
+  });
+});
+
+/**
+ * 仕様（Issue #326）: 見出しでの並べ替え・絞り込み
+ * - 見出しを押すまでは設定のソート順（後から取得されても反映する）．押した後は押した列が優先
+ * - 並び順・絞り込みは，一覧の取り直しや「読み込み中...」を挟んでも保つ
+ * - 見出しの操作では一覧の API を呼ばない
+ */
+describe('PlayersPage（選手一覧）の並べ替え・列の絞り込み', () => {
+  // 読みの昇順（API から受け取る順）
+  const PLAYERS = [
+    createPlayerWithGrade({ id: 'a', name: '選手ア', name_kana: 'あ', rank: 'B' }),
+    createPlayerWithGrade({ id: 'i', name: '選手イ', name_kana: 'い', rank: 'C' }),
+    createPlayerWithGrade({ id: 'u', name: '選手ウ', name_kana: 'う', rank: 'A' }),
+  ];
+  const ADDED = createPlayerWithGrade({ id: 'e', name: '選手エ', name_kana: 'え', rank: 'A' });
+
+  let listResponse: () => Promise<FetchResponse>;
+  let sortSettingsResponse: () => Promise<FetchResponse>;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    listResponse = async () => res(200, PLAYERS);
+    sortSettingsResponse = async () => res(200, {});
+    fetchMock().mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/players?')) return listResponse();
+      if (path === '/api/sort-settings') return sortSettingsResponse();
+      return Promise.resolve(res(200, []));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** 後から応答を返せる fetch の応答を作る */
+  function deferred() {
+    let release!: (response: FetchResponse) => void;
+    const promise = new Promise<FetchResponse>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release: (response: FetchResponse) => act(async () => release(response)) };
+  }
+
+  function shownNames() {
+    return within(screen.getByRole('table'))
+      .queryAllByText(/^選手/)
+      .map((el) => el.textContent);
+  }
+
+  /** 級の降順にし，A級・C級で絞り込む */
+  async function sortAndFilterByRank(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: '級' }));
+    await user.click(screen.getByRole('button', { name: '級' }));
+    await user.click(screen.getByRole('button', { name: '級で絞り込む' }));
+    const panel = screen.getByRole('group', { name: '級の絞り込み' });
+    await user.click(within(panel).getByRole('checkbox', { name: 'A級' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'C級' }));
+    expect(shownNames()).toEqual(['選手イ', '選手ウ']);
+  }
+
+  test('設定のソート順が一覧より後に取得されても，見出しを押す前なら並びに反映する', async () => {
+    const settings = deferred();
+    sortSettingsResponse = () => settings.promise;
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText('選手ア');
+    expect(shownNames()).toEqual(['選手ア', '選手イ', '選手ウ']);
+
+    await settings.release(res(200, { sortOrder: ['rank', 'name', 'grade'] }));
+
+    expect(shownNames()).toEqual(['選手ウ', '選手ア', '選手イ']);
+    expect(screen.getByRole('columnheader', { name: '級' })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  test('見出しを押した後に設定のソート順が届いても，押した列の並びのまま変えない', async () => {
+    const user = userEvent.setup();
+    const settings = deferred();
+    sortSettingsResponse = () => settings.promise;
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText('選手ア');
+    await user.click(screen.getByRole('button', { name: '名前' }));
+
+    await settings.release(res(200, { sortOrder: ['rank', 'name', 'grade'] }));
+
+    expect(shownNames()).toEqual(['選手ウ', '選手イ', '選手ア']);
+    expect(screen.getByRole('columnheader', { name: '名前' })).toHaveAttribute('aria-sort', 'descending');
+  });
+
+  test('見出しでの並べ替え・絞り込みでは一覧を取り直さない', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText('選手ア');
+    const before = listFetchCount();
+
+    await sortAndFilterByRank(user);
+    await user.click(screen.getByRole('button', { name: '列の絞り込みをすべて解除' }));
+
+    expect(shownNames()).toEqual(['選手イ', '選手ア', '選手ウ']);
+    expect(listFetchCount()).toBe(before);
+  });
+
+  test('「読み込み中...」を挟んでも並び順と絞り込みを保つ', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText('選手ア');
+    await sortAndFilterByRank(user);
+
+    const list = deferred();
+    listResponse = () => list.promise;
+    await user.selectOptions(screen.getByRole('combobox'), 'all');
+    expect(screen.getByText('読み込み中...')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    await list.release(res(200, [...PLAYERS, ADDED]));
+
+    expect(shownNames()).toEqual(['選手イ', '選手ウ', '選手エ']);
+    expect(screen.getByRole('columnheader', { name: '級' })).toHaveAttribute('aria-sort', 'descending');
+    expect(screen.getByRole('button', { name: '級で絞り込む（2件選択中）' })).toBeInTheDocument();
+  });
+
+  test('他の人の変更で一覧を取り直しても並び順と絞り込みを保つ', async () => {
+    const user = userEvent.setup();
+    renderWithAuth(<PlayersPage />);
+    await screen.findByText('選手ア');
+    await sortAndFilterByRank(user);
+
+    listResponse = async () => res(200, [...PLAYERS, ADDED]);
+    emitDbChange('players');
+
+    await screen.findByText('選手エ');
+    expect(shownNames()).toEqual(['選手イ', '選手ウ', '選手エ']);
   });
 });
