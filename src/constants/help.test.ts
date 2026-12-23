@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { HELP_PATH, HELP_SECTIONS, helpSectionPath, isHelpSectionPath } from './help';

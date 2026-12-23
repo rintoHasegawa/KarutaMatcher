@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * デプロイのワークフロー（.github/workflows/deploy-staging.yml・release.yml）の回帰テスト
  *

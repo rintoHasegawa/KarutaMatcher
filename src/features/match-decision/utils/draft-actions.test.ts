@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, test } from 'vitest';
 
 import { draftOf, draftPair, draftPlayer, pid } from '@/test-utils/match-draft';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Supabase Keepalive ワークフロー（.github/workflows/supabase-keepalive.yml）の回帰テスト
  *

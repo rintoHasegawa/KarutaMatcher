@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Supabase の認証設定（supabase/config.toml）の回帰テスト
  *

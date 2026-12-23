@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
 import { DAY_DECAY_DAYS } from '@/constants/match';

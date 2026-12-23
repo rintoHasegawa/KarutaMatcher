@@ -39,6 +39,8 @@ const DB_TEST_FILES = [
   'scripts/ci-changes.mjs',
   // db-test の先頭で実行するマイグレーションの版の確認（Issue #234）
   'scripts/check-migrations.mjs',
+  // Supabase のイメージの先読み（Issue #327）
+  'scripts/ci-prefetch-images.mjs',
   // Supabase CLI の版（SUPABASE_VERSION）．ci.yml の setup-cli の版と揃える
   '.devcontainer/post-create.sh',
 ];
@@ -82,6 +84,8 @@ const SMOKE_FILES = [
   'tsconfig.json',
   '.github/workflows/ci.yml',
   'scripts/ci-changes.mjs',
+  // Supabase のイメージの先読み（Issue #327）
+  'scripts/ci-prefetch-images.mjs',
   // Supabase CLI の版（SUPABASE_VERSION）．ci.yml の setup-cli の版と揃える
   '.devcontainer/post-create.sh',
 ];
