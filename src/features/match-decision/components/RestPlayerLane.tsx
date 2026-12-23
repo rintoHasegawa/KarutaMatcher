@@ -10,6 +10,7 @@ import { isDragData } from '../utils/types';
 import { acceptPlayerDragOver } from '../utils/pair-drag';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { PLAYER_CARD_WIDTH } from './DraggablePlayerCard';
+import { PreferenceMenu } from './PreferenceSelector';
 
 type RestPlayerLaneProps = {
   restPlayer: MatchPlayer | null;
@@ -21,6 +22,8 @@ type RestPlayerLaneProps = {
   onSelectRestPlayer: () => void;
   onSwapWithRest: (pairIndex: number, position: 'player1' | 'player2', draggedPlayerId?: string) => void;
   onReplaceRestFromSidebar: (sidebarPlayerId: string) => void;
+  /** 休みの選手を参加から外す（右クリック・長押しのメニューから） */
+  onRemoveParticipant?: (playerId: string) => void;
 };
 
 export function RestPlayerLane({
@@ -33,6 +36,7 @@ export function RestPlayerLane({
   onSelectRestPlayer,
   onSwapWithRest,
   onReplaceRestFromSidebar,
+  onRemoveParticipant,
 }: RestPlayerLaneProps) {
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -119,23 +123,31 @@ export function RestPlayerLane({
 
         <div className={PLAYER_CARD_WIDTH}>
           {restPlayer ? (
-            <button
-              type="button"
-              draggable={!restLocked}
-              onDragStart={handleDragStart}
-              onClick={(e) => { e.stopPropagation(); onSelectRestPlayer(); }}
-              className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors ${
-                restLocked
-                  ? `${rankStyles!.border} ${rankStyles!.bg} text-gray-900`
-                  : isSelected
-                    ? `${rankStyles!.bg} text-gray-900 border-blue-500 ring-2 ring-blue-400`
-                    : hasOtherSelection
-                      ? `${rankStyles!.border} ${rankStyles!.bg} text-gray-900 ring-1 ring-blue-300 cursor-pointer`
-                      : `${rankStyles!.border} ${rankStyles!.bg} text-gray-900 cursor-grab active:cursor-grabbing hover:ring-1 hover:ring-gray-300`
-              }`}
+            // 他の人の操作で休みの選手が替わったら，開いているメニューを閉じる
+            <PreferenceMenu
+              key={restPlayer.id}
+              playerId={restPlayer.id}
+              currentPreference={undefined}
+              onRemoveParticipant={onRemoveParticipant}
             >
-              {restPlayer.name}
-            </button>
+              <button
+                type="button"
+                draggable={!restLocked}
+                onDragStart={handleDragStart}
+                onClick={(e) => { e.stopPropagation(); onSelectRestPlayer(); }}
+                className={`inline-flex w-full items-center justify-center truncate rounded-md border px-2 py-1 text-sm font-medium transition-colors ${
+                  restLocked
+                    ? `${rankStyles!.border} ${rankStyles!.bg} text-gray-900`
+                    : isSelected
+                      ? `${rankStyles!.bg} text-gray-900 border-blue-500 ring-2 ring-blue-400`
+                      : hasOtherSelection
+                        ? `${rankStyles!.border} ${rankStyles!.bg} text-gray-900 ring-1 ring-blue-300 cursor-pointer`
+                        : `${rankStyles!.border} ${rankStyles!.bg} text-gray-900 cursor-grab active:cursor-grabbing hover:ring-1 hover:ring-gray-300`
+                }`}
+              >
+                {restPlayer.name}
+              </button>
+            </PreferenceMenu>
           ) : (
             <button
               type="button"

@@ -61,8 +61,8 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
   | staging でスモークスイート全体 | `VERIFY_ENV=staging node scripts/browser-verify/run.mjs --all scripts/browser-verify/smoke` |
   | 接続せず設定だけ確認 | `[VERIFY_ENV=staging] node scripts/browser-verify/run.mjs --dry-run <パス>` |
 
-- 出欠のスモーク `06-attendance`（Issue #276）は，調整さんから取り込み済みの状態のダミーの出欠表（`verify-出欠表`）を service role で DB に直接作り，取り込み日時（`fetched_at`）を未来にして対戦決定画面の自動の取り込みを止める．**調整さんの実ページにはアクセスしない**（「最新を取り込む」「調整さんで開く」は押さない）．回答者・選手は `verify-a`〜`verify-d`・`verify-n` のダミー名だけを使う．出欠表の一覧・詳細（○△× の表・警告 2 種類）・対戦決定の時間帯選択（○ だけを参加者に選び △ は印だけ）・「選手として登録」から戻ったときの照合を確かめる．`smoke/` のスイート全体（`--all`）に含まれる
-- 共同編集のスモーク `07-collab`（Issue #320）は，master と editor のブラウザを同時に開き，参加者の選択・決めた組み合わせ・ペアの解除が相手の画面に反映されることと，在席表示が画面の移動・ブラウザを閉じる操作で消えることを確かめる．下書きは会ごとに 1 行で，`TEST_ORG_ID` の下書きには開発者の作業中のものがありうるため，専用のかるた会 `verify-共同編集` を毎回作って使う（後始末で下書きごと消える）．対戦決定の画面に依存する操作はシナリオ内の関数にまとめてある
+- 出欠のスモーク `06-attendance`（Issue #276）は，調整さんから取り込み済みの状態のダミーの出欠表（`verify-出欠表`）を service role で DB に直接作り，取り込み日時（`fetched_at`）を未来にして対戦決定画面の自動の取り込みを止める．**調整さんの実ページにはアクセスしない**（「最新を取り込む」「調整さんで開く」は押さない）．回答者・選手は `verify-a`〜`verify-d`・`verify-n` のダミー名だけを使う．出欠表の一覧・詳細（○△× の表・警告 2 種類）・対戦決定の時間帯選択（○ だけを参加者に選び △ は印だけ．印は「一覧から選ぶ」のパネルで見る）・ペアが消える時間帯を選んだときの確認（キャンセルと変更）・「選手として登録」から戻ったときの照合を確かめる．`smoke/` のスイート全体（`--all`）に含まれる
+- 共同編集のスモーク `07-collab`（Issue #320）は，master と editor のブラウザを同時に開き，参加者の選択・決めた組み合わせ・ペアの解除が相手の画面に反映されることと，在席表示が画面の移動・ブラウザを閉じる操作で消えることを確かめる．下書きは会ごとに 1 行で，`TEST_ORG_ID` の下書きには開発者の作業中のものがありうるため，専用のかるた会 `verify-共同編集` を毎回作って使う（後始末で下書きごと消える）．対戦決定の画面に依存する操作は，シナリオ内の関数と `smoke-helpers.mjs`（参加者の追加 `addParticipants`・`waitParticipants`．04・06 と共通）にまとめてある
 - ディレクトリを指定すると配下の `*.mjs` を名前順に実行し，最後にファイルごとの PASS / FAIL / ERROR と合計を出す（`--all` はディレクトリ指定と同義で，付けなくても一括実行される）
 - 集計の `ERROR` は**結果不明**（`result.json` が無い・判定に失敗が無いのに異常終了）を意味する．ログイン・フィクスチャの初期化で落ちた場合はここに出るので，PASS 0 / FAIL 0 を「成功」と読み替えない
 - 出力先: 使い捨てシナリオ 1 件は `.browser-verify/<概要>/run-<日時>/`，スモークスイートは `.browser-verify/smoke/<シナリオ名>/run-<日時>/`（リポジトリ内には書かない）．ディレクトリを指定した一括実行では，使い捨てシナリオでも `.browser-verify/<概要>/<シナリオ名>/run-<日時>/` とシナリオごとに分かれる．実行ごとに別ディレクトリへ出力され，前回の証拠は上書きされない
@@ -138,7 +138,7 @@ Web アプリケーション（Next.js App Router）．ヘッドレスブラウ�
 
 ## シナリオのテンプレート (Scenario Template)
 
-`.browser-verify/<概要>/scenario.mjs` に置く（コミット済みのスモークスイートは `scripts/browser-verify/smoke/` にあり，共通の下ごしらえ（`createSuite`・`open`・`openViaNav`・`orgUrl`・`apiHeaders`・`TIMEOUT`）を `scripts/browser-verify/smoke-helpers.mjs` から import している．書き方の実例として読むとよい）．そのまま動く例:
+`.browser-verify/<概要>/scenario.mjs` に置く（コミット済みのスモークスイートは `scripts/browser-verify/smoke/` にあり，共通の下ごしらえ（`createSuite`・`open`・`openViaNav`・`orgUrl`・`apiHeaders`・`TIMEOUT`．対戦決定の参加者は `addParticipants`・`waitParticipants`）を `scripts/browser-verify/smoke-helpers.mjs` から import している．書き方の実例として読むとよい）．そのまま動く例:
 
 ```js
 import {

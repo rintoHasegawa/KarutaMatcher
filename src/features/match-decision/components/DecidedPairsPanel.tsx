@@ -5,14 +5,17 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { recheckLocalToday } from '@/hooks/use-local-today';
+import { MIN_PARTICIPANTS } from '@/constants/match';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { isIndividualPair } from '@/utils/team-match';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import { findPairIndex, pairRef, type PairRef } from '../utils/draft-actions';
+import type { HistoryLoad } from '../hooks/use-decision-history';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { SearchTimeSelector } from './SearchTimeSelector';
+import { HistoryLoadNotice } from './HistoryLoadNotice';
 import { MatchProposalView } from './MatchProposalView';
 import { RestPlayerLane } from './RestPlayerLane';
 import { TeamGroupPanel } from './TeamGroupPanel';
@@ -55,6 +58,14 @@ type DecidedPairsPanelProps = {
   onSave: () => void;
   preferences?: PreferenceMap;
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
+  /** 参加者の人数（渡すと，足りないときに参加者を選ぶ案内を出す） */
+  participantCount?: number;
+  /** 対戦履歴の取得の状態（取得できるまで「対戦を決める」を押させない） */
+  historyLoad?: HistoryLoad;
+  /** 「確定・保存」の確認を開いたとき */
+  onOpenSaveConfirm?: () => void;
+  /** ペア・休みの選手を参加から外す */
+  onRemoveParticipant?: (playerId: string) => void;
   /** 今日の日付．未確定（null．サーバー描画中）の間は日付・試合番号を出さない */
   today?: string | null;
   nextMatchNo?: number | null;
@@ -100,6 +111,10 @@ export function DecidedPairsPanel({
   onSave,
   preferences,
   onSetPreference,
+  participantCount,
+  historyLoad,
+  onOpenSaveConfirm,
+  onRemoveParticipant,
   today,
   nextMatchNo,
   matchNoError,
@@ -154,10 +169,12 @@ export function DecidedPairsPanel({
       lockedIndices={lockedIndices}
       preferences={preferences}
       onSetPreference={onSetPreference}
+      onRemoveParticipant={onRemoveParticipant}
       onToggleLock={onToggleLock}
     />
   );
-  const canDecide = reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
+  const isHistoryReady = historyLoad?.ready ?? true;
+  const canDecide = isHistoryReady && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // 日付の確定前・試合番号の取得中（日付が変わった直後・保存直後の取り直し中）は，何として保存されるかが
@@ -168,6 +185,7 @@ export function DecidedPairsPanel({
     // ダイアログの開閉はこのパネルの中だけの再描画で，日付を持つフック側は再描画されない．
     // 一定間隔の取り直しを待たずに，開いた時点の日付をダイアログとバナーに出す
     recheckLocalToday();
+    onOpenSaveConfirm?.();
     setShowConfirm(true);
   };
 
@@ -201,10 +219,15 @@ export function DecidedPairsPanel({
         </div>
       </section>
 
+      {historyLoad && <HistoryLoadNotice {...historyLoad} />}
+
       <div className="flex items-center gap-3">
         <Button onClick={onDecide} disabled={!canDecide}>
           対戦を決める
         </Button>
+        {participantCount !== undefined && participantCount < MIN_PARTICIPANTS && (
+          <span className="text-sm text-amber-600">参加者を {MIN_PARTICIPANTS} 人以上選んでください</span>
+        )}
         {unmatchedCount > 0 && (
           <span className="text-xs text-gray-500">
             残り {unmatchedCount} 名
@@ -228,6 +251,7 @@ export function DecidedPairsPanel({
         onSelectRestPlayer={onSelectRestPlayer}
         onSwapWithRest={onSwapWithRest}
         onReplaceRestFromSidebar={onReplaceRestFromSidebar}
+        onRemoveParticipant={onRemoveParticipant}
       />
 
       {decidedPairs.length > 0 && (

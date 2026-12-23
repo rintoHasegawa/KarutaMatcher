@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
 import { PAIR_DRAG_TYPE } from '@/constants/team-match';
@@ -63,5 +64,35 @@ describe('RestPlayerLane のドラッグ＆ドロップ', () => {
     expect(fireEvent.dragOver(lane, { dataTransfer: dt })).toBe(true);
     fireEvent.drop(lane, { dataTransfer: dt });
     expect(props.onSwapWithRest).not.toHaveBeenCalled();
+  });
+});
+
+describe('RestPlayerLane から参加者を外す', () => {
+  test.each([false, true])('メニューから外せる（固定中: %s）．対戦希望の項目は出さない', async (restLocked) => {
+    const onRemoveParticipant = vi.fn();
+    setup({ restLocked, onRemoveParticipant });
+    fireEvent.contextMenu(screen.getByText('休み太郎'));
+    expect(screen.queryByRole('button', { name: '希望なし' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '参加から外す' }));
+    expect(onRemoveParticipant.mock.calls).toEqual([['r1']]);
+  });
+
+  test('メニューを開いている間に休みの選手が替わったら閉じる（替わった後の人を外さない）', () => {
+    const props = {
+      restLocked: false,
+      isOdd: true,
+      selection: null,
+      onSetRestPlayer: vi.fn(),
+      onToggleRestLock: vi.fn(),
+      onSelectRestPlayer: vi.fn(),
+      onSwapWithRest: vi.fn(),
+      onReplaceRestFromSidebar: vi.fn(),
+      onRemoveParticipant: vi.fn(),
+    };
+    const { rerender } = render(<RestPlayerLane {...props} restPlayer={rest} />);
+    fireEvent.contextMenu(screen.getByText('休み太郎'));
+    expect(screen.getByRole('button', { name: '参加から外す' })).toBeInTheDocument();
+    rerender(<RestPlayerLane {...props} restPlayer={{ ...rest, id: 'r2', name: '休み次郎' }} />);
+    expect(screen.queryByRole('button', { name: '参加から外す' })).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,213 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+import { MATCH_HISTORY_LOAD_MESSAGES } from '@/constants/messages';
+import { renderWithAuth } from '@/test-utils/auth';
+import { createMatchDraftServer, draftOf, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
+import { emitDbChange } from '@/test-utils/realtime';
+import { localToday } from '@/utils/local-date';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}));
+
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
+
+import MatchesLayout from './layout';
+import MatchesPage from './page';
+
+/**
+ * 仕様: 組み合わせの計算に使う対戦・休みの履歴
+ * - 最初の取得が片方でも失敗したら警告と「再試行」を出し，「対戦を決める」を押せない（参加者選び・手動のペア作りはできる）
+ * - 他の人の保存による取り直しに失敗したら，前回の履歴を残して警告だけ出し，決められる
+ */
+
+const PLAYERS = ['あ', 'い', 'う', 'え'].map((c, i) => draftPlayer(i + 1, { name: `${c}選手` }));
+
+/** 直近の対戦（matchNo の試合で a と b が当たった） */
+function match(matchNo: number, a: number, b: number) {
+  return {
+    id: `m${matchNo}-${a}-${b}`,
+    date: localToday(),
+    match_no: matchNo,
+    player1_id: pid(a),
+    player2_id: pid(b),
+    player1_rank: 'C',
+    player2_rank: 'C',
+    note: null,
+  };
+}
+
+/** 4 人の直近 2 試合．連続対戦を避けると，次に組めるのは 1-4・2-3 だけになる（新しい順） */
+const TWO_ROUNDS = [match(2, 1, 3), match(2, 2, 4), match(1, 1, 2), match(1, 3, 4)];
+const ONLY_FRESH_PAIRING = [`${pid(1)}:${pid(4)}`, `${pid(2)}:${pid(3)}`];
+
+const failure = () => jsonRes({ error: 'x' }, 500);
+
+/** 対戦・休みの履歴の応答（テストの途中で差し替える） */
+let api: { matches: () => Response | Promise<Response>; rests: () => Response | Promise<Response> };
+let server: ReturnType<typeof createMatchDraftServer>;
+
+function setup(participants: number[]) {
+  api = { matches: () => jsonRes([]), rests: () => jsonRes([]) };
+  server = createMatchDraftServer({
+    players: PLAYERS,
+    draft: draftOf({ participantIds: participants.map(pid) }),
+  });
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    const path = String(url);
+    if (path.startsWith('/api/matches/next-match-no')) return jsonRes({ matchNo: 3 });
+    if (path === '/api/matches') return api.matches();
+    if (path === '/api/match-rests') return api.rests();
+    if (path.startsWith('/api/sort-settings')) return jsonRes({ sortOrder: ['name'] });
+    return server.handle(url, init) ?? jsonRes([]);
+  });
+}
+
+function renderPage() {
+  renderWithAuth(
+    <MatchesLayout>
+      <MatchesPage />
+    </MatchesLayout>,
+  );
+}
+
+const findDecideButton = () => screen.findByRole('button', { name: '対戦を決める' });
+
+/** 「対戦を決める」を押し，下書きに書かれたペア（順序によらない）を返す */
+async function decide(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await findDecideButton());
+  await waitFor(() => expect(server.draft().pairs.length).toBeGreaterThan(0));
+  return server
+    .draft()
+    .pairs.map(({ p1, p2 }) => [p1, p2].sort().join(':'))
+    .sort();
+}
+
+describe('MatchesPage: 組み合わせに使う履歴', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    // 取得の失敗はコンソールにも出る（テストの出力を汚さない）
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  test('最初の取得の結果が出るまでは読み込み中のままにする（履歴なしで決めさせない）', async () => {
+    setup([1, 2]);
+    let release = () => {};
+    api.matches = () => new Promise((resolve) => (release = () => resolve(jsonRes([]))));
+    renderPage();
+
+    await waitFor(() => expect(server.gets).toBe(1));
+    expect(screen.getByText('読み込み中...')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '対戦を決める' })).not.toBeInTheDocument();
+
+    release();
+    expect(await findDecideButton()).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('取得した対戦履歴を踏まえて，直近の相手を避けて組む', async () => {
+    const user = userEvent.setup();
+    setup([1, 2, 3, 4]);
+    api.matches = () => jsonRes(TWO_ROUNDS);
+    renderPage();
+
+    expect(await decide(user)).toEqual(ONLY_FRESH_PAIRING);
+  });
+
+  test('取得した休み履歴を踏まえて，休んでいない選手を休みにする', async () => {
+    const user = userEvent.setup();
+    setup([1, 2, 3]);
+    api.rests = () => jsonRes([1, 2].map((n) => ({ player_id: pid(n), date: localToday(), match_no: n })));
+    renderPage();
+
+    expect(await decide(user)).toEqual([`${pid(1)}:${pid(2)}`]);
+    expect(server.draft().restPlayerId).toBe(pid(3));
+  });
+
+  test.each([{ kind: 'matches' as const, label: '対戦' }, { kind: 'rests' as const, label: '休み' }])(
+    '最初の取得で$labelの履歴だけ失敗しても，警告を出して「対戦を決める」を押せなくし，再試行で取れたら決められる',
+    async ({ kind }) => {
+      const user = userEvent.setup();
+      setup([1, 2, 3, 4]);
+      api.matches = () => jsonRes(TWO_ROUNDS);
+      const succeed = api[kind];
+      api[kind] = failure;
+      renderPage();
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.loadFailed);
+      expect(await findDecideButton()).toBeDisabled();
+
+      api[kind] = succeed;
+      await user.click(screen.getByRole('button', { name: '再試行' }));
+
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(await decide(user)).toEqual(ONLY_FRESH_PAIRING);
+    },
+  );
+
+  test('履歴を取得できていなくても，参加者選びと手動のペア作りはできる', async () => {
+    const user = userEvent.setup();
+    setup([1]);
+    api.matches = failure;
+    renderPage();
+    await screen.findByRole('alert');
+
+    await user.type(screen.getByRole('combobox', { name: '参加者を検索して追加' }), 'い選手{Enter}');
+    expect(await screen.findByRole('heading', { name: '参加者（2名）' })).toBeInTheDocument();
+    await user.click(screen.getByText('あ選手'));
+    await user.click(screen.getByText('い選手'));
+
+    expect(await screen.findByRole('heading', { name: '対戦ペア（1組）' })).toBeInTheDocument();
+    expect(await findDecideButton()).toBeDisabled();
+  });
+
+  test('他の人が対戦を保存したら履歴を取り直し，それを踏まえて組む', async () => {
+    const user = userEvent.setup();
+    setup([1, 2, 3, 4]);
+    // 取り直す前は，次に組むべき 1-4・2-3 が直近の相手になっている
+    api.matches = () => jsonRes([match(1, 1, 4), match(1, 2, 3)]);
+    renderPage();
+    await findDecideButton();
+
+    let served = 0;
+    api.matches = () => {
+      served += 1;
+      return jsonRes(TWO_ROUNDS);
+    };
+    emitDbChange('matches');
+    await waitFor(() => expect(served).toBe(1));
+    // 応答が画面に反映されるのを待つ（取り直しは画面に表示が出ない）
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await decide(user)).toEqual(ONLY_FRESH_PAIRING);
+  });
+
+  test('取り直しに失敗したら，前回の履歴を残して警告だけ出し，決められる．次の取り直しで警告は消える', async () => {
+    const user = userEvent.setup();
+    setup([1, 2, 3, 4]);
+    api.matches = () => jsonRes(TWO_ROUNDS);
+    renderPage();
+    await findDecideButton();
+
+    api.matches = failure;
+    emitDbChange('matches');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.refreshFailed);
+    expect(await decide(user)).toEqual(ONLY_FRESH_PAIRING);
+
+    api.matches = () => jsonRes(TWO_ROUNDS);
+    emitDbChange('match_rests');
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+});

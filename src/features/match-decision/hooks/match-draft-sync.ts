@@ -14,7 +14,7 @@ import {
 import { ORG_ID_HEADER } from '@/constants/org';
 import { readApiErrorMessage } from '@/lib/api/client';
 
-import { applyDraftAction, type DraftAction } from '../utils/draft-actions';
+import { applyDraftAction, countLostPairs, type DraftAction } from '../utils/draft-actions';
 import {
   draftPlayerIds,
   emptyDraft,
@@ -43,7 +43,12 @@ export type MatchDraftSnapshot = {
   loadError: string | null;
   /** 操作を反映できなかったときのメッセージ */
   error: string | null;
+  /** この画面で保存した直後の対戦（この画面で次の操作を始めるまで．他の人の操作では消さない） */
+  lastCommit: CommittedMatch | null;
 };
+
+/** 保存した対戦．matchNo は保存の応答を読めなかったとき null */
+export type CommittedMatch = { date: string; matchNo: number | null };
 
 /** 確定の結果 */
 export type CommitResult = { ok: true } | { ok: false; message: string };
@@ -91,6 +96,7 @@ export function createMatchDraftSync(orgId: string) {
   let busy = false;
   let error: string | null = null;
   let delayed = false;
+  let lastCommit: CommittedMatch | null = null;
   /** 通知で知った最新の version */
   let notifiedVersion = 0;
 
@@ -118,6 +124,7 @@ export function createMatchDraftSync(orgId: string) {
           ? MATCH_DRAFT_MESSAGES.loadFailed
           : null,
       error,
+      lastCommit,
     };
   }
 
@@ -366,6 +373,7 @@ export function createMatchDraftSync(orgId: string) {
     const committing = normalize(base, players);
     if (committing.pairs.length === 0) return { ok: false, message: MATCH_DRAFT_MESSAGES.noPairs };
     busy = true;
+    lastCommit = null;
     try {
       const res = await request(MATCH_DRAFT_COMMIT_API_PATH, {
         method: 'POST',
@@ -379,7 +387,8 @@ export function createMatchDraftSync(orgId: string) {
       }
       if (!res) return { ok: false, message: MATCH_DRAFT_MESSAGES.saveConnectionFailed };
       if (res.ok) {
-        const row = await readJson<DraftRow>(res);
+        const row = await readJson<DraftRow & { matchNo?: unknown }>(res);
+        lastCommit = { date, matchNo: typeof row?.matchNo === 'number' ? row.matchNo : null };
         // 保存はできているため，応答を読めなくても成功として扱い，下書きは取り直す
         if (row) acceptRow(row);
         else await fetchDraft();
@@ -443,8 +452,12 @@ export function createMatchDraftSync(orgId: string) {
      */
     dispatch(action: DraftAction): boolean {
       const { draft } = snapshot;
+      lastCommit = null;
       // 選手の一覧が無いまま書くと，全員を「削除された選手」として消してしまうため，取得前は受け付けない
-      if (!draft || !players || today === null || unsupported) return false;
+      if (!draft || !players || today === null || unsupported) {
+        emit();
+        return false;
+      }
       const next = applyDraftAction(draft, action, players);
       const accepted = next !== null && next !== draft;
       if (accepted) pending = [...pending, action];
@@ -452,6 +465,19 @@ export function createMatchDraftSync(orgId: string) {
       emit();
       if (accepted) void flush();
       return accepted;
+    },
+
+    /** 保存した直後の表示を消す（下書きをまだ変えない操作を始めたとき） */
+    clearLastCommit(): void {
+      if (!lastCommit) return;
+      lastCommit = null;
+      emit();
+    },
+
+    /** 操作を今の下書きに適用すると消えるペアの数 */
+    countLostPairs(action: DraftAction): number {
+      const { draft } = snapshot;
+      return draft && players ? countLostPairs(draft, action, players) : 0;
     },
 
     commit,

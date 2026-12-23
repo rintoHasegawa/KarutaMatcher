@@ -118,6 +118,7 @@ export function draftPlayerIds(draft: DraftState): string[] {
  * - 参加者: 今いない選手（削除された選手）を除く
  * - ペア: 参加者でない選手を含むもの・同じ選手が 2 回出てくるもの（後のほう）を除く
  * - 休み: 参加者でない・ペアに入っている・参加者が偶数のときは外す
+ * - 対戦希望: 参加者でない選手のものを除く
  * - 団体戦: ペアが 1 組も無いものを除く（ペアが指す団体戦が無ければ個人戦にする）
  * @param livePlayers - 今いる選手の ID（has で調べられるもの）
  */
@@ -150,7 +151,7 @@ export function normalizeDraft(draft: DraftState, livePlayers: { has: (id: strin
     pairs,
     restPlayerId: keepsRest ? restPlayerId : null,
     restLocked: keepsRest && draft.restLocked,
-    preferences: Object.fromEntries(Object.entries(draft.preferences).filter(([id]) => livePlayers.has(id))),
+    preferences: Object.fromEntries(Object.entries(draft.preferences).filter(([id]) => participants.has(id))),
     teamGroups: draft.teamGroups.filter((g) => usedGroupIds.has(g.id)),
   };
 }

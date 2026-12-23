@@ -9,12 +9,13 @@
 // 会は verify- で始まるため，ランナーの後始末（cleanupVerifyData）で選手・下書きごと消える．
 import { adminClient, assert } from '../session.mjs';
 import {
+  addParticipants,
   createSuite,
   open,
   openViaNav,
   orgUrl,
   TIMEOUT,
-  waitLoaded,
+  waitParticipants,
 } from '../smoke-helpers.mjs';
 
 const { check, withBrowser, done } = createSuite(process.argv[2]);
@@ -37,37 +38,16 @@ async function createOrg() {
   return org.data.id;
 }
 
-// ── 対戦決定の画面に依存する操作（画面の構成が変わったら，ここだけを直す） ──
+// ── 対戦決定の画面に依存する操作（画面の構成が変わったら，ここと smoke-helpers.mjs の参加者の操作を直す） ──
 
-/** 参加者を選ぶ画面を開く */
-const openSelection = (page, orgId) => open(page, orgUrl('/matches', orgId));
+/** 対戦決定の画面を開く */
+const openMatches = (page, orgId) => open(page, orgUrl('/matches', orgId));
 
 /** 参加者を選ぶ */
-async function selectPlayers(page, names) {
-  for (const name of names) await page.getByRole('button').filter({ hasText: name }).click();
-}
+const selectPlayers = addParticipants;
 
-/** ちょうど names の選手だけが参加者に選ばれた表示になるのを待つ */
-async function waitSelected(page, names) {
-  await page
-    .getByText(`${names.length} / ${PLAYERS.length} 人選択中`, { exact: true })
-    .waitFor({ timeout: TIMEOUT });
-  // 選択済みの選手の行の末尾には「-」（外す），未選択の行には「+」（加える）が付く
-  for (const name of names) {
-    await page
-      .getByRole('button')
-      .filter({ hasText: name })
-      .filter({ has: page.getByText('-', { exact: true }) })
-      .waitFor({ timeout: TIMEOUT });
-  }
-}
-
-/** 参加者を選ぶ画面から，対戦を決める画面へ進む */
-async function goToDecide(page) {
-  await page.getByRole('button', { name: '対戦決めに進む' }).click();
-  await page.waitForURL((url) => url.pathname.endsWith('/matches/decide'), { timeout: TIMEOUT });
-  await waitLoaded(page);
-}
+/** ちょうど names の選手だけが参加者になった表示を待つ */
+const waitSelected = waitParticipants;
 
 /** 組み合わせを決める */
 const decidePairs = (page) => page.getByRole('button', { name: '対戦を決める' }).click();
@@ -117,8 +97,8 @@ const orgId = await createOrg();
 await withBrowser({ role: 'master', orgId }, async (master) => {
   await withBrowser({ role: 'editor', orgId }, async (editor) => {
     await check('同じ画面を開くと，互いの在席表示が出る', editor, async () => {
-      await openSelection(master, orgId);
-      await openSelection(editor, orgId);
+      await openMatches(master, orgId);
+      await openMatches(editor, orgId);
       await waitBothPresent(master, editor);
     });
 
@@ -133,9 +113,6 @@ await withBrowser({ role: 'master', orgId }, async (master) => {
     });
 
     await check('master が決めた組み合わせが editor の画面に反映される', editor, async () => {
-      await goToDecide(master);
-      await goToDecide(editor);
-      await waitBothPresent(master, editor);
       await decidePairs(master);
       const shown = await waitPairs(editor, 2);
       const decided = await waitPairs(master, 2);

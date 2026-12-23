@@ -149,7 +149,7 @@ export const ATTENDANCE_NAME_PARAM = 'attendanceName';
 export const RETURN_TO_PARAM = 'returnTo';
 
 /**
- * 対戦決定の参加者選択から選手登録へ移るときに，選んでいた時間帯で回答が選手に当たっていた選手 ID を保存する sessionStorage のキー．
+ * 対戦を決める画面から選手登録へ移るときに，選んでいた時間帯で回答が選手に当たっていた選手 ID を保存する sessionStorage のキー．
  * 戻ったときに，ここに無い（登録で新しく当たった）○ の選手だけを参加者に加える（手で変えた選択は保つ）
  */
 export const ATTENDANCE_REGISTER_PENDING_STORAGE_KEY = 'attendanceRegisterKnownPlayerIds';

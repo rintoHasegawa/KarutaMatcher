@@ -1,28 +1,39 @@
 'use client';
 
+import type { AttendanceAnswer } from '@/constants/attendance';
+
 import type { MatchRecord } from '../utils/types';
 import type { RestRecord } from '../utils/rest-scoring';
+import type { HistoryLoad } from '../hooks/use-decision-history';
 import { useMatchDecision } from '../hooks/use-match-decision';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
+import { PairLossConfirmDialog } from './PairLossConfirmDialog';
+import { ParticipantPicker } from './ParticipantPicker';
 import { UnmatchedSidebar } from './UnmatchedSidebar';
 import { DecidedPairsPanel } from './DecidedPairsPanel';
 
 type MatchDecisionLayoutProps = {
   history: MatchRecord[];
   restHistory: RestRecord[];
-  onSaved: () => void;
+  /** 履歴の取得の状態（取得できるまで「対戦を決める」を押させない） */
+  historyLoad?: HistoryLoad;
+  /** 選んだ出欠の時間帯での回答（選手 ID → 回答．参加者の一覧に ○・△ の印を付ける） */
+  attendanceMarks?: Map<string, AttendanceAnswer>;
 };
 
 /** 対戦を決める画面の本体（参加者・ペアはかるた会で共有する下書きから取る） */
 export function MatchDecisionLayout({
   history,
   restHistory,
-  onSaved,
+  historyLoad,
+  attendanceMarks,
 }: MatchDecisionLayoutProps) {
   const { sortOrder } = useSortSettings();
 
   const {
+    allPlayers,
+    selectedIds,
     unmatchedPlayers,
     decidedPairs,
     lockedIndices,
@@ -41,6 +52,11 @@ export function MatchDecisionLayout({
     selectSidebarPlayer,
     selectPairPlayer,
     clearSelection,
+    setParticipant,
+    addParticipants,
+    clearParticipants,
+    clearParticipantsConfirm,
+    clearLastCommit,
     removePair,
     clearAllPairs,
     toggleLock,
@@ -66,12 +82,7 @@ export function MatchDecisionLayout({
     saveMatches,
   } = useMatchDecision(history, restHistory);
 
-  const handleSave = async () => {
-    const success = await saveMatches();
-    if (success) {
-      onSaved();
-    }
-  };
+  const removeParticipant = (playerId: string) => setParticipant(playerId, false);
 
   const handleBackgroundClick = () => {
     if (selection) clearSelection();
@@ -82,15 +93,26 @@ export function MatchDecisionLayout({
     {selection && <div className="fixed inset-0 z-0" onClick={handleBackgroundClick} />}
     <div className="relative z-10">
     <div className="flex flex-col gap-4 lg:flex-row">
-      <aside className="shrink-0 lg:w-64">
+      <aside className="shrink-0 space-y-4 lg:w-72">
+        <ParticipantPicker
+          players={allPlayers}
+          selectedIds={selectedIds}
+          sortOrder={sortOrder}
+          onSetParticipant={setParticipant}
+          onAddParticipants={addParticipants}
+          onClearParticipants={clearParticipants}
+          attendanceMarks={attendanceMarks}
+        />
         <UnmatchedSidebar
           unmatchedPlayers={unmatchedPlayers}
+          participantCount={selectedIds.size}
           selection={selection}
           sortOrder={sortOrder}
           preferences={preferences}
           onSelectPlayer={selectSidebarPlayer}
           onSetPreference={setPreference}
           onReplaceFromPair={replaceWithUnmatched}
+          onRemoveParticipant={removeParticipant}
         />
       </aside>
 
@@ -123,9 +145,13 @@ export function MatchDecisionLayout({
           onSetRestPlayer={setRestPlayer}
           onToggleRestLock={toggleRestLock}
           onSelectRestPlayer={selectRestPlayer}
-          onSave={handleSave}
+          onSave={saveMatches}
+          onOpenSaveConfirm={clearLastCommit}
+          historyLoad={historyLoad}
           preferences={preferences}
           onSetPreference={setPreference}
+          participantCount={selectedIds.size}
+          onRemoveParticipant={removeParticipant}
           today={today}
           nextMatchNo={nextMatchNo}
           matchNoError={matchNoError}
@@ -139,6 +165,7 @@ export function MatchDecisionLayout({
       </main>
     </div>
     </div>
+    <PairLossConfirmDialog {...clearParticipantsConfirm} />
     </>
   );
 }

@@ -33,6 +33,9 @@ export const RANK_VALUES: Record<string, number> = {
   F: 5,
 } as const;
 
+/** 対戦を組める最小の参加者数 */
+export const MIN_PARTICIPANTS = 2;
+
 /** 連続対戦違反の判定対象とする直近試合数 */
 export const CONSECUTIVE_MATCH_LOOKBACK = 2;
 

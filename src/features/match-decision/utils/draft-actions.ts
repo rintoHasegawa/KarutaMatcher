@@ -100,8 +100,20 @@ export function applyDraftAction(
   return isSameDraft(normalized, draft) ? draft : normalized;
 }
 
+/**
+ * 操作を適用すると消えるペアの数．消える条件をここで決めず，適用した結果と比べて数える
+ * @param draft - 正規化済みの下書き
+ */
+export function countLostPairs(draft: DraftState, action: DraftAction, players: MatchPlayer[]): number {
+  const next = applyDraftAction(draft, action, players);
+  if (!next) return 0;
+  const key = ({ p1, p2 }: PairRef) => [p1, p2].sort().join();
+  const kept = new Set(next.pairs.map(key));
+  return draft.pairs.filter((pair) => !kept.has(key(pair))).length;
+}
+
 function applyToDraft(draft: DraftState, action: DraftAction, players: MatchPlayer[]): DraftState | null {
-  // 参加者・出欠の時間帯は画面 2 の状態更新の関数に無いため，下書きを直接書き換える
+  // 参加者・出欠の時間帯は既存の状態更新の関数に無いため，下書きを直接書き換える
   // （外れた選手のペア・休みは normalizeDraft が落とす）
   switch (action.type) {
     case 'setParticipant': {

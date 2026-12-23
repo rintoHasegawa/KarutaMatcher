@@ -85,7 +85,7 @@ function banner(date: string): HTMLElement {
 }
 
 function renderLayout() {
-  return render(<MatchDecisionLayout history={[]} restHistory={[]} onSaved={vi.fn()} />, { wrapper: MatchDraftTestProvider });
+  return render(<MatchDecisionLayout history={[]} restHistory={[]} />, { wrapper: MatchDraftTestProvider });
 }
 
 describe('MatchDecisionLayout の保存の確認ダイアログ（日本時間の日付の変わり目）', () => {

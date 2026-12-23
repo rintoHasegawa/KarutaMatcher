@@ -2,19 +2,22 @@
 
 import { useState, useMemo } from 'react';
 
+import { CloseIcon } from '@/components/icons/CloseIcon';
 import { RankBadge } from '@/components/ui/RankBadge';
-import { RANK_VALUES } from '@/constants/match';
 import { SORT_FIELDS } from '@/constants/sort';
 import type { SortField } from '@/constants/sort';
 
 import type { MatchPlayer, MatchPreference, PreferenceMap, DragData } from '../utils/types';
 import { isDragData } from '../utils/types';
 import { acceptPlayerDragOver } from '../utils/pair-drag';
+import { sortPlayers } from '../utils/player-order';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { PreferenceMenu, PreferenceBadge } from './PreferenceSelector';
 
 type UnmatchedSidebarProps = {
   unmatchedPlayers: MatchPlayer[];
+  /** 参加者の人数（0 人のときに参加者を選ぶ案内を出す） */
+  participantCount?: number;
   selection: PlayerSelection | null;
   sortOrder?: SortField[];
   preferences: PreferenceMap;
@@ -26,34 +29,27 @@ type UnmatchedSidebarProps = {
     sidebarPlayerId: string,
     draggedPlayerId?: string,
   ) => void;
+  /** 選手を参加から外す（渡すとカードに × を出す） */
+  onRemoveParticipant?: (playerId: string) => void;
 };
 
 /** 左サイドバー: 未対戦の参加者一覧 */
 export function UnmatchedSidebar({
   unmatchedPlayers,
+  participantCount,
   selection,
   sortOrder,
   preferences,
   onSelectPlayer,
   onSetPreference,
   onReplaceFromPair,
+  onRemoveParticipant,
 }: UnmatchedSidebarProps) {
   const pendingPlayerId = selection?.source === 'sidebar' ? selection.playerId : null;
   const hasPairSelection = selection?.source === 'pair';
   const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
 
-  const sortedPlayers = useMemo(() => {
-    return [...unmatchedPlayers].sort((a, b) => {
-      switch (sortField) {
-        case 'rank':
-          return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
-        case 'grade':
-          return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
-        default:
-          return a.name_kana.localeCompare(b.name_kana);
-      }
-    });
-  }, [unmatchedPlayers, sortField]);
+  const sortedPlayers = useMemo(() => sortPlayers(unmatchedPlayers, sortField), [unmatchedPlayers, sortField]);
 
   const handleDragStart = (e: React.DragEvent, playerId: string) => {
     const dragData: DragData = { playerId, source: 'sidebar' };
@@ -87,7 +83,9 @@ export function UnmatchedSidebar({
       <div className="max-h-[60vh] overflow-y-auto p-2">
         {unmatchedPlayers.length === 0 ? (
           <p className="py-4 text-center text-xs text-gray-400">
-            全員対戦済みです
+            {participantCount === 0
+              ? '参加者がいません。上の検索欄か「一覧から選ぶ」で追加してください'
+              : '全員対戦済みです'}
           </p>
         ) : (
           <div className="space-y-1">
@@ -102,6 +100,7 @@ export function UnmatchedSidebar({
                 onDragStart={(e) => handleDragStart(e, player.id)}
                 onSetPreference={onSetPreference}
                 onReplaceFromPair={onReplaceFromPair}
+                onRemoveParticipant={onRemoveParticipant}
               />
             ))}
           </div>
@@ -125,6 +124,8 @@ type SidebarPlayerCardProps = {
     sidebarPlayerId: string,
     draggedPlayerId?: string,
   ) => void;
+  /** 選手を参加から外す（渡すとカードに × を出す） */
+  onRemoveParticipant?: (playerId: string) => void;
 };
 
 function SidebarPlayerCard({
@@ -136,6 +137,7 @@ function SidebarPlayerCard({
   onDragStart,
   onSetPreference,
   onReplaceFromPair,
+  onRemoveParticipant,
 }: SidebarPlayerCardProps) {
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -169,29 +171,43 @@ function SidebarPlayerCard({
       playerId={player.id}
       currentPreference={currentPreference}
       onSetPreference={onSetPreference}
+      onRemoveParticipant={onRemoveParticipant}
     >
-      <button
-        type="button"
-        draggable
-        onClick={(e) => { e.stopPropagation(); onSelect(); }}
-        onDragStart={onDragStart}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors cursor-grab active:cursor-grabbing ${
-          isDragOver
-            ? 'border border-green-500 bg-green-100 text-green-800 ring-2 ring-green-200'
-            : isPending
-              ? 'border border-blue-500 bg-blue-100 text-blue-800 ring-2 ring-blue-300'
-              : isSwapTarget
-                ? 'text-gray-700 hover:bg-blue-50 border border-blue-200'
-                : 'text-gray-700 hover:bg-blue-50'
-        }`}
-      >
-        <span className="flex-1 truncate font-medium">{player.name}</span>
-        {currentPreference && <PreferenceBadge preference={currentPreference} />}
-        <RankBadge rank={player.rank} />
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          draggable
+          onClick={(e) => { e.stopPropagation(); onSelect(); }}
+          onDragStart={onDragStart}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm transition-colors cursor-grab active:cursor-grabbing ${
+            isDragOver
+              ? 'border border-green-500 bg-green-100 text-green-800 ring-2 ring-green-200'
+              : isPending
+                ? 'border border-blue-500 bg-blue-100 text-blue-800 ring-2 ring-blue-300'
+                : isSwapTarget
+                  ? 'text-gray-700 hover:bg-blue-50 border border-blue-200'
+                  : 'text-gray-700 hover:bg-blue-50'
+          }`}
+        >
+          <span className="flex-1 truncate font-medium">{player.name}</span>
+          {currentPreference && <PreferenceBadge preference={currentPreference} />}
+          <RankBadge rank={player.rank} />
+        </button>
+        {onRemoveParticipant && (
+          <button
+            type="button"
+            onClick={() => onRemoveParticipant(player.id)}
+            className="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+            aria-label={`${player.name}を参加から外す`}
+            title="参加から外す"
+          >
+            <CloseIcon />
+          </button>
+        )}
+      </div>
     </PreferenceMenu>
   );
 }

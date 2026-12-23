@@ -3,13 +3,14 @@
 // 検証で作った verify- の選手だけで対戦を組む（シード・フィクスチャの選手に対戦を残さない）．
 import { BASE_URL, assert } from '../session.mjs';
 import {
+  addParticipants,
   apiHeaders,
   createSuite,
   open,
   openViaNav,
   orgUrl,
   TIMEOUT,
-  waitLoaded,
+  waitParticipants,
   waitRoleApplied,
 } from '../smoke-helpers.mjs';
 
@@ -49,18 +50,16 @@ async function countAddLinks(page) {
 }
 
 await withBrowser({ role: 'master' }, async (page) => {
-  await check('参加者を選んで対戦決めに進める', page, async () => {
+  await check('以前の URL（/matches/decide）を開くと対戦決定の画面に移り，参加者を選ぶと対戦を決められる', page, async () => {
     for (const name of PLAYERS) await createPlayer(page, name);
-    await open(page, orgUrl('/matches'));
-    for (const name of PLAYERS) {
-      await page.getByRole('button').filter({ hasText: name }).first().click();
-    }
-    await page
-      .getByText(new RegExp(`^${PLAYERS.length} / \\d+ 人選択中$`))
-      .waitFor({ timeout: TIMEOUT });
-    await page.getByRole('button', { name: '対戦決めに進む' }).click();
-    await page.waitForURL((url) => url.pathname.endsWith('/matches/decide'), { timeout: TIMEOUT });
-    await waitLoaded(page);
+    await open(page, orgUrl('/matches/decide'), { path: '/matches' });
+    await page.waitForURL((url) => url.pathname.endsWith('/matches'), { timeout: TIMEOUT });
+    await addParticipants(page, PLAYERS);
+    await waitParticipants(page, PLAYERS);
+    assert(
+      await page.getByRole('button', { name: '対戦を決める' }).isEnabled(),
+      '参加者を 2 人選んでも「対戦を決める」を押せない',
+    );
   });
 
   await check('「対戦を決める」でペアが組まれ，保存できる', page, async () => {
@@ -69,8 +68,16 @@ await withBrowser({ role: 'master' }, async (page) => {
     await page.getByRole('button', { name: '確定・保存' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByText('対戦データを保存しますか？').waitFor({ timeout: TIMEOUT });
+    // 確認に出た日付・試合番号のとおりに保存した表示が出る（SavedMatchNotice.tsx）
+    const [target] = (await dialog.innerText()).match(/\d{4}-\d{2}-\d{2} 第\d+試合/) ?? [];
+    assert(target, `確認に日付と試合番号が無い: ${await dialog.innerText()}`);
     await dialog.getByRole('button', { name: '保存' }).click();
-    await page.getByText('対戦データを保存しました').waitFor({ timeout: TIMEOUT });
+    await page
+      .getByRole('status')
+      .filter({ hasText: `対戦データを保存しました（${target}）` })
+      .waitFor({ timeout: TIMEOUT });
+    // 参加者は次の試合のために残り，ペアだけが空になる
+    await waitParticipants(page, PLAYERS);
   });
 
   await check('保存した対戦が対戦履歴に表示される', page, async () => {
@@ -93,8 +100,11 @@ await withBrowser({ role: 'viewer' }, async (page) => {
     const add = await countAddLinks(page);
     assert(add === 0, 'viewer に対戦履歴の「追加」導線が見えている');
 
-    await page.goto(orgUrl('/matches'), { timeout: TIMEOUT });
-    await page.waitForURL((url) => url.pathname.endsWith('/history'), { timeout: TIMEOUT });
+    // 以前の URL（/matches/decide）からも，/matches を経て対戦履歴へ移る
+    for (const path of ['/matches', '/matches/decide']) {
+      await page.goto(orgUrl(path), { timeout: TIMEOUT });
+      await page.waitForURL((url) => url.pathname.endsWith('/history'), { timeout: TIMEOUT });
+    }
   });
 });
 

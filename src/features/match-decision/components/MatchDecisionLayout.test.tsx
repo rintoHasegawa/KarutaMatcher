@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -15,9 +15,11 @@ import {
 } from '@/test-utils/match-draft';
 import { localToday } from '@/utils/local-date';
 
+import { useMatchDraft } from '../contexts/match-draft-context';
 import { draftAfterCommit } from '../utils/draft-state';
 
 import { MatchDecisionLayout } from './MatchDecisionLayout';
+import { SavedMatchNotice } from './SavedMatchNotice';
 
 // 並び順の設定は本テストの対象外なので固定値にする
 vi.mock('@/features/grade-management/hooks/use-sort-settings', () => ({
@@ -44,11 +46,22 @@ function mockApi(nextNo: () => Response, draft = DECIDED) {
   });
 }
 
-function renderLayout(onSaved = vi.fn()) {
-  render(<MatchDecisionLayout history={[]} restHistory={[]} onSaved={onSaved} />, {
-    wrapper: MatchDraftTestProvider,
-  });
+/** 画面と同じく，保存の表示（SavedMatchNotice）を並べる */
+function Screen(props: Partial<React.ComponentProps<typeof MatchDecisionLayout>>) {
+  const { lastCommit } = useMatchDraft();
+  return (
+    <>
+      <SavedMatchNotice match={lastCommit} />
+      <MatchDecisionLayout history={[]} restHistory={[]} {...props} />
+    </>
+  );
 }
+
+function renderLayout(props: Partial<React.ComponentProps<typeof MatchDecisionLayout>> = {}) {
+  render(<Screen {...props} />, { wrapper: MatchDraftTestProvider });
+}
+
+const SAVED = /対戦データを保存しました/;
 
 async function saveViaDialog() {
   await userEvent.click(await screen.findByRole('button', { name: '確定・保存' }));
@@ -60,20 +73,20 @@ async function saveViaDialog() {
   await userEvent.click(confirm);
 }
 
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn());
+  sessionStorage.clear();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
 // 仕様（Issue #192）: 「対戦を決める」画面の上部に日付と「第N試合」を表示する．
 // 保存に成功すると次の番号に進む．番号の取得に失敗したら日付バナー内に alert を出す．
 describe('MatchDecisionLayout の試合番号表示', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
-    sessionStorage.clear();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    sessionStorage.clear();
-  });
-
   test('対戦を決める画面に今日の日付と次の試合番号が表示される', async () => {
     mockApi(() => jsonRes({ matchNo: 3 }), { ...DECIDED, pairs: [] });
     const today = localToday();
@@ -86,17 +99,16 @@ describe('MatchDecisionLayout の試合番号表示', () => {
   });
 
   test('保存に成功すると次の番号が表示される', async () => {
-    const onSaved = vi.fn();
     mockApi(() => jsonRes({ matchNo: 3 + server.commits.length }));
 
-    renderLayout(onSaved);
+    renderLayout();
     expect(await screen.findByText('第3試合')).toBeInTheDocument();
 
     await saveViaDialog();
 
     expect(await screen.findByText('第4試合')).toBeInTheDocument();
     expect(screen.queryByText('第3試合')).not.toBeInTheDocument();
-    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('status')).toHaveTextContent(`対戦データを保存しました（${localToday()} 第1試合）`);
   });
 
   test('番号の取得に失敗したら日付バナー内に alert を表示し，番号は出さない', async () => {
@@ -127,15 +139,140 @@ describe('MatchDecisionLayout の試合番号表示', () => {
       message: MATCH_DRAFT_MESSAGES.alreadySaved,
     },
   ])('保存しようとしたら他の人が先に$labelとき，理由を表示して保存済みにしない', async ({ change, message }) => {
-    const onSaved = vi.fn();
     mockApi(() => jsonRes({ matchNo: 3 }));
-    renderLayout(onSaved);
+    renderLayout();
     await screen.findByRole('button', { name: '確定・保存' });
     change();
 
     await saveViaDialog();
 
     expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
+  });
+});
+
+describe('MatchDecisionLayout の保存の表示', () => {
+  const nextNo = () => jsonRes({ matchNo: 1 });
+
+  test('次の操作（参加者を外す）で消える', async () => {
+    mockApi(nextNo);
+    renderLayout();
+    await saveViaDialog();
+    expect(await screen.findByText(SAVED)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '選手1を参加から外す' }));
+    expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
+  });
+
+  test('次の「確定・保存」の確認を開いたときに消える', async () => {
+    mockApi(nextNo);
+    renderLayout();
+    await screen.findByRole('button', { name: '確定・保存' });
+    // 保存の直後に，他の人が次のペアを組んだ状態にする
+    server.on.commit.push((respond) => {
+      const body = respond();
+      server.writeByOther(DECIDED);
+      return body.ok ? jsonRes({ matchNo: 1, ...server.row }, 201) : body;
+    });
+    await saveViaDialog();
+    expect(await screen.findByText(SAVED)).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: '確定・保存' }));
+    expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
+  });
+});
+
+describe('MatchDecisionLayout の参加者の操作', () => {
+  const nextNo = () => jsonRes({ matchNo: 1 });
+  const listDialog = () => screen.queryByRole('dialog', { name: '参加者を一覧から選ぶ' });
+  const lossDialog = () => screen.queryByText('参加者を変更')?.closest('dialog');
+
+  /** 一覧を開いて「全解除」を押す */
+  async function clearAll() {
+    await userEvent.click(await screen.findByRole('button', { name: '一覧から選ぶ' }));
+    await userEvent.click(within(listDialog()!).getByRole('button', { name: '全解除' }));
+  }
+
+  test('検索で追加した人が未対戦に入り，下書きに保存される', async () => {
+    mockApi(nextNo, draftOf());
+    renderLayout();
+    expect(await screen.findByText('参加者を 2 人以上選んでください')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '対戦を決める' })).toBeDisabled();
+
+    await userEvent.type(screen.getByRole('combobox', { name: '参加者を検索して追加' }), '選手1{Enter}選手2{Enter}');
+    expect(screen.getByText('参加者（2名）')).toBeInTheDocument();
+    expect(screen.getByText('未対戦（2名）')).toBeInTheDocument();
+    expect(screen.queryByText('参加者を 2 人以上選んでください')).not.toBeInTheDocument();
+    await waitFor(() => expect(server.draft().participantIds).toEqual([pid(1), pid(2)]));
+  });
+
+  test('ペアの選手をメニューから外すと，確認なしで外れ，相手は未対戦に戻る', async () => {
+    mockApi(nextNo);
+    renderLayout();
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /選手1/ }));
+    await userEvent.click(screen.getByRole('button', { name: '参加から外す' }));
+
+    expect(lossDialog()).not.toHaveAttribute('open');
+    expect(screen.getByText('未対戦（1名）')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '選手2を参加から外す' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(server.draft()).toMatchObject({
+        participantIds: [2, 3, 4].map(pid),
+        pairs: [draftPair(pid(3), pid(4))],
+      }),
+    );
+  });
+
+  test('全解除でペアが消えるなら組数を示して確認し，キャンセルでは何も変えず，一覧も開いたままにする', async () => {
+    mockApi(nextNo);
+    renderLayout();
+    await clearAll();
+    const dialog = lossDialog()!;
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveTextContent('2 組');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }));
+    // ブラウザは閉じたときに close を発火する（jsdom の代わりは発火しない）
+    fireEvent(dialog, new Event('close'));
+    expect(dialog).not.toHaveAttribute('open');
+    expect(listDialog()).toBeInTheDocument();
+    expect(screen.getByText('参加者（4名）')).toBeInTheDocument();
+    expect(server.puts).toEqual([]);
+  });
+
+  test('全解除の確認で「変更する」を押すと，全員とペアが外れる', async () => {
+    mockApi(nextNo);
+    renderLayout();
+    await clearAll();
+    await userEvent.click(within(lossDialog()!).getByRole('button', { name: '変更する' }));
+    expect(screen.getByText('参加者（0名）')).toBeInTheDocument();
+    await waitFor(() => expect(server.draft()).toMatchObject({ participantIds: [], pairs: [] }));
+  });
+
+  test('消えるペアが無ければ，確認なしで全解除する', async () => {
+    mockApi(nextNo, { ...DECIDED, pairs: [] });
+    renderLayout();
+    await clearAll();
+    expect(lossDialog()).not.toHaveAttribute('open');
+    expect(screen.getByText('参加者（0名）')).toBeInTheDocument();
+  });
+
+  test('履歴を取得できていなくても，参加者選びと手動のペア作りはできる', async () => {
+    mockApi(nextNo, { ...DECIDED, pairs: [] });
+    renderLayout({ historyLoad: { ready: false, failed: true, retrying: false, onRetry: vi.fn() } });
+    expect(await screen.findByRole('button', { name: '対戦を決める' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /^選手1(?!を)/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^選手2(?!を)/ }));
+    await waitFor(() => expect(server.draft().pairs).toEqual([draftPair(pid(1), pid(2))]));
+    await userEvent.click(screen.getByRole('button', { name: '選手3を参加から外す' }));
+    await waitFor(() => expect(server.draft().participantIds).toEqual([1, 2, 4].map(pid)));
+  });
+
+  test('選んだ時間帯の回答の印を，一覧に付ける', async () => {
+    mockApi(nextNo);
+    renderLayout({ attendanceMarks: new Map([[pid(1), 1], [pid(2), 2]]) });
+    await userEvent.click(await screen.findByRole('button', { name: '一覧から選ぶ' }));
+    expect(within(listDialog()!).getByRole('button', { name: /選手1/ })).toHaveTextContent('○');
+    expect(within(listDialog()!).getByRole('button', { name: /選手2/ })).toHaveTextContent('△');
   });
 });

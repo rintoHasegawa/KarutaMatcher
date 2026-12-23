@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import { draftOf, draftPair, draftPlayer, pid } from '@/test-utils/match-draft';
 
-import { applyDraftAction, type DraftAction } from './draft-actions';
+import { applyDraftAction, countLostPairs, type DraftAction } from './draft-actions';
 import type { DraftState } from './draft-state';
 import { toMatchPlayer } from './types';
 
@@ -140,6 +140,34 @@ describe('参加者・出欠', () => {
     const next = applyAll(BASE, { type: 'setParticipant', playerId: P1, on: false });
     expect(next.pairs).toEqual([PAIR_B, PAIR_C]);
     expect(next.participantIds).toEqual([P2, P3, P4, P5, P6]);
+  });
+
+  test('固定中のペアの選手も参加者から外せ，相手は参加者のまま残る', () => {
+    const locked = applyAll(BASE, { type: 'setPairLocked', pair: ref(PAIR_A), locked: true });
+    const next = applyAll(locked, { type: 'setParticipant', playerId: P1, on: false });
+    expect(next.pairs).toEqual([PAIR_B, PAIR_C]);
+    expect(next.participantIds).toContain(P2);
+  });
+
+  test('固定中の休みの選手も参加者から外せる', () => {
+    const base = applyAll(
+      BASE,
+      { type: 'setParticipant', playerId: P7, on: true },
+      { type: 'assignRest', playerId: P7 },
+      { type: 'setRestLocked', playerId: P7, locked: true },
+    );
+    expect(applyAll(base, { type: 'setParticipant', playerId: P7, on: false })).toEqual(BASE);
+  });
+
+  test.each<DraftAction>([
+    { type: 'setParticipant', playerId: P1, on: false },
+    { type: 'clearParticipants' },
+    { type: 'applyAttendanceSlot', choiceId: pid(101), playerIds: [P2, P3] },
+  ])('外した人の対戦希望は消え，参加者に戻しても戻らない（$type）', (action) => {
+    const base = applyAll(BASE, { type: 'setPreference', playerId: P1, preference: 'stronger' });
+    const removed = applyAll(base, action);
+    expect(removed.preferences).toEqual({});
+    expect(applyAll(removed, { type: 'setParticipant', playerId: P1, on: true }).preferences).toEqual({});
   });
 
   test('時間帯の適用は参加者を置き換え，残る選手だけのペアは残す', () => {
@@ -285,4 +313,56 @@ describe('自動の組み合わせの結果の再適用', () => {
 test('選手一覧にいない選手・参加者でない選手どうしのペアは作らない', () => {
   expect(apply(BASE, { type: 'createPair', playerIds: [P7, P8] })).toBeNull();
   expect(apply(BASE, { type: 'setParticipant', playerId: pid(99), on: true })).toBe(BASE);
+});
+
+/** 仕様: 参加者をまとめて変える前に，消えるペアの組数を示して確認する */
+describe('countLostPairs', () => {
+  const count = (draft: DraftState, action: DraftAction) => countLostPairs(draft, action, PLAYERS);
+
+  test.each<{ label: string; action: DraftAction; expected: number }>([
+    { label: '全解除は全部のペア', action: { type: 'clearParticipants' }, expected: 3 },
+    { label: '1 人外すとその人のペア', action: { type: 'setParticipant', playerId: P1, on: false }, expected: 1 },
+    {
+      label: '時間帯の適用は，片方でも外れるペア（両方残るペアは数えない）',
+      action: { type: 'applyAttendanceSlot', choiceId: pid(101), playerIds: [P1, P2, P3, P7] },
+      expected: 2,
+    },
+    { label: '参加者を加えるだけなら 0', action: { type: 'addParticipants', playerIds: [P7, P8] }, expected: 0 },
+    { label: '「使わない」は 0', action: { type: 'setAttendanceChoice', choiceId: null }, expected: 0 },
+  ])('$label', ({ action, expected }) => {
+    expect(count(BASE, action)).toBe(expected);
+  });
+
+  test('左右の入れ替え・固定・団体戦への追加だけのペアは，消えたと数えない', () => {
+    expect(count(BASE, { type: 'setPairSides', p1: P2, p2: P1 })).toBe(0);
+    expect(count(BASE, { type: 'setPairLocked', pair: ref(PAIR_A), locked: true })).toBe(0);
+    expect(count(BASE, { type: 'createTeamGroup', group: G1, pairs: [ref(PAIR_A)] })).toBe(0);
+  });
+
+  test('組み替えて相手が変わったペアは，組数が同じでも消えたと数える', () => {
+    expect(count(BASE, { type: 'swapPlayers', a: P1, b: P3, partners: { a: P2, b: P4 } })).toBe(2);
+  });
+
+  test('固定したペアも数える', () => {
+    const locked = applyAll(BASE, { type: 'setPairLocked', pair: ref(PAIR_A), locked: true });
+    expect(count(locked, { type: 'clearParticipants' })).toBe(3);
+  });
+
+  test('読み直した出欠は，選ばれている時間帯の参加者で数える', () => {
+    const refresh: DraftAction = {
+      type: 'refreshAttendanceSlots',
+      slots: [
+        { choiceId: pid(101), playerIds: [P1, P2] },
+        { choiceId: pid(102), playerIds: [] },
+      ],
+    };
+    expect(count({ ...BASE, attendanceChoiceId: pid(101) }, refresh)).toBe(2);
+    expect(count({ ...BASE, attendanceChoiceId: pid(102) }, refresh)).toBe(3);
+    expect(count(BASE, refresh)).toBe(0);
+  });
+
+  test('適用できない操作・ペアの無い下書きは 0', () => {
+    expect(count(BASE, { type: 'createPair', playerIds: [P7, P8] })).toBe(0);
+    expect(count(draftOf({ participantIds: [P1, P2] }), { type: 'clearParticipants' })).toBe(0);
+  });
 });

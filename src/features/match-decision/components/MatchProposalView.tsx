@@ -24,6 +24,8 @@ type MatchProposalViewProps = {
   lockedIndices?: Set<number>;
   preferences?: PreferenceMap;
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
+  /** 選手を参加から外す（選手のカードのメニューから） */
+  onRemoveParticipant?: (playerId: string) => void;
   onToggleLock?: (index: number) => void;
   /**
    * 表示するペアの添字（pairs の添字．省略時は全ペア）．
@@ -55,6 +57,7 @@ export function MatchProposalView({
   lockedIndices,
   preferences,
   onSetPreference,
+  onRemoveParticipant,
   onToggleLock,
   indices,
   showLegend = true,
@@ -141,6 +144,7 @@ export function MatchProposalView({
                   playerId={pair.player1.id}
                   currentPreference={preferences?.get(pair.player1.id)}
                   onSetPreference={onSetPreference ?? (() => {})}
+                  onRemoveParticipant={onRemoveParticipant}
                 >
                   <DraggablePlayerCard
                     player={pair.player1}
@@ -164,6 +168,7 @@ export function MatchProposalView({
                   playerId={pair.player2.id}
                   currentPreference={preferences?.get(pair.player2.id)}
                   onSetPreference={onSetPreference ?? (() => {})}
+                  onRemoveParticipant={onRemoveParticipant}
                 >
                   <DraggablePlayerCard
                     player={pair.player2}
@@ -201,6 +206,7 @@ export function MatchProposalView({
                 }`}
                 disabled={isLocked}
                 aria-label="ペアを解除"
+                title="ペアを解除（2 人とも未対戦に戻す）"
               >
                 <CloseIcon />
               </button>

@@ -67,6 +67,11 @@ describe('normalizeDraft', () => {
     expect(unmatchedPlayerIds(result)).toEqual([P3]);
   });
 
+  test('参加者から外れた選手の対戦希望を落とし，残る選手の希望は残す', () => {
+    const participantIds = FULL.participantIds.filter((id) => id !== P1);
+    expect(normalizeDraft({ ...FULL, participantIds }, ALL).preferences).toEqual({ [P2]: 'rest' });
+  });
+
   test('同じ選手が 2 回出てくるペア（後のほう）・自分どうしのペア・重複した参加者を落とす', () => {
     const result = normalizeDraft(
       draftOf({
