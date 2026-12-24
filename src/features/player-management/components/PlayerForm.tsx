@@ -52,10 +52,12 @@ export function PlayerForm({
   const gradeSelectOptions = gradeOptions.map((g) => ({ value: g.id, label: g.label }));
 
   const kanaHasInvalidChars = !isComposing && formData.nameKana.trim() !== '' && !isHiraganaOnly(formData.nameKana.trim());
+  const showsGuestOrgName = formData.isGuest || Boolean(sharing?.isGuestRemovedByOthers);
   const hasLimitError =
     isOverSoftLimit(formData.name, PLAYER_NAME_MAX_LENGTH) ||
     isOverSoftLimit(formData.nameKana, PLAYER_NAME_KANA_MAX_LENGTH) ||
-    isOverSoftLimit(formData.guestOrgName, GUEST_ORG_NAME_MAX_LENGTH);
+    // 欄を隠している間は直せず，保存もされないため見ない
+    (showsGuestOrgName && isOverSoftLimit(formData.guestOrgName, GUEST_ORG_NAME_MAX_LENGTH));
   const isRequiredEmpty = formData.name.trim() === '' || formData.nameKana.trim() === '';
   const hasValidationError = isRequiredEmpty || kanaHasInvalidChars || hasLimitError;
 
@@ -161,11 +163,11 @@ export function PlayerForm({
         {statusOf('isGuest')}
       </div>
 
-      {!formData.isGuest && !sharing?.isGuestRemovedByOthers && orgNameConflict && (
+      {!showsGuestOrgName && orgNameConflict && (
         <SharedFieldStatus conflict={`所属かるた会名 ${orgNameConflict}`} />
       )}
 
-      {(formData.isGuest || sharing?.isGuestRemovedByOthers) && (
+      {showsGuestOrgName && (
         <div>
           <Input
             id="guestOrgName"
