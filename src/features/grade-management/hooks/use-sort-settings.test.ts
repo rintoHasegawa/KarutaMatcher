@@ -124,4 +124,22 @@ describe('useSortSettings（特性化テスト）', () => {
     // エラーは保持される（再 GET で消えない）
     expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
   });
+
+  test('updateSortOrder は通信エラーでも例外を投げず，元の順序に戻してエラーを出す', async () => {
+    (fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(okRes({ sortOrder: ['name', 'rank', 'grade'] }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    const { result } = renderHook(() => useSortSettings());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let ret: boolean | undefined;
+    await act(async () => {
+      ret = await result.current.updateSortOrder(['grade', 'rank', 'name']);
+    });
+
+    expect(ret).toBe(false);
+    expect(result.current.sortOrder).toEqual(['name', 'rank', 'grade']);
+    expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
+  });
 });

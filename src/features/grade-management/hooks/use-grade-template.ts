@@ -37,15 +37,21 @@ export function useGradeTemplate() {
   const applyPreset = useCallback(
     async (presetKey: string) => {
       setError(null);
-      const res = await apiFetch('/api/grade-templates/apply', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ presetKey }),
-      });
+      try {
+        const res = await apiFetch('/api/grade-templates/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ presetKey }),
+        });
 
-      if (!res.ok) {
-        const body = await res.json();
-        setError(body.error ?? GRADE_TEMPLATE_MESSAGES.applyFailed);
+        if (!res.ok) {
+          const body = await res.json();
+          setError(body.error ?? GRADE_TEMPLATE_MESSAGES.applyFailed);
+          return false;
+        }
+      } catch {
+        // 通信エラー・応答が JSON でない
+        setError(GRADE_TEMPLATE_MESSAGES.applyFailed);
         return false;
       }
 
@@ -57,11 +63,17 @@ export function useGradeTemplate() {
 
   const removeTemplate = useCallback(async () => {
     setError(null);
-    const res = await apiFetch('/api/grade-templates', { method: 'DELETE' });
+    try {
+      const res = await apiFetch('/api/grade-templates', { method: 'DELETE' });
 
-    if (!res.ok) {
-      const body = await res.json();
-      setError(body.error ?? GRADE_TEMPLATE_MESSAGES.deleteFailed);
+      if (!res.ok) {
+        const body = await res.json();
+        setError(body.error ?? GRADE_TEMPLATE_MESSAGES.deleteFailed);
+        return false;
+      }
+    } catch {
+      // 通信エラー・応答が JSON でない
+      setError(GRADE_TEMPLATE_MESSAGES.deleteFailed);
       return false;
     }
 

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 
@@ -82,5 +82,21 @@ describe('GradeTemplateSelector', () => {
     );
 
     expect(screen.queryByText('戻る')).not.toBeInTheDocument();
+  });
+
+  test.each([false, true])('適用に失敗したら，カードと「戻る」をまた押せる（既存テンプレート: %s）', async (hasExisting) => {
+    const user = userEvent.setup();
+    let finish: (ok: boolean) => void = () => {};
+    const onSelect = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+
+    render(<GradeTemplateSelector hasExisting={hasExisting} onSelect={onSelect} onSkip={vi.fn()} />);
+
+    await user.click(screen.getByText('大学生用'));
+    if (hasExisting) await user.click(screen.getByText('変更する'));
+    expect(screen.getByText('戻る')).toBeDisabled();
+
+    await act(async () => finish(false));
+    expect(screen.getByText('戻る')).toBeEnabled();
+    expect(screen.getByText('大学生用').closest('button')).toBeEnabled();
   });
 });

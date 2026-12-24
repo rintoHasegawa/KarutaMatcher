@@ -31,14 +31,15 @@ export function useSortSettings() {
       setError(null);
       setSortOrder(order); // 楽観的更新
 
-      const res = await apiFetch('/api/sort-settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sortOrder: order }),
-      });
-
-      if (!res.ok) {
-        // 再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
+      try {
+        const res = await apiFetch('/api/sort-settings', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sortOrder: order }),
+        });
+        if (!res.ok) throw new Error('failed to update sort settings');
+      } catch {
+        // 通信エラーも含む．再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
         setSortOrder(previousOrder);
         setError(SORT_SETTINGS_MESSAGES.updateFailed);
         return false;
