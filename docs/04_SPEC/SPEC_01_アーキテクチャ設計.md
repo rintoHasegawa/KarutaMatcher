@@ -359,7 +359,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `org_id` | UUID (FK) | かるた会 ID |
 | `email` | TEXT | 招待先メールアドレス |
 | `role` | TEXT | 付与する権限（`editor` / `viewer`） |
-| `invited_by` | UUID (FK) | 招待したユーザーの ID |
+| `invited_by` | UUID (FK, NULL) | 招待したユーザーの ID（退会でユーザーが消えると NULL．招待の行は残る） |
 | `token` | TEXT (UNIQUE) | 招待トークン |
 | `expires_at` | TIMESTAMPTZ | 有効期限（デフォルト 7 日） |
 | `accepted_at` | TIMESTAMPTZ (NULL) | 承認日時 |
@@ -367,7 +367,9 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 ### updated_by（共通カラム）
 
-`players`，`matches`，`match_rests` テーブルに `updated_by UUID REFERENCES auth.users(id)` カラムを追加．最終編集者を記録する．
+`players`，`matches`，`match_rests`，`team_matches`，`attendance_sheets`，`match_drafts` テーブルは `updated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL` カラムを持ち，最終編集者を記録する．退会でユーザーが消えると NULL になる（行は残り，変更履歴にも出ない．Issue #356）．
+
+※ `auth.users` を参照する外部キーには必ず `ON DELETE` を付ける．付けないと，参照する行が 1 件でも残っている利用者の退会が外部キー違反で失敗する．
 
 ### keepalive（運用用の関数）
 
