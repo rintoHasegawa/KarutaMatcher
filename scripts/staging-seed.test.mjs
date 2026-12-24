@@ -106,6 +106,15 @@ describe('parseSeed', () => {
     ).toThrow(/列の数/);
   });
 
+  test.each([
+    ['値に改行を含む', "INSERT INTO public.grade_templates VALUES ('t1', '中高生\n用', 'o1');"],
+    ['行末が ); で終わらない', "INSERT INTO public.grade_templates VALUES ('t1', '中高生用', 'o1')"],
+    ['列名の並びがある', "INSERT INTO public.grade_templates (id, name, org_id) VALUES ('t1', '中高生用', 'o1');"],
+    ['スキーマ名が無い', "INSERT INTO grade_templates VALUES ('t1', '中高生用', 'o1');"],
+  ])('1 行 1 レコードの形でない INSERT（%s）は読み飛ばさず例外', (_label, sql) => {
+    expect(() => parseSeed(sql)).toThrow(/grade_templates/);
+  });
+
   test('TABLE_COLUMNS に無い表・INSERT 以外の行は無視する', () => {
     const rows = parseSeed(
       [
