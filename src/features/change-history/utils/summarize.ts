@@ -327,18 +327,16 @@ const ERROR_REASON_TEXT: Record<string, string> = {
   foreign_key_violation: '参照している選手・区分が無い、または他のデータから使われているため',
 };
 
-/**
- * 復元のプレビューを種類ごとに集計した要約にする．
- * 例: 「対戦が 2 件消えます」「山田さんの級が A級→B級 に戻ります」「区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）」
- * @param force - 競合した行も戻す指定か（戻る件数に含める）
- */
-export function summarizeRestore(items: RestoreItem[], names: AuditNames, force: boolean): RestoreSummary {
-  const lines: RestoreSummaryLine[] = [];
-  const applied = items.filter((i) => i.status === 'ok' || (force && i.status === 'conflict'));
-  const by = (table: string, kind?: RestoreItem['kind']) =>
-    applied.filter((i) => i.tableName === table && (kind === undefined || i.kind === kind));
+/** 復元で変わる行を，テーブル（と種類）で絞り込む */
+type SelectApplied = (table: string, kind?: RestoreItem['kind']) => RestoreItem[];
 
-  // 区分テンプレート: 会の参照の付け替えを主語にし，区分の作り直し・削除は括弧で添える
+function changeLine(text: string): RestoreSummaryLine {
+  return { tone: 'change', text };
+}
+
+/** 区分テンプレート: 会の参照の付け替えを主語にし，区分の作り直し・削除は括弧で添える */
+function gradeRestoreLines(by: SelectApplied, names: AuditNames): RestoreSummaryLine[] {
+  const lines: RestoreSummaryLine[] = [];
   const org = by('organizations')[0];
   const optionsCreated = by('grade_options', 'insert').length;
   const optionsDeleted = by('grade_options', 'delete').length;
@@ -349,65 +347,72 @@ export function summarizeRestore(items: RestoreItem[], names: AuditNames, force:
   if (org) {
     const target = org.target?.grade_template_id;
     const label = target ? `『${formatValue('organizations', 'grade_template_id', target, names)}』` : '「なし」';
-    lines.push({ tone: 'change', text: `区分テンプレートが${label}に戻ります${optionsNote ? `（${optionsNote}）` : ''}` });
+    lines.push(changeLine(`区分テンプレートが${label}に戻ります${optionsNote ? `（${optionsNote}）` : ''}`));
   } else if (optionsNote) {
-    lines.push({ tone: 'change', text: `${optionsNote}します` });
+    lines.push(changeLine(`${optionsNote}します`));
   }
   const optionsUpdated = by('grade_options', 'update').length;
-  if (optionsUpdated > 0) lines.push({ tone: 'change', text: `区分 ${optionsUpdated} 件の名前・並びが戻ります` });
+  if (optionsUpdated > 0) lines.push(changeLine(`区分 ${optionsUpdated} 件の名前・並びが戻ります`));
+  return lines;
+}
 
-  // 選手
-  const playerLine = (list: RestoreItem[], suffix: string, counter: string) => {
-    if (list.length === 0) return;
+/** 1 人の選手の編集を「山田さんの級が A級→B級 に戻ります」の形にする */
+function describePlayerRestore(item: RestoreItem, names: AuditNames): string {
+  const diffs = diffFields('players', item.current, item.target, names);
+  const name = personName(item.target);
+  if (diffs.length === 1) return `${name}の${diffs[0].label}が ${diffs[0].before}→${diffs[0].after} に戻ります`;
+  return `${name}の情報（${diffs.map((d) => d.label).join('・')}）が戻ります`;
+}
+
+function playerRestoreLines(by: SelectApplied, names: AuditNames): RestoreSummaryLine[] {
+  const namedLine = (list: RestoreItem[], suffix: string): RestoreSummaryLine[] => {
+    if (list.length === 0) return [];
     const labels = list.map((i) => personName(i.target ?? i.current));
-    lines.push({ tone: 'change', text: `${namedOrCount(labels, counter)}${suffix}` });
+    return [changeLine(`${namedOrCount(labels, '選手 {n} 人')}${suffix}`)];
   };
-  playerLine(by('players', 'insert'), 'が戻ります', '選手 {n} 人');
-  playerLine(by('players', 'delete'), 'が消えます', '選手 {n} 人');
-  const playerUpdates = by('players', 'update');
-  const undeleted = playerUpdates.filter((i) => i.current?.deleted_at && !i.target?.deleted_at);
-  const redeleted = playerUpdates.filter((i) => !i.current?.deleted_at && i.target?.deleted_at);
-  const edited = playerUpdates.filter((i) => !undeleted.includes(i) && !redeleted.includes(i));
-  playerLine(undeleted, 'の削除が取り消されます', '選手 {n} 人');
-  playerLine(redeleted, 'が削除済みに戻ります', '選手 {n} 人');
-  if (edited.length > 0 && edited.length <= MAX_NAMED) {
-    for (const item of edited) {
-      const diffs = diffFields('players', item.current, item.target, names);
-      const text =
-        diffs.length === 1
-          ? `${personName(item.target)}の${diffs[0].label}が ${diffs[0].before}→${diffs[0].after} に戻ります`
-          : `${personName(item.target)}の情報（${diffs.map((d) => d.label).join('・')}）が戻ります`;
-      lines.push({ tone: 'change', text });
-    }
-  } else if (edited.length > 0) {
-    lines.push({ tone: 'change', text: `選手 ${edited.length} 人の情報（級・区分など）が戻ります` });
-  }
+  const updates = by('players', 'update');
+  const undeleted = updates.filter((i) => i.current?.deleted_at && !i.target?.deleted_at);
+  const redeleted = updates.filter((i) => !i.current?.deleted_at && i.target?.deleted_at);
+  const edited = updates.filter((i) => !undeleted.includes(i) && !redeleted.includes(i));
+  const editedLines =
+    edited.length > MAX_NAMED
+      ? [changeLine(`選手 ${edited.length} 人の情報（級・区分など）が戻ります`)]
+      : edited.map((i) => changeLine(describePlayerRestore(i, names)));
+  return [
+    ...namedLine(by('players', 'insert'), 'が戻ります'),
+    ...namedLine(by('players', 'delete'), 'が消えます'),
+    ...namedLine(undeleted, 'の削除が取り消されます'),
+    ...namedLine(redeleted, 'が削除済みに戻ります'),
+    ...editedLines,
+  ];
+}
 
-  // 対戦・休み
-  const countLine = (list: RestoreItem[], one: (i: RestoreItem) => string, many: string) => {
-    if (list.length === 0) return;
-    lines.push({ tone: 'change', text: list.length === 1 ? one(list[0]) : many.replace('{n}', String(list.length)) });
+/** 対戦・団体戦・休み（1 件ならどの枠かを，複数なら件数を書く） */
+function matchRestoreLines(by: SelectApplied, names: AuditNames): RestoreSummaryLine[] {
+  const countLine = (list: RestoreItem[], one: (i: RestoreItem) => string, many: string): RestoreSummaryLine[] => {
+    if (list.length === 0) return [];
+    return [changeLine(list.length === 1 ? one(list[0]) : many.replace('{n}', String(list.length)))];
   };
-  countLine(by('matches', 'insert'), (i) => `${matchLabel(i.target, names)} が戻ります`, '対戦が {n} 件戻ります');
-  countLine(by('matches', 'delete'), (i) => `${matchLabel(i.current, names)} が消えます`, '対戦が {n} 件消えます');
-  countLine(
-    by('matches', 'update'),
-    (i) => `${matchLabel(i.target, names)} の結果などが元に戻ります`,
-    '対戦 {n} 件の結果などが元に戻ります',
-  );
-  countLine(by('team_matches', 'insert'), (i) => `${teamMatchLabel(i.target ?? {})} が戻ります`, '団体戦が {n} 件戻ります');
-  countLine(by('team_matches', 'delete'), (i) => `${teamMatchLabel(i.current ?? {})} が解除されます`, '団体戦が {n} 件解除されます');
-  countLine(by('team_matches', 'update'), (i) => `${teamMatchLabel(i.target ?? {})} のチーム名が戻ります`, '団体戦 {n} 件のチーム名が戻ります');
-  countLine(by('match_rests', 'insert'), (i) => `${matchSlot(i.target ?? {})} の休みが戻ります`, '休みの設定が {n} 件戻ります');
-  countLine(by('match_rests', 'delete'), (i) => `${matchSlot(i.current ?? {})} の休みが解除されます`, '休みの設定が {n} 件消えます');
-  countLine(by('match_rests', 'update'), (i) => `${matchSlot(i.target ?? {})} の休みの選手が戻ります`, '休みの設定が {n} 件変わります');
+  return [
+    ...countLine(by('matches', 'insert'), (i) => `${matchLabel(i.target, names)} が戻ります`, '対戦が {n} 件戻ります'),
+    ...countLine(by('matches', 'delete'), (i) => `${matchLabel(i.current, names)} が消えます`, '対戦が {n} 件消えます'),
+    ...countLine(
+      by('matches', 'update'),
+      (i) => `${matchLabel(i.target, names)} の結果などが元に戻ります`,
+      '対戦 {n} 件の結果などが元に戻ります',
+    ),
+    ...countLine(by('team_matches', 'insert'), (i) => `${teamMatchLabel(i.target ?? {})} が戻ります`, '団体戦が {n} 件戻ります'),
+    ...countLine(by('team_matches', 'delete'), (i) => `${teamMatchLabel(i.current ?? {})} が解除されます`, '団体戦が {n} 件解除されます'),
+    ...countLine(by('team_matches', 'update'), (i) => `${teamMatchLabel(i.target ?? {})} のチーム名が戻ります`, '団体戦 {n} 件のチーム名が戻ります'),
+    ...countLine(by('match_rests', 'insert'), (i) => `${matchSlot(i.target ?? {})} の休みが戻ります`, '休みの設定が {n} 件戻ります'),
+    ...countLine(by('match_rests', 'delete'), (i) => `${matchSlot(i.current ?? {})} の休みが解除されます`, '休みの設定が {n} 件消えます'),
+    ...countLine(by('match_rests', 'update'), (i) => `${matchSlot(i.target ?? {})} の休みの選手が戻ります`, '休みの設定が {n} 件変わります'),
+  ];
+}
 
-  const templatesOnly = applied.filter((i) => i.tableName === 'grade_templates').length;
-  if (lines.length === 0 && templatesOnly > 0) {
-    lines.push({ tone: 'change', text: `区分テンプレート ${templatesOnly} 件が戻ります` });
-  }
-
-  // 戻さない・戻せないもの
+/** 戻さない・戻せないもの */
+function unrestoredLines(items: RestoreItem[], force: boolean): RestoreSummaryLine[] {
+  const lines: RestoreSummaryLine[] = [];
   const conflicts = items.filter((i) => i.status === 'conflict');
   if (conflicts.length > 0 && !force) {
     lines.push({ tone: 'warn', text: `${conflicts.length} 件は後から変更されているため戻しません` });
@@ -437,11 +442,34 @@ export function summarizeRestore(items: RestoreItem[], names: AuditNames, force:
   if (noops > 0) lines.push({ tone: 'muted', text: `${noops} 件はすでに元の状態です` });
   const forbidden = items.filter((i) => i.status === 'forbidden').length;
   if (forbidden > 0) lines.push({ tone: 'muted', text: `${forbidden} 件は対象外です` });
+  return lines;
+}
+
+/**
+ * 復元のプレビューを種類ごとに集計した要約にする．
+ * 例: 「対戦が 2 件消えます」「山田さんの級が A級→B級 に戻ります」「区分テンプレートが『かるた会用』に戻ります（区分 5 件を作り直し）」
+ * @param force - 競合した行も戻す指定か（戻る件数に含める）
+ */
+export function summarizeRestore(items: RestoreItem[], names: AuditNames, force: boolean): RestoreSummary {
+  const applied = items.filter((i) => i.status === 'ok' || (force && i.status === 'conflict'));
+  const by: SelectApplied = (table, kind) =>
+    applied.filter((i) => i.tableName === table && (kind === undefined || i.kind === kind));
+
+  const restored = [
+    ...gradeRestoreLines(by, names),
+    ...playerRestoreLines(by, names),
+    ...matchRestoreLines(by, names),
+  ];
+  // テンプレート自体の復元は，ほかに戻るものが無いときだけ書く
+  const templates = by('grade_templates').length;
+  if (restored.length === 0 && templates > 0) {
+    restored.push(changeLine(`区分テンプレート ${templates} 件が戻ります`));
+  }
 
   return {
-    lines,
-    conflictCount: conflicts.length,
-    errorCount: errors.length,
+    lines: [...restored, ...unrestoredLines(items, force)],
+    conflictCount: items.filter((i) => i.status === 'conflict').length,
+    errorCount: items.filter((i) => i.status === 'error').length,
     applicableCount: applied.length,
   };
 }
