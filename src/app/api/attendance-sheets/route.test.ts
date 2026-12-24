@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import { ATTENDANCE_MESSAGES, ATTENDANCE_SHEETS_MAX } from '@/constants/attendance';
+import { createFakePostgrestClient } from '@/test-utils/fake-postgrest';
 import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
@@ -161,6 +162,46 @@ describe('GET /api/attendance-sheets', () => {
     });
     expect(body[1]).toMatchObject({ firstDate: '2026-11-03', lastDate: '2026-11-20', choiceCount: 2, unmatchedCount: 0 });
     expect(body[2]).toMatchObject({ firstDate: null, lastDate: null, choiceCount: 1, respondentCount: 0 });
+  });
+
+  test('全出欠表の候補・回答がそれぞれ 1 回の取得の上限（max_rows）を超えても，正しく集計する', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const org = { org_id: 'org-A' };
+    // 出欠表 A の行だけで上限に達し，B の行が切り捨てられる並びにする
+    const [A, B] = [id(1), id(2)];
+    const data = createFakePostgrestClient({
+      tables: {
+        attendance_sheets: [A, B].map((sheetId) => ({
+          ...org, id: sheetId, source: 'chouseisan', source_hash: HASH, title: sheetId, fetched_at: null, created_at: '2026-12-01',
+        })),
+        attendance_choices: [
+          ...Array.from({ length: 1000 }, (_, i) => ({ ...org, id: id(i), sheet_id: A, date: '2026-11-10' })),
+          { ...org, id: id(1000), sheet_id: B, date: '2026-12-02' },
+          { ...org, id: id(1001), sheet_id: B, date: '2026-12-25' },
+        ],
+        attendance_responses: [
+          ...Array.from({ length: 1000 }, (_, i) => ({ ...org, id: id(i), sheet_id: A, player_id: 'p1' })),
+          { ...org, id: id(1000), sheet_id: B, player_id: null },
+          { ...org, id: id(1001), sheet_id: B, player_id: 'p1' },
+        ],
+      },
+      maxRows: 1000,
+    });
+    const client = createAuthedMockClient(createAuthUser({ orgId: 'org-A' }));
+    const authFrom = client.from.getMockImplementation() as (table: string) => unknown;
+    client.from.mockImplementation((table: string) =>
+      table.startsWith('attendance_') ? data.from(table as 'attendance_sheets') : authFrom(table),
+    );
+    mockApiClient.current = client;
+
+    const res = await GET();
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject([
+      { id: B, firstDate: '2026-12-02', lastDate: '2026-12-25', choiceCount: 2, respondentCount: 2, unmatchedCount: 1 },
+      { id: A, choiceCount: 1000, respondentCount: 1000, unmatchedCount: 0 },
+    ]);
   });
 
   test('対象かるた会（x-org-id）で絞り込む', async () => {

@@ -1,6 +1,6 @@
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 
-import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
+import { applyDateRange, compareMatchesNewestFirst, fetchAllRows } from '@/lib/supabase/query';
 import type { Database } from '@/types/database';
 import type { PlayerStatistics } from '@/types/statistics';
 import { calculateStatistics } from '@/utils/statistics-calculator';
@@ -28,14 +28,13 @@ export async function fetchOrgStatistics(
 ): Promise<{ statistics: PlayerStatistics[] | null; error: PostgrestError | null }> {
   const activeFilter = options.activeFilter ?? 'all';
 
-  // 対戦データを取得．直接対決等で対戦数が同じ相手の並びが読み込むたびに変わらないよう，順序を固定する（Issue #165）
-  const matchQuery = applyDateRange(
-    orderMatchesNewestFirst(supabase.from('matches').select('*').eq('org_id', orgId)),
-    options.dateFrom ?? null,
-    options.dateTo ?? null,
+  const { data: matches, error: matchError } = await fetchAllRows(() =>
+    applyDateRange(
+      supabase.from('matches').select('*', { count: 'exact' }).eq('org_id', orgId),
+      options.dateFrom ?? null,
+      options.dateTo ?? null,
+    ),
   );
-
-  const { data: matches, error: matchError } = await matchQuery;
 
   if (matchError) {
     return { statistics: null, error: matchError };
@@ -43,16 +42,21 @@ export async function fetchOrgStatistics(
 
   // 選手データを取得（削除済みも含む、区分の sort_order も取得）．
   // 状態で絞り込むときも，直接対決の相手の名前が要るため全員を取得する
-  const { data: players, error: playerError } = await supabase
-    .from('players')
-    .select('*, grade_options(label, sort_order)')
-    .eq('org_id', orgId);
+  const { data: players, error: playerError } = await fetchAllRows(() =>
+    supabase
+      .from('players')
+      .select('*, grade_options(label, sort_order)', { count: 'exact' })
+      .eq('org_id', orgId),
+  );
 
   if (playerError) {
     return { statistics: null, error: playerError };
   }
 
-  const statistics = calculateStatistics(matches ?? [], players ?? [], (player) => {
+  // 直接対決等で対戦数が同じ相手の並びが読み込むたびに変わらないよう，順序を固定する（Issue #165）
+  matches.sort(compareMatchesNewestFirst);
+
+  const statistics = calculateStatistics(matches, players, (player) => {
     if (activeFilter === 'active') return player.is_active;
     if (activeFilter === 'inactive') return !player.is_active;
     return true;

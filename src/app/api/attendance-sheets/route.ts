@@ -15,6 +15,7 @@ import { chouseisanSheetUrl, parseChouseisanUrl } from '@/lib/chouseisan/url';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { loadChouseisanSheet, saveAttendanceSnapshot } from '@/lib/supabase/attendance';
 import { saveAppAttendanceChoices } from '@/lib/supabase/attendance-app';
+import { fetchAllRows } from '@/lib/supabase/query';
 import type { AttendanceSheetSummary } from '@/types/attendance';
 import { parseAppSheetInput } from '@/utils/attendance-choice';
 import { jstDateKey } from '@/utils/jst-time';
@@ -31,8 +32,16 @@ export async function GET() {
       .select('id, source, source_hash, title, fetched_at, created_at')
       .eq('org_id', session.orgId)
       .order('created_at', { ascending: false }),
-    supabase.from('attendance_choices').select('sheet_id, date').eq('org_id', session.orgId),
-    supabase.from('attendance_responses').select('sheet_id, player_id').eq('org_id', session.orgId),
+    // 会の全出欠表の分をまとめて読むため，1 回の取得の上限を超えうる
+    fetchAllRows(() =>
+      supabase.from('attendance_choices').select('id, sheet_id, date', { count: 'exact' }).eq('org_id', session.orgId),
+    ),
+    fetchAllRows(() =>
+      supabase
+        .from('attendance_responses')
+        .select('id, sheet_id, player_id', { count: 'exact' })
+        .eq('org_id', session.orgId),
+    ),
   ]);
   const error = sheetsRes.error ?? choicesRes.error ?? responsesRes.error;
   if (error) return serverError(error);

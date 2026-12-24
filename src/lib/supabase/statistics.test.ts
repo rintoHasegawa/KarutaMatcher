@@ -2,6 +2,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, test } from 'vitest';
 
+import { createFakePostgrestClient } from '@/test-utils/fake-postgrest';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
@@ -138,5 +139,53 @@ describe('fetchOrgStatistics の選手の状態の絞り込み', () => {
     expect(statistics!.find((s) => s.playerId === 'pi')!.headToHead).toEqual([
       { opponentId: 'pa', opponentName: '活動', opponentDeleted: false, matches: 1, wins: 0, losses: 1 },
     ]);
+  });
+});
+
+/**
+ * 仕様: 期間の指定が無ければ全期間の成績を返す．PostgREST は 1 回の応答を max_rows 行で黙って切り捨てるため，
+ * 超えた分も続けて取得して集計する．
+ */
+describe('fetchOrgStatistics の 1 回の取得の上限を超える件数', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const player = (n: number, name: string) => ({
+    id: id(n), org_id: 'org-A', name, name_kana: name, rank: 'A', is_active: true, deleted_at: null, grade_options: null,
+  });
+  const match = (n: number, date: string, player1: number, player2: number, winner: number) => ({
+    id: id(n), org_id: 'org-A', date, match_no: 1, player1_id: id(player1), player2_id: id(player2),
+    winner_id: id(winner), player1_rank: 'A', player2_rank: 'A',
+  });
+
+  test('対戦が上限を超えても，全ての対戦で対戦数・勝率・直接対決を計算する', async () => {
+    // 新しい 1,000 件は選手 1 の勝ち，それより古い 1,001 件は負け
+    const rows = Array.from({ length: 2001 }, (_, i) =>
+      match(i, i < 1000 ? '2026-05-01' : '2025-05-01', 1, 2, i < 1000 ? 1 : 2),
+    );
+    const client = createFakePostgrestClient({
+      tables: { matches: rows, players: [player(1, 'A'), player(2, 'B')] },
+      maxRows: 1000,
+    });
+
+    const { statistics, error } = await fetchOrgStatistics(client, 'org-A');
+
+    expect(error).toBeNull();
+    const p1 = statistics!.find((s) => s.playerId === id(1))!;
+    expect(p1).toMatchObject({ matchesPlayed: 2001, wins: 1000, losses: 1001, winRate: 50 });
+    expect(p1.headToHead).toMatchObject([{ opponentId: id(2), matches: 2001, wins: 1000, losses: 1001 }]);
+  });
+
+  test('選手が上限を超えても，全ての選手の成績と相手の名前を返す', async () => {
+    const client = createFakePostgrestClient({
+      tables: {
+        matches: [match(1, '2026-05-01', 1, 5, 1), match(2, '2026-05-01', 3, 4, 3)],
+        players: [1, 2, 3, 4, 5].map((n) => player(n, `選手${n}`)),
+      },
+      maxRows: 2,
+    });
+
+    const { statistics } = await fetchOrgStatistics(client, 'org-A');
+
+    expect(statistics!.map((s) => s.playerId).sort()).toEqual([id(1), id(3), id(4), id(5)]);
+    expect(statistics!.find((s) => s.playerId === id(1))!.headToHead[0].opponentName).toBe('選手5');
   });
 });
