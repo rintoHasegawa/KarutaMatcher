@@ -15,6 +15,7 @@ vi.mock('@/lib/supabase/api', () => ({
   createApiClient: vi.fn(async () => mockApiClient.current),
 }));
 
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { PATCH, DELETE } from './route';
 
 const USER = createAuthUser();
@@ -283,5 +284,74 @@ describe('PATCH /api/grade-options/[id] のボディの形式', () => {
   test('ID が UUID の形でなければ壊れた JSON でも 404', async () => {
     mockApiClient.current = createAuthedMockClient(USER);
     expect((await send('{"a":', 'not-a-uuid')).status).toBe(404);
+  });
+});
+
+/**
+ * 仕様（Issue #258）: expectedLabel（編集を始めたときの名前）を付けると，ほかの人が先に別の名前に変えていたときは
+ * 409 で何も書かず，今の名前を返す．比較と更新の間にほかの保存が挟まっても上書きしない（UPDATE の条件に付ける）．
+ */
+describe('PATCH /api/grade-options/[id] の保存の衝突（expectedLabel 付き）', () => {
+  async function save(body: Record<string, unknown>, responses: unknown[]) {
+    const client = createAuthedMockClient(USER, {
+      tables: { organizations: [ORG_TEMPLATE], grade_options: responses.map((data) => ({ data })) },
+    });
+    mockApiClient.current = client;
+    const res = await PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify(body) }), makeParams());
+    return { res, client };
+  }
+
+  test('名前が変わっていなければ更新し，UPDATE の条件に変更前の名前を付ける', async () => {
+    const { res, client } = await save({ label: '大人', expectedLabel: '社会人' }, [{ id: OPTION_ID, label: '大人' }]);
+    expect(res.status).toBe(200);
+    expect(client.calls.grade_options.update).toEqual([[{ label: '大人' }]]);
+    expect(client.calls.grade_options.eq).toContainEqual(['label', '社会人']);
+  });
+
+  test('先に別の名前に変えられていたら 409 で，今の名前を返す（更新は条件に合わず 0 件）', async () => {
+    const { res, client } = await save({ label: '大人', expectedLabel: '社会人' }, [
+      null,
+      { id: OPTION_ID, label: '一般' },
+    ]);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: EDIT_CONFLICT_MESSAGES.changedByOthers, current: '一般' });
+    expect(client.calls.grade_options.update).toHaveLength(1);
+    // 読み直しも，この会のテンプレートで絞り込む（別の会の区分の名前を返さない）
+    expect(client.calls.grade_options.eq.filter(([column]) => column === 'template_id')).toEqual([
+      ['template_id', 't1'],
+      ['template_id', 't1'],
+    ]);
+  });
+
+  test('先に同じ名前に変えられていたら，衝突にせず 200', async () => {
+    const { res } = await save({ label: '大人', expectedLabel: '社会人' }, [null, { id: OPTION_ID, label: '大人' }]);
+    expect(res.status).toBe(200);
+  });
+
+  test('名前を変えずに保存したら，ほかの人の変更を戻さず今の名前を返す', async () => {
+    const current = { id: OPTION_ID, label: '一般' };
+    const { res } = await save({ label: '社会人', expectedLabel: '社会人' }, [null, current]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(current);
+  });
+
+  test('削除されていたら 404', async () => {
+    const { res } = await save({ label: '大人', expectedLabel: '社会人' }, [null, null]);
+    expect(res.status).toBe(404);
+  });
+
+  test('expectedLabel が文字列でなければ 400 で，何も書かない', async () => {
+    const { res, client } = await save({ label: '大人', expectedLabel: 1 }, [{ id: OPTION_ID }]);
+    expect(res.status).toBe(400);
+    expect(client.calls.grade_options).toBeUndefined();
+  });
+
+  test('viewer は 403', async () => {
+    mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });
+    const res = await PATCH(
+      buildRequest({ method: 'PATCH', body: JSON.stringify({ label: '大人', expectedLabel: '社会人' }) }),
+      makeParams(),
+    );
+    expect(res.status).toBe(403);
   });
 });

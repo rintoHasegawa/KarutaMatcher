@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -94,6 +94,82 @@ describe('HiraganaInput', () => {
     fireEvent.change(input, { target: { value: 'やマ' } });
 
     expect(onChange).toHaveBeenLastCalledWith('やま');
+  });
+
+  // 仕様（Issue #258）: 逆の順だと，変換中に親が差し替えた値を，入力欄に残っている古い値で上書きしてしまう
+  test('変換の終了では，確定した値をひらがなにして onChange で伝えてから，終了を伝える', () => {
+    const calls: unknown[] = [];
+    render(
+      <Controlled onChange={(v) => calls.push(['change', v])} onComposingChange={(c) => calls.push(['composing', c])} />,
+    );
+    const input = screen.getByLabelText('よみ');
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'ヤマ' } });
+    fireEvent.compositionEnd(input);
+
+    expect(calls).toEqual([
+      ['composing', true],
+      ['change', 'ヤマ'],
+      ['change', 'やま'],
+      ['composing', false],
+    ]);
+    expect(input).toHaveValue('やま');
+  });
+
+  /** 親が，変換中は変換前後の値だけを持ち，変換の終了時に，変わっていなければほかの人の値に差し替える */
+  function SharedParent({ onCommit }: { onCommit: (v: string) => void }) {
+    const [value, setValue] = useState('やまだ');
+    const draft = useRef<string | null>(null);
+    return (
+      <HiraganaInput
+        id="kana"
+        label="よみ"
+        value={value}
+        onChange={(v) => {
+          setValue(v);
+          if (draft.current === null) onCommit(v);
+          else draft.current = v;
+        }}
+        onComposingChange={(composing) => {
+          if (composing) {
+            draft.current = 'やまだ';
+            return;
+          }
+          const typed = draft.current!;
+          draft.current = null;
+          if (typed === 'やまだ') setValue('すずき');
+          else onCommit(typed);
+        }}
+      />
+    );
+  }
+
+  test('変換を取り消すと，親が差し替えた値が出て，古い値を入力として伝えない', () => {
+    const onCommit = vi.fn();
+    render(<SharedParent onCommit={onCommit} />);
+    const input = screen.getByLabelText('よみ');
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'やまだサ' } });
+    fireEvent.change(input, { target: { value: 'やまだ' } });
+    fireEvent.compositionEnd(input);
+
+    expect(input).toHaveValue('すずき');
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  test('変換を確定すると，ひらがなにした値が 1 回だけ入力になる', () => {
+    const onCommit = vi.fn();
+    render(<SharedParent onCommit={onCommit} />);
+    const input = screen.getByLabelText('よみ');
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, { target: { value: 'サトウ' } });
+    fireEvent.compositionEnd(input);
+
+    expect(input).toHaveValue('さとう');
+    expect(onCommit.mock.calls).toEqual([['さとう']]);
   });
 
   test('IME の開始・終了を onComposingChange で通知する', () => {

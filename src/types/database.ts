@@ -913,12 +913,39 @@ export type Database = {
         }
         Returns: Json
       }
+      save_match_pairings: {
+        Args: {
+          p_changes: Json
+          p_date: string
+          p_expected: Json
+          p_match_no: number
+          p_org_id: string
+        }
+        Returns: Json
+      }
+      save_match_results: {
+        Args: { p_changes: Json; p_org_id: string }
+        Returns: Json
+      }
       set_mcp_write_permission: {
         Args: { p_allowed: boolean; p_client_id: string }
         Returns: undefined
       }
       update_team_match: {
         Args: {
+          p_match_ids?: string[] | null
+          p_org_id: string
+          p_team1_name?: string | null
+          p_team2_name?: string | null
+          p_team_match_id: string
+        }
+        Returns: Json
+      }
+      update_team_match_if_unchanged: {
+        Args: {
+          p_expected_match_ids: string[]
+          p_expected_team1_name: string
+          p_expected_team2_name: string
           p_match_ids?: string[] | null
           p_org_id: string
           p_team1_name?: string | null

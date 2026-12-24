@@ -16,6 +16,49 @@ export const DB_CHANGE_EVENT = 'db_change';
 export const DRAFT_CHANGE_EVENT = 'draft_change';
 
 /**
+ * 編集フォームの入力途中の内容を画面どうしで送り合う Broadcast のイベント名（Issue #258）．
+ * 上の 2 つと違い，DB ではなくほかの利用者の画面が直接送るため，受け取った内容は信用せず形を検証する
+ */
+export const FORM_SHARE_EVENT = 'form_share';
+
+/** 入力途中の内容をまとめて送る間隔（ミリ秒．1 文字ごとに送ると Realtime の 1 秒あたりの件数の上限に近づくため） */
+export const FORM_SHARE_SEND_INTERVAL_MS = 200;
+
+/** 最後の入力から「○○さんが入力中」を出し続ける時間（ミリ秒） */
+export const FORM_SHARE_TYPING_MS = 5000;
+
+/**
+ * 自分の入力がほかの画面に届いたとみなすまでの時間（ミリ秒）．これより前の入力を，相手が見ないまま上書きしていたら，
+ * 接続が切れていて届かなかったとみなして知らせる（ほぼ同時の入力では知らせない）
+ */
+export const FORM_SHARE_DELIVERY_MS = 1000;
+
+/**
+ * だれかが画面を離れてから，残った人が今の内容を送り直すまでの時間（ミリ秒）．
+ * 離れたことの知らせは画面ごとに少しずれて届くため，全員に届いてから送るように遅らせる
+ */
+export const FORM_SHARE_RESEND_DELAY_MS = 700;
+
+/** だれかが画面を離れてから，残った人が送り直した内容を待つ時間（ミリ秒．上の値より十分長くする） */
+export const FORM_SHARE_CONFIRM_MS = 2500;
+
+/**
+ * 入力の新旧を決める番号を，今の時刻（ミリ秒）よりどれだけ先まで受け取るか．番号は時刻を基に付けるため，ふつうは
+ * ほとんど先に進まない．時刻の見積もりの誤差（数秒）より十分大きくしたうえで，極端に大きい番号を 1 つ送られただけで
+ * 共有が止まり続けるのを防ぐ
+ */
+export const FORM_SHARE_MAX_AHEAD_MS = 5 * 60_000;
+
+/** 上の限度のそばの番号は，相手の時刻の見積もりが遅れていると受け取られない．限度からの余裕と，送り直すまでの時間（ミリ秒） */
+export const FORM_SHARE_AHEAD_MARGIN_MS = 10_000;
+
+/** 受け取る文字列の長さの上限（これを超える入力は共有しない） */
+export const FORM_SHARE_TEXT_MAX_LENGTH = 2000;
+
+/** 1 通で受け取る入力欄の数の上限 */
+export const FORM_SHARE_MAX_FIELDS = 500;
+
+/**
  * 変更の通知を受けてから取り直すまでの待ち時間（ミリ秒）．
  * 1 回の保存で複数のテーブルの通知が続けて届くため，まとめて 1 回だけ取り直す
  */

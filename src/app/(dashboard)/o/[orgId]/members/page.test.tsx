@@ -18,10 +18,12 @@ vi.mock('@/contexts/auth-context', () => ({
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
 import { playersApiPath } from '@/constants/api';
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
 import { createPlayer } from '@/test-utils/fixtures/player';
+import { emitDbChange, emitFormShare, sentFormShares } from '@/test-utils/realtime';
 
 import MembersPage from './page';
 
@@ -1256,5 +1258,108 @@ describe('MembersPage のマスターの昇格・降格', () => {
       expect(screen.queryByText(FETCH_FAILED)).toBeNull();
       expect(screen.getByText(MEMBER_MESSAGES.invited)).toBeInTheDocument();
     });
+  });
+});
+
+/** 仕様（Issue #258）: ほかの人の保存結果を自動で反映する．入力途中は共有しない */
+describe('MembersPage のほかの人の変更の反映', () => {
+  const WAIT = { timeout: 3000 };
+  const yamada = createPlayer({ name: '山田' });
+  const sato = createPlayer({ name: '佐藤' });
+  const me = { id: 'me', email: 'me@example.com', role: 'admin', createdAt: '', playerId: null, playerName: null };
+  const editor = { ...me, id: 'u2', email: 'editor@example.com', role: 'editor' };
+
+  let members: unknown[];
+  let players: unknown[];
+  let failing: boolean;
+  const fetchMock = vi.fn();
+  const callsOf = (url: string) => fetchMock.mock.calls.filter(([u]) => u === url).length;
+
+  beforeEach(() => {
+    mockSession.role = 'admin';
+    members = [me, editor];
+    players = [yamada];
+    failing = false;
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((url: string) =>
+      failing
+        ? Promise.resolve({ ok: false, status: 500, json: async () => ({}) })
+        : listRes(url, members, players),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    mockSession.role = 'admin';
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test('メンバーの変更（権限・追加）が，読み込み中にならずに反映される', async () => {
+    render(<MembersPage />);
+    await screen.findByText('editor@example.com');
+    members = [me, { ...editor, role: 'viewer' }, { ...editor, id: 'u3', email: 'new@example.com' }];
+    emitDbChange('memberships');
+
+    expect(await screen.findByText('new@example.com', undefined, WAIT)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'editor@example.com の権限' })).toHaveValue('viewer');
+    expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
+  });
+
+  test('選手の変更が選択肢に反映され，招待フォームの入力途中の内容は残る', async () => {
+    const user = userEvent.setup();
+    render(<MembersPage />);
+    const select = await screen.findByRole('combobox', { name: '選手' });
+    await within(select).findByRole('option', { name: '山田' });
+    await user.type(screen.getByLabelText('メールアドレス'), 'typing@example.com');
+    await user.selectOptions(select, '山田');
+
+    players = [yamada, sato];
+    emitDbChange('players');
+
+    await within(select).findByRole('option', { name: '佐藤' }, WAIT);
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('typing@example.com');
+    expect(select).toHaveValue(yamada.id);
+  });
+
+  test('入力途中は共有しない（送らず，届いても反映しない）', async () => {
+    const user = userEvent.setup();
+    render(<MembersPage />);
+    await user.type(await screen.findByLabelText('メールアドレス'), 'typing@example.com');
+    emitFormShare({
+      path: '/o/org1/members',
+      c: 'other',
+      u: 'u2',
+      entries: [{ key: 'inviteEmail', n: 1000, c: 'other', u: 'u2', value: 'x@example.com', base: '', seen: [] }],
+      cleared: [],
+      typing: [],
+    });
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('typing@example.com');
+    expect(sentFormShares()).toEqual([]);
+  });
+
+  test('取り直しに失敗しても一覧を残し，次に取れたら選手の取得の失敗の表示を消す', async () => {
+    render(<MembersPage />);
+    await screen.findByText('editor@example.com');
+    failing = true;
+    emitDbChange('memberships');
+    expect(await screen.findByText(MEMBER_MESSAGES.playersFetchFailed, undefined, WAIT)).toBeInTheDocument();
+    expect(screen.getByText('editor@example.com')).toBeInTheDocument();
+
+    failing = false;
+    emitDbChange('memberships');
+    await waitFor(() => expect(screen.queryByText(MEMBER_MESSAGES.playersFetchFailed)).not.toBeInTheDocument(), WAIT);
+  });
+
+  test('権限の無い人の画面では取り直さない', async () => {
+    mockSession.role = 'viewer' as never;
+    render(<MembersPage />);
+    await act(async () => {});
+    const before = callsOf('/api/members');
+    emitDbChange('memberships');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(callsOf('/api/members')).toBe(before);
+    expect(callsOf(playersApiPath())).toBe(0);
   });
 });

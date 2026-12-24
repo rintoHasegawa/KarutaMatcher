@@ -4,11 +4,12 @@ import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { serverError } from '@/lib/api/response';
 
 /**
- * 団体戦の DB 関数（create_team_match・update_team_match）が RAISE するメッセージ → 応答．
+ * 団体戦の DB 関数（create_team_match・update_team_match・update_team_match_if_unchanged）が RAISE するメッセージ → 応答．
  * API はペアを先に検証してから呼ぶため，ここに来るのは検証の後に他の操作でペアが変わった場合だけ
  */
 const TEAM_MATCH_RPC_ERRORS: Record<string, { status: number; message: string }> = {
   team_match_pairs_conflict: { status: 409, message: TEAM_MATCH_MESSAGES.pairsChanged },
+  team_match_changed: { status: 409, message: TEAM_MATCH_MESSAGES.changedByOthers },
   team_match_no_pairs: { status: 400, message: TEAM_MATCH_MESSAGES.noPairs },
 };
 

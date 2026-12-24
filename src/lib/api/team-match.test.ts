@@ -8,6 +8,7 @@ import { teamMatchRpcErrorResponse } from './team-match';
 describe('teamMatchRpcErrorResponse', () => {
   test.each([
     ['team_match_pairs_conflict', 409, TEAM_MATCH_MESSAGES.pairsChanged],
+    ['team_match_changed', 409, TEAM_MATCH_MESSAGES.changedByOthers],
     ['team_match_no_pairs', 400, TEAM_MATCH_MESSAGES.noPairs],
   ])('%s は %i（理由の分かる文言）', async (message, status, text) => {
     const res = teamMatchRpcErrorResponse({ message });

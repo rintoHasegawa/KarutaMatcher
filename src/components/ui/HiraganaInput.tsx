@@ -12,7 +12,7 @@ type HiraganaInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange'
   softLimit?: number;
   value: string;
   onChange: (value: string) => void;
-  /** IME入力中かどうかの変化を通知する */
+  /** IME入力中かどうかの変化を通知する（終了は，確定した値を onChange で伝えた後に通知する） */
   onComposingChange?: (composing: boolean) => void;
 };
 
@@ -29,8 +29,10 @@ export function HiraganaInput({ value, onChange, onComposingChange, ...props }: 
       onCompositionStart={() => { composingRef.current = true; onComposingChange?.(true); }}
       onCompositionEnd={(e) => {
         composingRef.current = false;
-        onComposingChange?.(false);
+        // 確定した値を伝えてから，変換の終了を伝える．逆にすると，変換を取り消したときに，変換中に親が差し替えた値を
+        // 入力欄に残っている古い値で上書きしてしまう（ほかの人の保存を元に戻す．Issue #258）
         onChange(toHiragana((e.target as HTMLInputElement).value));
+        onComposingChange?.(false);
       }}
       onChange={(e) => {
         if (composingRef.current) {

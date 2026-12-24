@@ -95,8 +95,9 @@
 - 「今どのかるた会を操作しているか（アクティブ org）」は **URL パス**で表現する（`/o/[orgId]/...`）．DB やセッションに可変状態を持たせないため，別タブで別のかるた会を同時に開ける・ブックマークできる
 - 画面（Server Component）は URL の `orgId` から，API（Route Handler）はクライアントが付与する `x-org-id` ヘッダから対象かるた会を解決し，いずれも `memberships` で所属を検証する
 - ID 指定の取得・更新・削除（`/api/players/[id]` 等）も，クエリを対象かるた会で絞り込む（`org_id` を持つテーブルは `org_id`，持たない `grade_options` は対象かるた会のテンプレートの `template_id`）．RLS は所属するどのかるた会の行も通すため，RLS だけに頼ると別の会の ID を指定して読み書きできてしまう．別の会の行は存在を明かさないよう「見つからない」として 404 を返し，更新・削除で対象が 0 件のとき，パスの ID が UUID の形でないときも 404 とする．RLS を通らない admin client で `memberships` を操作するメンバーの権限変更・削除（`/api/members/[id]`）も同じく，対象かるた会の `org_id` で絞り込み，対象が 0 件・パスのユーザー ID が UUID の形でないときは 404 とする
-- 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も，対象かるた会のものかを書き込みより前に検証し，違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない．RLS は所属するどのかるた会の行も通すため，検証しないと別の会の選手・区分を参照する行が作られる．選手は対象かるた会の `org_id` で，区分は対象かるた会のテンプレートの `template_id` で確かめる．新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る．既存の対戦の更新（`PUT /api/matches/[id]` の対戦者・勝者）は，後から削除された選手を含む対戦の入れ替え・結果の再保存があるため，削除済みの選手も許す．区分 ID が null・空のときは未設定として扱う
+- 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も，対象かるた会のものかを書き込みより前に検証し，違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない．RLS は所属するどのかるた会の行も通すため，検証しないと別の会の選手・区分を参照する行が作られる．選手は対象かるた会の `org_id` で，区分は対象かるた会のテンプレートの `template_id` で確かめる．新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る．既存の対戦の更新（`PUT /api/matches/pairings` の選手の変更，`PUT /api/matches/[id]` の対戦者・勝者）は，後から削除された選手を含む対戦の入れ替え・結果の再保存があるため，削除済みの選手も許す．区分 ID が null・空のときは未設定として扱う
 - 団体戦にまとめるペア（`POST /api/team-matches`・`PUT /api/team-matches/[id]` の `matchIds`）も，書き込みより前に対象かるた会の対戦であること・同じ日・同じ試合番号であること・他の団体戦に入っていないことを確かめ，違えば 400 を返す．DB 側でも `matches (team_match_id, org_id, date)` → `team_matches (id, org_id, date)` の複合外部キーで，他の会・別の日の団体戦を指せないようにしている（外部キーの検査は RLS を通らないため）
+  - 対戦の結果・組み合わせの保存（`PUT /api/matches/results`・`PUT /api/matches/pairings`）と団体戦の変更は，見ていた内容との比較と書き込みを DB 関数 `save_match_results`・`save_match_pairings`・`update_team_match_if_unchanged` の 1 トランザクションで行う（Issue #258）．`SECURITY INVOKER`・`search_path` は空で RLS がそのまま効き，EXECUTE は authenticated だけに付ける．対象は引数のかるた会で絞り，AI クライアントのトークンでは書けない
   - 団体戦の作成（`POST /api/team-matches`）と変更（`PUT /api/team-matches/[id]`．チーム名とペアの置き換え）の書き込みは，DB 関数 `create_team_match`・`update_team_match` の 1 回の呼び出し（1 トランザクション）で行い，途中で失敗しても一部だけ変わった状態を残さない（Issue #227）．`SECURITY INVOKER`・`search_path` は空で，API は利用者の JWT（`createApiClient`）で呼ぶため `team_matches`・`matches` の RLS がそのまま効く．関数内の書き込みはすべて引数のかるた会（`org_id`）で絞る．API の検証の後にペアが他の操作で変わった（別の団体戦に入れられた・削除された）ときは，書き込んだ件数の食い違いで気付いて全体を取り消し 409 を返す．EXECUTE は authenticated・service_role だけ（`PUBLIC`・anon からは取り上げる）．1 回の呼び出しの変更は，リクエストの `x-audit-operation` で変更履歴の 1 操作にまとまる
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
@@ -308,8 +309,11 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 - チャンネルはかるた会ごとの private チャンネル `org:<かるた会 ID>` だけを使う．認可は `realtime.messages` の RLS で行う（`20261218000000_realtime_org_channel.sql`）
   - 受信（変更の通知・在席）: トピックのかるた会のメンバー（`is_org_member`）だけ
-  - 送信: Presence だけを，同じくそのかるた会のメンバーに許す．クライアントからの Broadcast（偽の `db_change` 等）は許さない．下書きの変更も DB のトリガーから通知するため，クライアントの送信は許していない
+  - 送信（Presence）: 同じくそのかるた会のメンバーに許す
+  - 送信（Broadcast）: そのかるた会の editor 以上だけに許す（ポリシー `org_channel_editor_broadcast`．編集フォームの入力途中の内容 `form_share` を送るため．Issue #258）．viewer・AI クライアントのトークンは送れない
+    - ポリシーではイベント名を絞れないため，editor 以上は偽の `db_change`・`draft_change` も送れる．起きるのは画面の取り直しだけで，データは変わらない．`form_share` は受け取る側が形を検証する
   - トピックの形が `org:<UUID>` でなければ `realtime_topic_org_id` が NULL を返し，誰も通らない
+- 編集フォームの入力途中の内容（選手名・備考等を含む）は，かるた会のメンバー全員が受信できる．どれもメンバー全員が読めるデータの編集中の値である．DB には残さない
 - 変更の通知の内容はテーブル名だけで，行の中身・操作者は載せない．画面は既存の API（RLS・権限チェック付き）で取り直す
 - 対戦決定の下書きの通知（`draft_change`）の内容は version（番号）だけで，下書きの中身は載せない
 - 関数の権限: `realtime_topic_org_id` は authenticated だけが実行できる（RLS から使うため）．通知を送る `realtime_notify_audit_change`・`realtime_notify_match_draft_change` は anon・authenticated・service_role のどれからも実行できない
@@ -317,6 +321,8 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 - 既知の制約:
   - Realtime は参加時に RLS を判定するため，チャンネルにいる間にかるた会から外されたメンバーは，トークンの更新（最大約 1 時間）か再接続まで受信を続ける．届くのはテーブル名と在席だけで，データは API で取り直すため外された時点で読めない
   - Presence の `userId`・画面のパスは利用者自身が送るため，API を直接使えば同じかるた会の別のメンバーが開いているように見せられる．名前は受け取った側がサーバーの対応（`GET /api/members/names`）から引くので，任意の名前・かるた会のメンバーでない人は名乗れない
+  - 同じ理由で，在席中に viewer へ降格された人は，トークンの更新か再接続まで入力途中の内容を送れる．影響は，ほかの人の編集画面の未保存の表示だけで，保存は毎回 API と RLS が今の権限で判定する．ただし，表示された内容をほかの人が保存すれば保存される
+  - `form_share` の `userId` も送る側が書くため，editor 以上は，別のメンバーが入力しているように見せられる
   - 在席表示により，同じかるた会のメンバー間で選手名（未設定ならメールアドレスの `@` より前）と開いている画面が見える
 
 ## 認証方式

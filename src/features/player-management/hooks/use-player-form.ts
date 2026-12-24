@@ -28,12 +28,23 @@ const INITIAL_FORM_DATA: PlayerFormData = {
   guestOrgName: '',
 };
 
-/** 選手登録・編集フォームの状態管理とバリデーションを行うフック */
-export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
-  const [formData, setFormData] = useState<PlayerFormData>({
+/** フックの外で持つ入力内容（編集画面では，入力途中の内容をほかの人と共有するため） */
+export type ExternalPlayerForm = {
+  formData: Partial<PlayerFormData>;
+  setField: <K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) => void;
+};
+
+/**
+ * 選手登録・編集フォームの状態管理とバリデーションを行うフック
+ * @param initialData - 最初の入力内容（external を渡すときは使わない）
+ * @param external - 入力内容をフックの外で持つとき，その読み書き
+ */
+export function usePlayerForm(initialData?: Partial<PlayerFormData>, external?: ExternalPlayerForm) {
+  const [localFormData, setFormData] = useState<PlayerFormData>({
     ...INITIAL_FORM_DATA,
     ...initialData,
   });
+  const formData = external ? { ...INITIAL_FORM_DATA, ...external.formData } : localFormData;
   const [errors, setErrors] = useState<PlayerFormErrors>({});
   const guard = useSubmitGuard();
   const { submitting, endSubmit } = guard;
@@ -60,7 +71,8 @@ export function usePlayerForm(initialData?: Partial<PlayerFormData>) {
   }
 
   function updateField<K extends keyof PlayerFormData>(key: K, value: PlayerFormData[K]) {
-    setFormData((prev) => ({ ...prev, [key]: value }));
+    if (external) external.setField(key, value);
+    else setFormData((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
   }
 

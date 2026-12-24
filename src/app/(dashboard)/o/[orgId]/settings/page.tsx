@@ -5,12 +5,16 @@ import { useState } from 'react';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { orgPath } from '@/constants/org';
 import { useSession } from '@/contexts/auth-context';
 import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import { GradeOptionList } from '@/features/grade-management/components/GradeOptionList';
 import { GradeTemplateSelector } from '@/features/grade-management/components/GradeTemplateSelector';
 import { SortOrderEditor } from '@/features/grade-management/components/SortOrderEditor';
-import { useGradeOptionsManager } from '@/features/grade-management/hooks/use-grade-options-manager';
+import {
+  useGradeOptionsManager,
+  type GradeLabelDrafts,
+} from '@/features/grade-management/hooks/use-grade-options-manager';
 import { useGradeTemplate } from '@/features/grade-management/hooks/use-grade-template';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
@@ -22,15 +26,26 @@ const MENU_ITEMS: { key: SettingsSection; label: string }[] = [
 ];
 
 export default function SettingsPage() {
-  const { template, loading: templateLoading, error: templateError, applyPreset, removeTemplate } = useGradeTemplate();
-  const { options, loading: optionsLoading, error: optionsError, addOption, updateOption, deleteOption, reorderOptions, refetch: refetchOptions } = useGradeOptionsManager();
-  const { sortOrder, error: sortError, updateSortOrder } = useSortSettings();
   const session = useSession();
   // ロール判定はここで一括して行い、子には boolean で渡す（RoleGuard と併用しない）。
   // 区分（grade_options）の追加・編集・削除・並べ替えは editor 以上、
   // テンプレートの選択・変更・削除とソート順の変更は master 以上（SPEC_02「権限ごとの操作範囲」）
   const canEditOptions = WRITE_ROLES.includes(session.role);
   const canManageOrgSettings = ORG_SETTINGS_ROLES.includes(session.role);
+  const { template, loading: templateLoading, error: templateError, applyPreset, removeTemplate } = useGradeTemplate();
+  const {
+    options,
+    labelDrafts,
+    notice,
+    loading: optionsLoading,
+    error: optionsError,
+    addOption,
+    updateOption,
+    deleteOption,
+    reorderOptions,
+    refetch: refetchOptions,
+  } = useGradeOptionsManager({ sharePath: orgPath(session.orgId, '/settings'), readOnly: !canEditOptions });
+  const { sortOrder, error: sortError, updateSortOrder } = useSortSettings();
   const [activeSection, setActiveSection] = useState<SettingsSection>('grade');
   const [showSelector, setShowSelector] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -71,6 +86,11 @@ export default function SettingsPage() {
       )}
 
       {error && <p className="mb-4 text-sm text-red-700">{error}</p>}
+      {notice && (
+        <p role="alert" className="mb-4 text-sm text-amber-800">
+          {notice}
+        </p>
+      )}
 
       {/* 狭い幅ではサイドバーの固定幅で本文が潰れるため，sm 未満は縦並びにする */}
       <div className="flex flex-col gap-6 sm:flex-row">
@@ -101,6 +121,7 @@ export default function SettingsPage() {
             <GradeSection
               template={template}
               options={options}
+              labelDrafts={labelDrafts}
               optionsLoading={optionsLoading}
               showSelector={showSelector}
               onShowSelector={() => setShowSelector(true)}
@@ -143,6 +164,7 @@ export default function SettingsPage() {
 function GradeSection({
   template,
   options,
+  labelDrafts,
   optionsLoading,
   showSelector,
   onShowSelector,
@@ -158,6 +180,7 @@ function GradeSection({
 }: {
   template: { id: string; name: string } | null;
   options: { id: string; label: string; sort_order: number }[];
+  labelDrafts: GradeLabelDrafts;
   optionsLoading: boolean;
   showSelector: boolean;
   onShowSelector: () => void;
@@ -227,6 +250,7 @@ function GradeSection({
               onDelete={onDelete}
               onReorder={onReorder}
               readOnly={!canEditOptions}
+              labelDrafts={labelDrafts}
             />
           )}
         </div>

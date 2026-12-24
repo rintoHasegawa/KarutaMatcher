@@ -7,6 +7,7 @@ import { AUDIT_TABLES } from '@/constants/audit';
 import {
   DB_CHANGE_EVENT,
   DRAFT_CHANGE_EVENT,
+  FORM_SHARE_EVENT,
   orgChannelTopic,
   PRESENCE_SEND_LIMIT,
   REALTIME_REJOIN_DELAYS_MS,
@@ -18,8 +19,9 @@ import { createThrottledSender } from '@/utils/throttled-sender';
 
 /**
  * 1 つのタブが Presence で知らせる在席情報．
- * 段階 3（入力欄単位の共有）では updatePresence で「どの入力欄を編集中か」等を足す想定のため，
- * userId・path 以外の項目も持てるようにしている．
+ * 「どの入力欄を入力中か」は載せない．Presence の更新は 1 つの接続につき 30 秒に 5 回までで，
+ * 超えるとチャンネルが閉じられるため，入力途中の内容と一緒に Broadcast（FORM_SHARE_EVENT）で送る．
+ * 読み取った在席情報には，知らせるたびに変わる presence_ref（supabase-js が付ける）も入る．
  * 名前は載せない（送る側が自由に書けて他の人を名乗れるため．受け取った側が userId から useMemberNames で引く）
  */
 export type PresenceMeta = {
@@ -41,6 +43,12 @@ export type DbChangeListener = (table: RealtimeTable | null) => void;
  */
 export type DraftChangeListener = (version: number | null) => void;
 
+/**
+ * ほかの利用者の画面が送った，編集フォームの入力途中の内容を受け取る関数．
+ * 送る側が自由に書ける内容なので，受け取った側で形を検証する
+ */
+export type FormShareListener = (payload: unknown) => void;
+
 /** Realtime チャンネルの接続状態 */
 export type RealtimeStatus = 'connecting' | 'connected' | 'disconnected';
 
@@ -54,6 +62,10 @@ type RealtimeContextValue = {
   subscribeDbChanges: (listener: DbChangeListener) => () => void;
   /** 対戦決定の下書きの変更の通知を購読する（戻り値で解除） */
   subscribeDraftChanges: (listener: DraftChangeListener) => () => void;
+  /** 編集フォームの入力途中の内容を，同じかるた会の他の画面へ送る（接続していなければ何もしない） */
+  sendFormShare: (payload: Record<string, unknown>) => void;
+  /** 編集フォームの入力途中の内容を購読する（戻り値で解除．自分のタブが送ったものは届かない） */
+  subscribeFormShare: (listener: FormShareListener) => () => void;
   /** 自分のユーザー ID（在席一覧から自分を除くため） */
   selfUserId: string;
 };
@@ -82,7 +94,7 @@ function readPresenceMembers(channel: RealtimeChannel): PresenceMeta[] {
 /**
  * かるた会ごとの Realtime チャンネル（private．同じ会のメンバーだけが参加できる）に 1 本だけ接続し，
  * DB の変更の通知・対戦決定の下書きの変更の通知と在席（Presence）を配下の画面へ供給する．
- * 段階 3（入力欄単位の共有）でもこのチャンネルを使う
+ * 編集フォームの入力途中の内容（入力欄単位の共有）も，このチャンネルで画面どうしが送り合う
  */
 export function RealtimeProvider({
   orgId,
@@ -97,6 +109,7 @@ export function RealtimeProvider({
   const [members, setMembers] = useState<PresenceMeta[]>([]);
   const listenersRef = useRef(new Set<DbChangeListener>());
   const draftListenersRef = useRef(new Set<DraftChangeListener>());
+  const formShareListenersRef = useRef(new Set<FormShareListener>());
   const channelRef = useRef<RealtimeChannel | null>(null);
   const joinedRef = useRef(false);
   const presenceRef = useRef<PresenceMeta>({ userId, path: null });
@@ -190,6 +203,9 @@ export function RealtimeProvider({
           const version: unknown = (payload as Record<string, unknown> | undefined)?.version;
           if (typeof version === 'number') notifyDraft(version);
         })
+        .on('broadcast', { event: FORM_SHARE_EVENT }, ({ payload }) => {
+          for (const listener of formShareListenersRef.current) listener(payload);
+        })
         .on('presence', { event: 'sync' }, () => {
           setMembers(readPresenceMembers(current));
         })
@@ -264,9 +280,48 @@ export function RealtimeProvider({
     };
   }, []);
 
+  const sendFormShare = useCallback((payload: Record<string, unknown>) => {
+    const channel = channelRef.current;
+    // 参加していない間に送ると supabase-js が REST API での送信に切り替えるため，送らない
+    // （入力途中の内容は，参加し直したときに画面が全部送り直す）
+    if (!channel || !joinedRef.current) return;
+    void (async () => {
+      try {
+        await channel.send({ type: 'broadcast', event: FORM_SHARE_EVENT, payload });
+      } catch (err) {
+        console.error('Failed to share form input:', err);
+      }
+    })();
+  }, []);
+
+  const subscribeFormShare = useCallback((listener: FormShareListener) => {
+    formShareListenersRef.current.add(listener);
+    return () => {
+      formShareListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const value = useMemo(
-    () => ({ status, members, updatePresence, subscribeDbChanges, subscribeDraftChanges, selfUserId: userId }),
-    [status, members, updatePresence, subscribeDbChanges, subscribeDraftChanges, userId],
+    () => ({
+      status,
+      members,
+      updatePresence,
+      subscribeDbChanges,
+      subscribeDraftChanges,
+      sendFormShare,
+      subscribeFormShare,
+      selfUserId: userId,
+    }),
+    [
+      status,
+      members,
+      updatePresence,
+      subscribeDbChanges,
+      subscribeDraftChanges,
+      sendFormShare,
+      subscribeFormShare,
+      userId,
+    ],
   );
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;

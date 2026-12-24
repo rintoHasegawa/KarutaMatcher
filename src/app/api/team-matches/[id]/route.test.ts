@@ -217,6 +217,127 @@ describe('PUT /api/team-matches/[id]', () => {
   });
 });
 
+// 仕様（Issue #258）: 画面で見ていた内容（expected）から変わっていたら，何も変えずに 409 を返す
+describe('PUT /api/team-matches/[id]: 保存時の衝突の検知（expected）', () => {
+  const EXPECTED = { team1Name: '東京', team2Name: '大阪', matchIds: [M1, M2] };
+  const authed = (result: Parameters<typeof withRpc>[1]) =>
+    withRpc(createAuthedMockClient(USER, { tables: { team_matches: [TEAM_ROW] } }), result);
+
+  test('見ていた内容を DB 関数に渡し，比較と変更を 1 回の呼び出しで行う', async () => {
+    const client = authed({ data: UPDATED });
+    mockApiClient.current = client;
+    const res = await PUT(...put({ team1Name: '京都', expected: EXPECTED }));
+    expect(res.status).toBe(200);
+    expect(client.rpc.mock.calls).toEqual([
+      [
+        'update_team_match_if_unchanged',
+        {
+          p_org_id: USER.orgId,
+          p_team_match_id: TEAM_ID,
+          p_team1_name: '京都',
+          p_team2_name: null,
+          p_match_ids: null,
+          p_expected_team1_name: '東京',
+          p_expected_team2_name: '大阪',
+          p_expected_match_ids: [M1, M2],
+        },
+      ],
+    ]);
+  });
+
+  test('ほかの人が先に変えていた（team_match_changed）なら 409 と理由', async () => {
+    mockApiClient.current = authed({ error: { message: 'team_match_changed' } });
+    const res = await PUT(...put({ team1Name: '京都', expected: EXPECTED }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: TEAM_MATCH_MESSAGES.changedByOthers });
+  });
+
+  // ペアの確認に失敗したとき，ほかの人が先に変えていたなら，入力の誤り（400）ではなく衝突（409）として知らせる
+  describe('指定したペアの確認に失敗した', () => {
+    const TEAM = { data: { id: TEAM_ID, date: DATE, team1_name: '東京', team2_name: '大阪' } };
+    /** M2 を指定したが，もう存在しない．current は団体戦に今入っているペア */
+    function withMissingPair(current: { data?: unknown; error?: { message: string } }, team = TEAM) {
+      const client = withRpc(
+        createAuthedMockClient(USER, {
+          tables: {
+            team_matches: [team],
+            matches: [{ data: [{ match_no: 2 }] }, pairRows([{ id: M1, team_match_id: TEAM_ID }]), current],
+          },
+        }),
+        { data: UPDATED },
+      );
+      mockApiClient.current = client;
+      return client;
+    }
+    const send = (expected?: unknown) => PUT(...put({ team1Name: '京都', matchIds: [M1, M2], expected }));
+
+    test('含まれていたペアが削除されていたら 409（この会のこの団体戦のペアと比べる）', async () => {
+      const client = withMissingPair({ data: [{ id: M1 }] });
+      const res = await send(EXPECTED);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: TEAM_MATCH_MESSAGES.changedByOthers });
+      expect(client.calls.matches.eq.slice(-2)).toEqual([
+        ['org_id', USER.orgId],
+        ['team_match_id', TEAM_ID],
+      ]);
+      expect(client.rpc).not.toHaveBeenCalled();
+    });
+
+    test('ペアの数が同じでも，別のペアに替わっていたら 409', async () => {
+      withMissingPair({ data: [{ id: M1 }, { id: M3 }] });
+      expect((await send(EXPECTED)).status).toBe(409);
+    });
+
+    test.each(['team1_name', 'team2_name'])('チーム名（%s）が変わっていたら 409', async (column) => {
+      withMissingPair({ data: [{ id: M1 }, { id: M2 }] }, { data: { ...TEAM.data, [column]: '奈良' } });
+      expect((await send(EXPECTED)).status).toBe(409);
+    });
+
+    test('見ていた内容のまま（ペアの順は問わない）なら，入力の誤りとして 400', async () => {
+      const client = withMissingPair({ data: [{ id: M1 }] });
+      const res = await send({ ...EXPECTED, matchIds: [M1] });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(TEAM_MATCH_MESSAGES.invalidPairs);
+      expect(client.rpc).not.toHaveBeenCalled();
+
+      withMissingPair({ data: [{ id: M3 }, { id: M1 }] });
+      expect((await send({ ...EXPECTED, matchIds: [M1, M3] })).status).toBe(400);
+    });
+
+    test('expected が無ければ 400', async () => {
+      withMissingPair({ data: [{ id: M3 }] });
+      const res = await send();
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(TEAM_MATCH_MESSAGES.invalidPairs);
+    });
+
+    test('今のペアの取得に失敗したら 500 で，DB の内部情報を返さない', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const client = withMissingPair({ error: { message: 'db secret' } });
+      const res = await send(EXPECTED);
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(await res.json())).not.toContain('db secret');
+      expect(client.rpc).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
+  test.each<[string, unknown]>([
+    ['null', null],
+    ['文字列', 'x'],
+    ['チーム名が無い', { team2Name: '大阪', matchIds: [M1] }],
+    ['チーム名が文字列でない', { ...EXPECTED, team1Name: 1 }],
+    ['matchIds が無い', { team1Name: '東京', team2Name: '大阪' }],
+    ['matchIds に UUID でない値', { ...EXPECTED, matchIds: ['m1'] }],
+  ])('expected の形が不正（%s）なら 400 で，何も変えない', async (_label, expected) => {
+    const client = authed({ data: UPDATED });
+    mockApiClient.current = client;
+    const res = await PUT(...put({ team1Name: '京都', expected }));
+    expect(res.status).toBe(400);
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe('DELETE /api/team-matches/[id]', () => {
   test('viewer は 403', async () => {
     mockApiClient.current = createAuthedMockClient({ ...USER, role: 'viewer' });

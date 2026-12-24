@@ -11,6 +11,7 @@ import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { orgPath } from '@/constants/org';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import type { Player } from '@/types/tables';
 
 type Member = {
@@ -94,6 +95,7 @@ export default function MembersPage() {
       if (!res.ok) throw new Error(`status ${res.status}`);
       setPlayers(await res.json());
       setPlayersLoaded(true);
+      setPlayersError('');
     } catch (err) {
       console.error('Failed to fetch players:', err);
       setPlayersError(MEMBER_MESSAGES.playersFetchFailed);
@@ -109,6 +111,13 @@ export default function MembersPage() {
   useEffect(() => {
     if (canManage) void Promise.resolve().then(fetchPlayers);
   }, [canManage, fetchPlayers]);
+
+  // ほかの人の変更を反映する（招待フォームの入力途中の内容はそのまま残る）
+  useRealtimeRefresh(['memberships', 'players'], () => {
+    if (!canManage) return;
+    void fetchMembers();
+    void fetchPlayers();
+  });
 
   // 選手 1 人に結びつくアカウントは 1 つだけなので，他のメンバーの選手は選択肢に出さない
   const linkedPlayerIds = new Set(members.map((m) => m.playerId));

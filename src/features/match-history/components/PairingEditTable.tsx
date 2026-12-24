@@ -16,6 +16,8 @@ type PairingEditTableProps = Omit<PairingPairTableProps, 'renderPairActions'> & 
   onStartAddingPair: () => void;
   onCancelAddingPair: () => void;
   onAddPairSearchChange: (query: string) => void;
+  /** 団体戦のペアも含めて，試合に保存済みのペアが 1 組も無いか（編集中にほかの人が全部削除した） */
+  isMatchEmpty?: boolean;
   // 休み編集
   restPlayerId: string | null;
   editingRest: boolean;
@@ -38,6 +40,7 @@ export function PairingEditTable({
   onStartAddingPair,
   onCancelAddingPair,
   onAddPairSearchChange,
+  isMatchEmpty = false,
   restPlayerId,
   editingRest,
   restSearch,
@@ -57,7 +60,9 @@ export function PairingEditTable({
       {hasRows ? (
         <PairingPairTable {...tableProps} />
       ) : (
-        <p className="text-xs text-gray-500">{TEAM_MATCH_MESSAGES.noIndividualPairs}</p>
+        <p className="text-xs text-gray-500">
+          {isMatchEmpty ? TEAM_MATCH_MESSAGES.allPairsDeleted : TEAM_MATCH_MESSAGES.noIndividualPairs}
+        </p>
       )}
 
       {addingPair ? (

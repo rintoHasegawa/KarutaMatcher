@@ -1,9 +1,9 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 
-import { ResultEditTable } from './ResultEditTable';
+import { ResultEditTable, type ResultEditSharing } from './ResultEditTable';
 import type { EditPlayer, MatchEditData, ResultEditState } from '../utils/types';
 
 // Issue #154: 編集画面の結果タブも，640px 未満は対戦ごとのカード型，sm 以上は従来の表．
@@ -173,5 +173,66 @@ describe('ResultEditTable 勝者の表示（Issue #154）', () => {
 
     await user.click(screen.getByRole('button', { name: 'え選手' }));
     expect(onUpdateEdit).toHaveBeenLastCalledWith('m2', 'winnerId', 'p4');
+  });
+});
+
+describe('ResultEditTable 共同編集の表示（Issue #258）', () => {
+  const sharing = (overrides: Partial<ResultEditSharing> = {}): ResultEditSharing => ({
+    typingLabel: () => null,
+    conflictLabel: () => null,
+    compositionHandlers: () => undefined,
+    ...overrides,
+  });
+
+  test('入力中の人と，ぶつかった欄の保存済みの内容を，その対戦・その欄のそばにだけ出す', () => {
+    render(
+      <ResultEditTable
+        matches={MATCHES}
+        edits={defaultEdits()}
+        onUpdateEdit={vi.fn()}
+        sharing={sharing({
+          typingLabel: (id, field) => (id === 'm1' && field === 'note' ? '花子さんが入力中' : null),
+          conflictLabel: (id, field) => (id === 'm2' && field === 'cardDiff' ? '4' : null),
+        })}
+      />,
+    );
+    expect(screen.getByText('花子さんが入力中').closest('td')).toBe(noteInputs()[0].closest('td'));
+    expect(screen.getByText('保存済みの内容: 4').closest('td')).toBe(diffInputs()[1].closest('td'));
+  });
+
+  test('勝者の衝突もその対戦の行に出す', () => {
+    render(
+      <ResultEditTable
+        matches={MATCHES}
+        edits={defaultEdits()}
+        onUpdateEdit={vi.fn()}
+        sharing={sharing({
+          conflictLabel: (id, field) => (id === 'm2' && field === 'winnerId' ? '勝者 え選手' : null),
+        })}
+      />,
+    );
+    const label = screen.getByText('保存済みの内容: 勝者 え選手');
+    expect(rowOf(label)).toBe(rowOf(screen.getByRole('button', { name: 'う選手' })));
+  });
+
+  test('備考・枚数差の日本語入力の変換の開始と終了を，その欄のハンドラーに伝える', () => {
+    const calls: string[] = [];
+    render(
+      <ResultEditTable
+        matches={MATCHES}
+        edits={defaultEdits()}
+        onUpdateEdit={vi.fn()}
+        sharing={sharing({
+          compositionHandlers: (id, field) => ({
+            onCompositionStart: () => calls.push(`start ${id} ${field}`),
+            onCompositionEnd: () => calls.push(`end ${id} ${field}`),
+          }),
+        })}
+      />,
+    );
+    fireEvent.compositionStart(noteInputs()[1]);
+    fireEvent.compositionEnd(noteInputs()[1]);
+    fireEvent.compositionStart(diffInputs()[0]);
+    expect(calls).toEqual(['start m2 note', 'end m2 note', 'start m1 cardDiff']);
   });
 });

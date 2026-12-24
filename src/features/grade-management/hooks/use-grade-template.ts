@@ -5,6 +5,7 @@ import { useCallback } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
 import { useAsyncResource } from '@/hooks/use-async-resource';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 
 type GradeTemplate = {
   id: string;
@@ -26,7 +27,12 @@ export function useGradeTemplate() {
     error,
     setError,
     refetch,
+    refresh,
   } = useAsyncResource<GradeTemplate | null>(fetchTemplate, null, GRADE_TEMPLATE_MESSAGES.fetchFailed);
+
+  useRealtimeRefresh(['grade_templates', 'organizations'], () => {
+    void refresh();
+  });
 
   const applyPreset = useCallback(
     async (presetKey: string) => {

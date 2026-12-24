@@ -15,6 +15,7 @@ class FakeChannel {
   subscribeCb: ((state: string, err?: unknown) => void) | null = null;
   presence: Record<string, unknown[]> = {};
   track = vi.fn<(meta: unknown) => Promise<string>>(async () => 'ok');
+  send = vi.fn<(message: unknown) => Promise<string>>(async () => 'ok');
   constructor(
     public topic: string,
     public opts: unknown,
@@ -89,6 +90,7 @@ import {
   useRealtime,
   type DbChangeListener,
   type DraftChangeListener,
+  type FormShareListener,
 } from './realtime-context';
 
 const ORG = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -251,6 +253,61 @@ describe('RealtimeProvider', () => {
     unsubscribe();
     channel.broadcast('draft_change', { version: 7 });
     expect(listener).toHaveBeenCalledTimes(3);
+  });
+
+  // 仕様（Issue #258）: 編集フォームの入力途中の内容は，画面どうしが form_share で送り合う
+  test('form_share の内容をそのまま購読者へ流し，解除すると届かない', async () => {
+    const { result, channel } = await renderJoined();
+    const listener = vi.fn<FormShareListener>();
+    const dbListener = vi.fn<DbChangeListener>();
+    let unsubscribe = () => {};
+    act(() => {
+      unsubscribe = result.current!.subscribeFormShare(listener);
+      result.current!.subscribeDbChanges(dbListener);
+    });
+
+    channel.broadcast('form_share', { path: '/p' });
+    channel.broadcast('form_share', undefined);
+    channel.broadcast('db_change', { table: 'players' });
+    expect(listener.mock.calls).toEqual([[{ path: '/p' }], [undefined]]);
+    expect(dbListener.mock.calls).toEqual([['players']]);
+
+    unsubscribe();
+    channel.broadcast('form_share', { path: '/p' });
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  test('sendFormShare は参加している間だけ送る（参加前・切れている間・閉じられた後は送らない）', async () => {
+    const { result, channel } = await renderJoined();
+    const send = (n: number) => act(() => result.current!.sendFormShare({ n }));
+    send(1);
+    expect(channel.send).not.toHaveBeenCalled();
+
+    channel.setState('SUBSCRIBED');
+    send(2);
+    expect(channel.send.mock.calls).toEqual([
+      [{ type: 'broadcast', event: 'form_share', payload: { n: 2 } }],
+    ]);
+
+    channel.setState('CHANNEL_ERROR');
+    send(3);
+    expect(channel.send).toHaveBeenCalledTimes(1);
+
+    channel.setState('SUBSCRIBED');
+    send(4);
+    expect(channel.send).toHaveBeenCalledTimes(2);
+
+    channel.setState('CLOSED');
+    send(5);
+    expect(channel.send).toHaveBeenCalledTimes(2);
+  });
+
+  test('sendFormShare の送信に失敗しても例外を出さず，ログに残す', async () => {
+    const { result, channel } = await renderJoined();
+    channel.setState('SUBSCRIBED');
+    channel.send.mockRejectedValue(new Error('send failed'));
+    expect(() => result.current!.sendFormShare({ n: 1 })).not.toThrow();
+    await waitFor(() => expect(console.error).toHaveBeenCalled());
   });
 
   test('参加すると自分の在席（userId．名前は載せない）を知らせ，updatePresence で画面を足して知らせ直す', async () => {

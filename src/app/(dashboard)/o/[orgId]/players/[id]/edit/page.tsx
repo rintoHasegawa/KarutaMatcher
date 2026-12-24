@@ -1,19 +1,26 @@
 'use client';
 
 import { useParams, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
-import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
+import { AUTH_MESSAGES, EDIT_CONFLICT_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
-import type { Rank } from '@/constants/rank';
+import type { RealtimeTable } from '@/constants/realtime';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { useOrgId } from '@/contexts/org-context';
 import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
+import {
+  toPlayerFormValues,
+  useSharedPlayerForm,
+} from '@/features/player-management/hooks/use-shared-player-form';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
-import { normalizeLegacyNameKana } from '@/utils/kana';
+
+/** 編集画面に出している内容のテーブル（区分の選択肢は useGradeOptions が取り直す） */
+const PLAYER_EDIT_TABLES: readonly RealtimeTable[] = ['players'];
 
 export default function EditPlayerPage() {
   const router = useRouter();
@@ -21,6 +28,9 @@ export default function EditPlayerPage() {
   const isRedirecting = useViewerRedirect('/players');
   const { id } = useParams<{ id: string }>();
   const { gradeOptions } = useGradeOptions();
+  // viewer は一覧へ戻すので，共有にも加わらない
+  const shared = useSharedPlayerForm(isRedirecting ? null : orgPath(orgId, `/players/${id}/edit`));
+  const { store } = shared;
   const {
     formData,
     errors,
@@ -31,51 +41,58 @@ export default function EditPlayerPage() {
     failSubmit,
     updateField,
     validate,
-    setFormData,
-  } = usePlayerForm();
+  } = usePlayerForm(undefined, shared);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  useEffect(() => {
-    if (isRedirecting) return;
-    // 取得をやり直したとき、古い応答で新しい結果を上書きしないよう破棄済みの応答は無視する
-    let ignore = false;
-    async function fetchPlayer() {
-      setLoading(true);
-      setNotFound(false);
+  /** 最後に始めた取得の番号（遅れて届いた古い応答で，新しい表示を上書きしないため） */
+  const latestFetchRef = useRef(0);
+
+  /** @param silent - 読み込み中の表示に切り替えず，通信の失敗では今の表示を残す（ほかの人の保存を反映するとき） */
+  const fetchPlayer = useCallback(
+    async (silent = false) => {
+      const fetchId = ++latestFetchRef.current;
+      const isStale = () => fetchId !== latestFetchRef.current;
+      // まだ 1 度も表示できていなければ残す表示が無いため，静かな取り直しでも失敗を出す
+      const keepsShown = () => silent && store.getSnapshot().saved.size > 0;
       try {
         const res = await apiFetch(`/api/players/${id}`);
-        if (ignore) return;
+        if (isStale()) return;
         if (!res.ok) {
-          setNotFound(true);
+          // 開いている間に削除されたときも「見つかりません」にする
+          if (!keepsShown() || res.status === 404) setNotFound(true);
           return;
         }
-
         const player = await res.json();
-        if (ignore) return;
-        setFormData({
-          name: player.name,
-          // 読みがカタカナだった頃のデータも，ひらがなの読み欄でそのまま保存できるよう変換しておく
-          nameKana: normalizeLegacyNameKana(player.name_kana ?? ''),
-          rank: player.rank as Rank,
-          gradeOptionId: player.grade_option_id ?? '',
-          isGuest: player.is_guest,
-          isActive: player.is_active ?? true,
-          guestOrgName: player.guest_org_name ?? '',
-        });
+        if (isStale()) return;
+        store.setSaved(toPlayerFormValues(player));
       } catch (error) {
-        if (ignore) return;
+        if (isStale()) return;
         console.error('Failed to fetch player:', error);
-        setNotFound(true);
+        if (!keepsShown()) setNotFound(true);
       } finally {
-        if (!ignore) setLoading(false);
+        // 静かな取り直しに追い越されたときも，読み込み中のまま残さない
+        if (!isStale()) setLoading(false);
       }
-    }
-    fetchPlayer();
+    },
+    [id, store],
+  );
+
+  useEffect(() => {
+    if (isRedirecting) return;
+    void Promise.resolve().then(() => {
+      setLoading(true);
+      setNotFound(false);
+      return fetchPlayer();
+    });
     return () => {
-      ignore = true;
+      latestFetchRef.current += 1;
     };
-  }, [isRedirecting, id, setFormData]);
+  }, [isRedirecting, fetchPlayer]);
+
+  useRealtimeRefresh(PLAYER_EDIT_TABLES, () => {
+    if (!isRedirecting) void fetchPlayer(true);
+  });
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -88,6 +105,7 @@ export default function EditPlayerPage() {
     }
 
     try {
+      const submitted = store.collectDirty();
       const res = await apiFetch(`/api/players/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -99,20 +117,39 @@ export default function EditPlayerPage() {
           isGuest: formData.isGuest,
           isActive: formData.isActive,
           guestOrgName: formData.guestOrgName,
+          // 編集を始めたときの値．ここから変えた欄だけが保存され，ほかの人の保存とぶつかれば止まる
+          expected: shared.expectedValues(),
         }),
       });
 
+      if (res.status === 409) {
+        const { conflicts } = (await res.json()) as { conflicts?: Record<string, string | boolean | null> };
+        // 入力は残し，欄のそばに保存済みの内容を出す（もう一度押すと今の入力で保存する）
+        shared.markConflicts(conflicts ?? {}, submitted, formData.isGuest);
+        await fetchPlayer(true);
+        failSubmit(
+          Object.keys(conflicts ?? {}).length > 0 ? EDIT_CONFLICT_MESSAGES.notSaved : EDIT_CONFLICT_MESSAGES.changedByOthers,
+        );
+        return;
+      }
       if (!res.ok) {
         failSubmit(await readApiErrorMessage(res, PLAYER_MESSAGES.updateFailed));
         return;
       }
 
+      store.markSaved(submitted);
       // 成功時は endSubmit しない（遷移が完了するまでボタンを無効のままにする）
       router.push(orgPath(orgId, '/players'));
     } catch (error) {
       console.error('Failed to update player:', error);
       failSubmit(AUTH_MESSAGES.networkError);
     }
+  }
+
+  function handleCancel() {
+    // 同じ画面を開いているほかの人の画面からも，自分の入力途中の内容を消す
+    shared.discard();
+    router.push(orgPath(orgId, '/players'));
   }
 
   if (isRedirecting) return null;
@@ -138,6 +175,11 @@ export default function EditPlayerPage() {
       {/* 入力欄が横に伸びすぎないよう狭い幅に止め、見出しごと画面の中央に置く */}
       <div className="mx-auto max-w-lg">
         <h1 className="mb-6 text-2xl font-bold">選手編集</h1>
+        {shared.overwrittenNotice && (
+          <p role="alert" className="mb-4 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {shared.overwrittenNotice}
+          </p>
+        )}
         <PlayerForm
           formData={formData}
           errors={errors}
@@ -146,8 +188,9 @@ export default function EditPlayerPage() {
           submitError={submitError}
           submitLabel="更新"
           onSubmit={handleSubmit}
-          onCancel={() => router.push(orgPath(orgId, '/players'))}
+          onCancel={handleCancel}
           onFieldChange={updateField}
+          sharing={shared.sharing}
         />
       </div>
     </div>
