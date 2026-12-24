@@ -25,7 +25,7 @@ import { AppAttendanceSheetTools } from './AppAttendanceSheetTools';
 const ANSWER_CLASSES: Record<AttendanceAnswer, string> = {
   [ATTENDANCE_ANSWER.NONE]: 'text-gray-300',
   [ATTENDANCE_ANSWER.YES]: 'font-bold text-green-700',
-  [ATTENDANCE_ANSWER.MAYBE]: 'font-bold text-amber-600',
+  [ATTENDANCE_ANSWER.MAYBE]: 'font-bold text-amber-700',
   [ATTENDANCE_ANSWER.NO]: 'text-gray-400',
 };
 
@@ -157,7 +157,7 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
               <tr>
                 <th className="sticky left-0 bg-gray-50 px-3 py-2 text-left font-medium whitespace-nowrap text-gray-700">候補</th>
                 <th className="px-2 py-2 font-medium text-green-700">○</th>
-                <th className="px-2 py-2 font-medium text-amber-600">△</th>
+                <th className="px-2 py-2 font-medium text-amber-700">△</th>
                 {sheet.responses.map((r) => (
                   <th
                     key={r.id}

@@ -215,7 +215,7 @@ function AttendanceMark({ answer }: { answer: AttendanceAnswer | undefined }) {
     return <span className="shrink-0 text-xs font-bold text-green-700" title="出欠: ○">○</span>;
   }
   if (answer === ATTENDANCE_ANSWER.MAYBE) {
-    return <span className="shrink-0 text-xs font-bold text-amber-600" title="出欠: △">△</span>;
+    return <span className="shrink-0 text-xs font-bold text-amber-700" title="出欠: △">△</span>;
   }
   return null;
 }

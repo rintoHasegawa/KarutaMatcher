@@ -81,7 +81,7 @@ export function PlayerForm({
           required
         />
         {kanaHasInvalidChars && (
-          <p className="mt-1 text-xs text-amber-600">ひらがなで入力してください</p>
+          <p className="mt-1 text-xs text-amber-700">ひらがなで入力してください</p>
         )}
       </div>
 

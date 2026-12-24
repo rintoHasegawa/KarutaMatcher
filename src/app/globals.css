@@ -12,11 +12,107 @@
   ::file-selector-button {
     border-color: var(--color-gray-200, currentColor);
   }
+
+  /*
+    Tailwind の初期化で入力欄の背景は透明になる．生成りの背景に直接置いても入力できる場所と分かるよう白にする．
+    bg-* を指定した欄（無効時の灰色など）はそちらが優先される
+  */
+  input,
+  select,
+  textarea {
+    background-color: var(--color-white);
+  }
+
+  /* チェックボックス・ラジオボタンの選択の色を，ブラウザ既定の明るい青から操作の色（藍）にそろえる */
+  :root {
+    accent-color: var(--color-blue-600);
+  }
 }
 
+/*
+  かるたらしい配色（取り札の緑・生成り・藍）．
+  画面側の gray-* / blue-* / green-* / indigo-* のクラス名は書き換えず，Tailwind の既定の値をここで差し替える．
+  こうすると全画面が一度に変わり，並行して進んでいる作業と衝突せず，後から足す画面にも同じ色が当たる．
+  そのためクラス名は見た目の色名ではなく，下の役割で選ぶ（例: indigo は団体戦の紫）．
+  白い文字は 500 以上，淡い面に載せる文字は 700 以上なら 4.5:1 以上になるよう明るさを決めている．
+  警告（amber）・エラー（red）と級の色は意味が定着しているため変えない．
+*/
+@theme {
+  /* 生成り〜墨: 文字・線・淡い面．900 が本文，500 が補助文字，200 が線，50 が表見出し等の面 */
+  --color-gray-50: #f4efe2;
+  --color-gray-100: #ece6d7;
+  --color-gray-200: #e3ddcf;
+  --color-gray-300: #cfc7b6;
+  --color-gray-400: #857e70;
+  --color-gray-500: #6b665c;
+  --color-gray-600: #57524a;
+  --color-gray-700: #45413a;
+  --color-gray-800: #35322c;
+  --color-gray-900: #2a2824;
+  --color-gray-950: #1a1916;
+
+  /* 藍: 操作（ボタン・リンク・フォーカス）と選択中 */
+  --color-blue-50: #f0f5fc;
+  --color-blue-100: #d9e5f8;
+  --color-blue-200: #b9cfef;
+  --color-blue-300: #93b2e2;
+  --color-blue-400: #6a93d8;
+  --color-blue-500: #4272cd;
+  --color-blue-600: #3a6cc8;
+  --color-blue-700: #2f5aa9;
+  --color-blue-800: #254a8c;
+  --color-blue-900: #1d396b;
+  --color-blue-950: #122445;
+
+  /* 札の緑: 勝ち・成功・○・ドロップ先 */
+  --color-green-50: #eff8f0;
+  --color-green-100: #dcefdf;
+  --color-green-200: #bbdfc2;
+  --color-green-300: #8dc79a;
+  --color-green-400: #57a56b;
+  --color-green-500: #35804c;
+  --color-green-600: #28713f;
+  --color-green-700: #1f6a3c;
+  --color-green-800: #1a5631;
+  --color-green-900: #154527;
+  --color-green-950: #0c2b18;
+
+  /* 紫: 団体戦 */
+  --color-indigo-50: #f6f2f9;
+  --color-indigo-100: #ebe3f2;
+  --color-indigo-200: #dacce7;
+  --color-indigo-300: #bfa8d3;
+  --color-indigo-400: #9e80ba;
+  --color-indigo-500: #805f9f;
+  --color-indigo-600: #704d90;
+  --color-indigo-700: #62407f;
+  --color-indigo-800: #51346a;
+  --color-indigo-900: #412a55;
+  --color-indigo-950: #2a1a38;
+
+  /* ヘッダーの帯（取り札の裏の緑）と，その上の文字 */
+  --color-header: #1f5a3a;
+  --color-header-foreground: #dfeae0;
+
+  /*
+    D級・F級の色．上で green・blue を差し替えても級の色は変えないため，Tailwind の元の値を別名で持つ．
+    他の級（red・orange・yellow・cyan）は差し替えていないので，Tailwind のクラスをそのまま使う（src/constants/rank.ts）
+  */
+  --color-rank-d-100: oklch(96.2% 0.044 156.743);
+  --color-rank-d-300: oklch(87.1% 0.15 154.449);
+  --color-rank-d-700: oklch(52.7% 0.154 150.069);
+  --color-rank-f-100: oklch(93.2% 0.032 255.585);
+  --color-rank-f-300: oklch(80.9% 0.105 251.813);
+  --color-rank-f-700: oklch(48.8% 0.243 264.376);
+}
+
+/*
+  OS が暗い表示の設定でも明るい配色に固定する．各画面は明るい背景を前提に色を指定しており（dark: の指定が無い），
+  背景だけを暗くすると文字が読めなくなるため
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #faf7ef;
+  --foreground: var(--color-gray-900);
 }
 
 @theme inline {
@@ -24,13 +120,6 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {

@@ -139,7 +139,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
                     autoFocus
                   />
                   {editOverLimit && (
-                    <span className="text-xs text-amber-600">{GRADE_LABEL_MAX_LENGTH}文字以内</span>
+                    <span className="text-xs text-amber-700">{GRADE_LABEL_MAX_LENGTH}文字以内</span>
                   )}
                   <Button variant="primary" className="px-2 py-1 text-xs" onClick={handleSaveEdit} disabled={editOverLimit}>
                     保存
@@ -227,7 +227,7 @@ function AddForm({
       </div>
       <p className="mt-1 text-xs text-gray-500">最大{GRADE_LABEL_MAX_LENGTH}文字</p>
       {overLimit && (
-        <p className="mt-1 text-xs text-amber-600">区分名は{GRADE_LABEL_MAX_LENGTH}文字以内で入力してください</p>
+        <p className="mt-1 text-xs text-amber-700">区分名は{GRADE_LABEL_MAX_LENGTH}文字以内で入力してください</p>
       )}
     </div>
   );

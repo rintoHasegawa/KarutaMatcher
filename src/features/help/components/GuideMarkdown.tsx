@@ -33,7 +33,7 @@ const COMPONENTS: Components = {
   // 狭い画面では表を横スクロールさせ、本文の幅からはみ出さないようにする
   table: (props) => (
     <div className="mt-3 overflow-x-auto">
-      <table className="w-full border-collapse text-sm" {...omitNode(props)} />
+      <table className="w-full border-collapse bg-white text-sm" {...omitNode(props)} />
     </div>
   ),
   th: (props) => (

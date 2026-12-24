@@ -48,7 +48,7 @@ export function OAuthConsentView({
         </p>
       </div>
 
-      <dl className="space-y-3 rounded border border-gray-200 p-4 text-sm">
+      <dl className="space-y-3 rounded border border-gray-200 bg-white p-4 text-sm">
         <div>
           <dt className="font-medium text-gray-500">クライアント名</dt>
           <dd className="mt-1 break-all text-gray-900">{clientName || '（名前なし）'}</dd>

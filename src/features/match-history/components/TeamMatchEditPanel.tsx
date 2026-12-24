@@ -158,7 +158,7 @@ export function TeamMatchEditPanel({
 
   return (
     // ページ全体の背景クリック（入れ替えの選択解除）に反応させない
-    <section className="mb-4 rounded-lg border border-gray-200 p-3" onClick={(e) => e.stopPropagation()}>
+    <section className="mb-4 rounded-lg border border-gray-200 bg-white p-3" onClick={(e) => e.stopPropagation()}>
       <h2 className="mb-2 text-sm font-semibold text-gray-800">団体戦</h2>
       {disabledReason && <p className="mb-2 text-xs text-amber-700">{disabledReason}</p>}
       {error && (

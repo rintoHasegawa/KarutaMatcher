@@ -87,7 +87,7 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
       {/* 選んだ瞬間に表と開いている一覧が下へずれないよう，ボタンが無いときも高さを空けておく */}
       <div className="mb-1 h-6 text-right">{clearAllButton}</div>
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
+        <table className="w-full border-collapse bg-white text-sm">
           <thead>
             <tr className="border-b bg-gray-50 text-left">
               {renderHeader('名前', 'name')}
@@ -108,7 +108,7 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
                     <Link
                       href={orgPath(orgId, `/players/${player.id}/edit`)}
                       title={`${player.name} を編集`}
-                      className="-mx-2 -mt-2 inline-block whitespace-nowrap px-2 pb-1 pt-2 text-blue-600 hover:underline"
+                      className="-mx-2 -mt-2 inline-block whitespace-nowrap px-2 pb-1 pt-2 text-blue-600 underline decoration-blue-300 underline-offset-2 hover:decoration-blue-600"
                     >
                       {player.name}
                     </Link>
