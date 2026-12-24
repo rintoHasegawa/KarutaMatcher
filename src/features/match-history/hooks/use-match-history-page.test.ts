@@ -565,4 +565,23 @@ describe('useMatchHistoryPage: 試合の保護（toggleLock）の失敗', () => 
     expect(result.current.error).toBeNull();
     expect(result.current.matches.map((m) => m.is_locked)).toEqual([true]);
   });
+
+  test('取得の失敗が出ている間に失敗したら，両方を error で知らせる．次に成功したら取得の失敗だけを残す', async () => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      String(url).startsWith('/api/match-rests')
+        ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response)
+        : base(url),
+    );
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.error).toBe('休みの取得に失敗しました'));
+
+    lockResponse = () => Promise.reject(new TypeError('Failed to fetch'));
+    await act(() => result.current.toggleLock('2026-04-01', 1, true));
+    expect(result.current.error).toBe('休みの取得に失敗しました。ロック切替に失敗しました');
+
+    lockResponse = () => Promise.resolve(okRes({ success: true }));
+    await act(() => result.current.toggleLock('2026-04-01', 1, true));
+    expect(result.current.error).toBe('休みの取得に失敗しました');
+  });
 });

@@ -217,7 +217,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     restPlayerMap,
     teamMatchMap,
     loading,
-    error: error ?? lockError,
+    // 取得の失敗が出ている間も，保護の切り替えの失敗が分かるよう両方を出す
+    error: [error, lockError].filter((message) => message !== null).join('。') || null,
     // 読み込み中は一覧を出さないので，一覧についての注意も出さない
     teamMatchError: loading ? null : teamMatchError,
     filter,
