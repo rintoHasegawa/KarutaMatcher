@@ -23,12 +23,16 @@ export function useSortSettings() {
     loading,
     error,
     setError,
+    refresh,
+    discardPending,
   } = useAsyncResource<SortField[]>(fetchSortOrder, DEFAULT_SORT_ORDER, SORT_SETTINGS_MESSAGES.fetchFailed);
 
   const updateSortOrder = useCallback(
     async (order: SortField[]) => {
       const previousOrder = sortOrder;
       setError(null);
+      // 初回の取得が終わる前に並べ替えたとき，遅れて届いた古い順序で上書きしない
+      discardPending();
       setSortOrder(order); // 楽観的更新
 
       try {
@@ -42,11 +46,13 @@ export function useSortSettings() {
         // 通信エラーも含む．再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
         setSortOrder(previousOrder);
         setError(SORT_SETTINGS_MESSAGES.updateFailed);
+        // 取得前の並べ替えでは，戻した値が初期値でサーバーの順序と違いうるため，取り直して合わせる（エラー表示は残る）
+        if (loading) await refresh();
         return false;
       }
       return true;
     },
-    [sortOrder, setSortOrder, setError],
+    [sortOrder, loading, setSortOrder, setError, refresh, discardPending],
   );
 
   return { sortOrder, loading, error, updateSortOrder };
