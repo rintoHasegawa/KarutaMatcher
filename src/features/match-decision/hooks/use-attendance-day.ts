@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
@@ -39,7 +39,11 @@ export function useAttendanceDay(date: string | null) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // 日付が変わるたびに増やす番号．取り込み直しを待つ間に日付が変わったら，前の日の結果を捨てる
+  const dateVersionRef = useRef(0);
+
   useEffect(() => {
+    dateVersionRef.current += 1;
     if (!date) return;
     let cancelled = false;
     // effect 専用の取得関数は effect 内に置く（SPEC_01「effect 内の同期 setState を避ける」）
@@ -66,18 +70,21 @@ export function useAttendanceDay(date: string | null) {
   /**
    * 調整さんから最新を取り込み直す（「最新を取り込む」ボタン）．
    * その日の出欠表がアプリのものだけなら，調整さんへは取りに行かず保存済みの回答を読み直す（「読み直す」ボタン）
-   * @returns 取り込み（読み直し）後の出欠．失敗したら null（前回の内容のまま）
+   * @returns 取り込み（読み直し）後の出欠．失敗したとき，待つ間に日付が変わったときは null（今の内容のまま）
    */
   const refresh = useCallback(async (): Promise<AttendanceDay | null> => {
     if (!date) return null;
+    const dateVersion = dateVersionRef.current;
+    const isCurrent = () => dateVersionRef.current === dateVersion;
     setRefreshing(true);
     setError(null);
     try {
       const result = await fetchAttendanceDay(date, isAppOnly ? 'none' : 'force');
+      if (!isCurrent()) return null;
       setDay(result);
       return result;
     } catch (e) {
-      setError(formatErrorMessage(e, ATTENDANCE_MESSAGES.listFailed));
+      if (isCurrent()) setError(formatErrorMessage(e, ATTENDANCE_MESSAGES.listFailed));
       return null;
     } finally {
       setRefreshing(false);
