@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { API_MESSAGES } from '@/constants/messages';
 
-import { serverError } from './response';
+import { errorResponse, serverError } from './response';
 
 /**
  * 仕様（SPEC_01「変更系（mutation）の契約」）:
@@ -48,5 +48,14 @@ describe('serverError', () => {
 
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0]).toContain(error);
+  });
+});
+
+describe('errorResponse', () => {
+  test('指定したステータスで，本文は { error: メッセージ } になる', async () => {
+    const res = errorResponse(409, '競合しました');
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: '競合しました' });
   });
 });
