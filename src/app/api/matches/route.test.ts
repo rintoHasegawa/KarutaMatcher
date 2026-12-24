@@ -354,6 +354,42 @@ describe('POST /api/matches', () => {
     expect(res.status).toBe(201);
     expect(client.calls.matches.update).toBeUndefined();
   });
+
+  // 繰り下げの失敗を無視して作成すると，新しいペアが既存の試合と同じ番号に混ざるため
+  describe('shiftExisting の繰り下げで DB エラーが起きたら 500 で，対戦を作成しない', () => {
+    const FAIL = { data: null, error: { message: 'fail' } };
+    const OK = { data: null, error: null };
+    const EXISTING = { data: [{ match_no: 1 }] };
+    const TO_SHIFT = { data: [{ id: 'x2', match_no: 2 }, { id: 'x1', match_no: 1 }] };
+    const CREATED = { data: [{ id: 'm1' }] };
+
+    test.each([
+      ['既存の試合の確認', [FAIL, CREATED], [], 0, 0],
+      ['ずらす対象の取得', [EXISTING, FAIL, CREATED], [], 0, 0],
+      ['対戦の番号の更新（1 件目）', [EXISTING, TO_SHIFT, FAIL, OK, CREATED], [OK, OK], 1, 0],
+      ['対戦の番号の更新（2 件目）', [EXISTING, TO_SHIFT, OK, FAIL, CREATED], [OK, OK], 2, 0],
+      ['休みの番号の更新', [EXISTING, TO_SHIFT, OK, OK, CREATED], [FAIL, OK], 2, 1],
+    ])('%s', async (_label, matches, matchRests, matchUpdates, restUpdates) => {
+      const client = createAuthedMockClient(USER, {
+        tables: {
+          players: [ownPlayers({ id: P_A }, { id: P_B })],
+          matches,
+          match_rests: matchRests,
+        },
+      });
+      mockApiClient.current = client;
+
+      const res = await POST(
+        buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs: [PAIR], shiftExisting: true })),
+      );
+
+      expect(res.status).toBe(500);
+      expect(client.calls.matches.insert).toBeUndefined();
+      // 失敗した時点で止め，残りの番号はずらさない
+      expect(client.calls.matches.update ?? []).toHaveLength(matchUpdates);
+      expect(client.calls.match_rests?.update ?? []).toHaveLength(restUpdates);
+    });
+  });
 });
 
 /**

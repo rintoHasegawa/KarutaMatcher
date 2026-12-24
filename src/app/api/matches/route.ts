@@ -84,15 +84,17 @@ function isOptionalRank(rank: unknown): boolean {
 
 /**
  * 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応）
- * 指定 matchNo の試合が存在する場合のみ実行し、matches と match_rests を連動させる
+ * 指定 matchNo の試合が存在する場合のみ実行し、matches と match_rests を連動させる。
+ * DB のエラーが起きたらその時点で止めて返す（呼び出し側は対戦を作成しない。無視して作成すると、
+ * 新しいペアが既存の試合と同じ番号に混ざるため）
  */
 async function shiftMatchNumbers(
   supabase: AuthResult['supabase'],
   orgId: string,
   date: string,
   matchNo: number,
-): Promise<void> {
-  const { data: existing } = await supabase
+): Promise<{ message: string } | null> {
+  const { data: existing, error: existingError } = await supabase
     .from('matches')
     .select('match_no')
     .eq('org_id', orgId)
@@ -100,9 +102,10 @@ async function shiftMatchNumbers(
     .eq('match_no', matchNo)
     .limit(1);
 
-  if (!existing || existing.length === 0) return;
+  if (existingError) return existingError;
+  if (!existing || existing.length === 0) return null;
 
-  const { data: toShift } = await supabase
+  const { data: toShift, error: toShiftError } = await supabase
     .from('matches')
     .select('id, match_no')
     .eq('org_id', orgId)
@@ -110,27 +113,32 @@ async function shiftMatchNumbers(
     .gte('match_no', matchNo)
     .order('match_no', { ascending: false });
 
-  if (!toShift) return;
+  if (toShiftError) return toShiftError;
+  if (!toShift) return null;
 
   // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
   const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
 
   for (const row of toShift) {
-    await supabase
+    const { error } = await supabase
       .from('matches')
       .update({ match_no: row.match_no + 1 })
       .eq('id', row.id);
+    if (error) return error;
   }
 
   // match_rests も連動して +1 ずらす
   for (const oldNo of affectedNos) {
-    await supabase
+    const { error } = await supabase
       .from('match_rests')
       .update({ match_no: oldNo + 1 })
       .eq('org_id', orgId)
       .eq('date', date)
       .eq('match_no', oldNo);
+    if (error) return error;
   }
+
+  return null;
 }
 
 /**
@@ -244,7 +252,10 @@ export async function POST(request: NextRequest) {
 
   // 明示的に要求された場合のみ、途中挿入のため既存レコードの試合番号をずらす
   if (shiftExisting) {
-    await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
+    const shiftError = await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
+    if (shiftError) {
+      return serverError(shiftError);
+    }
   }
 
   // 団体戦は対戦より先に作る（対戦の team_match_id が団体戦を参照するため）。
