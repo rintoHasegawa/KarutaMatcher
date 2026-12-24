@@ -24,12 +24,15 @@ const { check, withBrowser, done } = createSuite(process.argv[2]);
 const MASTER_PICKS = ['verify-s', 'verify-t'];
 const EDITOR_PICKS = ['verify-u', 'verify-w'];
 const PLAYERS = [...MASTER_PICKS, ...EDITOR_PICKS];
+// 接続が切れたときのチェック用．前の試合と同じ組を必ず避けられるよう 8 人にする．
+// 全員同じ級にすると，同じ履歴からは必ず同じ組が出る（＝履歴が古いままなら必ず重複して，見逃さない）
+const OFFLINE_PLAYERS = [...'abcdefgh'].map((c) => `verify-${c}`);
 
 /** 専用のかるた会と選手を DB に作り，会の id を返す */
-async function createOrg() {
-  const id = await createVerifyOrg('共同編集');
+async function createOrg(label, names) {
+  const id = await createVerifyOrg(label);
   const players = await adminClient().from('players').insert(
-    PLAYERS.map((name) => ({ org_id: id, name, name_kana: 'べりふぁい', rank: 'C' })),
+    names.map((name) => ({ org_id: id, name, name_kana: 'べりふぁい', rank: 'C' })),
   );
   if (players.error) throw new Error(`選手の作成に失敗: ${players.error.message}`);
   return id;
@@ -62,6 +65,37 @@ async function waitPairs(page, count) {
 const removeFirstPair = (page) =>
   page.getByRole('button', { name: 'ペアを解除' }).first().click();
 
+/** 確認ダイアログまで進めて保存し，保存の表示が出るのを待つ */
+async function savePairs(page) {
+  await page.getByRole('button', { name: '確定・保存' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '保存', exact: true }).click();
+  await page
+    .getByRole('status')
+    .filter({ hasText: '対戦データを保存しました' })
+    .waitFor({ timeout: TIMEOUT });
+}
+
+/** Realtime の接続を切れるようにする（画面を開く前に呼ぶ）．戻り値を呼ぶと切れ，つなぎ直しもできなくなる */
+async function interceptRealtime(context) {
+  let blocked = false;
+  const connections = [];
+  await context.routeWebSocket(/\/realtime\//, (ws) => {
+    if (blocked) {
+      ws.close();
+      return;
+    }
+    // 転送の処理を付けなければ，双方向ともそのまま流れる
+    connections.push({ ws, server: ws.connectToServer() });
+  });
+  return async () => {
+    blocked = true;
+    for (const { ws, server } of connections.splice(0)) {
+      await server.close().catch(() => {});
+      await ws.close({ code: 1012 }).catch(() => {});
+    }
+  };
+}
+
 // ── 在席表示（src/components/layout/PresenceBar.tsx） ──
 
 /**
@@ -89,7 +123,7 @@ async function expectPresenceGone(page, role, leave) {
   await presenceOf(page, role).waitFor({ state: 'hidden', timeout: TIMEOUT });
 }
 
-const orgId = await createOrg();
+const orgId = await createOrg('共同編集', PLAYERS);
 
 await withBrowser({ role: 'master', orgId }, async (master) => {
   await withBrowser({ role: 'editor', orgId }, async (editor) => {
@@ -134,6 +168,41 @@ await withBrowser({ role: 'master', orgId }, async (master) => {
       await openViaNav(master, '対戦履歴');
       await waitBothPresent(master, editor);
       await expectPresenceGone(master, 'editor', () => editor.close());
+    });
+  });
+});
+
+// 他の人の保存は通知でしか分からないため，接続が切れている間も「対戦を決める」のときに履歴を取り直す（Issue #354）
+const offlineOrgId = await createOrg('接続切れ', OFFLINE_PLAYERS);
+
+await withBrowser({ role: 'master', orgId: offlineOrgId }, async (master, { context }) => {
+  const disconnect = await interceptRealtime(context);
+  await withBrowser({ role: 'editor', orgId: offlineOrgId }, async (editor) => {
+    await check('master の接続が切れている間に editor が保存しても，master が決めた組に同じ組が出ない', master, async () => {
+      await openMatches(master, offlineOrgId);
+      await openMatches(editor, offlineOrgId);
+      await waitBothPresent(master, editor);
+      await selectPlayers(editor, OFFLINE_PLAYERS);
+      await waitSelected(master, OFFLINE_PLAYERS);
+
+      await disconnect();
+      const disconnected = master.getByText('接続が切れています');
+      await disconnected.waitFor({ timeout: TIMEOUT });
+      await decidePairs(editor);
+      const saved = await waitPairs(editor, 4);
+      await savePairs(editor);
+
+      // つなぎ直していれば保存の通知が届いてしまい，押したときの取り直しを確かめたことにならない
+      assert(await disconnected.isVisible(), 'master が決める前に接続が戻っている');
+      await decidePairs(master);
+      const decided = await waitPairs(master, 4);
+      const key = (pair) => pair.split(' vs ').sort().join(' vs ');
+      const savedKeys = saved.map(key);
+      const repeated = decided.map(key).filter((pair) => savedKeys.includes(pair));
+      assert(
+        repeated.length === 0,
+        `直前の試合と同じ組が出た: ${repeated.join(' / ')}（保存した組: ${savedKeys.join(' / ')}）`,
+      );
     });
   });
 });

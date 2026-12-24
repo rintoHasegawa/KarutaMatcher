@@ -7,7 +7,7 @@ import type { MatchPair, MatchPlayer } from '../utils/types';
 import type { RestRecord } from '../utils/rest-scoring';
 
 import type { MatchDecisionState, PlayerSelection } from './use-match-decision';
-import { computeDecision } from './match-decision-compute';
+import { canDecideMatches, computeDecision } from './match-decision-compute';
 import { createPair } from './match-decision-reducers';
 
 function player(id: string): MatchPlayer {
@@ -173,5 +173,36 @@ describe('computeDecision（休みを固定しているとき）', () => {
     expect(pairedIds(result.decidedPairs)).not.toContain('d');
     expect(result.lockedIndices).toEqual(new Set([0]));
     expect(result.selection).toBeNull();
+  });
+});
+
+/** 仕様: ボタンを押せるかと，履歴を取り直した後に計算してよいかの両方に使う（Issue #354） */
+describe('canDecideMatches', () => {
+  const load = { ready: true, failed: false, retrying: false, onRetry: () => {} };
+  const base = { historyLoad: load, saving: false, reshuffleCount: 4, unmatchedCount: 4 };
+
+  test.each([
+    { reshuffleCount: 0, unmatchedCount: 0, expected: false },
+    { reshuffleCount: 1, unmatchedCount: 1, expected: false },
+    { reshuffleCount: 2, unmatchedCount: 0, expected: false },
+    { reshuffleCount: 2, unmatchedCount: 2, expected: true },
+    { reshuffleCount: 3, unmatchedCount: 0, expected: false },
+    { reshuffleCount: 3, unmatchedCount: 1, expected: true },
+    { reshuffleCount: 4, unmatchedCount: 0, expected: true },
+  ])('組み直しの対象が $reshuffleCount 人・未対戦が $unmatchedCount 人なら $expected', ({ expected, ...counts }) => {
+    expect(canDecideMatches({ ...base, ...counts })).toBe(expected);
+  });
+
+  test('保存中は決められない', () => {
+    expect(canDecideMatches({ ...base, saving: true })).toBe(false);
+  });
+
+  test.each([
+    { label: '1 度も取得できていない', historyLoad: { ...load, ready: false }, expected: false },
+    { label: '自分の保存が入っていない', historyLoad: { ...load, outdated: true }, expected: false },
+    { label: '取り直しに失敗した（前回の履歴がある）', historyLoad: { ...load, failed: true }, expected: true },
+    { label: '取得の状態を渡さない', historyLoad: undefined, expected: true },
+  ])('履歴が「$label」なら $expected', ({ historyLoad, expected }) => {
+    expect(canDecideMatches({ ...base, historyLoad })).toBe(expected);
   });
 });

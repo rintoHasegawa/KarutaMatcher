@@ -10,7 +10,29 @@ import {
 
 import { rebuildLockedIndices } from './match-decision-reducers';
 
+import type { HistoryLoad } from './use-decision-history';
 import type { MatchDecisionState } from './use-match-decision';
+
+/**
+ * 「対戦を決める」を実行できる状態か（ボタンを押せるかと，履歴を取り直した後に計算してよいかの両方に使う）
+ * @param reshuffleCount - 組み直しの対象（固定したペアと休みを除く参加者）の人数
+ * @param unmatchedCount - 未対戦の人数
+ */
+export function canDecideMatches({
+  historyLoad,
+  saving,
+  reshuffleCount,
+  unmatchedCount,
+}: {
+  historyLoad?: HistoryLoad;
+  saving: boolean;
+  reshuffleCount: number;
+  unmatchedCount: number;
+}): boolean {
+  const isHistoryReady = historyLoad ? historyLoad.ready && !historyLoad.outdated : true;
+  // 保存中に決めた組は，保存が終わった後の下書き（次の試合）に入る．保存中の試合を含まない履歴で決めさせない
+  return isHistoryReady && !saving && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
+}
 
 /** 対戦を決定する純粋計算 */
 export function computeDecision(

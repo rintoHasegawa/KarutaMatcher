@@ -637,3 +637,38 @@ describe('DecidedPairsPanel の参加者の不足・履歴の取得の失敗', (
     expect(onOpenSaveConfirm).toHaveBeenCalledTimes(1);
   });
 });
+
+// 仕様（Issue #354）: 「対戦を決める」を押してから結果が出るまでは「決定中...」にし，決め直しと保存を押せなくする
+describe('DecidedPairsPanel の「決定中...」', () => {
+  const props = { ...defaultProps, decidedPairs: pairs, unmatchedCount: 0, today: '2026-12-24', nextMatchNo: 3 };
+
+  test('ボタンが「決定中...」になり，決め直しも保存も押せない．終わったら元に戻る', async () => {
+    const onDecide = vi.fn();
+    const { rerender } = render(<DecidedPairsPanel {...props} onDecide={onDecide} deciding />);
+    const deciding = screen.getByRole('button', { name: '決定中...' });
+    expect(deciding).toBeDisabled();
+    expect(deciding).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('button', { name: '対戦を決める' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '確定・保存' })).toBeDisabled();
+    await userEvent.click(deciding);
+    expect(onDecide).not.toHaveBeenCalled();
+
+    rerender(<DecidedPairsPanel {...props} onDecide={onDecide} />);
+    expect(screen.getByRole('button', { name: '対戦を決める' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '決定中...' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '確定・保存' })).toBeEnabled();
+  });
+
+  test('確認ダイアログを開いたまま結果待ちになったら，ダイアログの「保存」も押せない', async () => {
+    const onSave = vi.fn();
+    const { rerender } = render(<DecidedPairsPanel {...props} onSave={onSave} />);
+    await userEvent.click(screen.getByRole('button', { name: '確定・保存' }));
+    const save = () => within(screen.getByRole('dialog')).getByRole('button', { name: '保存' });
+    expect(save()).toBeEnabled();
+
+    rerender(<DecidedPairsPanel {...props} onSave={onSave} deciding />);
+    expect(save()).toBeDisabled();
+    await userEvent.click(save());
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
