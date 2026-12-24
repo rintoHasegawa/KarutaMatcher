@@ -6,6 +6,7 @@ import {
   MCP_SERVER_INFO,
   MCP_SERVER_INSTRUCTIONS,
 } from '@/constants/mcp';
+import { rejectMcpCall } from '@/lib/mcp/call-guard';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import { registerReadTools } from '@/lib/mcp/tools';
 import { verifyMcpAccessToken } from '@/lib/mcp/verify-token';
@@ -26,6 +27,8 @@ const mcpHandler = createMcpHandler(registerReadTools, {
  * MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。
  * Cookie ではなく Bearer トークン（Supabase Auth の OAuth 2.1 サーバーが発行したもの）で認証する。
  * トークンが無い・不正なら 401 と，保護リソースのメタデータの URL（resource_metadata）を返す。
+ * 検証できたトークンでも，連携が解除されていれば 401，利用者ごとの回数の上限に達していれば 429 を返す
+ * （ツールの呼び出しに限らず，1 リクエストを 1 回と数える．call-guard.ts）。
  * 環境変数 MCP_ENABLED が "true" でなければ 404（既定は無効）
  */
 async function handle(request: NextRequest): Promise<Response> {
@@ -33,9 +36,16 @@ async function handle(request: NextRequest): Promise<Response> {
     return new Response(null, { status: 404 });
   }
   // resource_metadata のオリジンは X-Forwarded-* ではなくリクエストの URL から取る（config.ts の mcpResourceUrl と同じ方針）
-  const authed = withMcpAuth(mcpHandler, verifyMcpAccessToken, {
+  const { origin } = request.nextUrl;
+  // 429・503 を返せるよう，トークンの検証（失敗はすべて 401 になる）ではなくその後で確かめる
+  const guarded = async (req: Request): Promise<Response> => {
+    // withMcpAuth（required）を通っているので auth は必ずある
+    const rejected = await rejectMcpCall(req.auth!, `${origin}${MCP_PROTECTED_RESOURCE_METADATA_PATH}`);
+    return rejected ?? mcpHandler(req);
+  };
+  const authed = withMcpAuth(guarded, verifyMcpAccessToken, {
     required: true,
-    resourceUrl: request.nextUrl.origin,
+    resourceUrl: origin,
     resourceMetadataPath: MCP_PROTECTED_RESOURCE_METADATA_PATH,
   });
   return authed(request);

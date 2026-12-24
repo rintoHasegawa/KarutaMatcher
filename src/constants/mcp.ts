@@ -78,7 +78,25 @@ export const MCP_MESSAGES = {
   invalidDateRange: '期間の開始日は終了日以前にしてください',
   /** 想定外のエラー（DB のエラー等） */
   unexpectedError: '予期しないエラーが発生しました。時間をおいて再度お試しください',
+  /** 連携の状態・呼び出し回数を確かめられなかった（ツールは実行していない） */
+  callCheckFailed: '接続の状態を確認できませんでした。時間をおいて再度お試しください',
 } as const;
+
+/** 呼び出しを断るとき（429・503）の JSON-RPC のエラーコード（サーバー定義の範囲．SDK の 405 等と同じ値） */
+export const MCP_REJECTION_ERROR_CODE = -32000;
+
+/**
+ * 呼び出し回数の上限に達したときのメッセージ（AI が読み，待つか利用者に伝えるかを判断できるようにする）。
+ * 上限の値は DB 関数 mcp_call_limits が持ち，ここには書かない
+ * @param scope - どちらの上限か（minute: 1 分あたり，day: 1 日あたり）
+ * @param limit - 上限の回数
+ * @param retryAfterSeconds - 次に呼び出せるまでの秒数
+ */
+export function mcpRateLimitMessage(scope: 'minute' | 'day', limit: number, retryAfterSeconds: number): string {
+  return scope === 'day'
+    ? `1 日の呼び出し回数の上限（${limit} 回）に達しました。日本時間の午前 0 時を過ぎるまで利用できません。再試行せず、利用者にそのことを伝えてください`
+    : `1 分間の呼び出し回数の上限（${limit} 回）に達しました。${retryAfterSeconds} 秒待ってから再度お試しください`;
+}
 
 /**
  * 同意画面・AI 連携の管理画面で表示する，要求スコープの説明（Supabase の OAuth が対応するスコープのみ）．

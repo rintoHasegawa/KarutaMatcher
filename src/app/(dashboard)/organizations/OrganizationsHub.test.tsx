@@ -7,13 +7,14 @@ import { PRIVACY_CONTACT_EMAIL } from '@/constants/privacy';
 
 const push = vi.fn();
 const refresh = vi.fn();
+const signOut = vi.fn<(options?: { scope?: string }) => Promise<{ error: null }>>(async () => ({ error: null }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push, refresh, replace: vi.fn() }),
 }));
 
 vi.mock('@/lib/supabase/client', () => ({
-  createClient: () => ({ auth: { signOut: async () => ({ error: null }) } }),
+  createClient: () => ({ auth: { signOut: (options?: { scope?: string }) => signOut(options) } }),
 }));
 
 import { OrganizationsHub } from './OrganizationsHub';
@@ -204,5 +205,32 @@ describe('OrganizationsHub: AI 連携へのリンク', () => {
     expect(ai).toHaveAttribute('href', '/ai-connections');
     expect(help.compareDocumentPosition(ai) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(ai.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('OrganizationsHub: ログアウト', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    setupFetch();
+    push.mockClear();
+    refresh.mockClear();
+    signOut.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test('この端末だけをサインアウトして /login へ遷移する（AI 連携とほかの端末のログインは残す．Issue #297）', async () => {
+    const user = userEvent.setup();
+    await renderLoaded();
+
+    await user.click(screen.getByRole('button', { name: 'ログアウト' }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/login'));
+    expect(signOut).toHaveBeenCalledTimes(1);
+    // 既定（global）だと AI 連携のセッションまで消える
+    expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(refresh).toHaveBeenCalled();
   });
 });

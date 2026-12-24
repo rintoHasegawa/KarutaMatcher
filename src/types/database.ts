@@ -534,6 +534,30 @@ export type Database = {
           },
         ]
       }
+      mcp_call_counts: {
+        Row: {
+          day: string
+          day_count: number
+          minute_count: number
+          minute_start: string
+          user_id: string
+        }
+        Insert: {
+          day: string
+          day_count: number
+          minute_count: number
+          minute_start: string
+          user_id: string
+        }
+        Update: {
+          day?: string
+          day_count?: number
+          minute_count?: number
+          minute_start?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       memberships: {
         Row: {
           created_at: string
@@ -814,6 +838,7 @@ export type Database = {
         }
         Returns: string
       }
+      register_mcp_call: { Args: never; Returns: Json }
       restore_audit_changes: {
         Args: {
           p_dry_run?: boolean

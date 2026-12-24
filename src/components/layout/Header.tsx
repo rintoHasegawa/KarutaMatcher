@@ -81,7 +81,8 @@ export function Header({
   async function handleLogout() {
     setIsMenuOpen(false);
     const supabase = createClient();
-    await supabase.auth.signOut();
+    // この端末のセッションだけを消す（既定の global は AI 連携のセッションまで消し，つなぎ直しが要るため）
+    await supabase.auth.signOut({ scope: 'local' });
     router.push('/login');
     router.refresh();
   }

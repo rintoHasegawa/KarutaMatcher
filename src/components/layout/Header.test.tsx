@@ -295,6 +295,8 @@ describe('Header', () => {
       expect(getPanel()).not.toBeVisible();
       await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'));
       expect(signOutMock).toHaveBeenCalledTimes(1);
+      // 既定（global）だと AI 連携とほかの端末のログインまで切れる（Issue #297）
+      expect(signOutMock).toHaveBeenCalledWith({ scope: 'local' });
       expect(navigation.refresh).toHaveBeenCalled();
     });
 
@@ -503,6 +505,8 @@ describe('Header', () => {
 
       await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/login'));
       expect(signOutMock).toHaveBeenCalledTimes(1);
+      // 既定（global）だと AI 連携とほかの端末のログインまで切れる（Issue #297）
+      expect(signOutMock).toHaveBeenCalledWith({ scope: 'local' });
       expect(navigation.refresh).toHaveBeenCalled();
       expect(screen.queryByRole('menu')).toBeNull();
     });
