@@ -69,12 +69,16 @@ export async function POST(request: NextRequest) {
   }
 
   // 現在の最大 sort_order を取得
-  const { data: existing } = await supabase
+  const { data: existing, error: existingError } = await supabase
     .from('grade_options')
     .select('sort_order')
     .eq('template_id', templateId)
     .order('sort_order', { ascending: false })
     .limit(1);
+
+  if (existingError) {
+    return serverError(existingError);
+  }
 
   const nextOrder = (existing?.[0]?.sort_order ?? 0) + 1;
 

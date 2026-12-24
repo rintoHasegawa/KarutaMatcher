@@ -109,6 +109,22 @@ describe('POST /api/grade-options', () => {
     expect(client.calls.grade_options).toBeUndefined();
   });
 
+  test('最大 sort_order の取得エラー時は，並び順 1 で追加せずに 500 で，書き込まない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: 't1' } }],
+        grade_options: [
+          { data: null, error: { message: 'fail' } }, // 最大 sort_order 取得
+          { data: { id: 'g1', label: 'A級', sort_order: 1 } }, // insert
+        ],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ label: 'A級' }) }));
+    expect(res.status).toBe(500);
+    expect(client.calls.grade_options.insert).toBeUndefined();
+  });
+
   test('正常時は 201 で作成された区分を返す', async () => {
     const created = { id: 'g1', label: 'A級', sort_order: 1 };
     mockApiClient.current = createAuthedMockClient(USER, {
