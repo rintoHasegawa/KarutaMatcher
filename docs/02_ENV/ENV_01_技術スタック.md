@@ -22,7 +22,7 @@
   - 共通コード（型定義，Supabase クライアント，UI コンポーネント）を直接共有
   - DB スキーマ・マイグレーションを一元管理
 
-## フロントエンド + API
+## フロントエンド + API (Frontend and API)
 
 - **フレームワーク**: Next.js (App Router)
 - **言語**: TypeScript
@@ -31,7 +31,7 @@
 - **Markdown 描画**: react-markdown + remark-gfm（使い方ガイド `/help` の表示に使う．HTML を直接埋め込まず React の要素として描画する）
 - **MCP サーバー**: mcp-handler（2.x）+ @modelcontextprotocol/server（2.x）+ zod（4.x．ツールの引数の定義）．AI クライアントから読み取り系・書き込み系のツールを呼べるリモート MCP サーバー `/api/mcp` を Route Handler として動かす（Streamable HTTP・ステートレス）．アクセストークンの署名の検証には jose（Supabase Auth の JWKS を取得してキャッシュする）を使う．環境変数 `MCP_ENABLED=true` のときだけ有効（既定は無効）．設計は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)
 
-## データベース + 認証
+## データベース + 認証 (Database and Authentication)
 
 - **サービス**: Supabase
 - **DB**: PostgreSQL（Supabase が管理）
@@ -39,7 +39,7 @@
 - **RLS**: Row Level Security によるテナント間データ分離
 - **Realtime**: Supabase Realtime（Broadcast・Presence）．他の人の保存の自動反映と在席表示に使う（private チャンネル．詳細は SPEC_01「リアルタイム同期」・SPEC_02「リアルタイム通信」）
 
-## ホスティング
+## ホスティング (Hosting)
 
 - **サービス**: Netlify（無料プラン．プロジェクト用 Gmail のアカウント）
   - ※ 当初は Vercel を使っていたが，外部サービスをプロジェクト用 Gmail に移す際に Vercel は電話番号 1 つにアカウント 1 つの制約があり，個人用と別のアカウントを作れなかったため移した
@@ -49,7 +49,7 @@
 - **ドメイン**: `karuta-matcher.netlify.app`（無料．staging は `staging--karuta-matcher.netlify.app`）
   - 独自ドメインは必要に応じて別途取得（年 1,000〜2,000 円程度）
 
-## 開発環境
+## 開発環境 (Development Environment)
 
 - **コンテナ**: Dev Containers（VSCode 拡張）
   - 開発に必要なツール（Node.js, Supabase CLI 等）をコンテナに統一
@@ -57,7 +57,7 @@
 - **ホスト OS**: Windows（Docker Desktop + WSL2）/ macOS / Linux
   - ※ ホスト側に Node.js 等のインストールは不要
 
-## AI アシスタント
+## AI アシスタント (AI Assistant)
 
 - **ツール**: Claude Code
   - CLI 版: コンテナ内にグローバルインストール（`postCreateCommand` で自動導入）
