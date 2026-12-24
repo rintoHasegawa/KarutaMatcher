@@ -771,7 +771,7 @@ describe('useMatchAdd: ほかの人の変更', () => {
   async function renderWithPlayers() {
     const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 3 } });
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
-    const server = { respond: () => okRes(PLAYERS) };
+    const server: { respond: () => Response | Promise<Response> } = { respond: () => okRes(PLAYERS) };
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
       String(url).startsWith('/api/players') ? Promise.resolve(server.respond()) : base(url, init),
     );
@@ -799,6 +799,56 @@ describe('useMatchAdd: ほかの人の変更', () => {
     await waitFor(() => expect(result.current.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p4']));
     expect(result.current.pairs).toEqual([expect.objectContaining({ player1Id: 'p1', player2Id: 'p2' })]);
     expect(result.current.loading).toBe(false);
+  });
+
+  /** 以降の選手の取得を保留にする（releases[i] で i 番目の取得に応答する） */
+  function deferPlayers(server: { respond: () => Response | Promise<Response> }) {
+    const releases: ((res: Response) => void)[] = [];
+    server.respond = () => new Promise<Response>((resolve) => releases.push(resolve));
+    return releases;
+  }
+
+  test('候補の取り直し中に追加したペアの選手は，取り直した候補に居なくても残し，元の級で保存する', async () => {
+    const { result, server } = await renderWithPlayers();
+    const releases = deferPlayers(server);
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(1));
+
+    act(() => result.current.addPair('p1', 'p2'));
+    await act(async () => releases[0](okRes([PLAYERS[0], PLAYERS[2]])));
+
+    expect(result.current.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p3']);
+    await act(() => result.current.save());
+    expect(postBodies(fetch as ReturnType<typeof vi.fn>)).toEqual([
+      expect.objectContaining({ pairs: [expect.objectContaining({ player1Rank: 'C', player2Rank: 'C' })] }),
+    ]);
+  });
+
+  test('1 人目に選んだ選手が候補から外れた後にペアにしても，名前を残し元の級で保存する', async () => {
+    const { result, server } = await renderWithPlayers();
+    server.respond = () => okRes([PLAYERS[0], PLAYERS[2]]);
+    emitDbChange('players');
+    await waitFor(() => expect(result.current.players.map((p) => p.id)).toEqual(['p1', 'p3']));
+
+    act(() => result.current.addPair('p2', 'p1'));
+    expect(result.current.players.find((p) => p.id === 'p2')?.name).toBe('い選手');
+    await act(() => result.current.save());
+    expect(postBodies(fetch as ReturnType<typeof vi.fn>)).toEqual([
+      expect.objectContaining({ pairs: [expect.objectContaining({ player1Rank: 'C', player2Rank: 'C' })] }),
+    ]);
+  });
+
+  test('候補の取り直しの応答が逆順に届いても，古い候補で上書きしない', async () => {
+    const { result, server } = await renderWithPlayers();
+    const releases = deferPlayers(server);
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(1));
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(2));
+
+    await act(async () => releases[1](okRes([...PLAYERS, player('p4', 'え選手')])));
+    await act(async () => releases[0](okRes(PLAYERS)));
+    expect(result.current.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4']);
   });
 
   test('取り直しに失敗したら，今の候補を残してエラーを出さない', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { INVALID_CARD_DIFF_MESSAGE } from '@/lib/api/match-validation';
@@ -70,19 +70,34 @@ export function useMatchAdd(): UseMatchAddReturn {
   /** 利用者が選んだ途中の番号（末尾より前）．末尾への追加のままなら null */
   const [insertNo, setInsertNo] = useState<number | null>(null);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
-  const [players, setPlayers] = useState<EditPlayer[]>([]);
+  /** 最後に取得した候補と，取り直しで候補から外れた選手 */
+  const [roster, setRoster] = useState<{ active: EditPlayer[]; dropped: EditPlayer[] }>({ active: [], dropped: [] });
+  /** 選手の取得の番号と，反映した最後の番号（遅れて届いた古い応答で上書きしないため） */
+  const lastRequestRef = useRef(0);
+  const lastAppliedRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const { submitting: saving, beginSubmit, endSubmit } = useSubmitGuard();
   const [error, setError] = useState<string | null>(null);
+
+  const applyPlayers = useCallback((request: number, data: EditPlayer[]) => {
+    if (request < lastAppliedRef.current) return;
+    lastAppliedRef.current = request;
+    const ids = new Set(data.map((p) => p.id));
+    setRoster((prev) => ({
+      active: data,
+      dropped: [...prev.active, ...prev.dropped].filter((p) => !ids.has(p.id)),
+    }));
+  }, []);
 
   // 選手一覧を取得
   useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
+      const request = ++lastRequestRef.current;
       try {
         const data = await fetchActivePlayers();
-        if (!cancelled) setPlayers(data);
+        if (!cancelled) applyPlayers(request, data);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'エラーが発生しました');
       } finally {
@@ -91,15 +106,13 @@ export function useMatchAdd(): UseMatchAddReturn {
     }
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [applyPlayers]);
 
-  // ほかの人が選手を追加・変更したら候補に反映する．入力途中のペアの選手は，候補から外れても名前を出せるよう残す
+  // ほかの人が選手を追加・変更したら候補に反映する
   useRealtimeRefresh(['players'], async () => {
+    const request = ++lastRequestRef.current;
     try {
-      const data = await fetchActivePlayers();
-      const ids = new Set(data.map((p) => p.id));
-      const inPairs = new Set(pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]));
-      setPlayers((prev) => [...data, ...prev.filter((p) => !ids.has(p.id) && inPairs.has(p.id))]);
+      applyPlayers(request, await fetchActivePlayers());
     } catch (e) {
       console.error('Failed to refresh players:', e);
     }
@@ -141,6 +154,13 @@ export function useMatchAdd(): UseMatchAddReturn {
     }
     return ids;
   }, [pairs]);
+
+  // 入力途中のペアの選手は，候補から外れても名前と級を引けるよう残す．
+  // 取り直しを待つ間にもペアは増えるため，応答時ではなく今のペアで決める
+  const players = useMemo(
+    () => [...roster.active, ...roster.dropped.filter((p) => usedPlayerIds.has(p.id))],
+    [roster, usedPlayerIds],
+  );
 
   const addPair = useCallback((player1Id: string, player2Id: string) => {
     setPairs((prev) => [
