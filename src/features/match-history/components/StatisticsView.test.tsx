@@ -54,14 +54,14 @@ describe('StatisticsView', () => {
     expect(screen.getByText('70%')).toBeInTheDocument();
   });
 
-  test('詳細ボタンで直接対決・級別勝率が表示される', async () => {
+  test('選手名を押すと直接対決・級別勝率が表示される', async () => {
     const user = userEvent.setup();
     const stat = createPlayerStat();
     render(
       <StatisticsView statistics={[stat]} filter={defaultFilter} onFilterChange={vi.fn()} />,
     );
 
-    await user.click(screen.getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
     expect(screen.getByText('直接対決')).toBeInTheDocument();
     expect(screen.getByText('級別勝率')).toBeInTheDocument();
     expect(screen.getByText('鈴木花子')).toBeInTheDocument();
@@ -96,15 +96,14 @@ describe('StatisticsView', () => {
   });
 });
 
-/** 統計テーブルの選手行（「詳細」/「閉じる」ボタンを持つ行）を選手名で取得する */
+/** 詳細を開閉する選手名のボタンを取得する（name は表示どおりの選手名．▼ / ▲ は名前に含まれない） */
+function getNameButton(name: string): HTMLElement {
+  return screen.getByRole('button', { name });
+}
+
+/** 統計テーブルの選手行（選手名のボタンを持つ行）を選手名で取得する */
 function getPlayerRow(playerName: string): HTMLElement {
-  const row = screen
-    .getAllByRole('row')
-    .find(
-      (r) =>
-        within(r).queryAllByRole('cell')[0]?.textContent === playerName &&
-        within(r).queryByRole('button', { name: /^(詳細|閉じる)$/ }) !== null,
-    );
+  const row = getNameButton(playerName).closest('tr');
   if (!row) throw new Error(`選手行が見つからない: ${playerName}`);
   return row;
 }
@@ -131,13 +130,13 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     vi.useRealTimers();
   });
 
-  test('列を減らさず，全列の見出しを表示する', () => {
+  test('列を減らさず全列の見出しを表示し，「詳細」列は無い', () => {
     render(
       <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
     );
 
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent);
-    expect(headers).toEqual(['選手名', '級', '区分', '対戦数', '勝', '負', '未記録', '勝率', '詳細']);
+    expect(headers).toEqual(['選手名', '級', '区分', '対戦数', '勝', '負', '未記録', '勝率']);
   });
 
   test('各行に選手名・級・区分・対戦数・勝・負・未記録・勝率のセルが揃う', () => {
@@ -151,7 +150,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
 
     const row = getPlayerRow('山田太郎');
     const cells = within(row).getAllByRole('cell').map((td) => td.textContent);
-    expect(cells).toEqual(['山田太郎', 'A', '一般', '10', '7', '3', '2', '70%', '詳細']);
+    expect(cells).toEqual(['山田太郎▼', 'A', '一般', '10', '7', '3', '2', '70%']);
   });
 
   test('区分が無い選手は区分セルに「-」を表示する', () => {
@@ -163,27 +162,25 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     expect(within(row).getAllByRole('cell')[2]).toHaveTextContent('-');
   });
 
-  test('「詳細」で展開行に直接対決・級別勝率の内容が出て，「閉じる」で閉じる', async () => {
+  test('選手名を押すと展開行に直接対決・級別勝率の内容が出て，もう一度押すと閉じる', async () => {
     const user = userEvent.setup();
     render(
       <StatisticsView statistics={[yamada]} filter={defaultFilter} onFilterChange={vi.fn()} />,
     );
 
-    await user.click(screen.getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
 
     expect(screen.getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '級別勝率' })).toBeInTheDocument();
     expect(screen.getByText('鈴木花子')).toBeInTheDocument();
     expect(screen.getByText('60%')).toBeInTheDocument();
     expect(screen.getByText('66.7%')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '詳細' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '閉じる' }));
+    await user.click(getNameButton('山田太郎'));
 
     expect(screen.queryByRole('heading', { name: '直接対決' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '級別勝率' })).not.toBeInTheDocument();
     expect(screen.queryByText('鈴木花子')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '詳細' })).toBeInTheDocument();
   });
 
   test('展開行は対象選手の行の直後に表に属する行として出る', async () => {
@@ -197,17 +194,17 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     );
 
     const yamadaRow = getPlayerRow('山田太郎');
-    await user.click(within(yamadaRow).getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
 
     const detailRow = yamadaRow.nextElementSibling as HTMLElement;
     expect(detailRow.tagName).toBe('TR');
     expect(within(detailRow).getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
     expect(within(detailRow).getByRole('heading', { name: '級別勝率' })).toBeInTheDocument();
     // 展開行は全列にまたがる
-    expect(detailRow.querySelector('td')).toHaveAttribute('colspan', '9');
+    expect(detailRow.querySelector('td')).toHaveAttribute('colspan', '8');
   });
 
-  test('別の選手の「詳細」を押すとその選手の詳細に切り替わる', async () => {
+  test('別の選手の選手名を押すとその選手の詳細に切り替わる', async () => {
     const user = userEvent.setup();
     render(
       <StatisticsView
@@ -218,19 +215,21 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     );
 
     const yamadaRow = getPlayerRow('山田太郎');
-    await user.click(within(yamadaRow).getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
     expect(screen.getByText('60%')).toBeInTheDocument();
 
     const suzukiRow = getPlayerRow('鈴木花子');
-    await user.click(within(suzukiRow).getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('鈴木花子'));
 
     // 鈴木花子の詳細（相手: 佐藤一郎，級 D）が出て，山田太郎の詳細は閉じる
     expect(screen.getByText('佐藤一郎')).toBeInTheDocument();
     expect(screen.queryByText('60%')).not.toBeInTheDocument();
     expect(screen.queryByText('66.7%')).not.toBeInTheDocument();
     expect(screen.getAllByRole('heading', { name: '直接対決' })).toHaveLength(1);
-    expect(within(yamadaRow).getByRole('button', { name: '詳細' })).toBeInTheDocument();
-    expect(within(suzukiRow).getByRole('button', { name: '閉じる' })).toBeInTheDocument();
+    expect(getNameButton('山田太郎')).toHaveAttribute('aria-expanded', 'false');
+    expect(getNameButton('鈴木花子')).toHaveAttribute('aria-expanded', 'true');
+    expect(within(yamadaRow).getAllByRole('cell')[0]).toHaveTextContent('山田太郎▼');
+    expect(within(suzukiRow).getAllByRole('cell')[0]).toHaveTextContent('鈴木花子▲');
   });
 
   test('直接対決・級別勝率が空の選手は「データなし」を表示する', async () => {
@@ -243,7 +242,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
       />,
     );
 
-    await user.click(screen.getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
     expect(screen.getAllByText('データなし')).toHaveLength(2);
   });
 
@@ -352,11 +351,85 @@ describe('StatisticsView: 削除済みの選手の表示', () => {
       <StatisticsView statistics={[stat]} filter={defaultFilter} onFilterChange={vi.fn()} />,
     );
 
-    await user.click(screen.getByRole('button', { name: '詳細' }));
+    await user.click(getNameButton('山田太郎'));
 
     const deletedOpponent = screen.getByText('削除太郎(削除済み)');
     expect(deletedOpponent.className).toContain('text-gray-400');
     expect(screen.getByText('鈴木花子').textContent).toBe('鈴木花子');
     expect(screen.queryByText('鈴木花子(削除済み)')).not.toBeInTheDocument();
+  });
+});
+
+// 仕様（SPEC_01「統計画面」）: 選手名を押すと詳細が開き，もう一度押すと閉じる．開閉の状態は選手名の右の ▼ / ▲ で示す
+describe('StatisticsView: 選手名での詳細の開閉', () => {
+  test('開閉に合わせて ▼ / ▲ と aria-expanded が切り替わり，ボタンの名前は選手名のまま変わらない', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView statistics={[createPlayerStat()]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    // 最初は閉じている
+    expect(getNameButton('山田太郎')).toHaveAttribute('aria-expanded', 'false');
+    expect(getNameButton('山田太郎').textContent).toBe('山田太郎▼');
+    expect(screen.queryByRole('heading', { name: '直接対決' })).not.toBeInTheDocument();
+
+    await user.click(getNameButton('山田太郎'));
+    expect(getNameButton('山田太郎')).toHaveAttribute('aria-expanded', 'true');
+    expect(getNameButton('山田太郎').textContent).toBe('山田太郎▲');
+
+    await user.click(getNameButton('山田太郎'));
+    expect(getNameButton('山田太郎')).toHaveAttribute('aria-expanded', 'false');
+    expect(getNameButton('山田太郎').textContent).toBe('山田太郎▼');
+  });
+
+  test('「詳細」「閉じる」のボタンは，開く前も開いた後も無い', async () => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView statistics={[createPlayerStat()]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    expect(screen.queryByRole('button', { name: /詳細|閉じる/ })).not.toBeInTheDocument();
+    await user.click(getNameButton('山田太郎'));
+    expect(screen.getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /詳細|閉じる/ })).not.toBeInTheDocument();
+  });
+
+  test.each([
+    { label: 'Enter', key: '{Enter}' },
+    { label: 'スペース', key: ' ' },
+  ])('キーボード（Tab で選手名に移動して $label）でも開閉できる', async ({ key }) => {
+    const user = userEvent.setup();
+    render(
+      <StatisticsView statistics={[createPlayerStat()]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    // 並べ替えの次にフォーカスが当たるのが選手名
+    screen.getByRole('combobox').focus();
+    await user.tab();
+    expect(getNameButton('山田太郎')).toHaveFocus();
+
+    await user.keyboard(key);
+    expect(screen.getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
+    // 続けて閉じられるよう，フォーカスは選手名に残る
+    expect(getNameButton('山田太郎')).toHaveFocus();
+
+    await user.keyboard(key);
+    expect(screen.queryByRole('heading', { name: '直接対決' })).not.toBeInTheDocument();
+  });
+
+  test('削除済みの選手も，選手名を押して詳細を開閉できる', async () => {
+    const user = userEvent.setup();
+    const deleted = createPlayerStat({ playerId: 'pd', playerName: '削除太郎', isDeleted: true });
+    render(
+      <StatisticsView statistics={[deleted]} filter={defaultFilter} onFilterChange={vi.fn()} />,
+    );
+
+    await user.click(getNameButton('削除太郎(削除済み)'));
+    expect(getNameButton('削除太郎(削除済み)')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
+    expect(screen.getByText('鈴木花子')).toBeInTheDocument();
+
+    await user.click(getNameButton('削除太郎(削除済み)'));
+    expect(screen.queryByRole('heading', { name: '直接対決' })).not.toBeInTheDocument();
   });
 });

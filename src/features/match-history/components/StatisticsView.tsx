@@ -145,7 +145,6 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
                 <th className="px-3 py-2 text-right">負</th>
                 <th className="px-3 py-2 text-right">未記録</th>
                 <th className="px-3 py-2 text-right">勝率</th>
-                <th className="px-3 py-2">詳細</th>
               </tr>
             </thead>
             <tbody>
@@ -194,7 +193,16 @@ function PlayerStatRow({
     <>
       <tr className="group border-b border-gray-200 hover:bg-gray-50">
         <td className={`${STICKY_NAME_CELL} bg-white font-medium group-hover:bg-gray-50`}>
-          <StatPlayerName name={stat.playerName} deleted={stat.isDeleted} />
+          {/* セルの余白も押せるように，セルの padding を負の margin で打ち消してボタン側に付け直す */}
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            className="-mx-3 -my-2 flex w-[calc(100%+1.5rem)] cursor-pointer items-center gap-2 px-3 py-3 text-left hover:text-blue-600 hover:underline"
+            onClick={onToggle}
+          >
+            <StatPlayerName name={stat.playerName} deleted={stat.isDeleted} />
+            <span aria-hidden="true" className="text-xs text-gray-400">{isExpanded ? '▲' : '▼'}</span>
+          </button>
         </td>
         <td className="px-3 py-2">{stat.rank}</td>
         <td className="px-3 py-2 text-gray-600">{stat.gradeLabel ?? '-'}</td>
@@ -205,19 +213,10 @@ function PlayerStatRow({
         <td className="px-3 py-2 text-right font-medium">
           {stat.matchesPlayed > 0 ? `${stat.winRate}%` : '-'}
         </td>
-        <td className="px-3 py-2">
-          <Button
-            variant={isExpanded ? 'danger' : 'primary'}
-            className="px-2 py-1 text-xs"
-            onClick={onToggle}
-          >
-            {isExpanded ? '閉じる' : '詳細'}
-          </Button>
-        </td>
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={9} className="bg-gray-50 p-0">
+          <td colSpan={8} className="bg-gray-50 p-0">
             {/* 表が横スクロールしても詳細はスクロール領域の左端に留め，幅も見えている範囲に収める */}
             <div className="sticky left-0 w-[100cqw] px-4 py-3 whitespace-normal">
               <PlayerDetail stat={stat} />
@@ -232,9 +231,10 @@ function PlayerStatRow({
 /** 選手詳細ビュー（直接対決・級別勝率） */
 function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    // 横に並べたとき 2 つの表の罫線がつながって見えないよう，それぞれを枠で囲んで離す
+    <div className="grid items-start gap-4 md:grid-cols-2 md:gap-8">
       {/* 直接対決 */}
-      <div>
+      <div className="rounded-lg border border-gray-200 bg-white p-3">
         <h4 className="mb-2 text-sm font-bold text-gray-700">直接対決</h4>
         {stat.headToHead.length === 0 ? (
           <p className="text-sm text-gray-500">データなし</p>
@@ -265,7 +265,7 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
       </div>
 
       {/* 級別勝率 */}
-      <div>
+      <div className="rounded-lg border border-gray-200 bg-white p-3">
         <h4 className="mb-2 text-sm font-bold text-gray-700">級別勝率</h4>
         {stat.gradeStats.length === 0 ? (
           <p className="text-sm text-gray-500">データなし</p>
