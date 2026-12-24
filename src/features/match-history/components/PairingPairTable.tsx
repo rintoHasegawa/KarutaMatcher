@@ -10,6 +10,7 @@ import { CloseIcon } from '@/components/icons/CloseIcon';
 import { EditIcon } from '@/components/icons/EditIcon';
 
 import type { MatchEditData, PairingEdit, PairingSelection, EditPlayer } from '../utils/types';
+import { PlayerCandidateList } from './PlayerCandidateList';
 
 type PairingDragData = { matchId: string; position: 'player1' | 'player2' };
 
@@ -141,28 +142,12 @@ export function PairingPairTable({
               キャンセル
             </button>
           </div>
-          {replaceSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {replaceSearch ? '該当する選手がいません' : '候補がありません'}
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {replaceSearchResults.slice(0, 20).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectCandidate(p.id)}
-                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                    replaceCandidate === p.id
-                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+          <PlayerCandidateList
+            candidates={replaceSearchResults}
+            emptyMessage={replaceSearch ? '該当する選手がいません' : '候補がありません'}
+            isSelected={(id) => replaceCandidate === id}
+            onSelect={onSelectCandidate}
+          />
         </div>
       </td>
     </tr>
