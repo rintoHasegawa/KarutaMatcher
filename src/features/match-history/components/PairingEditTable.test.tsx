@@ -216,3 +216,44 @@ describe('PairingEditTable ペアが無いときの文言（Issue #258）', () =
     expect(screen.queryByText(DELETED)).not.toBeInTheDocument();
   });
 });
+
+/** 特性化テスト: ペア追加・休みの候補のボタンの一覧（0 件の文言・上限・選択中の表示）の現状を固定する */
+describe('PairingEditTable 候補の一覧', () => {
+  const CANDIDATES: EditPlayer[] = Array.from({ length: 21 }, (_, i) => ({
+    id: `c${i + 1}`,
+    name: `候補${i + 1}`,
+    name_kana: '',
+    rank: 'C',
+    deleted_at: null,
+  }));
+  const BASE = 'rounded-md border px-3 py-1.5 text-sm transition-colors';
+
+  test.each([
+    ['ペア追加', { addingPair: true, addPairSearchResults: CANDIDATES, addPairSelection: ['c2'] }, 'onSelectAddPairPlayer'],
+    ['休み', { editingRest: true, restSearchResults: CANDIDATES, restPlayerId: 'c2' }, 'onSelectRestPlayer'],
+  ] as const)('%s の候補は先頭の 20 人を順に出し，選択中だけを強調して，クリックで通知する', async (_label, state, handler) => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<PairingEditTable {...baseProps({ ...state, [handler]: onSelect } as Partial<Props>)} />);
+
+    const buttons = screen.getAllByRole('button', { name: /^候補/ });
+    expect(buttons.map((b) => b.textContent)).toEqual(CANDIDATES.slice(0, 20).map((p) => p.name));
+    expect(buttons[0]).toHaveAttribute('class', `${BASE} border-gray-300 bg-white text-gray-700 hover:bg-gray-50`);
+    expect(buttons[1]).toHaveAttribute('class', `${BASE} border-blue-500 bg-blue-100 font-bold text-blue-700`);
+    expect(buttons[0].parentElement).toHaveAttribute('class', 'flex flex-wrap gap-1.5');
+
+    await user.click(buttons[2]);
+    expect(onSelect.mock.calls).toEqual([['c3']]);
+  });
+
+  test.each<[string, Partial<Props>, string]>([
+    ['ペア追加（検索なし）', { addingPair: true }, '追加可能な選手がいません'],
+    ['ペア追加（検索あり）', { addingPair: true, addPairSearch: 'zzz' }, '該当する選手がいません'],
+    ['休み（検索なし）', { editingRest: true }, '休みにできる選手がいません'],
+    ['休み（検索あり）', { editingRest: true, restSearch: 'zzz' }, '該当する選手がいません'],
+  ])('%s で候補が 0 件なら，状況に合う文言を出す', (_label, state, message) => {
+    render(<PairingEditTable {...baseProps(state)} />);
+
+    expect(screen.getByText(message)).toHaveAttribute('class', 'text-xs text-gray-500');
+  });
+});
