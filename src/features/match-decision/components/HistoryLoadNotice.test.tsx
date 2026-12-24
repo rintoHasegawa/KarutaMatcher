@@ -21,6 +21,11 @@ test.each([
   expect(screen.getByRole('alert')).toHaveTextContent(message);
 });
 
+test('保存後の取り直しに失敗したら（outdated），「対戦を決める」を使えないことを警告する', () => {
+  render(<HistoryLoadNotice {...base} ready outdated />);
+  expect(screen.getByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.reloadAfterSaveFailed);
+});
+
 test('「再試行」で取り直し，再試行の間は押せない', async () => {
   const onRetry = vi.fn();
   const { rerender } = render(<HistoryLoadNotice {...base} onRetry={onRetry} />);

@@ -87,6 +87,7 @@ export function useMatchDraftSync() {
     error: snapshot.error,
     disconnected: realtime?.status === 'disconnected',
     lastCommit: snapshot.lastCommit,
+    historyRevision: snapshot.historyRevision,
     clearLastCommit: sync.clearLastCommit,
     countLostPairs: sync.countLostPairs,
     dispatch: sync.dispatch,

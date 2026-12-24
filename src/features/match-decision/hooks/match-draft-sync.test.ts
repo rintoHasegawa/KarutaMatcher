@@ -563,6 +563,110 @@ describe('保存した直後の対戦（lastCommit）', () => {
   });
 });
 
+/**
+ * 仕様: 自分の保存の後は履歴を取り直す．保存の応答が届かず保存されたか確かめられないとき，
+ * 他の人が先に保存・変更していたとき（409）も同じ（Issue #339）
+ */
+describe('保存で対戦履歴が古くなった回数（historyRevision）', () => {
+  const revision = (sync: ReturnType<typeof createMatchDraftSync>) => sync.getSnapshot().historyRevision;
+  /** 保存はできたが，応答を差し替える */
+  const savedBut = (reply: () => Response) =>
+    server.on.commit.push((respond) => {
+      respond();
+      return reply();
+    });
+  const LOST: [string, () => Response][] = [
+    ['応答が消えた', networkError],
+    ['500 番台が返った', () => jsonRes({}, 504)],
+  ];
+
+  test('保存できるたびに増える．最初は 0', async () => {
+    const sync = await setup();
+    expect(revision(sync)).toBe(0);
+    await sync.commit(TODAY);
+    expect(revision(sync)).toBe(1);
+
+    server.writeByOther(BASE);
+    sync.notifyVersion(server.row.version);
+    await settle();
+    expect(revision(sync)).toBe(1);
+    await sync.commit(TODAY);
+    expect(revision(sync)).toBe(2);
+  });
+
+  test('保存の応答を読めなくても増える', async () => {
+    const sync = await setup();
+    savedBut(() => new Response('<html>', { status: 201 }));
+    await sync.commit(TODAY);
+    expect(revision(sync)).toBe(1);
+  });
+
+  test('他の人が先に変えていたら（409）増える', async () => {
+    const sync = await setup();
+    server.writeByOther({ ...BASE, pairs: [draftPair(P1, P3), draftPair(P2, P4)] });
+    await expect(sync.commit(TODAY)).resolves.toMatchObject({ ok: false });
+    expect(revision(sync)).toBe(1);
+  });
+
+  test.each(LOST)('保存はできて%sとき，下書きが進んでいるので増える', async (_label, reply) => {
+    const sync = await setup();
+    savedBut(reply);
+    await expect(sync.commit(TODAY)).resolves.toMatchObject({ ok: false });
+    expect(revision(sync)).toBe(1);
+  });
+
+  test('保存の応答が消えた後に他の人が次の試合を決め始めていても増える', async () => {
+    const sync = await setup();
+    savedBut(() => {
+      server.writeByOther({ ...server.draft(), pairs: [draftPair(P1, P4)] });
+      return networkError();
+    });
+    await expect(sync.commit(TODAY)).resolves.toMatchObject({ ok: false });
+    expect(revision(sync)).toBe(1);
+  });
+
+  test.each(LOST)('%s後，下書きも取り直せなければ，保存されたか分からないので増える', async (_label, reply) => {
+    const sync = await setup();
+    server.on.commit.push(reply);
+    server.on.get.push(networkError);
+    await expect(sync.commit(TODAY)).resolves.toMatchObject({ ok: false });
+    expect(revision(sync)).toBe(1);
+  });
+
+  test.each<[string, () => Response]>([
+    ...LOST.map(([label, reply]): [string, () => Response] => [`${label}が，下書きは進んでいない`, reply]),
+    ['409 以外の 400 番台で断られた', () => jsonRes({ error: 'x' }, 400)],
+  ])('保存できていないと分かれば増えない（%s）', async (_label, reply) => {
+    const sync = await setup();
+    server.on.commit.push(reply);
+    await expect(sync.commit(TODAY)).resolves.toMatchObject({ ok: false });
+    expect(server.commits).toHaveLength(1);
+    expect(revision(sync)).toBe(0);
+  });
+
+  test('送る前に断ったとき（ペアが無い・未送信の操作がある）は増えない', async () => {
+    const sync = await setup({ ...BASE, pairs: [] });
+    await expect(sync.commit(TODAY)).resolves.toEqual({ ok: false, message: MATCH_DRAFT_MESSAGES.noPairs });
+    const release = hold('put');
+    sync.dispatch(join(P5));
+    await expect(sync.commit(TODAY)).resolves.toEqual({ ok: false, message: MATCH_DRAFT_MESSAGES.delayed });
+    await settle();
+    await release();
+    expect(server.commits).toEqual([]);
+    expect(revision(sync)).toBe(0);
+  });
+
+  test('保存の表示を消す操作（dispatch・clearLastCommit）では増えも戻りもしない', async () => {
+    const sync = await setup();
+    await sync.commit(TODAY);
+    sync.clearLastCommit();
+    expect(sync.getSnapshot()).toMatchObject({ lastCommit: null, historyRevision: 1 });
+    sync.dispatch(join(P5));
+    await settle();
+    expect(revision(sync)).toBe(1);
+  });
+});
+
 test('2 つの端末が別々のペアを操作すると，通知を通して両方の画面に両方が反映される', async () => {
   const a = await setup();
   const b = startSync();

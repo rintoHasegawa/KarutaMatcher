@@ -16,7 +16,7 @@ import { DecidedPairsPanel } from './DecidedPairsPanel';
 type MatchDecisionLayoutProps = {
   history: MatchRecord[];
   restHistory: RestRecord[];
-  /** 履歴の取得の状態（取得できるまで「対戦を決める」を押させない） */
+  /** 履歴の取得の状態（取得できるまで・保存後に取り直せるまで「対戦を決める」を押させない） */
   historyLoad?: HistoryLoad;
   /** 選んだ出欠の時間帯での回答（選手 ID → 回答．参加者の一覧に ○・△ の印を付ける） */
   attendanceMarks?: Map<string, AttendanceAnswer>;

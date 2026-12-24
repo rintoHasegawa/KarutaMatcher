@@ -45,6 +45,11 @@ export type MatchDraftSnapshot = {
   error: string | null;
   /** この画面で保存した直後の対戦（この画面で次の操作を始めるまで．他の人の操作では消さない） */
   lastCommit: CommittedMatch | null;
+  /**
+   * この画面の保存をきっかけに，手元の対戦履歴が古くなった（おそれがある）と分かった回数．
+   * lastCommit と違い，次の操作では戻らない（増えたら履歴を取り直す）
+   */
+  historyRevision: number;
 };
 
 /** 保存した対戦．matchNo は保存の応答を読めなかったとき null */
@@ -97,6 +102,7 @@ export function createMatchDraftSync(orgId: string) {
   let error: string | null = null;
   let delayed = false;
   let lastCommit: CommittedMatch | null = null;
+  let historyRevision = 0;
   /** 通知で知った最新の version */
   let notifiedVersion = 0;
 
@@ -125,6 +131,7 @@ export function createMatchDraftSync(orgId: string) {
           : null,
       error,
       lastCommit,
+      historyRevision,
     };
   }
 
@@ -221,7 +228,8 @@ export function createMatchDraftSync(orgId: string) {
     base = isPastDay && !isRecent ? emptyDraft() : draft;
   }
 
-  async function fetchDraft(): Promise<void> {
+  /** @returns 取得できたか */
+  async function fetchDraft(): Promise<boolean> {
     const res = await request(MATCH_DRAFT_API_PATH);
     const row = res?.ok ? await readJson<DraftRow>(res) : null;
     if (row) {
@@ -234,6 +242,7 @@ export function createMatchDraftSync(orgId: string) {
       scheduleRetry();
     }
     emit();
+    return row !== null;
   }
 
   async function fetchPlayers(): Promise<boolean> {
@@ -372,21 +381,25 @@ export function createMatchDraftSync(orgId: string) {
     }
     const committing = normalize(base, players);
     if (committing.pairs.length === 0) return { ok: false, message: MATCH_DRAFT_MESSAGES.noPairs };
+    const { version } = confirmed;
     busy = true;
     lastCommit = null;
     try {
       const res = await request(MATCH_DRAFT_COMMIT_API_PATH, {
         method: 'POST',
-        body: JSON.stringify({ expectedVersion: confirmed.version, date }),
+        body: JSON.stringify({ expectedVersion: version, date }),
       });
       // 保存できたのに応答だけが失われることがある．そのまま「もう一度保存」と案内すると，
       // 組み直した対戦を次の試合として二重に保存させてしまうため，下書きを取り直して確かめる
       if (!res || res.status >= 500) {
-        await fetchDraft();
+        const fetched = await fetchDraft();
+        // 下書きが進んでいなければ保存されていない．進んでいるか確かめられなければ，保存されたものとして履歴を取り直させる
+        if (!fetched || confirmed.version > version) historyRevision += 1;
         if (isCommitted(committing)) return { ok: false, message: MATCH_DRAFT_MESSAGES.alreadySaved };
       }
       if (!res) return { ok: false, message: MATCH_DRAFT_MESSAGES.saveConnectionFailed };
       if (res.ok) {
+        historyRevision += 1;
         const row = await readJson<DraftRow & { matchNo?: unknown }>(res);
         lastCommit = { date, matchNo: typeof row?.matchNo === 'number' ? row.matchNo : null };
         // 保存はできているため，応答を読めなくても成功として扱い，下書きは取り直す
@@ -395,6 +408,8 @@ export function createMatchDraftSync(orgId: string) {
         return { ok: true };
       }
       if (res.status === 409) {
+        // 他の人が保存したのか，下書きを変えただけかは見分けきれない（保存した後に次の試合を決め始めていることがある）
+        historyRevision += 1;
         await fetchDraft();
         return {
           ok: false,
