@@ -327,22 +327,24 @@ describe('cleanupRun', () => {
 });
 
 describe('cleanupOrg', () => {
-  test('実行 ID の無い verify- の会を，その従属データごと消し，ほかは残す', async () => {
-    useDb(createOthers());
-    const { id: userId } = db.tables.auth_users[0];
-    const kept = structuredClone(db.tables);
-    const org = addOrg(db, 'verify-直接作成', userId);
+  test.each(['verify-直接作成', 'verify-fixture'])(
+    '実行 ID の無い verify- の会（%s）を，その従属データごと消し，ほかは残す',
+    async (name) => {
+      useDb(createOthers());
+      const { id: userId } = db.tables.auth_users[0];
+      const kept = structuredClone(db.tables);
+      const org = addOrg(db, name, userId);
 
-    const removed = await cleanupOrg(org.id);
+      const removed = await cleanupOrg(org.id);
 
-    expect(db.tables).toEqual(kept);
-    expect(removed).toEqual({ organizations: 1, players: 1, attendanceSheets: 1, users: 0 });
-  });
+      expect(db.tables).toEqual(kept);
+      expect(removed).toEqual({ organizations: 1, players: 1, attendanceSheets: 1, users: 0 });
+    },
+  );
 
   test.each([
     ['普通の会', '東京かるた会', '検証データではない'],
     ['途中に verify- を含む会', '東京 verify-会', '検証データではない'],
-    ['以前の固定の会', 'verify-fixture', '検証データではない'],
     ['実行の会', `verify-run-${RUN_ID}`, RUN_ID],
     ['実行が追加で作った会', `verify-run-${RUN_ID}-共同編集`, RUN_ID],
   ])('%sは拒否し，何も消さない', async (_label, name, message) => {

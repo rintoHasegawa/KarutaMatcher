@@ -18,8 +18,6 @@ import { VERIFY_ENV, assertAllowed } from './guard.mjs';
 const VERIFY_PREFIX = 'verify-';
 /** 実行の会の名前の接頭辞．続けて実行 ID が入る */
 const RUN_ORG_PREFIX = `${VERIFY_PREFIX}run-`;
-/** 以前の方式で使っていた staging の固定の会．今は使わないが，誰の実行のものでもないので消さない */
-const FIXTURE_ORG_NAME = 'verify-fixture';
 /** seed.sql のテストかるた会（ローカルでは dev_autojoin トリガーが新しいユーザーを全員所属させる） */
 const LOCAL_SEED_ORG_ID = 'c0000000-0000-0000-0000-000000000001';
 
@@ -299,7 +297,7 @@ export async function cleanupRun(runId) {
 
 /**
  * 実行 ID を持たない verify- の会（adminClient() で直接作ったもの等）を 1 つ，従属データごと消す．
- * verify- で始まらない会・固定の会・実行の会は拒否する．
+ * verify- で始まらない会・実行の会は拒否する．
  */
 export async function cleanupOrg(orgId) {
   const admin = adminClient();
@@ -308,7 +306,7 @@ export async function cleanupOrg(orgId) {
     'かるた会の検索',
   );
   if (!org) throw new Error(`かるた会が見つかりません: ${orgId}`);
-  if (!org.name.startsWith(VERIFY_PREFIX) || org.name === FIXTURE_ORG_NAME) {
+  if (!org.name.startsWith(VERIFY_PREFIX)) {
     throw new Error(`検証データではないため削除できません: ${org.name}（${orgId}）`);
   }
   const runId = runIdOfOrgName(org.name);
@@ -321,7 +319,7 @@ export async function cleanupOrg(orgId) {
 
 /**
  * 残っている検証データの一覧．消すことはしない．
- * @returns runs（実行ごとの会の名前とユーザー数．古い順）・otherOrgs（実行 ID を持たない verify- の会．固定の会は除く）
+ * @returns runs（実行ごとの会の名前とユーザー数．古い順）・otherOrgs（実行 ID を持たない verify- の会）
  */
 export async function listLeftovers() {
   const admin = adminClient();
@@ -342,7 +340,7 @@ export async function listLeftovers() {
   for (const org of orgs) {
     const runId = runIdOfOrgName(org.name);
     if (runId) runOf(runId).orgNames.push(org.name);
-    else if (org.name !== FIXTURE_ORG_NAME) otherOrgs.push(org);
+    else otherOrgs.push(org);
   }
   for (const { runId } of await listRunUsers(admin)) runOf(runId).users += 1;
   return {
