@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -285,6 +285,35 @@ describe('ChangeHistoryView', () => {
     await waitFor(() => expect(callsTo('/api/audit-logs').length).toBe(listCallsBefore + 1));
     await waitFor(() => expect(screen.queryByText('新しい変更があります。')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(1));
+  });
+
+  test('「もっと見る」の後につなぎ直しても，新しい変更が無ければ「新しい変更があります」も「読み込み中」も出さない', async () => {
+    const user = userEvent.setup();
+    handler = (url) => {
+      if (url.startsWith('/api/audit-logs/attention')) return { body: { operations: [], names: NAMES } };
+      const isSecondPage = url.includes('before=');
+      return {
+        body: {
+          operations: [
+            playerEdit('2026-12-16T02:00:00Z', `aaaaaaaa-0000-4000-8000-00000000000${isSecondPage ? 2 : 1}`),
+          ],
+          names: NAMES,
+          nextCursor: isSecondPage ? null : 123,
+          restorableSince: '2025-12-16T00:00:00Z',
+        },
+      };
+    };
+    renderWithAuth(<ChangeHistoryView record={null} />, { session: { role: 'viewer' } });
+    await user.click(await screen.findByRole('button', { name: 'もっと見る' }));
+    await waitFor(() => expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(2));
+    const before = callsTo('/api/audit-logs').length;
+
+    emitDbChange(null);
+    await waitFor(() => expect(callsTo('/api/audit-logs').length).toBe(before + 1));
+    expect(screen.queryByText('読み込み中...')).not.toBeInTheDocument();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText('新しい変更があります。')).not.toBeInTheDocument();
+    expect(screen.getAllByText('山田さんの級を B級→A級 に変更')).toHaveLength(2);
   });
 
   test('先頭ページだけのときは他の人の変更で自動的に読み直し，「新しい変更があります」は出さない', async () => {

@@ -21,6 +21,11 @@ function mergeNames(a: AuditNames, b: AuditNames): AuditNames {
   };
 }
 
+/** 読み込み済みの操作と見比べるためのキー（同じ操作に変更が加わると lastSeq が変わる） */
+function operationKey(operation: AuditOperation): string {
+  return `${operation.userId}:${operation.operationId}:${operation.lastSeq}`;
+}
+
 /** 絞り込み条件を API のクエリにする（日付は端末のタイムゾーンの 0 時として送る） */
 function toQuery(filter: ChangeHistoryFilter, cursor: number | null, record: RecordScope | null): string {
   const params = new URLSearchParams();
@@ -60,6 +65,9 @@ export function useChangeHistory(record: RecordScope | null) {
   // 読んでいた位置が失われるため，自動では読み直さず「新しい変更があります」と知らせる
   const [hasNewChanges, setHasNewChanges] = useState(false);
   const loadedMoreRef = useRef(false);
+  const loadedKeysRef = useRef(new Set<string>());
+  // 先頭から読み直すたびに増やす番号．新しい変更があるかの確認中に読み直しが始まったら，確認の結果を捨てる
+  const listVersionRef = useRef(0);
   // 絞り込みを変えた後に古い条件の応答が遅れて届くと，新しい一覧に追記・上書きしてしまうため，
   // 最後に始めた取得だけを反映する（取得ごとに番号を振り，応答時に最新か確かめる）
   const requestIdRef = useRef(0);
@@ -76,6 +84,7 @@ export function useChangeHistory(record: RecordScope | null) {
       setError(null);
       if (cursor === null) {
         loadedMoreRef.current = false;
+        listVersionRef.current += 1;
         setHasNewChanges(false);
       } else {
         loadedMoreRef.current = true;
@@ -89,6 +98,8 @@ export function useChangeHistory(record: RecordScope | null) {
         }
         const page: AuditLogPage = await res.json();
         if (!isCurrent()) return;
+        if (cursor === null) loadedKeysRef.current = new Set();
+        for (const operation of page.operations) loadedKeysRef.current.add(operationKey(operation));
         setOperations((prev) => (cursor === null ? page.operations : [...prev, ...page.operations]));
         setNames((prev) => (cursor === null ? page.names : mergeNames(prev, page.names)));
         setKnownUsers((prev) => ({ ...prev, ...page.names.users }));
@@ -120,9 +131,32 @@ export function useChangeHistory(record: RecordScope | null) {
 
   const reload = useCallback(() => fetchPage(null), [fetchPage]);
 
+  /**
+   * 今の条件の先頭ページを裏で取得し，読み込み済みの一覧に無い操作があるときだけ知らせる．
+   * 通知は，再接続のとき（変更の有無が分からない）や，絞り込みに合わない変更でも来るため．
+   * 確かめられなかったときは，変更を見落とさないよう知らせる
+   */
+  const checkNewChanges = useCallback(async () => {
+    const listVersion = listVersionRef.current;
+    let found = true;
+    try {
+      const res = await apiFetch(`/api/audit-logs${toQuery(filter, null, record)}`);
+      if (res.ok) {
+        const page: AuditLogPage = await res.json();
+        found = page.operations.some((operation) => !loadedKeysRef.current.has(operationKey(operation)));
+      }
+    } catch (err) {
+      console.error('Failed to check new audit logs:', err);
+    }
+    if (found && listVersionRef.current === listVersion) setHasNewChanges(true);
+    // record はオブジェクトのため，中身（table・recordId）で判定する
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filter, record?.table, record?.recordId]);
+
   useRealtimeRefresh(AUDIT_TABLES, () => {
-    if (loadedMoreRef.current) setHasNewChanges(true);
-    else void fetchPage(null, { silent: true });
+    if (loadedMoreRef.current) {
+      if (!hasNewChanges) void checkNewChanges();
+    } else void fetchPage(null, { silent: true });
   });
 
   return {
