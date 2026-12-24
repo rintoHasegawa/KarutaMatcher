@@ -281,6 +281,25 @@ describe('parseAnswerInput', () => {
   });
 
   test.each([
+    ['名前に NUL', { name: 'a\u0000b' }],
+    ['名前に対になっていないサロゲート', { name: 'a\ud83d' }],
+    ['コメントに NUL', { name: 'a', comment: 'x\u0000y' }],
+    ['コメントに対になっていないサロゲート', { name: 'a', comment: '\ude00x' }],
+  ])('DB に保存できない文字（%s）は invalidAnswers', (_, input) => {
+    expect(parseAnswerInput({ ...input, answers: {} })).toEqual({
+      ok: false,
+      message: ATTENDANCE_MESSAGES.invalidAnswers,
+    });
+  });
+
+  test('絵文字・改行・タブは受け付ける', () => {
+    expect(parseAnswerInput({ name: '太郎😀', comment: '遅れます\n\t𠮷野家😀', answers: {} })).toEqual({
+      ok: true,
+      value: { name: '太郎😀', comment: '遅れます\n\t𠮷野家😀', answers: {} },
+    });
+  });
+
+  test.each([
     ['answers が無い', undefined],
     ['answers が null', null],
     ['answers が配列', [1, 2]],

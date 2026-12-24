@@ -117,6 +117,9 @@ export type AnswerInput = {
 
 const ANSWER_VALUES = new Set<number>(Object.values(ATTENDANCE_ANSWER));
 
+/** DB に保存できない文字（NUL と，対になっていないサロゲート）．u フラグにより，絵文字等の正しい対には当たらない */
+const UNSTORABLE_CHARS = /[\u0000\p{Surrogate}]/u;
+
 /**
  * 回答の入力（{ name, comment?, answers: { <候補 ID>: 0〜3 } }）を検証する．
  * 名前・コメントは前後の空白を除く（コメントが空なら null）．
@@ -139,6 +142,9 @@ export function parseAnswerInput(body: unknown): ParseResult<AnswerInput> {
   }
   const comment = typeof rawComment === 'string' ? rawComment.trim() : '';
   if (comment.length > ATTENDANCE_COMMENT_MAX_LENGTH) return { ok: false, message: ATTENDANCE_MESSAGES.commentTooLong };
+  if (UNSTORABLE_CHARS.test(name) || UNSTORABLE_CHARS.test(comment)) {
+    return { ok: false, message: ATTENDANCE_MESSAGES.invalidAnswers };
+  }
 
   if (typeof rawAnswers !== 'object' || rawAnswers === null || Array.isArray(rawAnswers)) {
     return { ok: false, message: ATTENDANCE_MESSAGES.invalidAnswers };

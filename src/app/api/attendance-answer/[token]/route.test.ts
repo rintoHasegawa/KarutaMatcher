@@ -300,6 +300,7 @@ describe('POST /api/attendance-answer/[token]', () => {
     ['回答の値が小数', { name: 'a', answers: { [C1]: 1.5 } }, ATTENDANCE_MESSAGES.invalidAnswers],
     ['回答の値が文字列', { name: 'a', answers: { [C1]: '1' } }, ATTENDANCE_MESSAGES.invalidAnswers],
     ['候補 ID が UUID でない', { name: 'a', answers: { 'not-uuid': 1 } }, ATTENDANCE_MESSAGES.invalidAnswers],
+    ['名前に NUL', { name: 'a\u0000', answers: {} }, ATTENDANCE_MESSAGES.invalidAnswers],
     [
       '回答が 201 件',
       {
