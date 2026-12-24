@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
+
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { makeRequest } from '@/test-utils/request';
 
 import {
@@ -1083,9 +1085,11 @@ describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディ
   });
 
   test('指定した勝者・枚数差はペアごとに同じ insert の winner_id・card_diff に入り，結果更新（update）は行わない', async () => {
+    const P_E = '00000000-0000-4000-8000-0000000000e5';
+    const P_F = '00000000-0000-4000-8000-0000000000e6';
     const client = createAuthedMockClient(USER, {
       tables: {
-        players: [ownPlayers({ id: P_A }, { id: P_B }, { id: THIRD }, { id: P_REST })],
+        players: [ownPlayers({ id: P_A }, { id: P_B }, { id: THIRD }, { id: P_REST }, { id: P_E }, { id: P_F })],
         matches: [{ data: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] }],
       },
     });
@@ -1099,7 +1103,7 @@ describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディ
           pairs: [
             { ...PAIR, winnerId: P_A, cardDiff: 7 },
             { player1Id: THIRD, player2Id: P_REST, winnerId: P_REST },
-            { player1Id: THIRD, player2Id: P_B, cardDiff: 2 },
+            { player1Id: P_E, player2Id: P_F, cardDiff: 2 },
           ],
         }),
       ),
@@ -1177,6 +1181,39 @@ describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディ
 });
 
 /** 期待: 日付の絞り込みが実在する YYYY-MM-DD でなければ 400 で DB に問い合わせない．空文字は絞り込みなし */
+/**
+ * 同じ選手が 1 試合の 2 か所以上に入ると統計・参加人数が壊れるため，番号の繰り下げ・書き込みより前に拒否する
+ * （対戦決定の下書き・組み合わせの編集画面と同じ基準）
+ */
+describe('POST /api/matches の同じ選手の重なりの検証', () => {
+  const P_C = '00000000-0000-4000-8000-00000000000c';
+
+  test.each<[string, Record<string, unknown>]>([
+    ['自分自身とのペア', { pairs: [{ player1Id: P_A, player2Id: P_A }] }],
+    ['大文字・小文字だけが違う自分自身とのペア', { pairs: [{ player1Id: P_A, player2Id: P_A.toUpperCase() }] }],
+    ['2 つのペアに入る選手', { pairs: [PAIR, { player1Id: P_C, player2Id: P_A }] }],
+    ['ペアにもいる休みの選手', { pairs: [PAIR], restPlayerId: P_B }],
+  ])('%sがあれば 400 で，繰り下げ・作成をしない', async (_label, input) => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers({ id: P_A }, { id: P_A.toUpperCase() }, { id: P_B }, { id: P_C })],
+        matches: [{ data: [] }, { data: [{ id: 'm1' }] }],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        'http://localhost/api/matches',
+        postBody({ date: '2026-04-01', matchNo: 1, shiftExisting: true, ...input }),
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(EDIT_CONFLICT_MESSAGES.duplicatePlayers);
+    expect(client.calls.matches).toBeUndefined();
+    expect(client.calls.match_rests).toBeUndefined();
+  });
+});
+
 describe('GET /api/matches の日付の絞り込みの検証', () => {
   test.each([
     ['日付の形でない date_from', 'date_from=abc'],

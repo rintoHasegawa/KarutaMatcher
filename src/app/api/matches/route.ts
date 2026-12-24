@@ -12,6 +12,7 @@ import { fetchOrgMatches } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { RANKS } from '@/constants/rank';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { normalizeTeamName } from '@/utils/team-match';
@@ -76,6 +77,11 @@ function hasPlayerIds(pair: unknown): pair is PairInput {
 function hasValidWinner(pair: PairInput): boolean {
   const { winnerId } = pair;
   return winnerId === undefined || winnerId === null || winnerId === pair.player1Id || winnerId === pair.player2Id;
+}
+
+/** 同じ選手が 2 か所以上（ペアの左右・別のペア・休み）に入っているか（UUID は大文字・小文字を区別しない） */
+function hasDuplicatePlayer(playerIds: string[]): boolean {
+  return new Set(playerIds.map((id) => id.toLowerCase())).size !== playerIds.length;
 }
 
 /** 対戦時の級は未指定（未指定・null はサーバーで選手の今の級を補う）か RANKS のいずれか */
@@ -259,13 +265,18 @@ export async function POST(request: NextRequest) {
 
   const restId = hasRest ? (restPlayerId as string) : null;
 
+  const referencedIds = pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]);
+  if (restId) referencedIds.push(restId);
+
+  // 同じ選手が 2 か所以上に入ったまま保存すると，統計や参加人数が壊れる
+  if (hasDuplicatePlayer(referencedIds)) {
+    return NextResponse.json({ error: EDIT_CONFLICT_MESSAGES.duplicatePlayers }, { status: 400 });
+  }
+
   // 参照する選手（ペア・休み）が全てこの会の削除されていない選手かを、書き込み
   // （繰り下げ・一括作成）より前に確かめる。RLS は所属するどの会の選手も通すため、
   // 別の会の選手 ID を送ると別の会の選手を参照する対戦が作られてしまう。
   // 同じ問い合わせで、ペイロードに無い級の補完も兼ねる
-  const referencedIds = pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]);
-  if (restId) referencedIds.push(restId);
-
   const { players, error: playersError } = await fetchOrgPlayerRefs(
     supabase,
     session.orgId,

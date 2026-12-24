@@ -172,6 +172,135 @@ describe('PUT /api/matches/pairings: 入力の検証', () => {
   });
 });
 
+/** 保存すると同じ選手が新たに 2 か所以上に入る変更を拒否する（基準は画面の保存前の検証 addsDuplicatePlayers と同じ） */
+describe('PUT /api/matches/pairings: 同じ選手の重なり', () => {
+  const NO_CHANGES = { deletes: [], updates: [], inserts: [], rest: null };
+
+  test.each<[string, Record<string, unknown>]>([
+    ['自分自身とのペアを足す', { inserts: [{ player1Id: P5, player2Id: P5 }] }],
+    ['自分自身とのペアに変える', { updates: [{ id: M1, player1Id: P1, player2Id: P1 }] }],
+    [
+      '元から重なっている選手を，自分自身とのペアにする',
+      {
+        expected: { pairs: { [M1]: [P1, P2], [M2]: [P1, P3] }, restPlayerId: null },
+        updates: [{ id: M1, player1Id: P1, player2Id: P1 }],
+      },
+    ],
+  ])('%sなら 400 で，DB 関数を呼ばない', async (_label, input) => {
+    const { rpc } = setup();
+    const res = await call(body(input));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(EDIT_CONFLICT_MESSAGES.duplicatePlayers);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  const DUPLICATING: [string, Record<string, unknown>][] = [
+    [
+      '足すペアどうしで重なる',
+      {
+        inserts: [
+          { player1Id: P5, player2Id: P6 },
+          { player1Id: P7, player2Id: P5 },
+        ],
+      },
+    ],
+    ['足すペアが，変えていないペアと重なる', { inserts: [{ player1Id: P1, player2Id: P5 }] }],
+    [
+      '変えたペアが，変えていないペアと重なる',
+      { updates: [{ id: M1, player1Id: P1, player2Id: P3 }] },
+    ],
+    ['休みの選手がペアにもいる', { restPlayerId: P1 }],
+    [
+      '変えていない休みの選手を，ペアに足す',
+      {
+        expected: { pairs: { [M1]: [P1, P2] }, restPlayerId: P5.toUpperCase() },
+        inserts: [{ player1Id: P5, player2Id: P6 }],
+        restPlayerId: P5.toUpperCase(),
+      },
+    ],
+  ];
+
+  test.each(DUPLICATING)('%sなら 400 で，変更を DB 関数に渡さない', async (_label, input) => {
+    const { rpc } = setup();
+    const value = body(input);
+    const res = await call(value);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(EDIT_CONFLICT_MESSAGES.duplicatePlayers);
+    for (const [, args] of rpc.mock.calls) {
+      expect(args.p_changes).toEqual({
+        ...NO_CHANGES,
+        rest: (value.expected as { restPlayerId: string | null }).restPlayerId,
+      });
+    }
+  });
+
+  test('空の試合に重なるペアを足すなら 400 で，DB 関数を呼ばない', async () => {
+    const { rpc } = setup();
+    const res = await call(
+      body({
+        expected: { pairs: {}, restPlayerId: P5 },
+        inserts: [{ player1Id: P5, player2Id: P6 }],
+        restPlayerId: P5,
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  test('編集を始めたときの内容では重なっても，ほかの人が先に変えていたら 409 で今の内容を返す', async () => {
+    // M2 の P3 はほかの人が P7 に替えていて，それを見たうえで P3 を M1 に入れた
+    const current = { [M1]: [P1, P2], [M2]: [P7, P4] };
+    const { rpc } = setup({ data: { ok: false, pairs: current, rest: null } });
+    const res = await call(body({ updates: [{ id: M1, player1Id: P1, player2Id: P3 }] }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: EDIT_CONFLICT_MESSAGES.changedByOthers,
+      current: { pairs: current, restPlayerId: null },
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['重なりを直す', { updates: [{ id: M2, player1Id: P5, player2Id: P3 }] }],
+    ['重なったペアを消す', { deletes: [M2] }],
+    ['重なりを残したまま，相手を変える', { updates: [{ id: M2, player1Id: P1, player2Id: P5 }] }],
+    ['重なりと関係の無いペアを足す', { inserts: [{ player1Id: P5, player2Id: P6 }] }],
+  ])('元から同じ選手が重なっている試合でも，%s編集は保存できる', async (_label, input) => {
+    const { rpc } = setup();
+    const res = await call(
+      body({
+        expected: { pairs: { [M1]: [P1, P2], [M2]: [P1, P3] }, restPlayerId: null },
+        ...input,
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test('自分自身とのペアが元からあっても，直す編集は保存できる', async () => {
+    setup();
+    const res = await call(
+      body({
+        expected: { pairs: { [M1]: [P1, P1] }, restPlayerId: null },
+        updates: [{ id: M1, player1Id: P1, player2Id: P2 }],
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  test('消すペアの選手は，別のペア・休みに入れられる', async () => {
+    setup();
+    const res = await call(
+      body({
+        deletes: [M1.toUpperCase()],
+        inserts: [{ player1Id: P1, player2Id: P5 }],
+        restPlayerId: P2,
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+});
+
 describe('PUT /api/matches/pairings: 保存', () => {
   test('削除・変更・追加・休みを，編集を始めたときの全体と一緒に 1 回で渡す（級は選手の今の級）', async () => {
     const { rpc, client } = setup();
