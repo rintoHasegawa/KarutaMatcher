@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { RealtimeChannel } from '@supabase/supabase-js';
+import type { RealtimeChannel, RealtimeSystemPayload } from '@supabase/supabase-js';
 
 import { AUDIT_TABLES } from '@/constants/audit';
 import { DB_CHANGE_EVENT, DRAFT_CHANGE_EVENT, orgChannelTopic, type RealtimeTable } from '@/constants/realtime';
@@ -22,13 +22,13 @@ export type PresenceMeta = {
 
 /**
  * DB の変更の通知を受け取る関数．
- * table が null のときは「接続が切れていた間の変更を取りこぼした可能性がある」ことを表す（全部取り直す）
+ * table が null のときは「接続が切れていた間・通知の配信が始まるまでの間の変更を取りこぼした可能性がある」ことを表す（全部取り直す）
  */
 export type DbChangeListener = (table: RealtimeTable | null) => void;
 
 /**
  * 対戦決定の下書きの変更の通知を受け取る関数（version は変更後の下書きの版）．
- * version が null のときは「接続が切れていた間の変更を取りこぼした可能性がある」ことを表す（取り直す）
+ * version が null のときは「接続が切れていた間・通知の配信が始まるまでの間の変更を取りこぼした可能性がある」ことを表す（取り直す）
  */
 export type DraftChangeListener = (version: number | null) => void;
 
@@ -105,6 +105,12 @@ export function RealtimeProvider({
     for (const listener of draftListenersRef.current) listener(version);
   }, []);
 
+  /** 取りこぼしたかもしれない変更を補うため，購読している画面に全部取り直させる */
+  const refetchAll = useCallback(() => {
+    notify(null);
+    notifyDraft(null);
+  }, [notify, notifyDraft]);
+
   const track = useCallback(async () => {
     const channel = channelRef.current;
     if (!channel || !joinedRef.current) return;
@@ -137,7 +143,12 @@ export function RealtimeProvider({
       }
       if (disposed) return;
       channel = supabase.channel(topic, {
-        config: { private: true, presence: { key: userId, enabled: true } },
+        config: {
+          private: true,
+          presence: { key: userId, enabled: true },
+          // DB からの通知の配信が始まったことを system イベントで知らせてもらう
+          broadcast: { replication_ready: true },
+        },
       });
       channelRef.current = channel;
       const current = channel;
@@ -153,6 +164,16 @@ export function RealtimeProvider({
         .on('presence', { event: 'sync' }, () => {
           setMembers(readPresenceMembers(current));
         })
+        .on('system', {}, (payload: Partial<RealtimeSystemPayload> | undefined) => {
+          if (disposed || payload?.extension !== 'system') return;
+          if (payload.status === 'ok') {
+            // 参加できても配信はまだ始まっていないことがあり，始まる前の変更の通知は二度と届かない．
+            // 参加時の取り直しから配信が始まるまでの間の変更を補うため，もう一度全部取り直させる
+            refetchAll();
+          } else {
+            console.error('Realtime replication is not ready:', payload.message);
+          }
+        })
         .subscribe((state, err) => {
           if (disposed) return;
           if (state === 'SUBSCRIBED') {
@@ -160,8 +181,7 @@ export function RealtimeProvider({
             setStatus('connected');
             // 画面の初回の取得から参加までの間・切れていた間の変更を取りこぼしているかもしれないので，
             // 参加のたびに（初回も）全部取り直させる
-            notify(null);
-            notifyDraft(null);
+            refetchAll();
             // 再接続でサーバー側の在席は消えているため，参加のたびに知らせ直す
             void track();
             return;
@@ -187,7 +207,7 @@ export function RealtimeProvider({
       }
       setMembers([]);
     };
-  }, [orgId, userId, notify, notifyDraft, track]);
+  }, [orgId, userId, notify, notifyDraft, refetchAll, track]);
 
   const updatePresence = useCallback(
     (patch: Partial<PresenceMeta>) => {
