@@ -51,6 +51,8 @@ export default function MembersPage() {
   const [error, setError] = useState('');
   const [pendingRoleChange, setPendingRoleChange] = useState<PendingRoleChange | null>(null);
   const [savingRole, setSavingRole] = useState(false);
+  /** 最後に操作した権限のプルダウン */
+  const lastRoleSelectRef = useRef<HTMLSelectElement | null>(null);
 
   /** 最後に始めた一覧の取得の番号．遅れて届いた古い一覧で，新しい表示を上書きしないために使う */
   const latestFetchRef = useRef(0);
@@ -64,6 +66,13 @@ export default function MembersPage() {
     }
     setLoading(false);
   }, []);
+
+  // 反映を待つ間プルダウンを無効にするとフォーカスが外れるため，元のプルダウンに戻す
+  // （待つ間に利用者がほかの場所へ移っていたら動かさない）
+  useEffect(() => {
+    if (savingRole || document.activeElement !== document.body) return;
+    lastRoleSelectRef.current?.focus({ preventScroll: true });
+  }, [savingRole]);
 
   const canManage = session.role === 'admin' || session.role === 'master';
 
@@ -129,6 +138,7 @@ export default function MembersPage() {
 
       if (!res.ok) {
         setError(await readApiErrorMessage(res, MEMBER_MESSAGES.inviteFailed));
+        if (res.status === 409 || res.status === 403) await refreshAfterRejection();
         return;
       }
 
@@ -136,7 +146,7 @@ export default function MembersPage() {
       setMessage(data.invited ? MEMBER_MESSAGES.invited : MEMBER_MESSAGES.added);
       setInviteEmail('');
       setInvitePlayerId('');
-      fetchMembers();
+      await refetchMembers();
     } catch (err) {
       console.error('Failed to invite member:', err);
       setError(AUTH_MESSAGES.networkError);
@@ -182,7 +192,7 @@ export default function MembersPage() {
       if (res.ok) {
         await onSuccess();
       } else if (res.status === 404) {
-        fetchMembers();
+        await refetchMembers();
       } else {
         setError(await readApiErrorMessage(res, fallback));
         if (res.status === 409 || res.status === 403) await refreshAfterRejection();
@@ -436,7 +446,10 @@ export default function MembersPage() {
                         aria-label={`${member.email} の権限`}
                         value={member.role}
                         disabled={savingRole}
-                        onChange={(e) => handleRoleSelect(member, e.target.value)}
+                        onChange={(e) => {
+                          lastRoleSelectRef.current = e.currentTarget;
+                          handleRoleSelect(member, e.target.value);
+                        }}
                         className="rounded border border-gray-300 px-2 py-1 text-sm disabled:opacity-50"
                       >
                         <option value="master">マスター</option>

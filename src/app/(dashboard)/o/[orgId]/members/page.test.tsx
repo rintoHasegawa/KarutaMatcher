@@ -505,13 +505,16 @@ describe('MembersPage のマスターの昇格・降格', () => {
     json: async () => body,
   });
   const SUCCESS = res(200, { success: true });
+  const player = createPlayer({ name: '山田' });
 
   function deferred() {
     let resolve!: (value: Res) => void;
-    const promise = new Promise<Res>((done) => {
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<Res>((done, fail) => {
       resolve = done;
+      reject = fail;
     });
-    return { promise, resolve };
+    return { promise, resolve, reject };
   }
 
   const fetchMock = vi.fn();
@@ -519,7 +522,8 @@ describe('MembersPage のマスターの昇格・降格', () => {
   let respondList: () => Promise<Res>;
   let respondChange: () => Promise<Res>;
 
-  const listCount = () => fetchMock.mock.calls.filter(([url]) => url === '/api/members').length;
+  /** 一覧を取得した回数（招待は同じ URL への POST なので数えない） */
+  const listCount = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/members' && !init?.method).length;
   const sent = () =>
     fetchMock.mock.calls
       .filter(([, init]) => init?.method)
@@ -538,6 +542,20 @@ describe('MembersPage のマスターの昇格・降格', () => {
     return user;
   }
 
+  /** 編集メンバー（editor）の行への，確認ダイアログを挟まない操作 */
+  const operations: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
+    ['権限の変更', (user) => user.selectOptions(roleSelect(editor), '閲覧メンバー')],
+    [
+      '選手の設定',
+      async (user) => {
+        const select = screen.getByRole('combobox', { name: 'editor@example.com の選手' });
+        await within(select).findByRole('option', { name: '山田' });
+        await user.selectOptions(select, '山田');
+      },
+    ],
+    ['削除', (user) => user.click(within(rowOf(editor)).getByRole('button', { name: '削除' }))],
+  ];
+
   /** 待っている処理（応答の反映）を進める */
   const flush = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
 
@@ -547,7 +565,7 @@ describe('MembersPage のマスターの昇格・降格', () => {
     fetchMock.mockReset();
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
       if (init?.method) return respondChange();
-      return url === '/api/members' ? respondList() : Promise.resolve(res(200, []));
+      return url === '/api/members' ? respondList() : Promise.resolve(res(200, [player]));
     });
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('confirm', vi.fn(() => true));
@@ -699,30 +717,9 @@ describe('MembersPage のマスターの昇格・降格', () => {
   });
 
   describe('409・403 で拒否されたとき', () => {
-    const player = createPlayer({ name: '山田' });
-
-    const operations: [string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>][] = [
-      ['権限の変更', (user) => user.selectOptions(roleSelect(editor), '閲覧メンバー')],
-      [
-        '選手の設定',
-        async (user) => {
-          const select = screen.getByRole('combobox', { name: 'editor@example.com の選手' });
-          await within(select).findByRole('option', { name: '山田' });
-          await user.selectOptions(select, '山田');
-        },
-      ],
-      ['削除', (user) => user.click(within(rowOf(editor)).getByRole('button', { name: '削除' }))],
-    ];
     const rejections = operations.flatMap(([label, operate]) =>
       [409, 403].map((status) => [label, status, operate] as const),
     );
-
-    beforeEach(() => {
-      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-        if (init?.method) return respondChange();
-        return url === '/api/members' ? respondList() : Promise.resolve(res(200, [player]));
-      });
-    });
 
     test.each(rejections)('%s（%i）: エラーを出したまま，一覧と自分の権限を取り直す', async (_l, status, operate) => {
       const user = await renderWith([me, other, editor]);
@@ -827,6 +824,229 @@ describe('MembersPage のマスターの昇格・降格', () => {
       await user.selectOptions(roleSelect(editor), '編集メンバー');
       await waitFor(() => expect(sent()).toHaveLength(2));
       expect(sent()[1][2]).toEqual({ role: 'editor', currentRole: 'viewer' });
+    });
+  });
+
+  /** 招待フォームに入力して送る（既定値と区別できるよう，権限は閲覧メンバーにする） */
+  async function submitInvite(user: ReturnType<typeof userEvent.setup>) {
+    const select = screen.getByRole('combobox', { name: '選手' });
+    await within(select).findByRole('option', { name: '山田' });
+    await user.type(screen.getByLabelText('メールアドレス'), 'new@example.com');
+    await user.selectOptions(screen.getByLabelText('権限'), 'viewer');
+    await user.selectOptions(select, '山田');
+    await user.click(screen.getByRole('button', { name: '招待する' }));
+  }
+
+  function expectInviteInputKept() {
+    expect(screen.getByLabelText('メールアドレス')).toHaveValue('new@example.com');
+    expect(screen.getByLabelText('権限')).toHaveValue('viewer');
+    expect(screen.getByRole('combobox', { name: '選手' })).toHaveValue(player.id);
+    expect(screen.getByRole('button', { name: '招待する' })).toBeEnabled();
+  }
+
+  /** 仕様: SPEC_01「メンバー管理画面」・Issue #336 */
+  describe('招待の失敗と一覧の取り直し', () => {
+    test.each([409, 403])('%i: エラーと入力を残したまま，一覧と自分の権限を取り直す', async (status) => {
+      const user = await renderWith([me, other, editor]);
+      respondChange = async () => res(status, { error: '招待の拒否の理由' });
+      respondList = async () => res(200, [me, other, { ...editor, role: 'master' }]);
+
+      await submitInvite(user);
+
+      await waitFor(() => expect(roleSelect(editor)).toHaveValue('master'));
+      expect(router.refresh).toHaveBeenCalledTimes(1);
+      expect(listCount()).toBe(2);
+      expect(screen.getByText('招待の拒否の理由')).toBeInTheDocument();
+      await waitFor(expectInviteInputKept);
+    });
+
+    test.each<[string, () => Promise<Res>]>([
+      ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['500', async () => res(500, { error: '一覧の取得に失敗' })],
+    ])('一覧の取り直しに失敗しても（%s），拒否の理由と入力を残し，再送信できる', async (_l, failList) => {
+      const user = await renderWith([me, editor]);
+      respondChange = async () => res(409, { error: MEMBER_MESSAGES.alreadyMember });
+      respondList = failList;
+
+      await submitInvite(user);
+      await waitFor(() => expect(listCount()).toBe(2));
+      await flush();
+
+      expect(screen.getByText(MEMBER_MESSAGES.alreadyMember)).toBeInTheDocument();
+      expect(screen.queryByText(AUTH_MESSAGES.networkError)).toBeNull();
+      expect(screen.queryByText('一覧の取得に失敗')).toBeNull();
+      expect(screen.getByText(editor.email)).toBeInTheDocument();
+      expectInviteInputKept();
+    });
+
+    test('自分が降格されていたら，権限がない旨の表示に変わる', async () => {
+      const user = await renderWith([me, other, editor]);
+      respondChange = async () => res(403, { error: MEMBER_MESSAGES.manageForbidden });
+      respondList = async () => res(403, { error: MEMBER_MESSAGES.manageForbidden });
+      router.refresh.mockImplementation(() => {
+        mockSession.role = 'editor' as never;
+      });
+
+      await submitInvite(user);
+
+      expect(await screen.findByText('この機能にアクセスする権限がありません。')).toBeInTheDocument();
+    });
+
+    test.each<[string, () => Promise<Res>, string]>([
+      ['400', async () => res(400, { error: '入力が不正です' }), '入力が不正です'],
+      ['500', async () => res(500, { error: 'サーバーのエラー' }), 'サーバーのエラー'],
+      ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch')), AUTH_MESSAGES.networkError],
+    ])('403・409 以外（%s）では取り直さない', async (_l, fail, expected) => {
+      const user = await renderWith([me, editor]);
+      respondChange = fail;
+
+      await submitInvite(user);
+
+      expect(await screen.findByText(expected)).toBeInTheDocument();
+      await flush();
+      expect(router.refresh).not.toHaveBeenCalled();
+      expect(listCount()).toBe(1);
+      expectInviteInputKept();
+    });
+  });
+
+  describe('404 の後・招待の成功後の取り直しが通信エラーのとき', () => {
+    const onUnhandled = vi.fn();
+
+    beforeEach(() => {
+      onUnhandled.mockReset();
+      process.on('unhandledRejection', onUnhandled);
+    });
+
+    afterEach(() => {
+      process.off('unhandledRejection', onUnhandled);
+    });
+
+    test.each(operations)('404（%s）: 未処理の例外にせず，操作できる状態に戻る', async (label, operate) => {
+      const user = await renderWith([me, other, editor]);
+      const list = deferred();
+      respondChange = async () => res(404, { error: 'メンバーが見つかりません' });
+      respondList = () => list.promise;
+
+      await operate(user);
+      await waitFor(() => expect(listCount()).toBe(2));
+      await flush();
+      // 権限の変更だけは，一覧に反映されるまで全員のプルダウンを止める
+      for (const member of [me, other, editor]) {
+        expect((roleSelect(member) as HTMLSelectElement).disabled).toBe(label === '権限の変更');
+      }
+
+      list.reject(new TypeError('Failed to fetch'));
+      await flush();
+
+      expect(onUnhandled).not.toHaveBeenCalled();
+      for (const member of [me, other, editor]) expect(roleSelect(member)).toBeEnabled();
+      expect(roleSelect(editor)).toHaveValue('editor');
+      expect(screen.queryByText('メンバーが見つかりません')).toBeNull();
+      expect(screen.queryByText(AUTH_MESSAGES.networkError)).toBeNull();
+    });
+
+    test('招待の成功後: 未処理の例外にせず，成功の文を残して入力を空に戻す', async () => {
+      const user = await renderWith([me, editor]);
+      respondChange = async () => res(201, { success: true, invited: true });
+      respondList = () => Promise.reject(new TypeError('Failed to fetch'));
+
+      await submitInvite(user);
+      await waitFor(() => expect(listCount()).toBe(2));
+      await flush();
+
+      expect(onUnhandled).not.toHaveBeenCalled();
+      expect(screen.getByText(MEMBER_MESSAGES.invited)).toBeInTheDocument();
+      expect(screen.queryByText(AUTH_MESSAGES.networkError)).toBeNull();
+      expect(screen.getByLabelText('メールアドレス')).toHaveValue('');
+      expect(screen.getByRole('button', { name: '招待する' })).toBeEnabled();
+    });
+  });
+
+  describe('権限を変えた後のフォーカス', () => {
+    /**
+     * 実ブラウザでは，無効になった要素と閉じたダイアログの中の要素からフォーカスが外れて body に移る．
+     * jsdom では残ったままになり，戻す処理が無くても成功して見えるため，応答を待つ間に手で外す
+     */
+    function dropFocusLikeBrowser(operated: HTMLElement) {
+      expect(operated).toBeDisabled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      act(() => (document.activeElement as HTMLElement).blur());
+      expect(document.body).toHaveFocus();
+    }
+
+    /** 編集メンバーの権限を変えて送信し，応答を待つ間にフォーカスが外れたところまで進める */
+    async function changeAndLoseFocus(label: '閲覧メンバー' | 'マスター' = '閲覧メンバー') {
+      const user = await renderWith([me, other, editor, viewer]);
+      const change = deferred();
+      respondChange = () => change.promise;
+      await user.selectOptions(roleSelect(editor), label);
+      if (label === 'マスター') await user.click(screen.getByRole('button', { name: 'マスターにする' }));
+      dropFocusLikeBrowser(roleSelect(editor));
+      return { user, change };
+    }
+
+    test.each([
+      ['その場で変わる変更', '閲覧メンバー', 'viewer'],
+      ['確認ダイアログを挟む変更', 'マスター', 'master'],
+    ] as const)('成功（%s）: 一覧に反映された後，操作したプルダウンに戻す', async (_l, label, role) => {
+      const { change } = await changeAndLoseFocus(label);
+      const list = deferred();
+      respondList = () => list.promise;
+
+      change.resolve(SUCCESS);
+      await waitFor(() => expect(listCount()).toBe(2));
+      await flush();
+      expect(document.body).toHaveFocus();
+
+      list.resolve(res(200, [me, other, { ...editor, role }, viewer]));
+      await waitFor(() => expect(roleSelect(editor)).toHaveFocus());
+      expect(roleSelect(editor)).toHaveValue(role);
+    });
+
+    test.each([
+      ['409', 409, '閲覧メンバー'],
+      ['403', 403, '閲覧メンバー'],
+      ['500', 500, '閲覧メンバー'],
+      ['409・確認ダイアログを挟む変更', 409, 'マスター'],
+    ] as const)('拒否・失敗（%s）の後も，操作したプルダウンに戻す', async (_l, status, label) => {
+      const { change } = await changeAndLoseFocus(label);
+      change.resolve(res(status, { error: '拒否の理由' }));
+      expect(await screen.findByText('拒否の理由')).toBeInTheDocument();
+      await waitFor(() => expect(roleSelect(editor)).toHaveFocus());
+    });
+
+    test('待つ間に利用者がほかの欄へ移っていたら，フォーカスを奪わない', async () => {
+      const { user, change } = await changeAndLoseFocus();
+      const email = screen.getByLabelText('メールアドレス');
+      await user.click(email);
+
+      change.resolve(SUCCESS);
+      await waitFor(() => expect(roleSelect(editor)).toBeEnabled());
+      await flush();
+
+      expect(email).toHaveFocus();
+    });
+
+    test('画面を開いた直後は，どこにもフォーカスしない', async () => {
+      await renderWith([me, other, editor]);
+      await flush();
+      expect(document.body).toHaveFocus();
+    });
+
+    test('戻した後に利用者がフォーカスを外したら，ほかの操作で画面が変わっても戻さない', async () => {
+      const { change } = await changeAndLoseFocus();
+      change.resolve(SUCCESS);
+      await waitFor(() => expect(roleSelect(editor)).toHaveFocus());
+      act(() => roleSelect(editor).blur());
+
+      respondChange = async () => SUCCESS;
+      respondList = async () => res(200, [me, other, editor]);
+      // user.click はボタンにフォーカスを移してしまうため，フォーカスを動かさずに押す
+      fireEvent.click(within(rowOf(viewer)).getByRole('button', { name: '削除' }));
+      await waitFor(() => expect(screen.queryByText(viewer.email)).toBeNull());
+
+      expect(document.body).toHaveFocus();
     });
   });
 
