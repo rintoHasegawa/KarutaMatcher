@@ -95,6 +95,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         ]);
         if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
         const matchesData = await matchesRes.json();
+        // 途中で条件が変わったときに古い応答を反映しないよう，state へ反映する前に全ての await を済ませる
+        const restData: { player_id: string; date: string; match_no: number }[] = restRes.ok
+          ? await restRes.json()
+          : [];
         const teams = await teamsRequest;
         if (cancelled) return;
         // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）
@@ -105,17 +109,14 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
         // 休み情報を構築
         const rMap: RestPlayerMap = new Map();
-        if (restRes.ok) {
-          const restData: { player_id: string; date: string; match_no: number }[] = await restRes.json();
-          for (const r of restData) {
-            const player = playerMap.get(r.player_id);
-            const key = `${r.date}:${r.match_no}`;
-            rMap.set(key, {
-              playerId: r.player_id,
-              name: player?.name ?? '不明',
-              deleted: player?.deleted_at != null,
-            });
-          }
+        for (const r of restData) {
+          const player = playerMap.get(r.player_id);
+          const key = `${r.date}:${r.match_no}`;
+          rMap.set(key, {
+            playerId: r.player_id,
+            name: player?.name ?? '不明',
+            deleted: player?.deleted_at != null,
+          });
         }
         setRestPlayerMap(rMap);
 

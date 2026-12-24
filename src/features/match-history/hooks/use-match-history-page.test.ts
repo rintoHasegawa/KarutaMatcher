@@ -8,7 +8,8 @@ import { useMatchHistoryPage } from './use-match-history-page';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
 // 目的のため、グローバル fetch へ透過するモックにする。
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
   apiFetch: (...args: Parameters<typeof fetch>) =>
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
@@ -344,5 +345,54 @@ describe('useMatchHistoryPage: 他の人の変更の反映（リアルタイム�
     act(() => result.current.refresh());
     expect(result.current.loading).toBe(false);
     await waitFor(() => expect(matchQueries()).toHaveLength(2));
+  });
+});
+
+describe('useMatchHistoryPage: 休みの取得', () => {
+  const REST = { player_id: 'p3', date: '2026-04-01', match_no: 1 };
+
+  /** 応答を差し替えながら使う．matchId は一覧が差し替わったかを見分けるための対戦の ID */
+  const server = { matchId: 'm1', rests: () => Promise.resolve(okRes([REST])) };
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.matchId = 'm1';
+    server.rests = () => Promise.resolve(okRes([REST]));
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/players')) {
+        return Promise.resolve(okRes([player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウメ')]));
+      }
+      if (path.startsWith('/api/matches?')) return Promise.resolve(okRes([matchRow({ id: server.matchId })]));
+      if (path.startsWith('/api/match-rests')) return server.rests();
+      return Promise.resolve(okRes([]));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('休みの本文を読む間に条件が変わったら，古い条件の一覧で上書きしない', async () => {
+    let releaseOld!: () => void;
+    const readOld = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releaseOld = () => resolve([REST]);
+        }),
+    );
+    server.rests = () => Promise.resolve({ ok: true, json: readOld } as unknown as Response);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(readOld).toHaveBeenCalled());
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(okRes([]));
+    act(() => result.current.setFilter({ dateFrom: '2026-05-01', dateTo: '', playerName: '' }));
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+
+    await act(async () => releaseOld());
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.restPlayerMap.size).toBe(0);
   });
 });
