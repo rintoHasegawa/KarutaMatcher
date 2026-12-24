@@ -359,7 +359,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `org_id` | UUID (FK) | かるた会 ID |
 | `email` | TEXT | 招待先メールアドレス |
 | `role` | TEXT | 付与する権限（`editor` / `viewer`） |
-| `invited_by` | UUID (FK, NULL) | 招待したユーザーの ID（退会でユーザーが消えると NULL．招待の行は残る） |
+| `invited_by` | UUID (FK, NULL) | 招待したユーザーの ID（退会でユーザーが消えると NULL．招待の行は残る）．追加できるのは本人の ID だけ（[SPEC_02](SPEC_02_セキュリティ・アクセス設計.md)「メンバーの招待」） |
 | `token` | TEXT (UNIQUE) | 招待トークン |
 | `expires_at` | TIMESTAMPTZ | 有効期限（デフォルト 7 日） |
 | `accepted_at` | TIMESTAMPTZ (NULL) | 承認日時 |

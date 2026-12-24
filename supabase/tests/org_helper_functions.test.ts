@@ -55,7 +55,7 @@ const ORG_TABLES = [
  */
 const ATTENDANCE_TABLES = ['attendance_sheets', 'attendance_choices', 'attendance_responses'] as const;
 
-/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 43 件）．すべて TO authenticated であること */
+/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 42 件）．すべて TO authenticated であること */
 const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number] | (typeof ATTENDANCE_TABLES)[number], string[]> = {
   organizations: ['org_select', 'org_update'],
   memberships: ['memberships_select'],
@@ -66,7 +66,7 @@ const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number] | (typeof ATTENDANCE_T
   match_rests: ['match_rests_select', 'match_rests_insert', 'match_rests_update', 'match_rests_delete'],
   team_matches: ['team_matches_select', 'team_matches_insert', 'team_matches_update', 'team_matches_delete'],
   audit_logs: ['audit_logs_select'],
-  invitations: ['invitations_select', 'invitations_insert', 'invitations_update'],
+  invitations: ['invitations_select', 'invitations_insert'],
   attendance_sheets: [
     'attendance_sheets_select',
     'attendance_sheets_insert',
