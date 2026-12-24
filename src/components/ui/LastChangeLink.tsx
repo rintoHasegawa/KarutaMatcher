@@ -29,7 +29,7 @@ export function LastChangeLink({ table, recordId }: LastChangeLinkProps) {
         title={`最終変更: ${last.userName}（${formatJstDateTime(last.createdAt)}）・変更履歴を見る`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()}
-        className="block truncate text-xs text-gray-400 hover:text-blue-600 hover:underline"
+        className="block truncate text-xs text-gray-500 hover:text-blue-700 hover:underline"
       >
         最終変更: {last.userName} {formatJstShortDate(last.createdAt)}
       </Link>

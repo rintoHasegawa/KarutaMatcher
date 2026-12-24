@@ -142,7 +142,7 @@ export function PairingPairTable({
             </button>
           </div>
           {replaceSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {replaceSearch ? '該当する選手がいません' : '候補がありません'}
             </p>
           ) : (

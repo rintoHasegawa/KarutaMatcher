@@ -24,7 +24,7 @@ const SELECTED_CLASSES: Record<AttendanceAnswer, string> = {
   [ATTENDANCE_ANSWER.NONE]: '',
   [ATTENDANCE_ANSWER.YES]: 'border-green-600 bg-green-50 text-green-700',
   [ATTENDANCE_ANSWER.MAYBE]: 'border-amber-500 bg-amber-50 text-amber-700',
-  [ATTENDANCE_ANSWER.NO]: 'border-gray-500 bg-gray-100 text-gray-700',
+  [ATTENDANCE_ANSWER.NO]: 'border-gray-500 bg-gray-100 text-gray-900',
 };
 
 const ANSWER_NAMES: Record<AttendanceAnswer, string> = {
@@ -196,7 +196,7 @@ export function AttendanceAnswerForm({
                       aria-label={`${choice.label} ${ANSWER_NAMES[answer]}`}
                       onClick={() => toggle(choice.id, answer)}
                       className={`h-9 w-10 rounded-md border text-base font-bold ${
-                        selected ? SELECTED_CLASSES[answer] : 'border-gray-300 bg-white text-gray-400 hover:bg-gray-50'
+                        selected ? SELECTED_CLASSES[answer] : 'border-gray-300 bg-white text-gray-500 hover:bg-gray-50'
                       }`}
                     >
                       {ATTENDANCE_ANSWER_MARKS[answer]}

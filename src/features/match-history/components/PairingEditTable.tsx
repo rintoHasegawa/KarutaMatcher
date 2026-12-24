@@ -78,7 +78,7 @@ export function PairingEditTable({
             </button>
           </div>
           {addPairSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {addPairSearch ? '該当する選手がいません' : '追加可能な選手がいません'}
             </p>
           ) : (
@@ -125,7 +125,7 @@ export function PairingEditTable({
             </button>
           </div>
           {restSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {restSearch ? '該当する選手がいません' : '休みにできる選手がいません'}
             </p>
           ) : (

@@ -147,7 +147,7 @@ export function MatchAddForm({
             </span>
           </div>
           {searchResults.length === 0 ? (
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-500">
               {search ? '該当する選手がいません' : '追加可能な選手がいません'}
             </p>
           ) : (

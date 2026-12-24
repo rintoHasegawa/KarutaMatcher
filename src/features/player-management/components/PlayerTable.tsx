@@ -122,7 +122,7 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
                 </td>
                 <td className="px-4 py-3 text-gray-600">
                   {player.is_guest ? (
-                    <span className="whitespace-nowrap text-orange-600">
+                    <span className="whitespace-nowrap text-orange-700">
                       {player.guest_org_name || GUEST_PLAYER_LABEL}
                     </span>
                   ) : (

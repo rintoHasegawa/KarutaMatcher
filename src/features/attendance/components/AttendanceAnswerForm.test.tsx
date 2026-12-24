@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
+import { grayTextShade } from '@/test-utils/gray-shade';
 import type { AnswerInput } from '@/utils/attendance-choice';
 
 import { AttendanceAnswerForm } from './AttendanceAnswerForm';
@@ -398,6 +399,23 @@ describe('AttendanceAnswerForm', () => {
       await user.click(screen.getByRole('button', { name: '1/6(水) 18:00-21:00 参加' }));
 
       expect(screen.getByRole('button', { name: '1/13(水) 18:00-21:00 参加' })).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  describe('× の見分けやすさ（SPEC_01「配色」）', () => {
+    test('未選択の×は読める濃さで，選ぶと文字が濃くなり背景も変わる', async () => {
+      const user = userEvent.setup();
+      renderForm();
+      const selected = screen.getByRole('button', { name: '1/6(水) 18:00-21:00 不参加' });
+      const unselected = screen.getByRole('button', { name: '1/13(水) 18:00-21:00 不参加' });
+
+      await user.click(selected);
+
+      // ○・△ と違い色味では見分けられないので，濃さと背景で差を付ける
+      expect(grayTextShade(unselected)).toBeGreaterThanOrEqual(500);
+      expect(grayTextShade(selected)).toBeGreaterThan(grayTextShade(unselected));
+      expect(unselected).toHaveClass('bg-white');
+      expect(selected).not.toHaveClass('bg-white');
     });
   });
 
