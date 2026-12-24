@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 
 import { invalidateLastChanges } from '@/hooks/use-last-change';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import type { RealtimeTable } from '@/constants/realtime';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
@@ -26,6 +26,7 @@ type UseMatchHistoryPageReturn = {
   teamMatchError: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
+  /** 試合の保護を切り替える．失敗は例外にせず error で知らせる */
   toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
   /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
   refresh: () => void;
@@ -49,6 +50,8 @@ async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] 
 
 const REST_FETCH_FAILED_MESSAGE = '休みの取得に失敗しました';
 
+const LOCK_FAILED_MESSAGE = 'ロック切替に失敗しました';
+
 const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'team_matches', 'players'];
 
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
@@ -57,6 +60,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [teamMatchMap, setTeamMatchMap] = useState<TeamMatchMap>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 取得の失敗と分けて持つ（保護の切り替えに成功しても，取得の失敗の表示は消さないため）
+  const [lockError, setLockError] = useState<string | null>(null);
   const [teamMatchError, setTeamMatchError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>({
     dateFrom: '',
@@ -77,6 +82,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     const fetchData = async () => {
       if (!silent) setLoading(true);
       setError(null);
+      setLockError(null);
       setTeamMatchError(null);
 
       try {
@@ -178,15 +184,21 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
   const toggleLock = useCallback(
     async (date: string, matchNo: number, isLocked: boolean) => {
-      const res = await apiFetch('/api/matches/lock', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, matchNo, isLocked }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? 'ロック切替に失敗しました');
+      setLockError(null);
+      try {
+        const res = await apiFetch('/api/matches/lock', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date, matchNo, isLocked }),
+        });
+        if (!res.ok) {
+          setLockError(await readApiErrorMessage(res, LOCK_FAILED_MESSAGE));
+          return;
+        }
+      } catch (err) {
+        console.error('Failed to toggle match lock:', err);
+        setLockError(LOCK_FAILED_MESSAGE);
+        return;
       }
 
       setMatches((prev) =>
@@ -205,7 +217,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     restPlayerMap,
     teamMatchMap,
     loading,
-    error,
+    error: error ?? lockError,
     teamMatchError,
     filter,
     setFilter,

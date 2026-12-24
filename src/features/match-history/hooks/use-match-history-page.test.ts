@@ -456,3 +456,61 @@ describe('useMatchHistoryPage: 休みの取得', () => {
     expect(result.current.restPlayerMap.size).toBe(0);
   });
 });
+
+describe('useMatchHistoryPage: 試合の保護（toggleLock）の失敗', () => {
+  let lockResponse: () => Promise<Response>;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    const fetchMock = setupFetch({
+      players: [player('p1', 'アカ'), player('p2', 'イト')],
+      matches: [matchRow({})],
+      rests: [],
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const base = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+    fetchMock.mockImplementation((url: string) => (url === '/api/matches/lock' ? lockResponse() : base(url)));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each<[string, () => Promise<Response>, string]>([
+    [
+      'API のエラー',
+      () => Promise.resolve({ ok: false, status: 403, json: async () => ({ error: '権限がありません' }) } as Response),
+      '権限がありません',
+    ],
+    [
+      'JSON でない失敗応答',
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 502,
+          json: async () => {
+            throw new SyntaxError('Unexpected token');
+          },
+        } as unknown as Response),
+      'ロック切替に失敗しました',
+    ],
+    ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch')), 'ロック切替に失敗しました'],
+  ])('%s では例外を投げず error で知らせ，一覧はそのまま残す．次に成功したら消える', async (_label, response, message) => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    lockResponse = response;
+    await act(async () => {
+      await expect(result.current.toggleLock('2026-04-01', 1, true)).resolves.toBeUndefined();
+    });
+    expect(result.current.error).toBe(message);
+    expect(result.current.matches.map((m) => m.is_locked)).toEqual([false]);
+
+    lockResponse = () => Promise.resolve(okRes({ success: true }));
+    await act(async () => {
+      await result.current.toggleLock('2026-04-01', 1, true);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.matches.map((m) => m.is_locked)).toEqual([true]);
+  });
+});
