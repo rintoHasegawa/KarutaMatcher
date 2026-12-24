@@ -66,7 +66,9 @@ async function fetchActivePlayers(): Promise<EditPlayer[]> {
 export function useMatchAdd(): UseMatchAddReturn {
   const today = localToday();
   const [date, setDate] = useState(today);
-  const [matchNo, setMatchNo] = useState<number | null>(null);
+  const [matchNo, setMatchNoValue] = useState<number | null>(null);
+  /** 利用者が選んだ途中の番号（末尾より前）．末尾への追加のままなら null */
+  const [insertNo, setInsertNo] = useState<number | null>(null);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
   const [players, setPlayers] = useState<EditPlayer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,12 +110,26 @@ export function useMatchAdd(): UseMatchAddReturn {
   // 取得中・取得失敗の間は null とし、前の日付の番号で保存（繰り下げ挿入）させない。
   // effect ではなくレンダー中に調整する（effect 内の同期 setState は
   // react-hooks/set-state-in-effect に抵触する。SPEC_01「effect 内の同期 setState を避ける」）
-  const { nextMatchNo: fetchedNextNo, error: matchNoError } = useNextMatchNo(date);
+  const { nextMatchNo: fetchedNextNo, error: matchNoError, refreshSilently } = useNextMatchNo(date);
+  // ほかの人が対戦を保存したら末尾の番号を取り直す（古い末尾のまま保存すると，その人の試合を繰り下げてしまうため）
+  useRealtimeRefresh(['matches'], refreshSilently);
   const [applied, setApplied] = useState<{ date: string; nextNo: number | null } | null>(null);
   if (applied?.date !== date || applied.nextNo !== fetchedNextNo) {
+    // 同じ日付の取り直しでは，選んだ途中の番号が新しい末尾より前にある限り保つ
+    const keptNo = applied?.date === date ? insertNo : null;
+    const keepsInsert = keptNo != null && fetchedNextNo != null && keptNo < fetchedNextNo;
     setApplied({ date, nextNo: fetchedNextNo });
-    setMatchNo(fetchedNextNo);
+    setMatchNoValue(keepsInsert ? keptNo : fetchedNextNo);
+    // 取り直しに失敗した間（null）は，次に取得できたときに戻せるよう覚えておく
+    setInsertNo(keepsInsert || fetchedNextNo == null ? keptNo : null);
   }
+  const setMatchNo = useCallback(
+    (n: number) => {
+      setMatchNoValue(n);
+      setInsertNo(fetchedNextNo != null && n < fetchedNextNo ? n : null);
+    },
+    [fetchedNextNo],
+  );
   // 入力可能な上限は取得値そのものなので state に持たない
   const maxMatchNo = fetchedNextNo;
 
