@@ -10,13 +10,17 @@ import { rejectMcpCall } from '@/lib/mcp/call-guard';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import { registerReadTools } from '@/lib/mcp/tools';
 import { verifyMcpAccessToken } from '@/lib/mcp/verify-token';
+import { registerWriteTools } from '@/lib/mcp/write-tools';
 
 // 有効・無効を環境変数でリクエスト時に決めるため，静的化しない
 export const dynamic = 'force-dynamic';
 
 // ステートレスの Streamable HTTP（サーバーレスの関数でセッションを持てないため．TECH_01「全体構成」）。
 // サーバーとツールの登録はインスタンスごとに 1 回だけ行い，認証はリクエストごとに行う
-const mcpHandler = createMcpHandler(registerReadTools, {
+const mcpHandler = createMcpHandler((server) => {
+  registerReadTools(server);
+  registerWriteTools(server);
+}, {
   serverInfo: { ...MCP_SERVER_INFO },
   instructions: MCP_SERVER_INSTRUCTIONS,
   // Vercel 向けの OpenTelemetry は使わない（Netlify で動かすため）
@@ -24,11 +28,12 @@ const mcpHandler = createMcpHandler(registerReadTools, {
 });
 
 /**
- * MCP サーバー（AI 連携 段階 2．読み取り系のツールのみ）。
+ * MCP サーバー（AI 連携 段階 2・3．読み取り系と，結果の記録・選手の登録と編集のツール）。
  * Cookie ではなく Bearer トークン（Supabase Auth の OAuth 2.1 サーバーが発行したもの）で認証する。
  * トークンが無い・不正なら 401 と，保護リソースのメタデータの URL（resource_metadata）を返す。
  * 検証できたトークンでも，連携が解除されていれば 401，利用者ごとの回数の上限に達していれば 429 を返す
  * （ツールの呼び出しに限らず，1 リクエストを 1 回と数える．call-guard.ts）。
+ * 書き込みツールは常に登録し，利用者が連携ごとに許可していなければ，書かずに許可の方法を返す（write-tools.ts）。
  * 環境変数 MCP_ENABLED が "true" でなければ 404（既定は無効）
  */
 async function handle(request: NextRequest): Promise<Response> {

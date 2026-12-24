@@ -52,10 +52,16 @@ function oauthClient(accessToken: string): SupabaseClient {
  */
 const OAUTH_REJECTING_FUNCTIONS = [
   'restore_audit_changes(uuid,text,uuid,uuid,timestamp with time zone,boolean,bigint,boolean)',
+  // 書き込みの許可の ON・OFF（AI が自分で許可を ON にできないように拒否する）
+  'set_mcp_write_permission(uuid,boolean)',
 ];
 const OAUTH_ALLOWED_FUNCTIONS = [
   // MCP の呼び出しの確認と回数の記録（自分の行の回数を増やすだけ．mcp_call_guard.test.ts）
   'register_mcp_call()',
+  // 書き込みツール（セッション・連携ごとの書き込みの許可・ロールを関数の中で確かめる）
+  'mcp_record_match_results(uuid,jsonb)',
+  'mcp_create_player(uuid,jsonb,boolean)',
+  'mcp_update_player(uuid,uuid,jsonb)',
 ];
 
 /**

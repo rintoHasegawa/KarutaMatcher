@@ -13,14 +13,17 @@ import { AI_CONNECTIONS_MESSAGES } from '@/constants/mcp';
  * - 解除するとツールはすぐに使えなくなるが，DB の API を直接呼ばれた分は最長 1 時間ほど
  *   読み取れることがある旨を断定しない書き方で示す
  * - 一覧・解除はブラウザの Supabase クライアントから直接呼ぶ
+ * - 連携ごとに「書き込みを許可」のスイッチを出す（最初は OFF）．ON は確認ダイアログを経て，OFF はすぐに切り替える．
+ *   状態が分からない間はスイッチを操作させず，ON・OFF のどちらとも示さない．一覧と解除は使えるままにする
  */
 
 const mockOAuth = vi.hoisted(() => ({
   listGrants: vi.fn(),
   revokeGrant: vi.fn(),
 }));
+const mockRpc = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/supabase/client', () => ({
-  createClient: () => ({ auth: { oauth: mockOAuth } }),
+  createClient: () => ({ auth: { oauth: mockOAuth }, rpc: mockRpc }),
 }));
 
 import { AiConnectionsView } from './AiConnectionsView';
@@ -55,6 +58,24 @@ function listReturns(grants: Grant[]) {
   mockOAuth.listGrants.mockResolvedValue({ data: grants, error: null });
 }
 
+type RpcResult = { data: unknown; error: unknown };
+type SetArgs = { p_client_id: string; p_allowed: boolean };
+
+/** DB に保存されている，書き込みを許可したクライアント ID */
+let allowedOnServer: Set<string>;
+/** 書き込みの許可の DB 関数の動き（テストごとに失敗・待ちに差し替える） */
+let listPermissions: () => Promise<RpcResult>;
+let setPermission: (args: SetArgs) => Promise<RpcResult>;
+
+/** set_mcp_write_permission に渡った引数 */
+function permissionChanges(): SetArgs[] {
+  return mockRpc.mock.calls.filter(([fn]) => fn === 'set_mcp_write_permission').map(([, args]) => args);
+}
+
+function writeSwitch(clientName: string): HTMLElement {
+  return screen.getByRole('switch', { name: new RegExp(`${clientName}.*書き込みを許可`) });
+}
+
 /** 一覧の「解除」ボタン（確認ダイアログの中の確定ボタンを除く） */
 function listRevokeButtons(): HTMLElement[] {
   return within(screen.getByRole('list')).getAllByRole('button');
@@ -70,6 +91,18 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   mockOAuth.revokeGrant.mockResolvedValue({ data: {}, error: null });
+  allowedOnServer = new Set();
+  listPermissions = async () => ({ data: [...allowedOnServer], error: null });
+  setPermission = async ({ p_client_id, p_allowed }) => {
+    if (p_allowed) allowedOnServer.add(p_client_id);
+    else allowedOnServer.delete(p_client_id);
+    return { data: null, error: null };
+  };
+  mockRpc.mockImplementation((fn: string, args: SetArgs) => {
+    if (fn === 'list_mcp_write_permissions') return listPermissions();
+    if (fn === 'set_mcp_write_permission') return setPermission(args);
+    throw new Error(`unexpected rpc: ${fn}`);
+  });
 });
 
 afterEach(() => {
@@ -269,5 +302,225 @@ describe('AiConnectionsView: 解除', () => {
     resolveRevoke({ data: {}, error: null });
     await waitFor(() => expect(screen.queryByText('ChatGPT')).not.toBeInTheDocument());
     expect(within(screen.getByText('Claude').closest('li')!).getByRole('button', { name: '解除' })).toBeEnabled();
+  });
+});
+
+describe('AiConnectionsView: 書き込みの許可', () => {
+  const FAILED: RpcResult = { data: null, error: new Error('boom') };
+
+  async function renderList() {
+    const user = userEvent.setup();
+    listReturns([CLAUDE, CHATGPT]);
+    render(<AiConnectionsView />);
+    await screen.findByText('ChatGPT');
+    return user;
+  }
+
+  /** スイッチを押して開いた確認ダイアログで「許可する」を押す */
+  async function turnOn(user: ReturnType<typeof userEvent.setup>, clientName: string) {
+    await user.click(writeSwitch(clientName));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '許可する' }));
+  }
+
+  /** ON・OFF のどちらとも示さず，操作もさせない（実際は ON なのに OFF と見せると，書けないと誤解させる） */
+  function expectStateUnknown() {
+    for (const el of screen.queryAllByRole('switch')) expect(el).toBeDisabled();
+    expect(screen.queryByText(/書き込みを許可: (ON|OFF)/)).not.toBeInTheDocument();
+  }
+
+  test('最初は OFF で，許可した連携だけを ON と表示する', async () => {
+    allowedOnServer.add('client-2');
+    await renderList();
+
+    expect(await screen.findAllByRole('switch')).toHaveLength(2);
+    expect(writeSwitch('Claude')).not.toBeChecked();
+    expect(writeSwitch('ChatGPT')).toBeChecked();
+  });
+
+  test('状態を取得中は「確認中...」と出し，ON・OFF を示さない（回帰）', async () => {
+    allowedOnServer.add('client-1');
+    let finish!: () => void;
+    listPermissions = () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ data: [...allowedOnServer], error: null });
+      });
+    await renderList();
+
+    expect(screen.getAllByText('書き込みを許可: 確認中...')).toHaveLength(2);
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expectStateUnknown();
+
+    finish();
+    expect(await screen.findAllByRole('switch')).toHaveLength(2);
+    expect(writeSwitch('Claude')).toBeChecked();
+  });
+
+  test.each<[string, () => Promise<RpcResult>]>([
+    ['error が返る', async () => FAILED],
+    ['例外が投げられる', async () => Promise.reject(new Error('network'))],
+  ])('状態の取得に失敗（%s）したら「確認できません」と出し，ON・OFF を示さない（回帰）', async (_label, fail) => {
+    allowedOnServer.add('client-1');
+    listPermissions = fail;
+    await renderList();
+
+    expect(await screen.findAllByText('書き込みを許可: 確認できません')).toHaveLength(2);
+    expect(screen.getByText(AI_CONNECTIONS_MESSAGES.writePermissionListFailed)).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expectStateUnknown();
+  });
+
+  test('状態の取得に失敗しても，一覧の表示と解除はできる', async () => {
+    listPermissions = async () => FAILED;
+    const user = await renderList();
+    await screen.findAllByText('書き込みを許可: 確認できません');
+
+    const dialog = await openRevokeDialog(user, 'ChatGPT');
+    listReturns([CLAUDE]);
+    await user.click(within(dialog).getByRole('button', { name: '解除' }));
+
+    await waitFor(() => expect(screen.queryByText('ChatGPT')).not.toBeInTheDocument());
+    expect(mockOAuth.revokeGrant).toHaveBeenCalledWith({ clientId: 'client-2' });
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+  });
+
+  test('ON は，対象と何ができるようになるかを示す確認を経る（押しただけでは変えない）', async () => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    await user.click(writeSwitch('ChatGPT'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/「ChatGPT」に、対戦結果の記録と、選手の登録・編集を許可します/);
+    expect(permissionChanges()).toEqual([]);
+    expect(writeSwitch('ChatGPT')).not.toBeChecked();
+  });
+
+  test('確認をキャンセルすると OFF のまま', async () => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    await user.click(writeSwitch('Claude'));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'キャンセル' }));
+
+    expect(permissionChanges()).toEqual([]);
+    expect(writeSwitch('Claude')).not.toBeChecked();
+  });
+
+  test('「許可する」で，その連携だけを ON にする', async () => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    await turnOn(user, 'ChatGPT');
+
+    await waitFor(() => expect(writeSwitch('ChatGPT')).toBeChecked());
+    expect(permissionChanges()).toEqual([{ p_client_id: 'client-2', p_allowed: true }]);
+    expect(writeSwitch('Claude')).not.toBeChecked();
+  });
+
+  test('OFF は確認を挟まずにすぐ切り替える', async () => {
+    allowedOnServer = new Set(['client-1', 'client-2']);
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    await user.click(writeSwitch('Claude'));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(writeSwitch('Claude')).not.toBeChecked());
+    expect(permissionChanges()).toEqual([{ p_client_id: 'client-1', p_allowed: false }]);
+    expect(writeSwitch('ChatGPT')).toBeChecked();
+  });
+
+  test('変更中はどの連携のスイッチも押せない', async () => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+    let finish!: (value: RpcResult) => void;
+    setPermission = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+
+    await turnOn(user, 'Claude');
+    for (const el of screen.getAllByRole('switch')) expect(el).toBeDisabled();
+
+    finish({ data: null, error: null });
+    await waitFor(() => expect(writeSwitch('Claude')).toBeEnabled());
+  });
+
+  const failures: [string, () => Promise<RpcResult>][] = [
+    ['error が返る', async () => FAILED],
+    ['例外が投げられる', async () => Promise.reject(new Error('network'))],
+  ];
+
+  test.each(failures)('ON への変更に失敗（%s）したらエラーを出し，OFF のまま', async (_label, fail) => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+    setPermission = fail;
+
+    await turnOn(user, 'Claude');
+
+    expect(await screen.findByText(AI_CONNECTIONS_MESSAGES.writePermissionFailed)).toBeInTheDocument();
+    await waitFor(() => expect(writeSwitch('Claude')).toBeEnabled());
+    expect(writeSwitch('Claude')).not.toBeChecked();
+  });
+
+  test.each(failures)('OFF への変更に失敗（%s）したらエラーを出し，ON のまま', async (_label, fail) => {
+    allowedOnServer.add('client-1');
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+    setPermission = fail;
+
+    await user.click(writeSwitch('Claude'));
+
+    expect(await screen.findByText(AI_CONNECTIONS_MESSAGES.writePermissionFailed)).toBeInTheDocument();
+    await waitFor(() => expect(writeSwitch('Claude')).toBeEnabled());
+    expect(writeSwitch('Claude')).toBeChecked();
+  });
+
+  test('ON にした後の状態の取り直しに失敗したら，変更前の OFF を表示し続けない', async () => {
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+    listPermissions = async () => FAILED;
+
+    await turnOn(user, 'Claude');
+
+    expect(await screen.findByText(AI_CONNECTIONS_MESSAGES.writePermissionListFailed)).toBeInTheDocument();
+    // 保存は成功していて，実際は書き込める
+    expect(allowedOnServer.has('client-1')).toBe(true);
+    expectStateUnknown();
+  });
+
+  test('解除に成功したら，その連携の許可も消す', async () => {
+    allowedOnServer = new Set(['client-1', 'client-2']);
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    const dialog = await openRevokeDialog(user, 'ChatGPT');
+    listReturns([CLAUDE]);
+    await user.click(within(dialog).getByRole('button', { name: '解除' }));
+
+    await waitFor(() => expect(permissionChanges()).toEqual([{ p_client_id: 'client-2', p_allowed: false }]));
+    expect([...allowedOnServer]).toEqual(['client-1']);
+  });
+
+  test('解除に失敗したら，許可は消さない', async () => {
+    allowedOnServer.add('client-2');
+    mockOAuth.revokeGrant.mockResolvedValue({ data: null, error: new Error('x') });
+    const user = await renderList();
+    await screen.findAllByRole('switch');
+
+    const dialog = await openRevokeDialog(user, 'ChatGPT');
+    await user.click(within(dialog).getByRole('button', { name: '解除' }));
+
+    await screen.findByText(AI_CONNECTIONS_MESSAGES.revokeFailed);
+    expect(permissionChanges()).toEqual([]);
+    expect(writeSwitch('ChatGPT')).toBeChecked();
+  });
+
+  test('書き込める範囲・できないこと・変更履歴から戻せること・つなぎ直すと OFF に戻ることを説明する', async () => {
+    await renderList();
+    await screen.findAllByRole('switch');
+
+    expect(screen.getByText(/つないだ直後の AI は読み取りだけ/)).toHaveTextContent(/削除、メンバーの管理、設定の変更はできません/);
+    expect(screen.getByText(/「変更履歴」に残り/)).toHaveTextContent(/つなぎ直すと、「書き込みを許可」は OFF に戻ります/);
   });
 });

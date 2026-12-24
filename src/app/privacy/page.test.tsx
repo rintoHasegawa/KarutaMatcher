@@ -54,10 +54,10 @@ describe('PrivacyPolicyPage', () => {
     expect(screen.getByText(/制定日.*2026年12月15日/)).toBeInTheDocument();
   });
 
-  test('改定日 2026年12月22日 が表示される（表示する名前とメンバー・選手の対応，決めている途中の状態の保存を追記した日）', () => {
+  test('改定日 2026年12月24日 が表示される（AI サービスからの書き込みを追記した日）', () => {
     render(<PrivacyPolicyPage />);
 
-    expect(screen.getByText(/改定日.*2026年12月22日/)).toBeInTheDocument();
+    expect(screen.getByText(/改定日.*2026年12月24日/)).toBeInTheDocument();
   });
 
   test('1 節で，対戦の組み合わせを決めている途中の状態を会ごとに保存し，メンバーで共有することを示す', () => {
@@ -77,15 +77,28 @@ describe('PrivacyPolicyPage', () => {
     expect(text).toMatch(/Google アカウントの名前は表示しません/);
   });
 
-  test('6 節で，提供は許可した AI サービスへの読み取りだけで，「AI 連携」画面から解除できることを示す', () => {
+  test('6 節で，最初は読み取りだけで，「AI 連携」画面から解除できることを示す', () => {
     render(<PrivacyPolicyPage />);
 
     const heading = screen.getByRole('heading', { level: 2, name: /^6\. AI サービスとの連携（MCP）/ });
     const section = heading.parentElement!;
     const text = section.textContent ?? '';
-    expect(text).toMatch(/読み取り/);
+    expect(text).toMatch(/最初はデータの読み取りだけ/);
     expect(text).toMatch(/「AI 連携」画面/);
     expect(text).toMatch(/解除/);
+  });
+
+  test('6 節で，書き込みは AI サービスごとに許可した場合だけで，範囲・削除できないこと・変更ログに残ることを示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^6\. AI サービスとの連携（MCP）/ });
+    const text = heading.parentElement!.textContent ?? '';
+    expect(text).toMatch(/AI サービスごとに書き込みを許可した場合に限り/);
+    expect(text).toMatch(/編集の権限があるかるた会で、対戦結果の記録と選手の登録・編集/);
+    expect(text).toMatch(/削除することはできません/);
+    expect(text).toMatch(/許可した利用者の操作として変更ログに記録/);
+    // 変更前の説明（書き込みは一切できない）を残さない
+    expect(text).not.toMatch(/提供は読み取りだけ/);
   });
 
   test('4. 第三者への提供 から 6 節の AI サービスへの提供を参照する', () => {

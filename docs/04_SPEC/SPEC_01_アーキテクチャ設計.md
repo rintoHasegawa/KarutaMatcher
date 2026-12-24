@@ -73,6 +73,7 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `team_matches` | 団体戦（同じ試合番号の複数のペアのまとまり） |
 | `match_drafts` | 対戦決定の下書き（決めている途中の状態．かるた会ごとに 1 つ） |
 | `mcp_call_counts` | AI 連携（MCP）の呼び出し回数（ユーザーごとに 1 行） |
+| `mcp_write_permissions` | AI 連携（MCP）の書き込みの許可（ユーザー × 連携） |
 | `attendance_sheets` | 出欠表（調整さんの出欠表 1 つ，またはアプリで作った出欠表 1 つ） |
 | `attendance_choices` | 出欠表の候補（日付・時間帯） |
 | `attendance_responses` | 出欠表の回答（回答者 1 人ごと） |
@@ -217,6 +218,19 @@ AI 連携（MCP）の呼び出し回数．回数の制限に使う（Issue #297�
 | `day_count` | INTEGER | その日の回数 |
 
 ※ 読み書きは DB 関数 `register_mcp_call` だけが行う（ユーザーからは読み書きできない）．上限と動作は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「呼び出しごとの確認」．変更履歴（`audit_logs`）には記録しない．
+
+### mcp_write_permissions
+
+AI 連携（MCP）で，連携した AI に書き込みを許可したことの記録（Issue #189）．行が無ければ読み取りだけ．
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `user_id` | UUID (PK, FK) | 許可したユーザー（ユーザーの削除で一緒に消える） |
+| `client_id` | UUID (PK) | OAuth クライアント（連携した AI）の ID．外部キーは付けない |
+| `consent_granted_at` | TIMESTAMPTZ | 許可した時点の同意の日時．今の有効な同意の日時と一致するときだけ許可が効く（つなぎ直すと OFF に戻る） |
+| `created_at` | TIMESTAMPTZ | 許可した日時 |
+
+※ 読み書きは DB 関数 `list_mcp_write_permissions`・`set_mcp_write_permission` だけが行う（本人の分だけ．AI クライアントのトークンでは呼べない）．詳細は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「書き込みの許可とツール」．変更履歴（`audit_logs`）には記録しない．
 
 ### attendance_sheets
 

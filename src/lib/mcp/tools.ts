@@ -1,4 +1,4 @@
-import type { CallToolResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import {
@@ -8,10 +8,9 @@ import {
   MCP_UNTRUSTED_DATA_NOTICE,
 } from '@/constants/mcp';
 import { isValidDateKey } from '@/utils/attendance-choice';
-import { isUuid } from '@/utils/uuid';
 
 import { toolData, toolError } from './result';
-import { createMcpSupabaseClient } from './supabase';
+import type { createMcpSupabaseClient } from './supabase';
 import {
   getMatchHistory,
   getNextMatchNumber,
@@ -19,14 +18,11 @@ import {
   isOrgPlayer,
   listOrganizations,
   listPlayers,
-  McpDataError,
-  resolveOrgRole,
 } from './tool-data';
-import type { McpAuthExtra } from './verify-token';
+import { orgIdSchema, runOrgTool, runTool } from './tool-runner';
 
 const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
 
-const orgIdSchema = z.string().describe('かるた会の ID（list_organizations で取得する UUID）');
 const pageSchema = {
   limit: z
     .number()
@@ -48,14 +44,6 @@ const statusSchema = z
 const dateFromSchema = z.string().optional().describe('期間の開始日（YYYY-MM-DD．日本時間．含む）');
 const dateToSchema = z.string().optional().describe('期間の終了日（YYYY-MM-DD．日本時間．含む）');
 const playerIdSchema = z.string().optional().describe('選手の ID（list_players で取得する UUID）');
-
-/** 検証済みトークンのユーザー情報（withMcpAuth を通っているので必ずある） */
-function authOf(ctx: ServerContext): { token: string; userId: string } | null {
-  const auth = ctx.http?.authInfo;
-  const userId = (auth?.extra as McpAuthExtra | undefined)?.userId;
-  if (!auth || !userId) return null;
-  return { token: auth.token, userId };
-}
 
 /** 期間の指定を確かめる（不正ならエラーの文言） */
 function validateDateRange(dateFrom?: string, dateTo?: string): string | null {
@@ -79,64 +67,6 @@ async function validateFilters(
   if (rangeError) return rangeError;
   if (playerId && !(await isOrgPlayer(supabase, orgId, playerId))) return MCP_MESSAGES.playerNotFound;
   return null;
-}
-
-type ToolRun = (
-  supabase: ReturnType<typeof createMcpSupabaseClient>,
-  userId: string,
-) => Promise<CallToolResult>;
-
-/**
- * ツールの共通処理: ユーザー本人の Supabase クライアントを作り，ログを残し，想定外のエラーを定型文にする。
- * ログに残すのはツール名・ユーザー ID・かるた会 ID・成否・所要時間だけ（自由文の引数やトークンは残さない．TECH_01「ログ」）
- */
-async function runTool(
-  name: string,
-  ctx: ServerContext,
-  orgId: string | null,
-  run: ToolRun,
-): Promise<CallToolResult> {
-  const started = Date.now();
-  const auth = authOf(ctx);
-  if (!auth) return toolError(MCP_MESSAGES.unexpectedError);
-
-  let result: CallToolResult;
-  try {
-    const supabase = createMcpSupabaseClient(auth.token);
-    result = await run(supabase, auth.userId);
-  } catch (error) {
-    // DB のエラー文（制約名・テーブル名等）は返さない．サーバーログには文脈とエラーを出す（トークンは含まない）
-    if (error instanceof McpDataError) {
-      console.error('MCP tool data error:', error.context, error.cause);
-    } else {
-      console.error('MCP tool unexpected error:', name, error);
-    }
-    result = toolError(MCP_MESSAGES.unexpectedError);
-  }
-
-  console.info(
-    JSON.stringify({
-      event: 'mcp_tool_call',
-      tool: name,
-      user_id: auth.userId,
-      // 形の不正な ID（自由文になりうる）は残さない
-      org_id: isUuid(orgId) ? orgId : null,
-      ok: !result.isError,
-      duration_ms: Date.now() - started,
-    }),
-  );
-  return result;
-}
-
-/**
- * かるた会の所属を確かめてからツールを実行する（所属していなければ「見つからない」）
- */
-function runOrgTool(name: string, ctx: ServerContext, orgId: string, run: ToolRun) {
-  return runTool(name, ctx, orgId, async (supabase, userId) => {
-    const role = await resolveOrgRole(supabase, userId, orgId);
-    if (!role) return toolError(MCP_MESSAGES.orgNotFound);
-    return run(supabase, userId);
-  });
 }
 
 /**
@@ -190,8 +120,8 @@ export function registerReadTools(server: McpServer): void {
     {
       title: '対戦履歴',
       description:
-        'かるた会の対戦履歴（日付・試合番号・対戦した 2 人・勝者・枚数差・備考・団体戦かどうか・その試合の休みの選手）を' +
-        '新しい順に返す。勝者が null の対戦は結果が未記録。期間・選手で絞り込める。' +
+        'かるた会の対戦履歴（日付・試合番号・対戦した 2 人・勝者・枚数差・備考・団体戦かどうか・編集から保護されているか・その試合の休みの選手）を' +
+        '新しい順に返す。勝者が null の対戦は結果が未記録。結果を記録するときは id を record_match_results に渡す。期間・選手で絞り込める。' +
         `件数が多いときは next_offset を offset に渡して続きを取得する。${MCP_UNTRUSTED_DATA_NOTICE}`,
       inputSchema: z.object({
         org_id: orgIdSchema,
