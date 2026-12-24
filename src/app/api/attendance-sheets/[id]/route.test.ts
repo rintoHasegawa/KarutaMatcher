@@ -16,8 +16,9 @@ import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
   createAuthedMockClient,
+  createMockRpcClient,
   createMockSupabaseClient,
-  type MockSupabaseClient,
+  type MockRpcClient,
 } from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -335,11 +336,8 @@ describe('PATCH /api/attendance-sheets/[id]（アプリの出欠表の編集．I
     ],
   };
 
-  type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
-
-  function setAdmin(rpcError: { message: string } | null = null): AdminMock {
-    const admin = createMockSupabaseClient() as AdminMock;
-    admin.rpc = vi.fn().mockResolvedValue({ data: null, error: rpcError });
+  function setAdmin(rpcError: { message: string } | null = null): MockRpcClient {
+    const admin = createMockRpcClient({}, { error: rpcError });
     mockAdminClient.current = admin;
     return admin;
   }

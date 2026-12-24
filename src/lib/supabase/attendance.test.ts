@@ -12,7 +12,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ATTENDANCE_ANSWER, ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import type { Database } from '@/types/database';
 import { createAttendanceNameMatcher } from '@/utils/attendance-name';
-import { createMockSupabaseClient, type MockSupabaseClient, type QueryResult } from '@/test-utils/supabase-mock';
+import {
+  createMockRpcClient,
+  createMockSupabaseClient,
+  type MockRpcClient,
+  type MockSupabaseClient,
+  type QueryResult,
+} from '@/test-utils/supabase-mock';
 
 import {
   attendanceResponseStatus,
@@ -67,13 +73,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
-
 /** service role のクライアントのモック（rpc 付き） */
-function createAdmin(tables: Record<string, QueryResult[]> = {}, rpcResult: QueryResult = {}): AdminMock {
-  const client = createMockSupabaseClient({ tables }) as AdminMock;
-  client.rpc = vi.fn().mockResolvedValue({ data: rpcResult.data ?? null, error: rpcResult.error ?? null });
-  return client;
+function createAdmin(tables: Record<string, QueryResult[]> = {}, rpcResult: QueryResult = {}): MockRpcClient {
+  return createMockRpcClient({ tables }, rpcResult);
 }
 
 function asClient(mock: MockSupabaseClient): SupabaseClient<Database> {
@@ -314,7 +316,7 @@ describe('rematchAttendanceResponses', () => {
   const YAMADA = { id: 'p-yamada', name: '山田太郎', name_kana: 'やまだたろう' };
 
   /** attendance_responses への update 呼び出し（[値] と，そのときの eq） */
-  function updates(admin: AdminMock) {
+  function updates(admin: MockRpcClient) {
     return admin.calls.attendance_responses?.update ?? [];
   }
 

@@ -14,8 +14,9 @@ import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
   createAuthedMockClient,
+  createMockRpcClient,
   createMockSupabaseClient,
-  type MockSupabaseClient,
+  type MockRpcClient,
 } from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -37,13 +38,11 @@ const C1 = '00000000-0000-4000-8000-0000000000c1';
 const MASTER = createAuthUser({ role: 'master', orgId: 'org-A' });
 const VALID = { name: '山田太郎', comment: '', answers: { [C1]: 2 } };
 
-type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
-
-function setAdmin(rpcError: { message: string } | null = null): AdminMock {
-  const admin = createMockSupabaseClient({
-    tables: { players: [{ data: [{ id: 'p-yamada', name: '山田太郎', name_kana: 'やまだたろう' }] }] },
-  }) as AdminMock;
-  admin.rpc = vi.fn().mockResolvedValue({ data: RESPONSE_ID, error: rpcError });
+function setAdmin(rpcError: { message: string } | null = null): MockRpcClient {
+  const admin = createMockRpcClient(
+    { tables: { players: [{ data: [{ id: 'p-yamada', name: '山田太郎', name_kana: 'やまだたろう' }] }] } },
+    { data: RESPONSE_ID, error: rpcError },
+  );
   mockAdminClient.current = admin;
   return admin;
 }
