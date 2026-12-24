@@ -1,7 +1,8 @@
 import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import type { RealtimeTable } from '@/constants/realtime';
+import { REALTIME_REFRESH_DEBOUNCE_MS, type RealtimeTable } from '@/constants/realtime';
 
 /**
  * supabase-js の Realtime をまねる最小の偽物．
@@ -41,6 +42,12 @@ class FakeChannel {
       }
     });
   }
+  /** テスト用: サーバーからの system メッセージを流す */
+  system(payload: unknown) {
+    act(() => {
+      for (const h of this.handlers) if (h.type === 'system') h.cb(payload);
+    });
+  }
   syncPresence(state: Record<string, unknown[]>) {
     this.presence = state;
     act(() => {
@@ -75,7 +82,14 @@ vi.mock('@/lib/supabase/client', () => ({
   }),
 }));
 
-import { RealtimeProvider, useRealtime, type DbChangeListener } from './realtime-context';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
+
+import {
+  RealtimeProvider,
+  useRealtime,
+  type DbChangeListener,
+  type DraftChangeListener,
+} from './realtime-context';
 
 const ORG = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 
@@ -347,5 +361,211 @@ describe('RealtimeProvider', () => {
     );
     expect(getByText('中身')).toBeInTheDocument();
     await waitFor(() => expect(channels.length).toBeGreaterThan(0));
+  });
+});
+
+// 仕様（SPEC_01「リアルタイム同期」のチャンネル）: 全部取り直しは，参加できたときと，
+// DB からの通知の配信が始まったとき（system メッセージの ok）の 2 回通知する（Issue #348）
+describe('RealtimeProvider: 通知の配信開始', () => {
+  const READY = { extension: 'system', status: 'ok', message: 'ready' };
+  const FAILED = { extension: 'system', status: 'error', message: 'replication failed' };
+
+  /** 参加前のチャンネルに，DB の変更と下書きの変更の購読者を 1 つずつ付ける */
+  async function renderWithListeners() {
+    const hook = await renderJoined();
+    const db = vi.fn<DbChangeListener>();
+    const draft = vi.fn<DraftChangeListener>();
+    act(() => {
+      hook.result.current!.subscribeDbChanges(db);
+      hook.result.current!.subscribeDraftChanges(draft);
+    });
+    return { ...hook, db, draft };
+  }
+
+  test('配信の開始を知らせてもらう設定（broadcast.replication_ready）で参加する', async () => {
+    const { channel } = await renderJoined();
+    expect(channel.opts).toMatchObject({
+      config: { private: true, broadcast: { replication_ready: true } },
+    });
+  });
+
+  test('参加できたときに加えて，配信が始まったときにも両方の購読者へ null を通知する', async () => {
+    const { result, channel, db, draft } = await renderWithListeners();
+
+    channel.setState('SUBSCRIBED');
+    expect(db.mock.calls).toEqual([[null]]);
+    expect(draft.mock.calls).toEqual([[null]]);
+
+    channel.system(READY);
+    expect(db.mock.calls).toEqual([[null], [null]]);
+    expect(draft.mock.calls).toEqual([[null], [null]]);
+    expect(result.current?.status).toBe('connected');
+  });
+
+  test('切れて参加し直したときも，参加と配信の開始のそれぞれで通知する', async () => {
+    const { channel, db, draft } = await renderWithListeners();
+    channel.setState('SUBSCRIBED');
+    channel.system(READY);
+    channel.setState('CHANNEL_ERROR');
+    db.mockClear();
+    draft.mockClear();
+
+    channel.setState('SUBSCRIBED');
+    expect(db.mock.calls).toEqual([[null]]);
+    expect(draft.mock.calls).toEqual([[null]]);
+    channel.system(READY);
+    expect(db.mock.calls).toEqual([[null], [null]]);
+    expect(draft.mock.calls).toEqual([[null], [null]]);
+  });
+
+  test('知らせが来なくても，参加時の取り直しと以後の変更の通知は動く', async () => {
+    const { result, channel, db, draft } = await renderWithListeners();
+    channel.setState('SUBSCRIBED');
+    channel.broadcast('db_change', { table: 'players' });
+    channel.broadcast('draft_change', { version: 3 });
+
+    expect(result.current?.status).toBe('connected');
+    expect(db.mock.calls).toEqual([[null], ['players']]);
+    expect(draft.mock.calls).toEqual([[null], [3]]);
+  });
+
+  test('失敗（error）の知らせでは取り直さず，接続状態も変えず，以後の変更の通知は届く', async () => {
+    const { result, channel, db, draft } = await renderWithListeners();
+    channel.setState('SUBSCRIBED');
+    channel.system(FAILED);
+
+    expect(result.current?.status).toBe('connected');
+    expect(db.mock.calls).toEqual([[null]]);
+    expect(draft.mock.calls).toEqual([[null]]);
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'replication failed');
+
+    channel.broadcast('db_change', { table: 'players' });
+    channel.broadcast('draft_change', { version: 3 });
+    expect(db).toHaveBeenLastCalledWith('players');
+    expect(draft).toHaveBeenLastCalledWith(3);
+  });
+
+  test.each([
+    ['別の拡張の ok', { extension: 'postgres_changes', status: 'ok', message: 'Subscribed' }],
+    ['別の拡張の error', { extension: 'postgres_changes', status: 'error', message: 'x' }],
+    ['extension の無いもの', { status: 'ok' }],
+    ['中身の無いもの', undefined],
+  ])('配信の開始と関係のない system メッセージは無視する: %s', async (_name, payload) => {
+    const { result, channel, db, draft } = await renderWithListeners();
+    channel.setState('SUBSCRIBED');
+    channel.system(payload);
+
+    expect(db).toHaveBeenCalledTimes(1);
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(result.current?.status).toBe('connected');
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  test('画面を離れた後に届いた知らせは無視する', async () => {
+    const { channel, db, draft, unmount } = await renderWithListeners();
+    channel.setState('SUBSCRIBED');
+    unmount();
+    channel.system(READY);
+    channel.system(FAILED);
+
+    expect(db).toHaveBeenCalledTimes(1);
+    expect(draft).toHaveBeenCalledTimes(1);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  test('かるた会を切り替えた後は，前の会の知らせを無視し，新しい会の知らせで通知する', async () => {
+    const db = vi.fn<DbChangeListener>();
+    const draft = vi.fn<DraftChangeListener>();
+    let value: ReturnType<typeof useRealtime> = null;
+    function Probe() {
+      const realtime = useRealtime();
+      useEffect(() => {
+        value = realtime;
+      });
+      return null;
+    }
+    const ui = (orgId: string) => (
+      <RealtimeProvider orgId={orgId} userId="me">
+        <Probe />
+      </RealtimeProvider>
+    );
+    const { rerender } = render(ui(ORG));
+    await waitFor(() => expect(channels).toHaveLength(1));
+    act(() => {
+      value!.subscribeDbChanges(db);
+      value!.subscribeDraftChanges(draft);
+    });
+    rerender(ui('11111111-2222-4333-8444-555555555555'));
+    await waitFor(() => expect(channels).toHaveLength(2));
+
+    channels[0].system(READY);
+    expect(db).not.toHaveBeenCalled();
+    expect(draft).not.toHaveBeenCalled();
+
+    channels[1].system(READY);
+    expect(db.mock.calls).toEqual([[null]]);
+    expect(draft.mock.calls).toEqual([[null]]);
+  });
+
+  describe('画面の取り直し（useRealtimeRefresh）まで含めた動き', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** saved（保存済みの値）を取り直しで画面に写す，最小の画面 */
+    async function renderScreen() {
+      const server = { saved: '変更前' };
+      const onRefresh = vi.fn();
+      const hook = renderHook(
+        () => {
+          const [shown, setShown] = useState(server.saved);
+          useRealtimeRefresh(['players'], () => {
+            onRefresh();
+            setShown(server.saved);
+          });
+          return shown;
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(channels).toHaveLength(1));
+      vi.useFakeTimers();
+      const settle = () => act(() => void vi.advanceTimersByTime(REALTIME_REFRESH_DEBOUNCE_MS));
+      return { ...hook, server, onRefresh, settle, channel: channels[0] };
+    }
+
+    test('参加時の取り直しが済んだ後，配信が始まる前に保存された変更が，配信の開始で画面に出る', async () => {
+      const { result, server, onRefresh, settle, channel } = await renderScreen();
+      channel.setState('SUBSCRIBED');
+      settle();
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+
+      // ほかの人が保存したが，配信が始まる前なので db_change は届かない
+      server.saved = '変更後';
+      settle();
+      expect(result.current).toBe('変更前');
+
+      channel.system(READY);
+      settle();
+      expect(onRefresh).toHaveBeenCalledTimes(2);
+      expect(result.current).toBe('変更後');
+    });
+
+    test('参加し直したときも，配信が始まる前に保存された変更が配信の開始で画面に出る', async () => {
+      const { result, server, settle, channel } = await renderScreen();
+      channel.setState('SUBSCRIBED');
+      channel.system(READY);
+      settle();
+      channel.setState('CHANNEL_ERROR');
+      channel.setState('SUBSCRIBED');
+      settle();
+
+      server.saved = '変更後';
+      settle();
+      expect(result.current).toBe('変更前');
+
+      channel.system(READY);
+      settle();
+      expect(result.current).toBe('変更後');
+    });
   });
 });
