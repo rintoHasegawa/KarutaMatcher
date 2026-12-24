@@ -49,6 +49,25 @@ function statisticsQueries() {
     .map((url) => Object.fromEntries(new URL(url, 'http://localhost').searchParams));
 }
 
+/** 描画し，最初の取得が終わる（loading が false になる）まで待つ */
+async function renderLoaded() {
+  const { result, rerender } = renderHook(() => useStatistics());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  return { result, rerender };
+}
+
+/** 次の 1 回の取得を保留にし，後から応答を渡せるようにする */
+function holdNextFetch() {
+  let release!: (r: Response) => void;
+  (fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    () =>
+      new Promise<Response>((r) => {
+        release = r;
+      }),
+  );
+  return (r: Response) => release(r);
+}
+
 describe('useStatistics', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn());
@@ -75,8 +94,7 @@ describe('useStatistics', () => {
 
   test('期間フィルターを設定すると date_from / date_to 付きで再取得する', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '2026-04-30' }));
 
@@ -91,8 +109,7 @@ describe('useStatistics', () => {
 
   test('開始日だけを指定した場合は date_to を送らない', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
 
@@ -102,8 +119,7 @@ describe('useStatistics', () => {
 
   test('アクティブ絞り込みを変更すると再取得する', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     act(() => result.current.setActiveFilter('all'));
 
@@ -114,8 +130,7 @@ describe('useStatistics', () => {
 
   test('フィルターを変えなければ再取得しない', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([stat({ playerId: 'p1' })]));
-    const { result, rerender } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { rerender } = await renderLoaded();
 
     rerender();
     rerender();
@@ -126,9 +141,7 @@ describe('useStatistics', () => {
   test('取得に失敗するとエラーメッセージを保持する', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(ngRes());
 
-    const { result } = renderHook(() => useStatistics());
-
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
     expect(result.current.error).toBe('統計データの取得に失敗しました');
     expect(result.current.statistics).toEqual([]);
   });
@@ -159,8 +172,7 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
   test.each([['matches'], ['players'], ['grade_options'], ['grade_templates']] as const)(
     '%s が変わると今の条件のまま取り直す',
     async (table) => {
-      const { result } = renderHook(() => useStatistics());
-      await waitFor(() => expect(result.current.loading).toBe(false));
+      const { result } = await renderLoaded();
       act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
       await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
 
@@ -171,16 +183,9 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
   );
 
   test('取り直しの間も「読み込み中」に切り替えず，今の表を出したまま差し替える', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
-    let release!: (r: Response) => void;
-    (fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      () =>
-        new Promise<Response>((r) => {
-          release = r;
-        }),
-    );
+    const release = holdNextFetch();
     emitDbChange('matches');
     await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
     expect(result.current.loading).toBe(false);
@@ -192,8 +197,7 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
   });
 
   test('統計に関係しないテーブル（休み・団体戦・メンバー）の変更では取り直さない', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await renderLoaded();
 
     emitDbChange('match_rests');
     emitDbChange('team_matches');
@@ -203,8 +207,7 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
   });
 
   test('参加・再接続（null）では取り直す', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    await renderLoaded();
     emitDbChange(null);
     await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
   });
@@ -219,21 +222,8 @@ describe('useStatistics: 古い応答', () => {
     vi.restoreAllMocks();
   });
 
-  /** 次の 1 回の取得を保留にし，後から応答を渡せるようにする */
-  function holdNextFetch() {
-    let release!: (r: Response) => void;
-    (fetch as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      () =>
-        new Promise<Response>((r) => {
-          release = r;
-        }),
-    );
-    return (r: Response) => release(r);
-  }
-
   test('条件を変えた後に古い条件の応答が届いても統計を上書きせず，新しい取得が終わるまで読み込み中のまま', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     const releaseOld = holdNextFetch();
     act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
@@ -253,8 +243,7 @@ describe('useStatistics: 古い応答', () => {
   });
 
   test('新しい条件の取得が先に終わった後に古い条件の応答が届いても，統計を上書きしない', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     const releaseOld = holdNextFetch();
     act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
@@ -272,8 +261,7 @@ describe('useStatistics: 古い応答', () => {
   });
 
   test('古い条件の取得が失敗しても，新しい条件の統計にエラーを出さない', async () => {
-    const { result } = renderHook(() => useStatistics());
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { result } = await renderLoaded();
 
     const releaseOld = holdNextFetch();
     act(() => result.current.setFilter({ dateFrom: '2026-04-01', dateTo: '' }));
