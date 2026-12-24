@@ -237,7 +237,9 @@ export async function getStatistics(
   const all = statistics ?? [];
 
   if (options.playerId) {
-    const target = all.find((s) => s.playerId === options.playerId);
+    // DB の UUID は小文字で返るため，大文字で渡された ID も同じ選手として扱う
+    const playerId = options.playerId.toLowerCase();
+    const target = all.find((s) => s.playerId === playerId);
     if (!target) return { player: null };
     return {
       player: {
