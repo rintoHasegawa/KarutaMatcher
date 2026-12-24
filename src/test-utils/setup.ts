@@ -24,3 +24,11 @@ if (typeof HTMLDialogElement !== 'undefined') {
   HTMLDialogElement.prototype.showModal = HTMLDialogElement.prototype.showModal || function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = HTMLDialogElement.prototype.close || function (this: HTMLDialogElement) { this.removeAttribute('open'); };
 }
+
+// findBy*・waitFor の待ちの上限を延ばす（既定は 1 秒．Issue #372）。
+// 負荷が高いと，通常は数十 ms の画面の更新に 1〜4 秒かかることがあり，既定では正しい動きでも打ち切られる。
+// 条件を満たした時点で待ちは終わるので，成功するテストは遅くならない。vitest.config.ts の testTimeout より短くすること。
+if (typeof document !== 'undefined') {
+  const { configure } = await import('@testing-library/react');
+  configure({ asyncUtilTimeout: 5000 });
+}
