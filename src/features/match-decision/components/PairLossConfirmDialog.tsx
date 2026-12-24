@@ -4,10 +4,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 import type { PairLossConfirm } from '../hooks/use-pair-loss-confirm';
 
-/**
- * 参加者をまとめて変えると決めかけのペアが消えるときの確認．
- * 参加者の一覧のダイアログの子には置かない（React では閉じたイベントが親に伝わり，一覧まで閉じてしまう）
- */
+/** 参加者をまとめて変えると決めかけのペアが消えるときの確認 */
 export function PairLossConfirmDialog({ open, lostPairCount, onConfirm, onCancel }: PairLossConfirm) {
   return (
     <ConfirmDialog
