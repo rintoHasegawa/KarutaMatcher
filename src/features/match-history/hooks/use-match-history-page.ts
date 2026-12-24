@@ -83,7 +83,6 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
       if (!silent) setLoading(true);
       setError(null);
       setLockError(null);
-      setTeamMatchError(null);
 
       try {
         // 削除済みの選手の名前も解決できるよう削除済みを含めて取得する（Issue #173）
@@ -118,8 +117,9 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           setError(REST_FETCH_FAILED_MESSAGE);
         }
         shownFilterRef.current = filter;
-        // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）
-        if (!teams) setTeamMatchError(TEAM_MATCH_MESSAGES.fetchFailed);
+        // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）．
+        // 取り直しに失敗して前の一覧を残すときに注意だけ消えないよう，一覧を差し替えるここでだけ変える
+        setTeamMatchError(teams ? null : TEAM_MATCH_MESSAGES.fetchFailed);
         setTeamMatchMap(new Map((teams ?? []).map((t) => [t.id, t])));
 
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
@@ -218,7 +218,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     teamMatchMap,
     loading,
     error: error ?? lockError,
-    teamMatchError,
+    // 読み込み中は一覧を出さないので，一覧についての注意も出さない
+    teamMatchError: loading ? null : teamMatchError,
     filter,
     setFilter,
     toggleLock,

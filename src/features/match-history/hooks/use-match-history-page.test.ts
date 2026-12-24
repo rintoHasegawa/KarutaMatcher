@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { REALTIME_REFRESH_DEBOUNCE_MS } from '@/constants/realtime';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { emitDbChange } from '@/test-utils/realtime';
 
 import { useMatchHistoryPage } from './use-match-history-page';
@@ -432,6 +433,57 @@ describe('useMatchHistoryPage: 休みの取得', () => {
 
     expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
     expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  // 残している一覧は団体戦のペアも個人戦として出したままなので，その注意も残す
+  test.each([
+    ['静かな取り直し', (page: ReturnType<typeof useMatchHistoryPage>) => page.refresh()],
+    [
+      '条件の変更',
+      (page: ReturnType<typeof useMatchHistoryPage>) =>
+        page.setFilter({ dateFrom: '2026-04-01', dateTo: '', playerName: '' }),
+    ],
+  ])('団体戦の取得失敗の注意が出ているとき，%sに失敗して前の一覧を残すなら注意も残す', async (_label, reload) => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    let playersFail = false;
+    let teamsFail = true;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/team-matches') && teamsFail) return Promise.resolve(errRes);
+      if (path.startsWith('/api/players') && playersFail) return Promise.resolve(errRes);
+      return base(url);
+    });
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
+
+    playersFail = true;
+    act(() => reload(result.current));
+    await waitFor(() => expect(result.current.error).toBe('選手データの取得に失敗しました'));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
+
+    // 団体戦も含めて取得できたら消える
+    playersFail = false;
+    teamsFail = false;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.teamMatchError).toBeNull());
+    expect(result.current.error).toBeNull();
+  });
+
+  test('団体戦の取得失敗の注意は，静かな取り直しで休みだけ失敗しても残す', async () => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      String(url).startsWith('/api/team-matches') ? Promise.resolve(errRes) : base(url),
+    );
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed));
+
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
   });
 
   test('休みの本文を読む間に条件が変わったら，古い条件の一覧で上書きしない', async () => {
