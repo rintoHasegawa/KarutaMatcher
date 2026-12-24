@@ -390,9 +390,18 @@ describe('AiConnectionsView: 書き込みの許可', () => {
     await user.click(writeSwitch('ChatGPT'));
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent(/「ChatGPT」に、対戦結果の記録と、選手の登録・編集を許可します/);
+    expect(dialog).toHaveTextContent(
+      /「ChatGPT」に、対戦結果の記録、選手の登録・編集、対戦の組み合わせの下書きの作成を許可します（対戦の確定・保存は AI にはできません）/,
+    );
     expect(permissionChanges()).toEqual([]);
     expect(writeSwitch('ChatGPT')).not.toBeChecked();
+  });
+
+  test('組み合わせは下書きまでで人が確定・保存することと，下書きは変更履歴に残らず戻せないことを示す', async () => {
+    await renderList();
+
+    expect(screen.getByText(/確定・保存は人が画面で行います/)).toHaveTextContent(/組み合わせは「対戦決定」の下書きに入るところまで/);
+    expect(screen.getByText(/組み合わせの下書きは変更履歴に残らず、置き換えると元に戻せません/)).toBeInTheDocument();
   });
 
   test('確認をキャンセルすると OFF のまま', async () => {

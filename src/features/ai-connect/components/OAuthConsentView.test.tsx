@@ -73,6 +73,7 @@ describe('OAuthConsentView', () => {
     const text = document.body.textContent ?? '';
     expect(text).toContain('AI が読み取れる範囲');
     expect(text).toContain('あなたの権限で見られるデータ');
+    expect(text).toMatch(/「対戦決定」で決めている途中の組み合わせ・参加者・対戦希望/);
     expect(text).toMatch(/読み取るだけで、登録・変更・削除はできません/);
     expect(text).toContain('外部のサービスに送られます');
     expect(screen.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', '/privacy');
@@ -83,7 +84,8 @@ describe('OAuthConsentView', () => {
 
     const item = screen.getByText(/読み取るだけで/);
     expect(item).toHaveTextContent(/つないだ直後の AI は/);
-    expect(item).toHaveTextContent(/後から「AI 連携」画面で許可すると、対戦結果の記録と選手の登録・編集/);
+    expect(item).toHaveTextContent(/後から「AI 連携」画面で許可すると、対戦結果の記録と選手の登録・編集、対戦の組み合わせの下書きの作成/);
+    expect(item).toHaveTextContent(/対戦の確定・保存は人が画面で行います/);
   });
 
   // TECH_01「AI 連携の管理画面（/ai-connections）」: 許可した AI は「AI 連携」画面から解除できる

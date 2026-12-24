@@ -50,7 +50,7 @@ export function jstDateKey(value: string | Date): string {
 }
 
 /** 日付キー（YYYY-MM-DD）を n 日ずらす */
-function shiftDateKey(key: string, days: number): string {
+export function shiftDateKey(key: string, days: number): string {
   const d = new Date(`${key}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);

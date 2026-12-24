@@ -12,6 +12,7 @@ import {
   REFERENCE_PERIOD_TYPES,
 } from '@/constants/match';
 import {
+  MATCH_DRAFT_CARRY_OVER_MS,
   MATCH_DRAFT_FORMAT_VERSION,
   MATCH_DRAFT_MAX_NOTE_LENGTH,
   MATCH_DRAFT_MAX_PAIRS,
@@ -102,6 +103,30 @@ export function parseDraft(value: unknown): ParsedDraft {
   const version = value && typeof value === 'object' && 'v' in value ? value.v : undefined;
   const isNewer = typeof version === 'number' && version > MATCH_DRAFT_FORMAT_VERSION;
   return { ok: false, reason: isNewer ? 'unsupported' : 'invalid' };
+}
+
+/**
+ * 前の日の下書きは空として扱う．ただし最後の操作から間もなければ（日付をまたいだ練習）続きとして扱う．
+ * AI 連携の DB 関数 mcp_save_match_draft も同じ判定をするため，変えたら両方を直す
+ * @param row - 保存されている下書き（date・updatedAt は下書きが無ければ null）
+ * @param today - 今日の日付（YYYY-MM-DD．未確定なら null で，そのまま続きとして扱う）
+ */
+export function currentDraft(
+  row: { date: string | null; draft: DraftState; updatedAt: string | null },
+  today: string | null,
+): DraftState {
+  const { date, draft, updatedAt } = row;
+  const isPastDay = today !== null && date !== null && date < today;
+  const isRecent = updatedAt !== null && Date.now() - Date.parse(updatedAt) < MATCH_DRAFT_CARRY_OVER_MS;
+  return isPastDay && !isRecent ? emptyDraft() : draft;
+}
+
+/**
+ * 下書きの日付．サーバーの下書きが先の日付なら（この端末の時計が遅れている），
+ * 端末どうしで日付を書き換え合わないようそちらを使う
+ */
+export function latestDate(rowDate: string | null, today: string): string {
+  return rowDate !== null && rowDate > today ? rowDate : today;
 }
 
 /** 下書きが指している選手の ID（重複あり） */

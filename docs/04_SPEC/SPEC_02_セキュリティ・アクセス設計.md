@@ -109,7 +109,7 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | エンドポイント | 用途 | 返す情報 |
 | --- | --- | --- |
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印，リリースのワークフローが本番への反映を確かめる目印．ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`．無ければ `null`）と `env`（`APP_ENV`．無ければ `local`）のみ．どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）．秘密情報・設定値・DB の内容は返さない |
-| `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携．読み取り系のツールと，連携ごとに許可したときだけ書ける結果の記録・選手の登録と編集のツール）．**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する．トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）．連携が解除されていれば 401，利用者ごとの回数の上限（60 回/分・1,000 回/日）に達していれば 429．所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
+| `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携．読み取り系のツールと，連携ごとに許可したときだけ書ける結果の記録・選手の登録と編集・組み合わせの下書きのツール）．**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する．トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）．連携が解除されていれば 401，利用者ごとの回数の上限（60 回/分・1,000 回/日）に達していれば 429．所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
 | `GET /api/attendance-answer/[token]`・`POST /api/attendance-answer/[token]` | 出欠の回答用 URL（Issue #274）．アカウントを持たないメンバーが出欠を回答する．アプリで初めての**ログインしない書き込み**．トークンの扱い・入力の検証は下記「出欠の回答用 URL（ログインしない回答）」 | GET: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・選手の名前（削除されていない選手．読み・区分・級は返さない）．POST: 1 人分の回答を保存して `{ success: true }`．トークンが形違い・未発行・作り直し前・アプリの出欠表でないときは 404．`Cache-Control: no-store` |
 | `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）．AI クライアントが MCP サーバーの認可サーバーを知るために読む．**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ．CORS を許可する |
 
@@ -226,8 +226,8 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 ### 対戦決定の下書き（match_drafts）
 
 - 閲覧はかるた会のメンバー全員（viewer を含む．`is_org_member`），追加・更新は editor 以上（`current_user_role_in`）．anon には権限を付けない．DELETE は誰にも許さない（かるた会の削除で消える）
-- 他のテーブルと同じく，OAuth（AI クライアント）のトークンによる書き込みは RESTRICTIVE ポリシーで拒否する
-- 書き込みは DB 関数 `save_match_draft`・`commit_match_draft` を利用者の JWT で呼ぶ．どちらも `SECURITY INVOKER`・`search_path` は空で，RLS がそのまま効く．関数の中でもロール（editor 以上）と OAuth でないことを確かめ，違えばエラーにする（API は 403）．EXECUTE は authenticated だけ（`PUBLIC`・anon・service_role からは取り上げる）
+- 他のテーブルと同じく，OAuth（AI クライアント）のトークンによる書き込みは RESTRICTIVE ポリシーで拒否する．書き込みを許可された AI は，専用の DB 関数 `mcp_save_match_draft` で下書きに組み合わせを入れることだけができる（本書「AI クライアント（MCP）からのアクセス」）
+- 画面の書き込みは DB 関数 `save_match_draft`・`commit_match_draft` を利用者の JWT で呼ぶ．どちらも `SECURITY INVOKER`・`search_path` は空で，RLS がそのまま効く．関数の中でもロール（editor 以上）と OAuth でないことを確かめ，違えばエラーにする（API は 403）．EXECUTE は authenticated だけ（`PUBLIC`・anon・service_role からは取り上げる）
 - 確定（`POST /api/match-draft/commit`）は，組み合わせをリクエストで受け取らず，サーバーの下書きから作る．下書きの選手がこのかるた会の削除されていない選手であることを確かめ，団体戦の ID はサーバーで付け直す
 
 ### audit_logs
@@ -349,9 +349,10 @@ Claude・ChatGPT などの AI クライアントから，ユーザー本人と�
 - 判定: JWT に `client_id` クレームがあれば OAuth のトークン（`public.is_oauth_client_request()`．通常のログイン・anon・service role のトークンには無い）
 - public の全テーブルに INSERT・UPDATE・DELETE の RESTRICTIVE ポリシーを足し，OAuth のトークンなら拒否する（SELECT は今までどおり RLS の範囲で読める）．テーブルを足すときは同じポリシーを足す（足し忘れは `supabase/tests/oauth_client_read_only.test.ts` が検出する）
 - RLS を通らない書き込みの関数（`restore_audit_changes`）は先頭で拒否する．anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数を足すときも同じ判定を入れる（同じテストが検出する）
-- 書き込みを許すのは `mcp_record_match_results`（結果の記録）・`mcp_create_player`（選手の登録）・`mcp_update_player`（選手の編集）だけ．関数の中で，連携が解除されていないこと・この連携の書き込みが許可されていること・そのかるた会の admin・master・editor であることと，入力の内容を確かめる（REST API から直接呼ばれても同じ）
+- 書き込みを許すのは `mcp_record_match_results`（結果の記録）・`mcp_create_player`（選手の登録）・`mcp_update_player`（選手の編集）・`mcp_save_match_draft`（対戦の組み合わせの下書き）だけ．関数の中で，連携が解除されていないこと・この連携の書き込みが許可されていること・そのかるた会の admin・master・editor であることと，入力の内容を確かめる（REST API から直接呼ばれても同じ）
 - 書き込みの許可は連携ごとで，最初は OFF．本人が通常のログインで ON・OFF する（AI クライアントのトークンでは変えられない）．解除してつなぎ直すと OFF に戻る
-- 削除，メンバーの管理，設定の変更は AI に提供しない
+- `mcp_save_match_draft` は下書きの中身（`state`）をそのまま受け取らず，選手 ID 等を確かめて関数の中で組み立てる（形の崩れた下書きで全員の画面を壊さないため）．決めかけのペアか休みがある下書きは，ユーザーに見せた version が今も同じときだけ置き換える
+- 対戦の確定・保存，削除，メンバーの管理，設定の変更は AI に提供しない
 - Realtime の Presence の送信も拒否する（受信は今までどおり）
 - パスワードを経由した抜け道は塞いだ: OAuth のトークンでも Supabase Auth の API（`PUT /auth/v1/user`）でパスワードを設定できるが，パスワードのログインは Custom Access Token Hook が拒否するため，書き込みできる通常のトークンは得られない（本書「認証方式」，TECH_01「パスワードのログインの拒否」）
 

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   MATCH_DRAFT_MAX_NOTE_LENGTH,
@@ -9,11 +9,13 @@ import {
 import { draftOf, draftPair, draftPlayer, pid } from '@/test-utils/match-draft';
 
 import {
+  currentDraft,
   dehydrateDraft,
   draftAfterCommit,
   emptyDraft,
   hydrateDraft,
   isSameDraft,
+  latestDate,
   normalizeDraft,
   parseDraft,
   unmatchedPlayerIds,
@@ -201,4 +203,50 @@ test('isSameDraft はキーの並び（jsonb で変わる）を無視し，中�
   expect(isSameDraft(FULL, reordered)).toBe(true);
   expect(isSameDraft(FULL, { ...FULL, restLocked: false })).toBe(false);
   expect(isSameDraft(FULL, { ...FULL, pairs: [{ ...FULL.pairs[0], locked: true }, ...FULL.pairs.slice(1)] })).toBe(false);
+});
+
+/** 仕様（SPEC_01「下書きの共有」）: 前の日の下書きは空．ただし最後の操作から 3 時間以内なら続きとして使う */
+describe('currentDraft', () => {
+  const NOW = Date.parse('2026-12-15T15:30:00Z'); // 日本時間 12/16 0:30
+  const TODAY = '2026-12-16';
+  const YESTERDAY = '2026-12-15';
+  const THREE_HOURS = 3 * 60 * 60 * 1000;
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    { label: '今日の下書きは，最後の操作が古くても続き', date: TODAY, updatedAt: ago(THREE_HOURS * 5), today: TODAY },
+    { label: '前の日でも，最後の操作が 3 時間より 1 ミリ秒短ければ続き', date: YESTERDAY, updatedAt: ago(THREE_HOURS - 1), today: TODAY },
+    { label: '先の日付の下書きは続き（この端末の時計が遅れている）', date: '2026-12-17', updatedAt: ago(THREE_HOURS * 5), today: TODAY },
+    { label: '日付が無ければそのまま', date: null, updatedAt: null, today: TODAY },
+    { label: '今日が未確定ならそのまま', date: YESTERDAY, updatedAt: ago(THREE_HOURS * 5), today: null },
+  ])('$label', ({ date, updatedAt, today }) => {
+    expect(currentDraft({ date, draft: FULL, updatedAt }, today)).toEqual(FULL);
+  });
+
+  test.each([
+    { label: '最後の操作から 3 時間を 1 ミリ秒過ぎた', date: YESTERDAY, updatedAt: ago(THREE_HOURS + 1) },
+    { label: '最後の操作の時刻が無い', date: YESTERDAY, updatedAt: null },
+    { label: '何日も前（年をまたぐ）', date: '2025-12-31', updatedAt: '2025-12-31T03:00:00Z' },
+  ])('前の日の下書きは空: $label', ({ date, updatedAt }) => {
+    expect(currentDraft({ date, draft: FULL, updatedAt }, TODAY)).toEqual(emptyDraft());
+  });
+});
+
+describe('latestDate', () => {
+  test.each([
+    { label: '下書きが無ければ今日', rowDate: null, expected: '2026-12-16' },
+    { label: '前の日なら今日', rowDate: '2026-12-15', expected: '2026-12-16' },
+    { label: '同じ日ならその日', rowDate: '2026-12-16', expected: '2026-12-16' },
+    { label: '先の日付なら下書きの日付', rowDate: '2027-01-01', expected: '2027-01-01' },
+  ])('$label', ({ rowDate, expected }) => {
+    expect(latestDate(rowDate, '2026-12-16')).toBe(expected);
+  });
 });

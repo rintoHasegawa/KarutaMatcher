@@ -76,3 +76,29 @@ describe('使い方ガイド「ログインする（新規登録）」', () => {
     expect(section).not.toContain('「新規登録」');
   });
 });
+
+/** AI 連携からの対戦の組み合わせ（TECH_01「組み合わせの下書き」） */
+describe('使い方ガイド「AI から操作できる？」', () => {
+  async function aiSection(): Promise<string> {
+    const guide = await readGuide();
+    const start = guide.indexOf('### AI から操作できる？');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return guide.slice(start).split(/\n#{1,3} /)[0];
+  }
+
+  test('AI は下書きまでで，確定・保存は人が「対戦決定」の画面ですることを案内する', async () => {
+    const section = await aiSection();
+
+    expect(section).toMatch(/AI ができるのは下書きに入れるところまで.*「対戦決定」の画面で内容を確かめ，「確定・保存」を押してください/);
+    expect(section).toMatch(/AI からは，対戦の確定・保存，.*はできません/);
+    expect(section).not.toMatch(/対戦の組み合わせの作成，/);
+  });
+
+  test('置き換えの確認・元に戻せないこと・変更履歴に残らないことを案内する', async () => {
+    const section = await aiSection();
+
+    expect(section).toMatch(/決めかけの組み合わせの置き換えは，AI が一度止まって確かめて/);
+    expect(section).toMatch(/置き換えた下書きは元に戻せず，団体戦のまとまりも解除されます/);
+    expect(section).toMatch(/組み合わせの下書きは変更履歴に残りません/);
+  });
+});

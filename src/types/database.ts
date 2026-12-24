@@ -837,6 +837,7 @@ export type Database = {
         }[]
       }
       list_mcp_write_permissions: { Args: never; Returns: string[] }
+      mcp_check_write: { Args: { p_org_id: string }; Returns: Json }
       mcp_create_player: {
         Args: {
           p_allow_same_name?: boolean
@@ -847,6 +848,19 @@ export type Database = {
       }
       mcp_record_match_results: {
         Args: { p_org_id: string; p_results: Json }
+        Returns: Json
+      }
+      mcp_save_match_draft: {
+        Args: {
+          p_expected_version: number
+          p_org_id: string
+          p_pairs: Json
+          p_participant_ids: string[]
+          p_preferences?: Json
+          p_replace_version?: number | null
+          p_rest_locked?: boolean
+          p_rest_player_id?: string | null
+        }
         Returns: Json
       }
       mcp_update_player: {

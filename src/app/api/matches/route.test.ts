@@ -67,14 +67,18 @@ describe('GET /api/matches', () => {
     expect(await res.json()).toEqual(matches);
   });
 
-  test('日付フィルタ付きでも 200', async () => {
-    mockApiClient.current = createAuthedMockClient(USER, {
+  test('date_from・date_to で，自分の会の対戦を期間（両端を含む）に絞り込む', async () => {
+    const client = createAuthedMockClient(USER, {
       tables: { matches: [{ data: [] }] },
     });
+    mockApiClient.current = client;
     const res = await GET(
       buildRequest('http://localhost/api/matches?date_from=2026-01-01&date_to=2026-12-31'),
     );
     expect(res.status).toBe(200);
+    expect(client.calls.matches.eq).toEqual([['org_id', USER.orgId]]);
+    expect(client.calls.matches.gte).toEqual([['date', '2026-01-01']]);
+    expect(client.calls.matches.lte).toEqual([['date', '2026-12-31']]);
   });
 
   test('Supabase エラー時は 500', async () => {

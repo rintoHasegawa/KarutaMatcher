@@ -1,8 +1,10 @@
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { MAX_CARD_DIFF } from '@/constants/match';
+import { MATCH_PREFERENCE_LABELS, MAX_CARD_DIFF } from '@/constants/match';
+import { MATCH_DRAFT_MAX_PAIRS, MATCH_DRAFT_MAX_PARTICIPANTS } from '@/constants/match-draft';
 import {
+  MCP_DRAFT_MESSAGES,
   MCP_MAX_RESULTS_PER_CALL,
   MCP_MESSAGES,
   MCP_NOTE_MAX_LENGTH,
@@ -16,13 +18,15 @@ import {
   PLAYER_NAME_MAX_LENGTH,
 } from '@/constants/player';
 import { RANKS } from '@/constants/rank';
+import type { MatchPreference } from '@/features/match-decision/utils/types';
 import { isUuid } from '@/utils/uuid';
 
+import { createMatchDraft } from './draft-data';
 import { toolData, toolError, toolRejection } from './result';
 import { orgIdSchema, runOrgTool } from './tool-runner';
 import { createPlayer, recordMatchResults, updatePlayer, type WriteOutcome } from './write-data';
 
-/** 今ある値を書き換えうるツール（結果の記録・選手の編集） */
+/** 今ある値を書き換えうるツール（結果の記録・選手の編集・組み合わせの下書き） */
 const OVERWRITE_ANNOTATIONS = {
   readOnlyHint: false,
   destructiveHint: true,
@@ -80,6 +84,54 @@ const playerFields = {
     .nullable()
     .describe(`ゲストの所属かるた会名（${GUEST_ORG_NAME_MAX_LENGTH} 文字まで．ゲストのときだけ指定できる）`),
   is_active: z.boolean().describe('アクティブ（今も練習に来ている）か'),
+};
+
+const PREFERENCES = Object.keys(MATCH_PREFERENCE_LABELS) as [MatchPreference, ...MatchPreference[]];
+
+const draftFields = {
+  participant_ids: z
+    .array(z.string())
+    .max(MATCH_DRAFT_MAX_PARTICIPANTS)
+    .optional()
+    .describe(
+      '参加者の選手の ID（list_players で調べる．休みにする選手も含める）．省略すると今の下書きの参加者' +
+        '（前の試合を保存した後なら，その参加者）で組む．出欠の回答は使わない',
+    ),
+  pairs: z
+    .array(
+      z.object({
+        player1_id: z.string().describe('選手の ID'),
+        player2_id: z.string().describe('対戦相手の選手の ID'),
+      }),
+    )
+    .max(MATCH_DRAFT_MAX_PAIRS)
+    .optional()
+    .describe('必ず組む 2 人（画面の「固定」になる）．残りの参加者はアプリが決める．全員分を指定すると，そのとおりの組み合わせにする（固定はしない）'),
+  rest_player_id: z
+    .string()
+    .optional()
+    .describe('休みにする選手の ID．参加者が奇数のときだけ指定できる．省略するとアプリが決める'),
+  preferences: z
+    .array(
+      z.object({
+        player_id: z.string().describe('選手の ID'),
+        preference: z
+          .enum(PREFERENCES)
+          .describe(PREFERENCES.map((key) => `${key}: ${MATCH_PREFERENCE_LABELS[key]}`).join('，')),
+      }),
+    )
+    .max(MATCH_DRAFT_MAX_PARTICIPANTS)
+    .optional()
+    .describe('選手の対戦希望．省略すると今の下書きの希望を引き継ぐ．指定するとすべて置き換わる（空の配列なら希望なし）'),
+  replace_version: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe(
+      '決めかけの組か休みがある下書きを置き換えるときだけ指定する。最初は必ず省略し，止まって返ってきた current（今の下書き）を利用者に見せて' +
+        '置き換えてよいと確かめた後に，current の version をそのまま入れる',
+    ),
 };
 
 /** 書き込みの結果をツールの結果にする（保存したら内容と元に戻す方法を，止めたら理由と今の値を返す） */
@@ -199,6 +251,32 @@ export function registerWriteTools(server: McpServer): void {
           );
         },
         MCP_MESSAGES.writeFailed,
+      ),
+  );
+
+  server.registerTool(
+    'create_match_draft',
+    {
+      title: '対戦の組み合わせの下書き',
+      description:
+        '対戦の組み合わせを決めて，かるた会の「対戦決定」の下書きに入れる。画面の「対戦を決める」と同じ計算（過去の対戦・級の差・休みの回数・対戦希望）で決め，' +
+        '組・休み・対戦希望は指定もできる。組み合わせを自分で考えて全員分を指定するのは，利用者にそう頼まれたときだけにする。' +
+        '入れるのは下書きまでで，対戦としての確定・保存は利用者が画面の「対戦決定」で行う。' +
+        '下書きはかるた会で 1 つだけで，決めかけの組か休みがあれば入れずに今の下書きを返すので，利用者に見せて置き換えてよいと確かめてから，replace_version を付けて呼び直す。' +
+        '下書きは変更履歴に残らず，置き換えると元に戻せない（団体戦も解除される）。' +
+        `${MCP_WRITE_NOTICE}${MCP_UNTRUSTED_DATA_NOTICE}`,
+      inputSchema: z.object({ org_id: orgIdSchema, ...draftFields }),
+      // もう一度呼ぶと別の組み合わせになりうる
+      annotations: { ...OVERWRITE_ANNOTATIONS, idempotentHint: false },
+    },
+    async ({ org_id, ...input }, ctx) =>
+      runOrgTool(
+        'create_match_draft',
+        ctx,
+        org_id,
+        async (supabase) =>
+          toToolResult(await createMatchDraft(supabase, org_id, input), () => MCP_DRAFT_MESSAGES.created),
+        MCP_DRAFT_MESSAGES.saveFailed,
       ),
   );
 }

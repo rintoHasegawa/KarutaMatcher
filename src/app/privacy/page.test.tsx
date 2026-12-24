@@ -101,6 +101,16 @@ describe('PrivacyPolicyPage', () => {
     expect(text).not.toMatch(/提供は読み取りだけ/);
   });
 
+  test('6 節で，決めている途中の状態も提供すること・下書きは人が確定すること・変更ログに残らないことを示す', () => {
+    render(<PrivacyPolicyPage />);
+
+    const heading = screen.getByRole('heading', { level: 2, name: /^6\. AI サービスとの連携（MCP）/ });
+    const text = heading.parentElement!.textContent ?? '';
+    expect(text).toMatch(/AI サービスに提供するのは.*対戦の組み合わせを決めている途中の状態/);
+    expect(text).toMatch(/対戦の組み合わせの下書きの作成ができます（対戦としての確定・保存は、利用者が画面で行います）/);
+    expect(text).toMatch(/組み合わせの下書きは途中の状態のため変更ログには記録されず、最後に変更したユーザーと日時だけが残ります/);
+  });
+
   test('4. 第三者への提供 から 6 節の AI サービスへの提供を参照する', () => {
     render(<PrivacyPolicyPage />);
 

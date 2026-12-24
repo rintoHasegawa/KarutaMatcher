@@ -16,6 +16,8 @@ import {
   calculatePreferenceScore,
   calculateTotalScore,
   buildMatchPairs,
+  combineScore,
+  createPairScorer,
 } from './scoring';
 import type { MatchPlayer, MatchRecord, PreferenceMap } from './types';
 
@@ -528,5 +530,74 @@ describe('buildMatchPairs', () => {
       history,
     );
     expect(pairs[0].note).toBe('連続対戦（止むを得ず）');
+  });
+});
+
+/** 仕様（SPEC_01「評価スコア」）: 違反 × W1 + 指導ペア結合 + 対戦経験 × W2 + 級差偏り × W3 + 対戦希望 × W4 */
+describe('combineScore', () => {
+  test('指導ペア結合には重みを掛けず，それ以外は対応する重みを掛けて足す', () => {
+    const components = { violations: 2, binding: -800, experience: 3, bias: 4, spectrum: 5 };
+    expect(combineScore(components, { W1: 1000, W2: 5, W3: 10, W4: 15 })).toBe(2000 - 800 + 15 + 40 + 75);
+  });
+});
+
+describe('createPairScorer', () => {
+  const players = [mkPlayer('p1', 'A'), mkPlayer('p2', 'B'), mkPlayer('p3', 'C'), mkPlayer('p4', 'F')];
+  const today = new Date('2026-03-22T03:00:00Z');
+  const weights = { W1: 1000, W2: 5, W3: 10, W4: 15 };
+  const history: MatchRecord[] = [
+    createMatch({ player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'C', date: '2026-03-21' }),
+    // 参加者でない選手との対戦
+    createMatch({ player1_id: 'p3', player2_id: 'x', player1_rank: 'C', player2_rank: 'A', date: '2026-03-21' }),
+    createMatch({ player1_id: 'p4', player2_id: 'p3', player1_rank: 'F', player2_rank: 'D', date: '2026-03-10' }),
+    createMatch({ player1_id: 'p1', player2_id: 'p3', player1_rank: 'A', player2_rank: 'D', date: '2026-03-01' }),
+  ];
+  const preferences: PreferenceMap = new Map([
+    ['p1', 'coach'], ['p2', 'coached'], ['p3', 'stronger'], ['p4', 'even'],
+  ]);
+
+  test('直前に対戦した，指導する・指導される の組の内訳', () => {
+    const scorePair = createPairScorer(players, history, { today, preferences });
+    const score = scorePair(players[0], players[1]);
+
+    expect(score).toMatchObject({ violations: 1, binding: -800, spectrum: 0 });
+    expect(score.experience).toBeGreaterThan(0);
+  });
+
+  test('級差偏りは，1 人目・2 人目の順に選手ごとに分ける', () => {
+    // 履歴が無ければ級差そのもの．p1 だけ格下と対戦した履歴を付けると，2 人の値が分かれる
+    const none = createPairScorer(players, [], { today, preferences: new Map() })(players[0], players[2]);
+    expect([none.bias1, none.bias2]).toEqual([2, 2]);
+
+    const past = [createMatch({ player1_id: 'p1', player2_id: 'p4', player1_rank: 'A', player2_rank: 'F' })];
+    const scorePair = createPairScorer(players, past, { today, preferences: new Map() });
+    const forward = scorePair(players[0], players[2]);
+    const backward = scorePair(players[2], players[0]);
+    expect(forward.bias1).toBeGreaterThan(2);
+    expect(forward.bias2).toBe(2);
+    expect([backward.bias1, backward.bias2]).toEqual([forward.bias2, forward.bias1]);
+  });
+
+  test.each([
+    [[pair('p1', 'p2'), pair('p3', 'p4')]],
+    [[pair('p1', 'p3'), pair('p2', 'p4')]],
+    [[pair('p4', 'p1'), pair('p2', 'p3')]],
+  ])('組ごとの内訳の和が，calculateTotalScore と同じ点数になる（%j）', (pairs) => {
+    const scorePair = createPairScorer(players, history, { today, preferences });
+    const playerOf = (id: string) => players.find((p) => p.id === id)!;
+    const total = { violations: 0, binding: 0, experience: 0, bias: 0, spectrum: 0 };
+    for (const { player1Id, player2Id } of pairs) {
+      const score = scorePair(playerOf(player1Id), playerOf(player2Id));
+      total.violations += score.violations;
+      total.binding += score.binding;
+      total.experience += score.experience;
+      total.bias += score.bias1 + score.bias2;
+      total.spectrum += score.spectrum;
+    }
+
+    expect(combineScore(total, weights)).toBeCloseTo(
+      calculateTotalScore(pairs, players, history, { settings: { timeLimitMs: 0, weights }, today, preferences }),
+      9,
+    );
   });
 });
