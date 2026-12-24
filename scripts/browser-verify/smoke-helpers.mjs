@@ -52,7 +52,7 @@ const READY_MARKERS = {
   ],
   // src/features/player-management/components/PlayerTable.tsx
   '/players': (page) => [page.getByText('選手が登録されていません'), page.locator('table')],
-  // src/app/(dashboard)/o/[orgId]/members/page.tsx（0 件でもテーブルの枠は出る / 権限なしの表示）
+  // src/features/member-management/components/MemberTable.tsx（0 件でもテーブルの枠は出る）/ src/app/(dashboard)/o/[orgId]/members/page.tsx（権限なしの表示）
   '/members': (page) => [
     page.locator('table'),
     page.getByText('この機能にアクセスする権限がありません'),

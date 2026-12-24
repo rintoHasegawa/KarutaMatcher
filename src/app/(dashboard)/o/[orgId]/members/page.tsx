@@ -9,26 +9,15 @@ import { playersApiPath } from '@/constants/api';
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { orgPath } from '@/constants/org';
-import { ROLE_LABELS } from '@/constants/role';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
+import { InviteForm, type InviteRole } from '@/features/member-management/components/InviteForm';
+import { MemberTable } from '@/features/member-management/components/MemberTable';
+import { canSetPlayer } from '@/features/member-management/utils/member-permissions';
+import { roleChangeDialog } from '@/features/member-management/utils/role-change-dialog';
+import type { Member, PendingRoleChange } from '@/features/member-management/utils/types';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import type { Player } from '@/types/tables';
-
-type Member = {
-  id: string;
-  email: string;
-  role: string;
-  createdAt: string;
-  /** 結びついた選手（未設定なら null） */
-  playerId: string | null;
-  playerName: string | null;
-};
-
-const UNLINKED_LABEL = '未設定';
-
-/** 確認を待っている権限の変更（マスターへの昇格・マスターからの降格） */
-type PendingRoleChange = { member: Member; newRole: string };
 
 export default function MembersPage() {
   const router = useRouter();
@@ -40,7 +29,7 @@ export default function MembersPage() {
   /** 一覧の状態．failed は，一覧を一度も表示できないまま取得に失敗したとき */
   const [listState, setListState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
+  const [inviteRole, setInviteRole] = useState<InviteRole>('editor');
   const [invitePlayerId, setInvitePlayerId] = useState('');
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState('');
@@ -119,22 +108,6 @@ export default function MembersPage() {
   const freePlayers = linkablePlayers.filter((p) => !linkedPlayerIds.has(p.id));
   // 招待で選んだ後に一覧で別のメンバーに設定した選手は，選んでいない扱いに戻す
   const selectedInvitePlayerId = freePlayers.some((p) => p.id === invitePlayerId) ? invitePlayerId : '';
-
-  /** マスター・管理者の選手は本人だけが設定できる（API と同じ） */
-  function canSetPlayer(member: Member) {
-    return member.id === session.userId || (member.role !== 'master' && member.role !== 'admin');
-  }
-
-  const masterCount = members.filter((m) => m.role === 'master').length;
-
-  /**
-   * 管理者の権限は変えられない．マスターが 1 人だけなら，その人の権限も変えられない
-   * （0 人になるとメンバーを管理できなくなるため．同時操作ですれ違った分は API が拒否する）
-   */
-  function canChangeRole(member: Member) {
-    if (member.role === 'admin') return false;
-    return member.role !== 'master' || masterCount > 1;
-  }
 
   const unlinkedMembers = members.filter((m) => !m.playerId);
 
@@ -260,33 +233,7 @@ export default function MembersPage() {
     await changeRole(member, newRole);
   }
 
-  /** 確認ダイアログの文言（昇格・ほかのマスターの降格・自分がマスターを降りる） */
-  function roleChangeDialog() {
-    if (!pendingRoleChange) return { title: '', message: '', confirmLabel: '' };
-    const { member, newRole } = pendingRoleChange;
-    if (newRole === 'master') {
-      return {
-        title: 'マスターに変更',
-        message: `${member.email} をマスターにしますか？この人は、あなたを含むほかのマスターの権限も変更できるようになります。`,
-        confirmLabel: 'マスターにする',
-      };
-    }
-    const roleLabel = ROLE_LABELS[newRole];
-    if (member.id === session.userId) {
-      return {
-        title: 'マスターを降りる',
-        message: `自分の権限を${roleLabel}に変更しますか？メンバーの管理などができなくなります。マスターに戻るには、ほかのマスターに変更してもらう必要があります。`,
-        confirmLabel: 'マスターを降りる',
-      };
-    }
-    return {
-      title: 'マスターから変更',
-      message: `${member.email} の権限をマスターから${roleLabel}に変更しますか？メンバーの管理などができなくなります。`,
-      confirmLabel: '変更する',
-    };
-  }
-
-  const roleDialog = roleChangeDialog();
+  const roleDialog = roleChangeDialog(pendingRoleChange, session.userId);
 
   async function handlePlayerChange(memberId: string, playerId: string) {
     await sendMemberChange(
@@ -319,62 +266,17 @@ export default function MembersPage() {
       <h1 className="text-xl font-bold">メンバー管理</h1>
 
       {/* 招待フォーム */}
-      <form onSubmit={handleInvite} className="mt-6 flex flex-wrap items-end gap-3">
-        <div className="min-w-56 flex-1">
-          <label htmlFor="inviteEmail" className="block text-sm font-medium text-gray-700">
-            メールアドレス
-          </label>
-          <input
-            id="inviteEmail"
-            type="email"
-            required
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            className="mt-1 block w-full rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-            placeholder="member@example.com"
-          />
-        </div>
-        <div>
-          <label htmlFor="inviteRole" className="block text-sm font-medium text-gray-700">
-            権限
-          </label>
-          <select
-            id="inviteRole"
-            value={inviteRole}
-            onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
-            className="mt-1 block rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          >
-            <option value="editor">{ROLE_LABELS.editor}</option>
-            <option value="viewer">{ROLE_LABELS.viewer}</option>
-          </select>
-        </div>
-        <div>
-          <label htmlFor="invitePlayer" className="block text-sm font-medium text-gray-700">
-            選手
-          </label>
-          <select
-            id="invitePlayer"
-            required
-            value={selectedInvitePlayerId}
-            onChange={(e) => setInvitePlayerId(e.target.value)}
-            className="mt-1 block max-w-48 rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
-          >
-            <option value="">選んでください</option>
-            {freePlayers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button
-          type="submit"
-          disabled={inviting}
-          className="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-        >
-          {inviting ? '送信中...' : '招待する'}
-        </button>
-      </form>
+      <InviteForm
+        email={inviteEmail}
+        role={inviteRole}
+        playerId={selectedInvitePlayerId}
+        players={freePlayers}
+        inviting={inviting}
+        onEmailChange={setInviteEmail}
+        onRoleChange={setInviteRole}
+        onPlayerChange={setInvitePlayerId}
+        onSubmit={handleInvite}
+      />
 
       <p className="mt-2 text-xs text-gray-500">
         招待する人がどの選手かを選びます（ゲストは選べません）。選手名は、変更履歴や「この画面を開いています」の表示に使われます。
@@ -398,7 +300,7 @@ export default function MembersPage() {
             className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
           >
             選手が未設定のメンバーがいます（{unlinkedMembers.length} 人）。一覧の「選手」で、だれのアカウントかを選んでください。
-            {unlinkedMembers.some((m) => !canSetPlayer(m)) && 'ほかのマスター・管理者の選手は、本人が設定します。'}
+            {unlinkedMembers.some((m) => !canSetPlayer(m, session.userId)) && 'ほかのマスター・管理者の選手は、本人が設定します。'}
           </p>
         )}
         {listState === 'loading' && <p className="mt-4 text-sm text-gray-500">読み込み中...</p>}
@@ -408,82 +310,18 @@ export default function MembersPage() {
           </p>
         )}
         {listState === 'loaded' && (
-          <table className="mt-2 w-full bg-white text-sm">
-            <thead>
-              <tr className="border-b text-left text-gray-500">
-                <th className="py-2 pl-2 pr-2 sm:pl-3">メールアドレス</th>
-                <th className="py-2 pr-2">選手</th>
-                <th className="py-2">権限</th>
-                <th className="py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((member) => (
-                <tr key={member.id} className="border-b">
-                  <td className="break-all py-2 pl-2 pr-2 sm:pl-3">{member.email}</td>
-                  <td className="py-2 pr-2">
-                    {canSetPlayer(member) ? (
-                      <select
-                        aria-label={`${member.email} の選手`}
-                        value={member.playerId ?? ''}
-                        onChange={(e) => handlePlayerChange(member.id, e.target.value)}
-                        className={`w-full min-w-20 max-w-40 rounded border px-2 py-1 text-sm ${
-                          member.playerId ? 'border-gray-300' : 'border-amber-400 bg-amber-50'
-                        }`}
-                      >
-                        <option value="">{UNLINKED_LABEL}</option>
-                        {/* 今の選手は，選手の一覧を読み込む前・取得に失敗したときも名前を出す */}
-                        {member.playerId && !linkablePlayers.some((p) => p.id === member.playerId) && (
-                          <option value={member.playerId}>{member.playerName}</option>
-                        )}
-                        {linkablePlayers
-                          .filter((p) => p.id === member.playerId || !linkedPlayerIds.has(p.id))
-                          .map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                      </select>
-                    ) : (
-                      <span>{member.playerName ?? UNLINKED_LABEL}</span>
-                    )}
-                  </td>
-                  <td className="py-2">
-                    {!canChangeRole(member) ? (
-                      <span>{ROLE_LABELS[member.role] ?? member.role}</span>
-                    ) : (
-                      <select
-                        aria-label={`${member.email} の権限`}
-                        value={member.role}
-                        disabled={savingRole}
-                        onChange={(e) => {
-                          lastRoleSelectRef.current = e.currentTarget;
-                          handleRoleSelect(member, e.target.value);
-                        }}
-                        className="rounded border border-gray-300 px-2 py-1 text-sm disabled:opacity-50"
-                      >
-                        <option value="master">{ROLE_LABELS.master}</option>
-                        <option value="editor">{ROLE_LABELS.editor}</option>
-                        <option value="viewer">{ROLE_LABELS.viewer}</option>
-                      </select>
-                    )}
-                  </td>
-                  <td className="px-2 py-2 text-right sm:px-3">
-                    {member.id !== session.userId &&
-                      member.role !== 'master' &&
-                      member.role !== 'admin' && (
-                        <button
-                          onClick={() => handleDelete(member.id)}
-                          className="whitespace-nowrap text-xs text-red-700 hover:text-red-800"
-                        >
-                          削除
-                        </button>
-                      )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <MemberTable
+            members={members}
+            players={linkablePlayers}
+            currentUserId={session.userId}
+            savingRole={savingRole}
+            onPlayerChange={handlePlayerChange}
+            onRoleSelect={(member, newRole, select) => {
+              lastRoleSelectRef.current = select;
+              void handleRoleSelect(member, newRole);
+            }}
+            onDelete={handleDelete}
+          />
         )}
       </div>
 
