@@ -6,6 +6,7 @@
 //   - FAKE_FAST_TIMERS=1 のときはポーリングの待ち時間を詰める
 //
 // 動作は環境変数で指定する．
+//   FAKE_FETCH=off        … fetch を差し替えない（テストが 127.0.0.1 に立てた偽のサーバーへ接続させる）
 //   FAKE_FETCH_LOG        … 受け取ったリクエスト（URL・ヘッダ）を 1 行 1 JSON で追記するファイル
 //   FAKE_EXPECTED_SECRET  … 正しい通り抜けシークレット（x-staging-bypass が不一致・無しなら全ルートで 401）
 //   FAKE_HEALTH_SEQUENCE  … /api/health の応答を , 区切りで指定（最後の要素は以降ずっと繰り返す）
@@ -63,7 +64,7 @@ function plainHeaders(init) {
 
 let healthCalls = 0;
 
-globalThis.fetch = async (input, init) => {
+async function fakeFetch(input, init) {
   const url = String(input);
   const headers = plainHeaders(init);
   if (LOG) appendFileSync(LOG, `${JSON.stringify({ url, headers })}\n`);
@@ -85,4 +86,6 @@ globalThis.fetch = async (input, init) => {
     });
   }
   return new Response('', { status: Number(token) });
-};
+}
+
+if (process.env.FAKE_FETCH !== 'off') globalThis.fetch = fakeFetch;

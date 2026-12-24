@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -21,7 +22,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 // ランナー（run.mjs）の staging 接続まわりの挙動を検証する．
 // run.mjs はトップレベルスクリプトなので子プロセスとして起動し，
 // プリロード（__fixtures__/fake-netlify.mjs）で fetch・verify-run.mjs・.env 読み込みを差し替える．
-// PATH に偽の git / gh を置くため，実ネットワーク・実 staging・実 Supabase には一切接続しない．
+// PATH に偽の git / gh / npm を置くため，実ネットワーク・実 staging・実 Supabase には一切接続しない．
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RUN = path.join(HERE, 'run.mjs');
@@ -45,7 +46,7 @@ function createWorkspace() {
   mkdirSync(binDir);
   const scenario = path.join(dir, 'dummy-scenario.mjs');
   copyFileSync(path.join(FIXTURES, 'pass-scenario.mjs'), scenario);
-  for (const name of ['git', 'gh']) {
+  for (const name of ['git', 'gh', 'npm']) {
     const target = path.join(FIXTURES, `fake-${name}.mjs`);
     const shim = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(target)} "$@"\n`;
     writeFileSync(path.join(binDir, name), shim, { mode: 0o755 });
@@ -537,11 +538,15 @@ describe('run.mjs: 実行ごとの会の用意と後始末（Issue #333・#334�
   const RUN_ID = '260101000000-abcdef';
   const ORG_ID = 'stub-org-id';
   const children = [];
+  const runs = [];
 
   afterEach(() => {
-    // 途中で失敗したテストのランナーを残さない（止めるのは自分が起動したものだけ）
+    // 途中で失敗したテストのランナーと偽の dev サーバーを残さない（止めるのは自分が起動したものだけ）
     for (const child of children.splice(0)) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
+    for (const pid of runs.splice(0).flatMap(devServerPids)) {
+      if (isAlive(pid)) process.kill(pid, 'SIGKILL');
     }
   });
 
@@ -556,39 +561,46 @@ describe('run.mjs: 実行ごとの会の用意と後始末（Issue #333・#334�
     const runLog = path.join(ws.dir, 'run.log');
     const env = stagingEnv(ws, { FAKE_RUN_LOG: runLog, ...overrides });
     const readEvents = () => readJsonLines(runLog);
-    return { ws, suite, env, readEvents, eventNames: () => readEvents().map((e) => e.event) };
+    const run = { ws, suite, env, readEvents, eventNames: () => readEvents().map((e) => e.event) };
+    runs.push(run);
+    return run;
   }
 
   const runSuite = ({ ws, env, suite }) => runRunner(ws, env, ['--all', '--no-wait-deploy'], suite);
 
-  /** ランナーを起動し，指定の出来事が記録されるまで待つ */
-  async function startUntil({ suite, env, eventNames }, event) {
-    const child = spawn(
-      process.execPath,
-      ['--import', PRELOAD, RUN, suite, '--all', '--no-wait-deploy'],
-      { cwd: HERE, env, stdio: ['ignore', 'ignore', 'pipe'] },
-    );
+  /** ランナーを起動し，指定の出来事が記録される（関数を渡したときは真を返す）まで待つ */
+  async function startUntil({ suite, env, eventNames }, event, args = ['--no-wait-deploy']) {
+    const isReached = typeof event === 'function' ? event : () => eventNames().includes(event);
+    const child = spawn(process.execPath, ['--import', PRELOAD, RUN, suite, '--all', ...args], {
+      cwd: HERE,
+      env,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
     children.push(child);
     let stderr = '';
     child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr += chunk));
     const closed = new Promise((resolve) => {
-      child.on('close', (code) => resolve({ code, stderr }));
+      child.on('close', (code, signal) => resolve({ code, signal, stderr }));
     });
     const deadline = Date.now() + 15_000;
-    while (!eventNames().includes(event)) {
+    while (!isReached()) {
       if (Date.now() > deadline) throw new Error(`${event} が始まりません: ${stderr}`);
       await sleep(20);
     }
     return { child, closed };
   }
 
+  /** 動いているか（親が先に終わり，回収されずに残ったゾンビは終わったものとみなす） */
   function isAlive(pid) {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
+    const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+    return stdout.trim() !== '' && !stdout.trim().startsWith('Z');
+  }
+
+  /** 偽の dev サーバー（fake-npm.mjs）とその子の pid */
+  function devServerPids({ readEvents }) {
+    return readEvents()
+      .filter((e) => e.event === 'dev-server')
+      .flatMap((e) => [e.pid, e.childPid]);
   }
 
   test('全シナリオに同じ実行 ID と会を渡し，すべて終わってからその ID で後始末する', () => {
@@ -697,6 +709,20 @@ describe('run.mjs: 実行ごとの会の用意と後始末（Issue #333・#334�
     ]);
   }, 45_000);
 
+  test('シナリオの停止を待つ間に 2 回目の Ctrl-C であきらめても，シナリオを残さない', async () => {
+    const run = createRun({ FAKE_SCENARIO: 'stubborn' });
+    const { child, closed } = await startUntil(run, 'scenario');
+
+    child.kill('SIGINT');
+    await sleep(1200);
+    child.kill('SIGINT');
+    const { code } = await closed;
+
+    expect(code).toBe(130);
+    await expect.poll(() => isAlive(run.readEvents()[2].pid), { timeout: 3000 }).toBe(false);
+    expect(run.eventNames()).not.toContain('scenario-expired');
+  }, 45_000);
+
   test('会の用意の途中で中断しても，用意した会を後始末し，シナリオは実行しない', async () => {
     const run = createRun({ FAKE_ENSURE: 'slow' });
     const { child, closed } = await startUntil(run, 'ensure');
@@ -734,6 +760,145 @@ describe('run.mjs: 実行ごとの会の用意と後始末（Issue #333・#334�
     expect(run.eventNames()).not.toContain('cleanup-done');
     expect(stderr).toContain(`node scripts/browser-verify/cleanup.mjs ${RUN_ID}`);
   }, 45_000);
+
+  describe('準備中の中断と dev サーバーの停止（Issue #343）', () => {
+    const servers = [];
+
+    afterEach(() => {
+      for (const server of servers.splice(0)) {
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    /** 127.0.0.1 の空いているポートで，何にでも 200 を返すサーバーを立てて URL を返す */
+    async function listen() {
+      const server = createServer((_req, res) => res.end('ok'));
+      servers.push(server);
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return `http://127.0.0.1:${server.address().port}`;
+    }
+
+    /** 偽のローカル Supabase だけが動いていて，アプリの URL は空いている状態の実行 */
+    async function createLocalRun(overrides) {
+      const supabaseUrl = await listen();
+      const appUrl = await listen();
+      await new Promise((resolve) => servers.pop().close(resolve));
+      return createRun({
+        VERIFY_ENV: 'local',
+        VERIFY_BASE_URL: appUrl,
+        NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
+        STAGING_BYPASS_SECRET: undefined,
+        FAKE_FETCH: 'off',
+        ...overrides,
+      });
+    }
+
+    /** 偽の dev サーバーが子プロセスごと止まったことを確かめる */
+    async function expectDevServerStopped(run) {
+      const pids = devServerPids(run);
+      expect(pids).toHaveLength(2);
+      await expect.poll(() => pids.filter(isAlive), { timeout: 5000 }).toEqual([]);
+    }
+
+    const SIGNALS = [
+      ['SIGINT', 130],
+      ['SIGTERM', 143],
+      ['SIGHUP', 129],
+    ];
+
+    test.each(SIGNALS)(
+      'dev サーバーの起動待ちに %s を受けると，それを止め，会に触れず終了コード %i',
+      async (signal, exitCode) => {
+        const run = await createLocalRun();
+        const { child, closed } = await startUntil(run, 'dev-server');
+
+        child.kill(signal);
+        const { code } = await closed;
+
+        expect(code).toBe(exitCode);
+        await expectDevServerStopped(run);
+        expect(run.eventNames()).toEqual(['dev-server']);
+      },
+      45_000,
+    );
+
+    // 止めるものが無いので，シグナルの既定の動きで終わる（シェルからは 128 + シグナル番号の終了コードに見える）
+    test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])(
+      'staging の反映待ちに %s を受けると，会に触れずそのシグナルですぐに終わる',
+      async (signal) => {
+        const run = createRun({ FAKE_HEALTH_SEQUENCE: `json:${DEPLOYED_SHA}` });
+        // 2 回目の確認の後は，次の確認まで 15 秒待つ
+        const isWaiting = () => readJsonLines(run.ws.fetchLog).length >= 2;
+        const { child, closed } = await startUntil(run, isWaiting, []);
+
+        const signaledAt = Date.now();
+        child.kill(signal);
+        const result = await closed;
+
+        expect(result.signal).toBe(signal);
+        expect(Date.now() - signaledAt).toBeLessThan(5000);
+        expect(run.eventNames()).toEqual([]);
+      },
+      45_000,
+    );
+
+    test('staging の反映待ちで git fetch が終わらないときも，中断するとすぐに終わる', async () => {
+      const run = createRun({ FAKE_GIT_HANG: '1' });
+      const { child, closed } = await startUntil(run, 'git-fetch', []);
+
+      const signaledAt = Date.now();
+      child.kill('SIGINT');
+      const { signal } = await closed;
+
+      expect(signal).toBe('SIGINT');
+      expect(Date.now() - signaledAt).toBeLessThan(3000);
+      expect(run.eventNames()).toEqual(['git-fetch']);
+    }, 45_000);
+
+    test('既に動いていたサーバーは，準備中に中断しても止めない', async () => {
+      // /login に応答しない間（動いているかの確認の途中）に中断する
+      const run = await createLocalRun({ FAKE_DEV_SERVER: 'stuck' });
+      children.push(
+        spawn(process.execPath, [path.join(FIXTURES, 'fake-npm.mjs')], {
+          env: run.env,
+          stdio: 'ignore',
+        }),
+      );
+      await expect.poll(run.eventNames, { timeout: 15_000 }).toEqual(['dev-server']);
+      const { child, closed } = await startUntil(run, 'login');
+
+      child.kill('SIGINT');
+      const { code } = await closed;
+
+      expect(code).toBe(130);
+      expect(run.eventNames()).toEqual(['dev-server', 'login']);
+      await sleep(300);
+      expect(devServerPids(run).map(isAlive)).toEqual([true, true]);
+    }, 45_000);
+
+    test.each([
+      ['会の用意', 'ensure', { FAKE_ENSURE: 'hang' }],
+      ['後始末', 'cleanup', { FAKE_CLEANUP: 'hang' }],
+    ])(
+      '%sの途中に 2 回目の Ctrl-C であきらめても，起動した dev サーバーを残さない',
+      async (_label, event, overrides) => {
+        const run = await createLocalRun({ FAKE_DEV_SERVER: 'up', ...overrides });
+        const { child, closed } = await startUntil(run, event);
+
+        child.kill('SIGINT');
+        await sleep(1200);
+        child.kill('SIGINT');
+        const { code, stderr } = await closed;
+
+        expect(code).toBe(130);
+        expect(stderr).toContain(`node scripts/browser-verify/cleanup.mjs ${RUN_ID}`);
+        await expectDevServerStopped(run);
+        expect(run.eventNames()).not.toContain(`${event}-done`);
+      },
+      45_000,
+    );
+  });
 });
 
 describe('run.mjs: シークレットの値を出力しない', () => {

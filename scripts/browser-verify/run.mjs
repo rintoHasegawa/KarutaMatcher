@@ -312,8 +312,13 @@ const KILL_WAIT_MS = 10_000;
 let interruptedBy = null;
 /** 実行中のシナリオの子プロセス */
 let scenarioProcess = null;
+/** この実行のデータを DB に作り始めたか（作り始めるまでは，中断されても後始末するデータが無い） */
+let hasRunData = false;
 
-/** 中断されたら，実行中のシナリオを止めて後始末へ進む（以降のシナリオは実行しない） */
+/**
+ * 中断されたら，実行中のシナリオを止めて後始末へ進む（以降のシナリオは実行しない）．
+ * 準備中（dev サーバーの起動待ち）なら，起動した dev サーバーだけを止めてすぐに終わる．
+ */
 function handleInterrupts() {
   let interruptedAt = 0;
   for (const signal of Object.keys(SIGNAL_EXIT_CODES)) {
@@ -321,6 +326,8 @@ function handleInterrupts() {
       if (interruptedBy) {
         // 後始末の途中でもう一度 Ctrl-C されたら，あきらめて終わる（1 回の操作で重ねて届いた分は無視する）
         if (signal !== 'SIGINT' || Date.now() - interruptedAt < 1000) return;
+        scenarioProcess?.kill('SIGKILL');
+        stopDevServer();
         console.error(`後始末を中止しました．残りは次のコマンドで消せます: ${cleanupCommand(runId)}`);
         process.exit(SIGNAL_EXIT_CODES[signal]);
       }
@@ -328,6 +335,11 @@ function handleInterrupts() {
       interruptedAt = Date.now();
       // 端末が閉じられた（SIGHUP）後は表示に失敗しうるが，後始末は続ける
       process.stderr.on('error', () => {});
+      if (!hasRunData) {
+        stopDevServer();
+        console.error(`\n${signal} を受け取りました．準備中のため，そのまま終了します`);
+        process.exit(SIGNAL_EXIT_CODES[signal]);
+      }
       console.error(`\n${signal} を受け取りました．後始末をしてから終了します`);
       const child = scenarioProcess;
       if (!child) return;
@@ -428,6 +440,8 @@ console.error(`環境: ${VERIFY_ENV}（${BASE_URL}）`);
 console.error(`出力先: ${plan.map(({ outDir }) => path.relative(REPO_ROOT, outDir)).join(', ')}`);
 
 if (VERIFY_ENV === 'staging') {
+  // 反映待ちの間は止めるものが無いので，中断はシグナルの既定の動き（その場で終了）に任せる．
+  // ここで登録すると，同期実行の git・gh が終わるまで中断できず，git が先に落ちると異常終了に見える
   if (waitDeploy) await waitForDeploy();
   // 到達確認は /api/health の JSON で行う（保護を通れないと 401 が返るため，
   // 応答があるだけではアプリ本体に届いたか判定できない）
@@ -438,7 +452,9 @@ if (VERIFY_ENV === 'staging') {
         'URL 誤り・ネットワーク．実際の理由は上の ⚠ 行を参照）',
     );
   }
+  handleInterrupts();
 } else {
+  handleInterrupts();
   await prepareLocal(plan[0].outDir);
 }
 
@@ -457,7 +473,7 @@ async function cleanup() {
   }
 }
 
-handleInterrupts();
+hasRunData = true;
 console.error(`実行 ID: ${runId}（かるた会 ${runOrgName(runId)}）`);
 let orgId;
 try {

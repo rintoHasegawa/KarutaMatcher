@@ -42,7 +42,7 @@ function addRun(db, runId) {
   addOrg(db, `verify-run-${runId}`, user.id);
 }
 
-/** 2 つの実行・実行 ID の無い会・固定の会・普通の会が入った DB */
+/** 2 つの実行・実行 ID の無い会 2 つ・普通の会が入った DB */
 function createLeftovers() {
   const db = createDb();
   const member = addUser(db, 'member@example.com');
@@ -91,8 +91,8 @@ describe('cleanup.mjs: 引数なし', () => {
     expect(tables).toEqual(db.tables);
     expect(stdout).toContain(RUN_ID);
     expect(stdout).toContain(OTHER_RUN_ID);
-    expect(stdout).toContain(LEGACY_ORG_ID);
-    expect(stdout).not.toContain('verify-fixture');
+    expect(stdout).toContain(`実行 ID の無い会 ${LEGACY_ORG_ID}: verify-共同編集`);
+    expect(stdout).toContain(`実行 ID の無い会 ${FIXTURE_ORG_ID}: verify-fixture`);
     expect(stdout).not.toContain('東京かるた会');
   });
 
@@ -120,16 +120,19 @@ describe('cleanup.mjs: 削除の指定', () => {
     );
   });
 
-  test('会の id を渡すと，その会だけを消す', () => {
+  test.each([
+    ['verify-共同編集', LEGACY_ORG_ID],
+    ['verify-fixture', FIXTURE_ORG_ID],
+  ])('会（%s）の id を渡すと，その会だけを消す', (name, orgId) => {
     const db = createLeftovers();
 
-    const { code, orgNames, tables } = runCleanup(db, [LEGACY_ORG_ID]);
+    const { code, orgNames, tables } = runCleanup(db, [orgId]);
 
     expect(code).toBe(0);
     expect(orgNames).toEqual(
       db.tables.organizations
         .map((o) => o.name)
-        .filter((n) => n !== 'verify-共同編集')
+        .filter((n) => n !== name)
         .sort(),
     );
     expect(tables.auth_users).toEqual(db.tables.auth_users);
@@ -168,7 +171,6 @@ describe('cleanup.mjs: 削除の指定', () => {
 describe('cleanup.mjs: 失敗', () => {
   test.each([
     ['普通の会', NORMAL_ORG_ID],
-    ['以前の固定の会', FIXTURE_ORG_ID],
     ['存在しない会', MISSING_ORG_ID],
   ])('%sの id は何も消さず終了コード 1', (_label, orgId) => {
     const db = createLeftovers();
