@@ -1,16 +1,14 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 
-import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
+import { apiFetch } from '@/lib/api/client';
 import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import { useAsyncResource } from '@/hooks/use-async-resource';
 import type { AttendanceSheetDetail } from '@/types/attendance';
 import type { AnswerInput, AppChoiceInput } from '@/utils/attendance-choice';
 
-function json(method: string, body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
+import { jsonRequest, useAttendanceAction } from './use-attendance-action';
 
 /** 出欠表 1 件の表示と取り込み直し（アプリの出欠表は編集・回答用 URL の発行し直し・回答の修正と削除） */
 export function useAttendanceSheet(sheetId: string) {
@@ -24,30 +22,10 @@ export function useAttendanceSheet(sheetId: string) {
     null,
     ATTENDANCE_MESSAGES.detailFailed,
   );
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  /** 操作を 1 つずつ実行する．成功したら出欠表を取り直す */
+  const { actionError, busyId, run: runAction } = useAttendanceAction(refetch);
   const run = useCallback(
-    async (request: () => Promise<Response>, fallback: string): Promise<boolean> => {
-      setActionError(null);
-      setBusy(true);
-      try {
-        const res = await request();
-        if (!res.ok) {
-          setActionError(await readApiErrorMessage(res, fallback));
-          return false;
-        }
-        await refetch();
-        return true;
-      } catch {
-        setActionError(ATTENDANCE_MESSAGES.connectionFailed);
-        return false;
-      } finally {
-        setBusy(false);
-      }
-    },
-    [refetch],
+    (request: () => Promise<Response>, fallback: string) => runAction(sheetId, request, fallback),
+    [runAction, sheetId],
   );
 
   const refresh = useCallback(
@@ -58,7 +36,7 @@ export function useAttendanceSheet(sheetId: string) {
   /** アプリの出欠表の名前・候補を変える */
   const update = useCallback(
     (title: string, choices: AppChoiceInput[]) =>
-      run(() => apiFetch(`/api/attendance-sheets/${sheetId}`, json('PATCH', { title, choices })), ATTENDANCE_MESSAGES.saveFailed),
+      run(() => apiFetch(`/api/attendance-sheets/${sheetId}`, jsonRequest('PATCH', { title, choices })), ATTENDANCE_MESSAGES.saveFailed),
     [run, sheetId],
   );
 
@@ -72,7 +50,7 @@ export function useAttendanceSheet(sheetId: string) {
   const saveResponse = useCallback(
     (responseId: string, input: AnswerInput) =>
       run(
-        () => apiFetch(`/api/attendance-sheets/${sheetId}/responses/${responseId}`, json('PUT', input)),
+        () => apiFetch(`/api/attendance-sheets/${sheetId}/responses/${responseId}`, jsonRequest('PUT', input)),
         ATTENDANCE_MESSAGES.responseSaveFailed,
       ),
     [run, sheetId],
@@ -88,5 +66,16 @@ export function useAttendanceSheet(sheetId: string) {
     [run, sheetId],
   );
 
-  return { sheet: data, loading, error, actionError, busy, refresh, update, regenerateLink, saveResponse, deleteResponse };
+  return {
+    sheet: data,
+    loading,
+    error,
+    actionError,
+    busy: busyId !== null,
+    refresh,
+    update,
+    regenerateLink,
+    saveResponse,
+    deleteResponse,
+  };
 }
