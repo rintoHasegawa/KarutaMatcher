@@ -79,8 +79,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CHOICE_DATE_PATTERN =
   /^\s*(?:(\d{4})\s*[/年.-]\s*)?(\d{1,2})\s*[/月.-]\s*(\d{1,2})\s*日?\s*(?:[(（]\s*([日月火水木金土])(?:曜日?)?\s*[)）])?\s*([\s\S]*)$/;
 
-/** イベント名の年（例: 「2026年12月」） */
-const TITLE_YEAR_PATTERN = /(\d{4})\s*年/;
+/** イベント名の年（例: 「2026年12月」．「2026年度」は含めない） */
+const TITLE_YEAR_PATTERN = /(\d{4})\s*年(?!\s*度)/;
+/** イベント名の年度（例: 「2026年度 1月練習」．4 月始まり） */
+const TITLE_FISCAL_YEAR_PATTERN = /(\d{4})\s*年\s*度/;
 /** イベント名の月（例: 「12月練習日程」） */
 const TITLE_MONTH_PATTERN = /(\d{1,2})\s*月/;
 
@@ -202,6 +204,7 @@ function toDateKey(ms: number): string {
 /**
  * 年の書かれていない候補の年を決める基準日を求める．
  * イベント名に「2026年」「12月」があればそれを優先する（登録した日と練習月が離れていても合うように）．
+ * 「2026年度」は 4 月始まりとし，1〜3 月は翌年にする（年と年度の両方があれば年を使う）．
  * @param title - イベント名
  * @param referenceDate - 基準にする日付（YYYY-MM-DD．出欠表を登録した日）
  * @returns 基準日（YYYY-MM-DD）
@@ -214,10 +217,16 @@ export function resolveAnchorDate(title: string, referenceDate: string): string 
   const monthMatch = TITLE_MONTH_PATTERN.exec(normalized.replace(TITLE_YEAR_PATTERN, ''));
   const titleMonth = monthMatch ? Number(monthMatch[1]) : null;
   const month = titleMonth !== null && titleMonth >= 1 && titleMonth <= 12 ? titleMonth : null;
+  const fiscalYearMatch = yearMatch ? null : TITLE_FISCAL_YEAR_PATTERN.exec(normalized);
 
   if (yearMatch) {
     // 年だけのときは年の中ほどを基準にする（年またぎの候補でも近い年を選べる）
     return toDateKey(Date.UTC(Number(yearMatch[1]), (month ?? 7) - 1, 15));
+  }
+  if (fiscalYearMatch) {
+    const fiscalYear = Number(fiscalYearMatch[1]);
+    if (month === null) return toDateKey(Date.UTC(fiscalYear, 6, 15));
+    return toDateKey(Date.UTC(month <= 3 ? fiscalYear + 1 : fiscalYear, month - 1, 15));
   }
   if (month !== null) {
     // 月だけのときは，登録した日に最も近いその月にする（12 月に登録した「1月」は翌年）

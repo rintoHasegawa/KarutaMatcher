@@ -125,6 +125,18 @@ describe('parseChouseisanHtml', () => {
       expect(parseChouseisanHtml(html, '2026-06-01').choices[0].date).toBe('2027-01-06');
     });
 
+    test('イベント名が「2026年度 1月」なら，候補は曜日の有無によらず 2027 年 1 月の日付にする', () => {
+      const html = buildSheetHtml({
+        eventName: '2026年度 1月練習',
+        choices: [
+          { num: 1, choice: '1/20' },
+          { num: 2, choice: '1/20(水) 18:00-19:30' },
+        ],
+        members: [],
+      });
+      expect(parseChouseisanHtml(html, '2026-12-10').choices.map((c) => c.date)).toEqual(['2027-01-20', '2027-01-20']);
+    });
+
     test('最終更新日時が無い・読めないときは null', () => {
       const html = buildSheetHtml({ updDatetime: 'not a date', choices: DECEMBER_CHOICES, members: [] });
       expect(parseChouseisanHtml(html, REF).updatedAt).toBeNull();
@@ -394,6 +406,21 @@ describe('resolveAnchorDate', () => {
 
   test('イベント名に年だけあればその年を基準にする', () => {
     expect(resolveAnchorDate('2027年 練習日程', '2026-06-01').slice(0, 4)).toBe('2027');
+  });
+
+  test('「2026年度 1月」は年度（4 月始まり）の中の 1 月＝翌年の 1 月を基準にする', () => {
+    expect(monthOf(resolveAnchorDate('2026年度 1月練習', '2026-12-10'))).toBe('2027-01');
+    expect(monthOf(resolveAnchorDate('２０２６年度３月 練習', '2026-12-10'))).toBe('2027-03');
+  });
+
+  test('「2026年度」の 4〜12 月はその年のまま', () => {
+    expect(monthOf(resolveAnchorDate('2026年度 4月練習', '2026-12-10'))).toBe('2026-04');
+    expect(monthOf(resolveAnchorDate('2026年度 12月練習', '2026-12-10'))).toBe('2026-12');
+  });
+
+  test('年度と年の両方があれば年を優先する', () => {
+    expect(monthOf(resolveAnchorDate('2025年度 2026年1月練習', '2025-12-10'))).toBe('2026-01');
+    expect(monthOf(resolveAnchorDate('2026年4月練習（2025年度の振替）', '2026-03-10'))).toBe('2026-04');
   });
 
   test('イベント名に年も月も無ければ登録日を基準にする', () => {
