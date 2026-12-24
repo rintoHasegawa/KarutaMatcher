@@ -114,6 +114,8 @@ const playerB = createPlayer({ rank: 'F' });
 | コミット前 | 全テストを実行（将来的に CI で自動化） |
 | PR 作成時 | CI で全テストを実行（CI 導入後） |
 
+- マイグレーションを含むブランチの DB テスト（`supabase/tests/`）は `npm run test:db:isolated` で実行する（`npm run test:db` は全ワークツリー共有の DB を使う．使い方は `ENV_04`「独立した DB での DB テスト」）
+
 ## カバレッジ基準 (Coverage)
 
 - 対戦決定アルゴリズム: 90% 以上を目標

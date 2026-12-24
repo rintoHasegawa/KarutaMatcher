@@ -55,6 +55,7 @@ npm run dev -- -p 3001
 
 - マイグレーションを当てる（`supabase db reset`・`supabase migration up` 等）と，他のワークツリーの開発サーバーにも影響する．`db reset` はログイン済みユーザー（`auth.users`）とローカルのデータも消す
 - 別のブランチのマイグレーションが当たった DB のまま push すると，以前は pre-push フックが書き出す `seed.sql` に新しい列が入った（Issue #214）．今はフックが手元 DB の構造を今のブランチと比べ，一致しなければ書き出さない（[ENV_02](ENV_02_環境構築手順.md)「シードデータの運用」）．そのブランチの `seed.sql` を更新したいときは，そのブランチで `supabase db reset` してから push し直す
+- マイグレーションを含むブランチの DB テストには `npm run test:db:isolated` を使う．専用の Supabase を一時的に起動するので，共有の DB を作り直さずに済む（下の「独立した DB での DB テスト」）
 - マイグレーションを含む作業が終わったら，元の作業ディレクトリのブランチで `supabase db reset` して DB を戻す
 
 ### ログイン状態 (Login State)
@@ -88,9 +89,26 @@ supabase start
 | `npm run test:hooks` | pre-push フックのテスト（`scripts/setup-hooks/`）だけを実行する（DB 不要）．Git のリポジトリを何度も作るため時間がかかり，`test:unit` から分けている（#315）．`scripts/` 配下を変えたときは `test:unit` とあわせて実行する |
 | `npm run test:tz` | 日本時間（`TZ=Asia/Tokyo`）に固定して動かすテスト（`*.tokyo.test.ts(x)`）だけを実行する（`vitest.tz-tokyo.config.ts`）．通常の `vitest run` からは除外されている |
 | `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可）．パスワードのログインはフックで拒否されるため，テスト用ユーザーはマジックリンクでログインさせる（`supabase/tests/audit-test-helpers.ts` の `signInWithMagicLink`） |
+| `npm run test:db:isolated` | 専用の Supabase を一時的に起動し，`supabase/tests/` のテストを実行して片付ける．共有のローカル DB には触れない．**マイグレーションを含むブランチの DB テストではこちらを使う**（下の「独立した DB での DB テスト」．#371） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
 | `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする（`*.tokyo.test.ts(x)` は `npx vitest run -c vitest.tz-tokyo.config.ts <パス>`）．`npm run test:unit -- <パス>` は引数が最後の `test:tz` にしか渡らないので使わない．手元に `.claude/worktrees/` があるとパス指定でもその中のテストまで拾うことがあるので，`--exclude '.claude/**'` を付ける |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
+
+### 独立した DB での DB テスト (DB Tests on an Isolated DB)
+
+`npm run test:db` は全ワークツリーで共有しているローカル DB を使うので，今のブランチのマイグレーションが当たっていないと正しく確かめられない．`npm run test:db:isolated`（`scripts/test-db-isolated.mjs`）は，今のワークツリーの `supabase/`（未コミットの変更を含むマイグレーションと seed）から専用の Supabase を起動し，テストの後に片付ける．
+
+```bash
+npm run test:db:isolated                          # 全件
+npm run test:db:isolated -- keepalive             # ファイル名で絞り込む（-- の後は vitest にそのまま渡る）
+```
+
+- `node_modules` が要る（ワークツリーでは先に `npm ci`）．共有のローカル Supabase は起動していなくてもよい
+- 起動と片付けだけで 1 分半ほどかかる（マシンの負荷が高いと 3 分を超えることがある）．Claude が実行するときは，途中で打ち切られないようバックグラウンドで実行する
+- 複数のワークツリーで同時に実行してよい．ポートは 25400〜25599 の空いているところを，`project_id` は `KarutaDbTest_<ポート>_<乱数>` を使う
+- 終了コードはテストの結果と同じ（起動の失敗は 1，前提の不備は 2，中断は 129・130・143）．テストの失敗・起動の失敗・中断（`Ctrl + C`，SIGTERM）のときも片付ける
+- 片付けに失敗すると，片付けるコマンドが表示される．強制終了（SIGKILL）したときは片付けられないので，`docker ps -a --format '{{.Names}}' | grep KarutaDbTest` で残っている名前を調べ（他のワークツリーで実行中のものでないことを確かめる），`supabase stop --no-backup --project-id <supabase_db_ の後ろの部分>` で片付ける．`--all` は共有のローカル Supabase も止めるので使わない
+- `supabase/config.toml` に知らないポートの設定が増える等，想定した形でなくなると，何も起動せずに止まる．`scripts/test-db-isolated.mjs` の `PORT_OFFSETS` を見直す
 
 ## ブラウザ検証 (Browser Verification)
 
@@ -244,7 +262,7 @@ staging の DB には seed も `dev_autojoin` トリガーも無く，Google ロ
 | `supabase stop` | ローカル Supabase スタックを停止する |
 | `npm run db:sync` | 共有のローカル DB を，今のワークツリーのマイグレーションと seed から作り直す（中身は `supabase db reset`）．実行前に，手元 DB とのマイグレーションの食い違い・消えるデータ（`seed.sql` に書き出していない行，テーブルごとの件数）・他のワークツリーとの食い違いを表示し，`y` で確認してから作り直す．確認を飛ばすときは `npm run db:sync -- --yes`．使いどころは下記「ワークツリーでの開発」（Issue #233） |
 | `supabase db reset` | マイグレーションを適用し直し，シードデータ（`config.toml` の `[db.seed].sql_paths`）を投入する（確認なしで作り直す．普段は `npm run db:sync` を使う） |
-| `supabase migration new <名前>` | `supabase/migrations/<版>_<名前>.sql` を作る．版は作った時刻（UTC の `YYYYMMDDHHMMSS`．秒まで）．**マイグレーションは必ずこれで作り，手で切りのよい時刻（`…000000` 等）を付けない**（別のブランチの版と重なる．Issue #234） |
+| `supabase migration new <名前>` | `supabase/migrations/<版>_<名前>.sql` を作る．版は作った時刻（UTC の `YYYYMMDDHHMMSS`．秒まで）．**マイグレーションは必ずこれで作り，手で切りのよい時刻（`…000000` 等）を付けない**（別のブランチの版と重なる．Issue #234）．対話でない環境（Claude 等）では標準入力を待って終わらないことがあるので，`supabase migration new <名前> </dev/null` のように付ける |
 | `node scripts/check-migrations.mjs [--head <rev>] [--base <rev>]` | マイグレーションの版の重なり（と，`--base` を付けたときは `<rev>` の最新の版以前の版を足していないか）を確かめる．引数なしは作業ツリーの重なりだけ．例: `node scripts/check-migrations.mjs --head HEAD --base origin/main`．終了コードは 0 = 問題なし・1 = 問題あり・2 = 確かめられない（CI と pre-push フックが使う．Issue #234） |
 
 ※ `db reset` はローカル DB を丸ごと初期化するため，`auth.users`（＝ログイン済みユーザー）も消える．そのままだと再ログイン時に作られる新規ユーザーはどのかるた会にも所属せず，RLS により何も表示されない．これを避けるため，ローカル専用シード `supabase/seeds/dev_autojoin.sql` が「新規ログインを自動でシードの『テストかるた会』に master として所属させる」トリガーを仕込む．したがって **`db reset` 後は Google ログインするだけでテストかるた会（選手・対戦入り）にアクセスできる**．
@@ -258,6 +276,8 @@ staging の DB には seed も `dev_autojoin` トリガーも無く，Google ロ
 - `.env.local`・`node_modules/` はワークツリーに含まれない．`.env.local` は元のディレクトリからコピーし，`npm ci` を実行する
 - 開発サーバーのポート: 3000 を別のワークツリーが使っているときに別のポートで起動する手順は Issue #218 で追記する
 - **ローカル Supabase（DB・認証）は全ワークツリーで 1 つを共有している**．あるワークツリーでマイグレーションを当てる・`db reset` すると，他のワークツリーから見た DB も変わる（`supabase migration up` では戻せないことがある）．pre-push フックは，手元 DB が push するブランチと食い違うと `seed.sql` を書き出さない（[ENV_02](ENV_02_環境構築手順.md)「pre-push フックについて」）
+
+マイグレーションを含むブランチの DB テストには，共有の DB に触れない `npm run test:db:isolated` を使う（上記「独立した DB での DB テスト」）．
 
 DB を今のワークツリーのブランチの状態に戻すには `npm run db:sync` を使う．次のときに実行する．
 
