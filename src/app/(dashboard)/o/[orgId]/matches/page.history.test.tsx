@@ -1,10 +1,11 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { MATCH_HISTORY_LOAD_MESSAGES } from '@/constants/messages';
+import { computeDecision } from '@/features/match-decision/hooks/match-decision-compute';
 import { renderWithAuth } from '@/test-utils/auth';
-import { createMatchDraftServer, draftOf, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
+import { createMatchDraftServer, draftOf, draftPair, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
 import { emitDbChange } from '@/test-utils/realtime';
 import { localToday } from '@/utils/local-date';
 
@@ -14,6 +15,9 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
+// 計算はそのまま動かし，渡った履歴だけを確かめる（組の重複は乱数で避けられてしまうことがある）
+vi.mock('@/features/match-decision/hooks/match-decision-compute', { spy: true });
+
 import MatchesLayout from './layout';
 import MatchesPage from './page';
 
@@ -21,6 +25,7 @@ import MatchesPage from './page';
  * 仕様: 組み合わせの計算に使う対戦・休みの履歴
  * - 最初の取得が片方でも失敗したら警告と「再試行」を出し，「対戦を決める」を押せない（参加者選び・手動のペア作りはできる）
  * - 他の人の保存による取り直しに失敗したら，前回の履歴を残して警告だけ出し，決められる
+ * - 自分の保存の後は通知を待たずに取り直し，保存中と取り直しに成功するまで「対戦を決める」を押せない（Issue #339）
  */
 
 const PLAYERS = ['あ', 'い', 'う', 'え'].map((c, i) => draftPlayer(i + 1, { name: `${c}選手` }));
@@ -209,5 +214,107 @@ describe('MatchesPage: 組み合わせに使う履歴', () => {
     api.matches = () => jsonRes(TWO_ROUNDS);
     emitDbChange('match_rests');
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  /** リアルタイムの通知は 1 度も流さない（接続が切れていても同じように動くことの確認を兼ねる） */
+  describe('自分の保存の後（通知なし）', () => {
+    const FIRST_ROUND = [match(1, 1, 2), match(1, 3, 4)];
+    const SAVED_NOTICE = /対戦データを保存しました/;
+    const decideButton = () => screen.getByRole('button', { name: '対戦を決める' });
+    const historyIds = () => vi.mocked(computeDecision).mock.lastCall?.[1].map((m) => m.id);
+
+    /** 第 1 試合が履歴にあり，第 2 試合（1-3・2-4）を決め終えた画面を開く */
+    async function renderDecided() {
+      const user = userEvent.setup();
+      setup([1, 2, 3, 4]);
+      server.row.state = draftOf({
+        participantIds: [1, 2, 3, 4].map(pid),
+        pairs: [draftPair(pid(1), pid(3)), draftPair(pid(2), pid(4))],
+      });
+      api.matches = () => jsonRes(FIRST_ROUND);
+      vi.mocked(computeDecision).mockClear();
+      renderPage();
+      expect(await findDecideButton()).toBeEnabled();
+      return user;
+    }
+
+    /** 応答を手元で返すまで止める */
+    function holdMatches() {
+      let release = () => {};
+      api.matches = () => new Promise((resolve) => (release = () => resolve(jsonRes(TWO_ROUNDS))));
+      return () => release();
+    }
+
+    async function save(user: ReturnType<typeof userEvent.setup>) {
+      const button = screen.getByRole('button', { name: '確定・保存' });
+      await waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '保存' });
+      await waitFor(() => expect(confirm).toBeEnabled());
+      await user.click(confirm);
+    }
+
+    test('保存中から履歴を取り直すまで押せず，取り直した後は保存した試合を含む履歴で計算する', async () => {
+      const user = await renderDecided();
+      let finishCommit = () => {};
+      server.on.commit.push((respond) => new Promise((resolve) => (finishCommit = () => resolve(respond()))));
+      const releaseHistory = holdMatches();
+
+      await save(user);
+      expect(await screen.findByRole('button', { name: '保存中...' })).toBeInTheDocument();
+      expect(decideButton()).toBeDisabled();
+
+      finishCommit();
+      expect(await screen.findByText(SAVED_NOTICE)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('heading', { name: /^対戦ペア/ })).not.toBeInTheDocument());
+      expect(decideButton()).toBeDisabled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      releaseHistory();
+      await waitFor(() => expect(decideButton()).toBeEnabled());
+      await decide(user);
+      expect(historyIds()).toEqual(TWO_ROUNDS.map((m) => m.id));
+    });
+
+    test('取り直しの間も参加者選びと手動のペア作りはでき，その操作で保存の表示が消えても押せないまま', async () => {
+      const user = await renderDecided();
+      const releaseHistory = holdMatches();
+      await save(user);
+      await screen.findByText(SAVED_NOTICE);
+
+      await user.click(screen.getByRole('button', { name: 'え選手を参加から外す' }));
+      expect(await screen.findByRole('heading', { name: '参加者（3名）' })).toBeInTheDocument();
+      expect(screen.queryByText(SAVED_NOTICE)).not.toBeInTheDocument();
+      expect(decideButton()).toBeDisabled();
+
+      await user.type(screen.getByRole('combobox', { name: '参加者を検索して追加' }), 'え選手{Enter}');
+      expect(await screen.findByRole('heading', { name: '参加者（4名）' })).toBeInTheDocument();
+      await user.click(screen.getByText('あ選手'));
+      await user.click(screen.getByText('い選手'));
+      expect(await screen.findByRole('heading', { name: '対戦ペア（1組）' })).toBeInTheDocument();
+      expect(decideButton()).toBeDisabled();
+
+      // 押せなかったのは履歴を待っていたためで，参加者やペアの状態のためではない
+      releaseHistory();
+      await waitFor(() => expect(decideButton()).toBeEnabled());
+      expect(computeDecision).not.toHaveBeenCalled();
+    });
+
+    test('取り直しに失敗したら警告を出して押せず，再試行で取れたら保存した試合を含む履歴で計算する', async () => {
+      const user = await renderDecided();
+      api.matches = failure;
+      await save(user);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.reloadAfterSaveFailed);
+      await screen.findByText(SAVED_NOTICE);
+      expect(decideButton()).toBeDisabled();
+
+      api.matches = () => jsonRes(TWO_ROUNDS);
+      await user.click(screen.getByRole('button', { name: '再試行' }));
+      await waitFor(() => expect(decideButton()).toBeEnabled());
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await decide(user);
+      expect(historyIds()).toEqual(TWO_ROUNDS.map((m) => m.id));
+    });
   });
 });

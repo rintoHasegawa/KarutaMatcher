@@ -13,9 +13,12 @@ import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 /** 対戦を決める画面（参加者を選びながら，組み合わせを決めて保存する） */
 export default function MatchesPage() {
   const isRedirecting = useViewerRedirect('/history');
-  const { state, loadError, lastCommit } = useMatchDraft();
+  const { state, loadError, lastCommit, historyRevision } = useMatchDraft();
   const attendance = useAttendanceParticipants();
-  const { history, restHistory, loading: historyLoading, historyLoad } = useDecisionHistory(!isRedirecting);
+  const { history, restHistory, loading: historyLoading, historyLoad } = useDecisionHistory(
+    !isRedirecting,
+    historyRevision,
+  );
 
   if (isRedirecting) return null;
 

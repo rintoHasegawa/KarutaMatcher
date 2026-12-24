@@ -609,6 +609,26 @@ describe('DecidedPairsPanel の参加者の不足・履歴の取得の失敗', (
     expect(decide()).toBeEnabled();
   });
 
+  test('保存後の履歴を取り直せるまでは「対戦を決める」を押せない．警告は失敗したときだけ出す（Issue #339）', () => {
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} historyLoad={{ ...load, outdated: true }} />);
+    expect(decide()).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    rerender(<DecidedPairsPanel {...defaultProps} historyLoad={{ ...load, outdated: true, failed: true }} />);
+    expect(decide()).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(MATCH_HISTORY_LOAD_MESSAGES.reloadAfterSaveFailed);
+
+    rerender(<DecidedPairsPanel {...defaultProps} historyLoad={{ ...load, outdated: false }} />);
+    expect(decide()).toBeEnabled();
+  });
+
+  test('保存中は「対戦を決める」を押せない（Issue #339）', () => {
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} historyLoad={load} saving />);
+    expect(decide()).toBeDisabled();
+    rerender(<DecidedPairsPanel {...defaultProps} historyLoad={load} />);
+    expect(decide()).toBeEnabled();
+  });
+
   test('「確定・保存」の確認を開いたことを伝える', async () => {
     const onOpenSaveConfirm = vi.fn();
     render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} unmatchedCount={0} onOpenSaveConfirm={onOpenSaveConfirm} />);

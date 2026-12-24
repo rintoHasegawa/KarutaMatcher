@@ -60,7 +60,7 @@ type DecidedPairsPanelProps = {
   onSetPreference?: (playerId: string, preference: MatchPreference | null) => void;
   /** 参加者の人数（渡すと，足りないときに参加者を選ぶ案内を出す） */
   participantCount?: number;
-  /** 対戦履歴の取得の状態（取得できるまで「対戦を決める」を押させない） */
+  /** 対戦履歴の取得の状態（取得できるまで・保存後に取り直せるまで「対戦を決める」を押させない） */
   historyLoad?: HistoryLoad;
   /** 「確定・保存」の確認を開いたとき */
   onOpenSaveConfirm?: () => void;
@@ -173,8 +173,9 @@ export function DecidedPairsPanel({
       onToggleLock={onToggleLock}
     />
   );
-  const isHistoryReady = historyLoad?.ready ?? true;
-  const canDecide = isHistoryReady && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
+  const isHistoryReady = historyLoad ? historyLoad.ready && !historyLoad.outdated : true;
+  // 保存中に決めた組は，保存が終わった後の下書き（次の試合）に入る．保存中の試合を含まない履歴で決めさせない
+  const canDecide = isHistoryReady && !saving && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // 日付の確定前・試合番号の取得中（日付が変わった直後・保存直後の取り直し中）は，何として保存されるかが

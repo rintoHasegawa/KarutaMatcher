@@ -182,3 +182,101 @@ describe('他の人の保存の通知での取り直し', () => {
     expect(ids(result)).toEqual([['new'], ['rest-new']]);
   });
 });
+
+/** 仕様: 自分の保存の後は通知を待たずに取り直し，成功するまで古い履歴（outdated）として扱う（Issue #339） */
+describe('自分の保存の後の取り直し（historyRevision）', () => {
+  /** 保存していない状態で描画する．save(n) で n 回目の保存を伝える */
+  function setupRevision() {
+    const { result, rerender } = renderHook(({ revision }) => useDecisionHistory(true, revision), {
+      initialProps: { revision: 0 },
+    });
+    return { result, save: (revision: number) => rerender({ revision }) };
+  }
+
+  /** 最初の取得まで済ませる */
+  async function setupLoaded() {
+    const hook = setupRevision();
+    await succeed(0, 'a');
+    expect(hook.result.current.historyLoad).toMatchObject({ ready: true, failed: false, outdated: false });
+    return hook;
+  }
+
+  test('通知が無くても取り直し，終わるまで古い履歴とする．その間も画面は読み込み中に戻さない', async () => {
+    const { result, save } = await setupLoaded();
+    save(1);
+    expect(calls).toHaveLength(4);
+    expect(result.current).toMatchObject({ loading: false, historyLoad: { ready: true, failed: false, outdated: true } });
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+
+    await act(async () => round(1).matches.respond(match('b')));
+    expect(result.current.historyLoad.outdated).toBe(true);
+    await act(async () => round(1).rests.respond(match('rest-b')));
+    expect(result.current.historyLoad).toMatchObject({ failed: false, outdated: false });
+    expect(ids(result)).toEqual([['b'], ['rest-b']]);
+  });
+
+  test.each([
+    ['成功', () => succeed(1, 'before-save')],
+    ['失敗', () => failRound(1)],
+  ])('保存の前に始めた取得が後から%sしても，古い履歴のままで警告も出さない', async (_label, finish) => {
+    const { result, save } = await setupLoaded();
+    emitDbChange('matches');
+    await waitFor(() => expect(round(1).rests).toBeDefined());
+    save(1);
+
+    await finish();
+    expect(result.current.historyLoad).toMatchObject({ failed: false, outdated: true });
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+
+    await succeed(2, 'after-save');
+    expect(result.current.historyLoad).toMatchObject({ failed: false, outdated: false });
+    expect(ids(result)).toEqual([['after-save'], ['rest-after-save']]);
+  });
+
+  test('続けて保存したら，最後の保存の後に始めた取得が終わるまで古い履歴とする', async () => {
+    const { result, save } = await setupLoaded();
+    save(1);
+    save(2);
+    await succeed(1, 'first');
+    expect(result.current.historyLoad.outdated).toBe(true);
+    await succeed(2, 'second');
+    expect(result.current.historyLoad.outdated).toBe(false);
+    expect(ids(result)).toEqual([['second'], ['rest-second']]);
+  });
+
+  test('取り直しに失敗したら警告し，再試行が成功するまで古い履歴とする', async () => {
+    const { result, save } = await setupLoaded();
+    save(1);
+    await failRound(1);
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: true, outdated: true, retrying: false });
+
+    act(() => result.current.historyLoad.onRetry());
+    expect(result.current.historyLoad).toMatchObject({ outdated: true, retrying: true });
+    await failRound(2);
+    expect(result.current.historyLoad).toMatchObject({ failed: true, outdated: true, retrying: false });
+
+    act(() => result.current.historyLoad.onRetry());
+    await succeed(3, 'b');
+    expect(result.current.historyLoad).toMatchObject({ failed: false, outdated: false, retrying: false });
+    expect(ids(result)).toEqual([['b'], ['rest-b']]);
+  });
+
+  test('保存後の取り直しが済んでいれば，他の人の保存の反映に失敗しても古い履歴とはしない', async () => {
+    const { result, save } = await setupLoaded();
+    save(1);
+    await succeed(1, 'b');
+    emitDbChange('matches');
+    await waitFor(() => expect(round(2).rests).toBeDefined());
+    await failRound(2);
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: true, outdated: false });
+  });
+
+  test('1 度も取得できていないまま保存しても，読み込み中に戻さず警告を残し，取れたら使う', async () => {
+    const { result, save } = setupRevision();
+    await failRound(0);
+    save(1);
+    expect(result.current).toMatchObject({ loading: false, historyLoad: { ready: false, failed: true } });
+    await succeed(1, 'b');
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: false, outdated: false });
+  });
+});
