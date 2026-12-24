@@ -7,10 +7,10 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { recheckLocalToday } from '@/hooks/use-local-today';
 import { MIN_PARTICIPANTS } from '@/constants/match';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
-import { isIndividualPair } from '@/utils/team-match';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import { findPairIndex, pairRef, type PairRef } from '../utils/draft-actions';
+import { individualPairIndices } from '../utils/team-pair-indices';
 import { canDecideMatches } from '../hooks/match-decision-compute';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import type { PlayerSelection } from '../hooks/use-match-decision';
@@ -126,10 +126,7 @@ export function DecidedPairsPanel({
 }: DecidedPairsPanelProps) {
   // 団体戦に入れたペアは団体戦の欄にだけ出し，対戦ペアの一覧には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
   const teamGroupIds = new Set(teamGroups.map((g) => g.id));
-  const individualIndices = decidedPairs
-    .map((pair, i) => ({ pair, i }))
-    .filter(({ pair }) => isIndividualPair(pair.teamGroupId, teamGroupIds))
-    .map(({ i }) => i);
+  const individualIndices = individualPairIndices(decidedPairs, teamGroupIds);
   const hasTeams = teamGroups.length > 0;
   const teamOpsAvailable =
     onCreateTeamGroup && onDissolveTeamGroup && onSwapPairSides && onAddPairsToTeamGroup && onRemovePairFromTeamGroup;
