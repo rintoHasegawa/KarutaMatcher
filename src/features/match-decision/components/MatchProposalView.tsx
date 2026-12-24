@@ -190,7 +190,7 @@ export function MatchProposalView({
               級差{pair.rankDiff}
             </span>
             {isViolation && (
-              <span className="shrink-0 text-xs font-medium text-red-600">
+              <span className="shrink-0 text-xs font-medium text-red-700">
                 {pair.note}
               </span>
             )}

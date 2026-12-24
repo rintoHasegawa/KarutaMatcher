@@ -52,7 +52,7 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
     return (
       <div className="space-y-4">
         {backLink}
-        {loading ? <p className="text-gray-500">読み込み中...</p> : <p className="text-sm text-red-600">{error}</p>}
+        {loading ? <p className="text-gray-500">読み込み中...</p> : <p className="text-sm text-red-700">{error}</p>}
       </div>
     );
   }

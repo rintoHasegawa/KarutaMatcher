@@ -131,7 +131,7 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
                 </td>
                 <RoleGuard roles={['admin', 'master', 'editor']}>
                   <td className="px-4 py-3">
-                    <button onClick={() => onDelete(player)} className="whitespace-nowrap text-red-600 hover:underline">
+                    <button onClick={() => onDelete(player)} className="whitespace-nowrap text-red-700 hover:underline">
                       削除
                     </button>
                   </td>

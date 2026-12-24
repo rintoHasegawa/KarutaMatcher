@@ -159,7 +159,7 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
                       </Button>
                       <Button
                         variant="ghost"
-                        className="px-2 py-1 text-xs text-red-600 hover:bg-red-50"
+                        className="px-2 py-1 text-xs text-red-700 hover:bg-red-50"
                         onClick={() => setDeleteTarget(option)}
                       >
                         削除

@@ -20,6 +20,13 @@ const TAILWIND_CSS = readFileSync(
 );
 const GLOBALS_CSS = readFileSync(path.join(__dirname, 'globals.css'), 'utf8');
 
+/** 画面側のソース（テストを除く）の，src からの相対パス */
+function listSourceFiles(): string[] {
+  return readdirSync(SRC_DIR, { recursive: true, encoding: 'utf8' }).filter(
+    (file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file),
+  );
+}
+
 /** 実際のビルドと同じ Tailwind で，指定したクラスを含む CSS を作る */
 async function buildCss(css: string, classNames: string[]): Promise<string> {
   const compiler = await compile(css, {
@@ -146,12 +153,34 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
     ['text-gray-500', 'bg-background'],
     ['text-blue-600', 'bg-background'],
     ['text-amber-700', 'bg-background'],
+    // エラー・削除の文字が載る面（ページの背景，カード・表，淡い面，エラーの枠，選択中の行）
+    ['text-red-700', 'bg-background'],
+    ['text-red-700', 'bg-white'],
+    ['text-red-700', 'bg-gray-50'],
+    ['text-red-700', 'bg-gray-100'],
+    ['text-red-700', 'bg-red-50'],
+    ['text-red-700', 'bg-blue-50'],
   ])('%s / %s', async (text, bg) => {
     const css = await buildCss(GLOBALS_CSS, [text, bg]);
 
     expect(contrastRatio(resolveColor(css, text), resolveColor(css, bg))).toBeGreaterThanOrEqual(
       4.5,
     );
+  });
+
+  test('画面側の赤い文字は red-700 以上の濃さ', () => {
+    // hover: は，文字の無い×印のボタン（アイコンの目安は 3:1）で使うため対象外にする
+    const paleRedText = /(?<!hover:)\btext-red-(?:50|[1-6]00)\b/;
+    const files = listSourceFiles();
+
+    expect(files.length).toBeGreaterThan(0);
+    expect(
+      files.flatMap((file) =>
+        readFileSync(path.join(SRC_DIR, file), 'utf8')
+          .split('\n')
+          .flatMap((line, i) => (paleRedText.test(line) ? [`${file}:${i + 1}`] : [])),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -164,9 +193,7 @@ describe('OS の暗い表示の設定', () => {
   });
 
   test('画面側に dark: の指定が無い（明るい配色だけを前提にしているため，一部だけ暗くなるのを防ぐ）', () => {
-    const files = readdirSync(SRC_DIR, { recursive: true, encoding: 'utf8' }).filter(
-      (file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file),
-    );
+    const files = listSourceFiles();
 
     expect(files.length).toBeGreaterThan(0);
     expect(

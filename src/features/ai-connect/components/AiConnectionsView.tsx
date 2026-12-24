@@ -88,7 +88,7 @@ export function AiConnectionsView() {
       )}
 
       {writePermissions.error && !error && grants.length > 0 && (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">
+        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
           {writePermissions.error}
         </p>
       )}
@@ -96,7 +96,7 @@ export function AiConnectionsView() {
       {loading && grants.length === 0 ? (
         <p className="text-sm text-gray-500">読み込み中...</p>
       ) : error ? (
-        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">
+        <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </p>
       ) : grants.length === 0 ? (

@@ -158,7 +158,7 @@ export function PairingEditTable({
               <button type="button" onClick={onStartEditingRest} className="text-xs text-blue-600 hover:underline">
                 変更
               </button>
-              <button type="button" onClick={onClearRest} className="text-xs text-red-600 hover:underline">
+              <button type="button" onClick={onClearRest} className="text-xs text-red-700 hover:underline">
                 解除
               </button>
             </>

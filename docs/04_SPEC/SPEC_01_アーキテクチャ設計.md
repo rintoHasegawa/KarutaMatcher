@@ -634,7 +634,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | 勝ち・成功・○・ドロップ先 | 緑 | `green-*` |
 | 団体戦 | 紫 | `indigo-*` |
 | 警告・△ | 橙（Tailwind の既定） | `amber-*`（文字は `amber-700` 以上の濃さ） |
-| エラー・削除 | 赤（Tailwind の既定） | `red-*` |
+| エラー・削除 | 赤（Tailwind の既定） | `red-*`（文字は `red-700` 以上の濃さ．アイコンだけのボタンは 3:1 を目安にし，対象外） |
 | 級 | A〜F 級ごとの色 | `src/constants/rank.ts`（D級・F級は専用の `rank-d-*` / `rank-f-*`） |
 
 - `gray`・`blue`・`green`・`indigo` は Tailwind の既定の値を差し替えている．クラス名の色名と見た目が一致しないもの（`indigo` は紫）があるため，色名ではなく役割で選ぶ

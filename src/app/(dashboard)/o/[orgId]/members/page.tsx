@@ -378,10 +378,10 @@ export default function MembersPage() {
           選べる選手がいません。先に「選手管理」で選手を登録してください。
         </p>
       )}
-      {playersError && <p className="mt-2 text-sm text-red-600">{playersError}</p>}
+      {playersError && <p className="mt-2 text-sm text-red-700">{playersError}</p>}
 
       {message && <p className="mt-2 text-sm text-green-600">{message}</p>}
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
 
       {/* メンバー一覧 */}
       <div className="mt-8">
@@ -464,7 +464,7 @@ export default function MembersPage() {
                       member.role !== 'admin' && (
                         <button
                           onClick={() => handleDelete(member.id)}
-                          className="whitespace-nowrap text-xs text-red-600 hover:text-red-700"
+                          className="whitespace-nowrap text-xs text-red-700 hover:text-red-800"
                         >
                           削除
                         </button>

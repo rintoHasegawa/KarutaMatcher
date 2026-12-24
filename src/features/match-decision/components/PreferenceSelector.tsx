@@ -188,7 +188,7 @@ export function PreferenceMenu({
             <button
               type="button"
               onClick={handleRemoveParticipant}
-              className={`block w-full px-3 py-1.5 text-left text-sm text-red-600 hover:bg-red-50 ${
+              className={`block w-full px-3 py-1.5 text-left text-sm text-red-700 hover:bg-red-50 ${
                 onSetPreference ? 'mt-1 border-t border-gray-200' : ''
               }`}
             >

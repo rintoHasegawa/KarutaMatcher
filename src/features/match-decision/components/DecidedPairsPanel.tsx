@@ -203,7 +203,7 @@ export function DecidedPairsPanel({
             <span className="ml-2 text-base font-bold text-blue-800">第{nextMatchNo}試合</span>
           )}
           {matchNoError && (
-            <p role="alert" className="mt-1 text-sm text-red-600">
+            <p role="alert" className="mt-1 text-sm text-red-700">
               {MATCH_NO_MESSAGES.fetchFailedAssignOnSave}
             </p>
           )}
@@ -387,7 +387,7 @@ function SaveConfirmMessage({
       <>
         <span className="font-bold text-gray-900">{today}</span>
         の対戦として保存しますか？
-        <span role="alert" className="mt-1 block text-red-600">
+        <span role="alert" className="mt-1 block text-red-700">
           {MATCH_NO_MESSAGES.fetchFailedAssignOnSave}
         </span>
       </>

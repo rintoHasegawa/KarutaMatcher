@@ -37,7 +37,7 @@ export function Input({ label, error, hint, softLimit, id, className = '', value
       {isOverLimit && (
         <p className="text-xs text-amber-700">{softLimit}文字以内で入力してください</p>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
   );
 }
