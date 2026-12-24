@@ -19,25 +19,22 @@ export function useGradeOptions() {
   const [loading, setLoading] = useState(true);
 
   const fetchGradeOptions = useCallback(async () => {
-    const res = await apiFetch('/api/grade-options');
-    if (res.ok) {
-      const data = await res.json();
-      setGradeOptions(data);
+    try {
+      const res = await apiFetch('/api/grade-options');
+      if (!res.ok) throw new Error(`/api/grade-options: ${res.status}`);
+      setGradeOptions(await res.json());
+    } catch (error) {
+      console.error('Failed to fetch grade options:', error);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     void Promise.resolve().then(fetchGradeOptions);
   }, [fetchGradeOptions]);
 
-  useRealtimeRefresh(GRADE_TABLES, async () => {
-    try {
-      await fetchGradeOptions();
-    } catch (error) {
-      console.error('Failed to refresh grade options:', error);
-    }
-  });
+  useRealtimeRefresh(GRADE_TABLES, fetchGradeOptions);
 
   return { gradeOptions, loading };
 }
