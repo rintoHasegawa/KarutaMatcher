@@ -16,7 +16,11 @@ export async function GET() {
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
-  if (orgError || !templateId) {
+  if (orgError) {
+    return serverError(orgError);
+  }
+
+  if (!templateId) {
     return NextResponse.json([]);
   }
 
@@ -56,7 +60,11 @@ export async function POST(request: NextRequest) {
 
   const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, session.orgId);
 
-  if (orgError || !templateId) {
+  if (orgError) {
+    return serverError(orgError);
+  }
+
+  if (!templateId) {
     return NextResponse.json({ error: 'テンプレートが設定されていません' }, { status: 400 });
   }
 
