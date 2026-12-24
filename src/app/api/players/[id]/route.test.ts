@@ -821,6 +821,60 @@ describe('PATCH /api/players/[id] の入力検証', () => {
     expect((await res.json()).error).toBe('級が不正です');
     expectNoWrites(client);
   });
+
+  test.each([
+    ['数値', 123, '名前は必須です'],
+    ['null', null, '名前は必須です'],
+    ['空白だけ', '   ', '名前は必須です'],
+    ['9 文字', 'あ'.repeat(9), '名前は8文字以内で入力してください'],
+  ])('名前が %s なら 400 で更新しない', async (_label, name, message) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ name })), makeParams());
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    expectNoWrites(client);
+  });
+
+  test('名前は前後の空白を除いて 8 文字なら，除いた値で更新する', async () => {
+    const saved = { id: PLAYER_ID, name: 'あ'.repeat(8), name_kana: 'あ' };
+    const client = createAuthedMockClient(USER, { tables: { players: [{ data: saved }, { data: saved }] } });
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify({ name: `  ${'あ'.repeat(8)}  ` })), makeParams());
+    expect(res.status).toBe(200);
+    const payload = updatePayload(client);
+    expect(payload.name).toBe('あ'.repeat(8));
+    expect(payload).not.toHaveProperty('name_kana');
+  });
+
+  // 上の行ほど多くの項目が不正．先に検証する項目から 1 つずつ直すと，次の項目の文言に変わる
+  // （アクティブをゲストより先に検証する点が登録（POST）と違う）
+  const LAST_INVALID = { gradeOptionId: 'not-a-uuid' };
+  const FROM_GUEST_ORG = { ...LAST_INVALID, isGuest: true, guestOrgName: 123 };
+  const FROM_GUEST = { ...FROM_GUEST_ORG, isGuest: 'true' };
+  const FROM_ACTIVE = { ...FROM_GUEST, isActive: 'true' };
+  const FROM_RANK = { ...FROM_ACTIVE, rank: 'G' };
+  const FROM_NAME_KANA = { ...FROM_RANK, nameKana: '漢字' };
+  const FROM_NAME = { ...FROM_NAME_KANA, name: '' };
+  const FROM_EXPECTED = { ...FROM_NAME, expected: 1 };
+
+  test.each([
+    ['expected', 'リクエストの形式が不正です', FROM_EXPECTED],
+    ['名前', '名前は必須です', FROM_NAME],
+    ['よみ', 'よみはひらがなで入力してください', FROM_NAME_KANA],
+    ['級', '級が不正です', FROM_RANK],
+    ['アクティブ', 'アクティブの指定が不正です', FROM_ACTIVE],
+    ['ゲスト', 'ゲストの指定が不正です', FROM_GUEST],
+    ['所属かるた会', '所属かるた会の指定が不正です', FROM_GUEST_ORG],
+    ['区分', '区分の指定が不正です', LAST_INVALID],
+  ])('%s 以降の項目がすべて不正なら，400「%s」だけを返す（検証の順）', async (_label, message, invalid) => {
+    const client = createAuthedMockClient(USER);
+    mockApiClient.current = client;
+    const res = await PATCH(patch(JSON.stringify(invalid)), makeParams());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: message });
+    expectNoWrites(client);
+  });
 });
 
 /**

@@ -711,6 +711,8 @@ describe('PATCH /api/members/[id] の権限の変更', () => {
       expect((await res.json()).error).toBe(MEMBER_MESSAGES.roleChangedByOther);
       expect(admin.rpc).not.toHaveBeenCalled();
       // 照合するのは，アクティブ org での相手の所属
+      expect(admin.from).toHaveBeenCalledTimes(1);
+      expect(admin.calls.memberships.select).toEqual([['role']]);
       expect(admin.calls.memberships.eq).toEqual([
         ['user_id', MEMBER_ID],
         ['org_id', USER.orgId],
