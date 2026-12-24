@@ -303,4 +303,43 @@ describe('usePlayers: 取得失敗と古い応答', () => {
     await act(async () => releaseOld([{ id: 'old', name: '古い' }]));
     expect(result.current.players).toEqual([{ id: 'new', name: '新しい' }]);
   });
+
+  test('取り直し（refetch）の応答前に条件を変えたら，遅れて届いた古い条件の応答で新しい一覧を上書きしない', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([])));
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let releaseOld!: (res: Response) => void;
+    fetchMock().mockImplementationOnce(() => new Promise<Response>((r) => (releaseOld = r)));
+    act(() => {
+      void result.current.refetch();
+    });
+    await waitFor(() => expect(releaseOld).toBeDefined());
+
+    fetchMock().mockResolvedValueOnce(okRes([{ id: 'new', name: '新しい' }]));
+    act(() => result.current.setSearch('新しい'));
+    await waitFor(() => expect(result.current.players).toEqual([{ id: 'new', name: '新しい' }]));
+
+    await act(async () => releaseOld(okRes([{ id: 'old', name: '古い' }])));
+    expect(result.current.players).toEqual([{ id: 'new', name: '新しい' }]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('条件を変える前に受け取った refetch を後から呼んでも，今の条件で取り直す', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([])));
+    const { result } = renderHook(() => usePlayers());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    // 削除の応答を待つ間に絞り込みを変えると，削除を押した時点の refetch が後から呼ばれる
+    const oldRefetch = result.current.refetch;
+    act(() => result.current.setActiveFilter('all'));
+    await waitFor(() => expect(listFetchCount()).toBe(2));
+    act(() => {
+      void oldRefetch();
+    });
+    await waitFor(() => expect(listFetchCount()).toBe(3));
+
+    expect(lastQuery().get('active')).toBe('all');
+    await waitFor(() => expect(result.current.loading).toBe(false));
+  });
 });
