@@ -84,7 +84,8 @@ function isOptionalRank(rank: unknown): boolean {
 
 /**
  * 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応）
- * 指定 matchNo の試合が存在する場合のみ実行し、matches と match_rests を連動させる。
+ * 指定 matchNo の試合が存在する場合のみずらし、matches と match_rests を連動させる。
+ * 対戦の無い試合番号に残った休みは、別の試合の休みになるか、ずらす途中で UNIQUE 制約に衝突するため、先に消す。
  * DB のエラーが起きたらその時点で止めて返す（呼び出し側は対戦を作成しない。無視して作成すると、
  * 新しいペアが既存の試合と同じ番号に混ざるため）
  */
@@ -103,7 +104,26 @@ async function shiftMatchNumbers(
     .limit(1);
 
   if (existingError) return existingError;
-  if (!existing || existing.length === 0) return null;
+  if (!existing || existing.length === 0) {
+    // ずらす試合が無くても、この番号に残った休みがあると新しい試合の休みになってしまう
+    const { error } = await supabase
+      .from('match_rests')
+      .delete()
+      .eq('org_id', orgId)
+      .eq('date', date)
+      .eq('match_no', matchNo);
+    return error;
+  }
+
+  // 対戦より先に取得する（後に取得すると、間に保存された試合の休みを「対戦が無い」と誤って消すため）
+  const { data: rests, error: restsError } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', orgId)
+    .eq('date', date)
+    .gte('match_no', matchNo);
+
+  if (restsError) return restsError;
 
   const { data: toShift, error: toShiftError } = await supabase
     .from('matches')
@@ -118,6 +138,12 @@ async function shiftMatchNumbers(
 
   // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
   const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
+
+  const orphanIds = (rests ?? []).filter((r) => !affectedNos.includes(r.match_no)).map((r) => r.id);
+  if (orphanIds.length > 0) {
+    const { error } = await supabase.from('match_rests').delete().in('id', orphanIds);
+    if (error) return error;
+  }
 
   for (const row of toShift) {
     const { error } = await supabase

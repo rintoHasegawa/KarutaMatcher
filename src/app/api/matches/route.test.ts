@@ -368,7 +368,7 @@ describe('POST /api/matches', () => {
       ['ずらす対象の取得', [EXISTING, FAIL, CREATED], [], 0, 0],
       ['対戦の番号の更新（1 件目）', [EXISTING, TO_SHIFT, FAIL, OK, CREATED], [OK, OK], 1, 0],
       ['対戦の番号の更新（2 件目）', [EXISTING, TO_SHIFT, OK, FAIL, CREATED], [OK, OK], 2, 0],
-      ['休みの番号の更新', [EXISTING, TO_SHIFT, OK, OK, CREATED], [FAIL, OK], 2, 1],
+      ['休みの番号の更新', [EXISTING, TO_SHIFT, OK, OK, CREATED], [{ data: [] }, FAIL], 2, 1],
     ])('%s', async (_label, matches, matchRests, matchUpdates, restUpdates) => {
       const client = createAuthedMockClient(USER, {
         tables: {
@@ -389,6 +389,166 @@ describe('POST /api/matches', () => {
       expect(client.calls.matches.update ?? []).toHaveLength(matchUpdates);
       expect(client.calls.match_rests?.update ?? []).toHaveLength(restUpdates);
     });
+  });
+});
+
+/**
+ * 仕様（SPEC_01「試合単位の削除」）: 休みは試合と一緒に消え，番号が変わっても別の試合の休みにならない．
+ * 期待: 対戦の無い試合番号に休みが残っていても（孤立した休み），途中挿入では各試合の休みが試合と一緒に
+ * 繰り下がり，新しい試合には残っていた休みが付かない
+ */
+describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
+  type Row = { id: string; match_no: number };
+  type Result = { data: Row[] | null; error: { message: string } | null };
+
+  /**
+   * 行を実際に書き換える簡易 DB．match_rests は本物と同じく 1 試合 1 休みの UNIQUE 制約を持つ
+   * （結果を順に返す共通モックでは，更新と削除の順序による衝突を再現できない）
+   */
+  function createMatchDb(initial: { matches: Row[]; match_rests: Row[] }) {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })] },
+    });
+    const db = structuredClone(initial);
+    const fromOther = client.from.getMockImplementation() as (table: string) => unknown;
+
+    client.from.mockImplementation((table: string) => {
+      if (table !== 'matches' && table !== 'match_rests') return fromOther(table);
+
+      const filters: Array<(row: Row) => boolean> = [];
+      let newNo: number | undefined;
+      let inserted: Row[] | undefined;
+      let isDelete = false;
+
+      const run = (): Result => {
+        if (inserted) {
+          db[table].push(...inserted);
+          return { data: inserted, error: null };
+        }
+        const targets = db[table].filter((row) => filters.every((matches) => matches(row)));
+        if (isDelete) {
+          db[table] = db[table].filter((row) => !targets.includes(row));
+          return { data: null, error: null };
+        }
+        if (newNo === undefined) {
+          return { data: structuredClone(targets).sort((a, b) => b.match_no - a.match_no), error: null };
+        }
+        const isTaken = db[table].some((row) => row.match_no === newNo && !targets.includes(row));
+        if (table === 'match_rests' && targets.length > 0 && isTaken) {
+          return { data: null, error: { message: 'duplicate key value violates unique constraint' } };
+        }
+        for (const row of targets) row.match_no = newNo;
+        return { data: null, error: null };
+      };
+
+      const builder = {
+        select: () => builder,
+        order: () => builder,
+        limit: () => builder,
+        insert: (rows: Array<{ match_no: number }>) => {
+          inserted = rows.map((row) => ({ id: 'new', match_no: row.match_no }));
+          return builder;
+        },
+        update: (values: { match_no: number }) => {
+          newNo = values.match_no;
+          return builder;
+        },
+        delete: () => {
+          isDelete = true;
+          return builder;
+        },
+        eq: (column: string, value: unknown) => {
+          if (column === 'match_no' || column === 'id') filters.push((row) => row[column] === value);
+          return builder;
+        },
+        gte: (_column: string, value: number) => {
+          filters.push((row) => row.match_no >= value);
+          return builder;
+        },
+        in: (_column: string, values: string[]) => {
+          filters.push((row) => values.includes(row.id));
+          return builder;
+        },
+        then: (resolve: (value: Result) => unknown) => resolve(run()),
+      };
+      return builder;
+    });
+
+    return { client, db };
+  }
+
+  /** 行を「試合番号: id」の対応にする（並び順に依存せず比べるため） */
+  const byNo = (rows: Row[]) => Object.fromEntries(rows.map((row) => [row.match_no, row.id]));
+
+  const add = (matchNo: number) =>
+    POST(
+      buildRequest(
+        'http://localhost/api/matches',
+        postBody({ date: '2026-04-01', matchNo, pairs: [PAIR], shiftExisting: true }),
+      ),
+    );
+
+  const MATCHES = [1, 2, 3].map((no) => ({ id: `m${no}`, match_no: no }));
+
+  test('途中挿入: 繰り下げた先に孤立した休みがあっても，各試合の休みは試合と一緒に繰り下がる', async () => {
+    const { client, db } = createMatchDb({
+      matches: MATCHES,
+      match_rests: [{ id: 'r1', match_no: 1 }, { id: 'r3', match_no: 3 }, { id: 'orphan', match_no: 4 }],
+    });
+    mockApiClient.current = client;
+
+    const res = await add(2);
+
+    expect(res.status).toBe(201);
+    expect(byNo(db.matches)).toEqual({ 1: 'm1', 2: 'new', 3: 'm2', 4: 'm3' });
+    expect(byNo(db.match_rests)).toEqual({ 1: 'r1', 4: 'r3' });
+  });
+
+  test('途中挿入: 休みの無い試合を繰り下げた先に孤立した休みがあっても，その試合の休みにしない', async () => {
+    const { client, db } = createMatchDb({ matches: MATCHES, match_rests: [{ id: 'orphan', match_no: 4 }] });
+    mockApiClient.current = client;
+
+    const res = await add(2);
+
+    expect(res.status).toBe(201);
+    expect(byNo(db.matches)).toEqual({ 1: 'm1', 2: 'new', 3: 'm2', 4: 'm3' });
+    expect(db.match_rests).toEqual([]);
+  });
+
+  test('末尾への追加: 新しい試合の番号に孤立した休みがあっても，新しい試合の休みにしない', async () => {
+    const { client, db } = createMatchDb({
+      matches: MATCHES,
+      match_rests: [{ id: 'r3', match_no: 3 }, { id: 'orphan', match_no: 4 }],
+    });
+    mockApiClient.current = client;
+
+    const res = await add(4);
+
+    expect(res.status).toBe(201);
+    expect(byNo(db.matches)).toEqual({ 1: 'm1', 2: 'm2', 3: 'm3', 4: 'new' });
+    expect(byNo(db.match_rests)).toEqual({ 3: 'r3' });
+  });
+
+  const FAIL = { data: null, error: { message: 'fail' } };
+  test.each([
+    ['途中挿入で休みの取得', [{ data: [{ match_no: 1 }] }, { data: [{ id: 'm1', match_no: 1 }] }], [FAIL]],
+    [
+      '途中挿入で孤立した休みの削除',
+      [{ data: [{ match_no: 1 }] }, { data: [{ id: 'm1', match_no: 1 }] }],
+      [{ data: [{ id: 'orphan', match_no: 2 }] }, FAIL],
+    ],
+    ['末尾への追加で孤立した休みの削除', [{ data: [] }], [FAIL]],
+  ])('%sに失敗したら 500 で，番号を変えず対戦も作成しない', async (_label, matches, matchRests) => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches, match_rests: matchRests },
+    });
+    mockApiClient.current = client;
+
+    const res = await add(1);
+
+    expect(res.status).toBe(500);
+    expect(client.calls.matches.update).toBeUndefined();
+    expect(client.calls.matches.insert).toBeUndefined();
   });
 });
 
