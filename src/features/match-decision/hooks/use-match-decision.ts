@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 
 import type { RealtimeTable } from '@/constants/realtime';
-import { MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
+import { MATCH_DECISION_REFRESH_TIMEOUT_MS, MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
 import { MATCH_DATE_MESSAGES } from '@/constants/messages';
 import { useNextMatchNo } from '@/features/match-history/hooks/use-next-match-no';
 import { recheckLocalToday, useLocalToday } from '@/hooks/use-local-today';
@@ -90,7 +90,7 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     error: matchNoError,
     refresh: refreshNextMatchNo,
     refreshSilently: refreshNextMatchNoSilently,
-  } = useNextMatchNo(today);
+  } = useNextMatchNo(today, MATCH_DECISION_REFRESH_TIMEOUT_MS);
   // 他の端末が対戦を保存したら，表示中の試合番号を進める
   useRealtimeRefresh(MATCH_NO_TABLES, refreshNextMatchNoSilently);
 
@@ -318,6 +318,7 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     setError(null);
     // 結果が下書きに入るのは取り直しの後のため，前の保存の表示は押した時点で消す
     draft.clearLastCommit();
+    refreshNextMatchNoSilently();
     const refreshHistory = historyLoad?.onRefreshBeforeDecide;
     if (!refreshHistory) {
       setDecideStep('refreshed');
@@ -369,6 +370,14 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
 
   // ── 保存 ──
 
+  /** 保存の確認を開くときの準備（前の保存の表示を消し，試合番号を取り直す） */
+  const prepareSave = () => {
+    draft.clearLastCommit();
+    // 他の人の保存は通知でしか分からず，接続が切れていると古い番号で確認させてしまう（Issue #360）．
+    // 取り直しが終わるまで番号を出さず，確認の「保存」を押させない
+    refreshNextMatchNo();
+  };
+
   const saveMatches = async (): Promise<boolean> => {
     // 表示している日付で保存する．保存の瞬間に取り直した日付を使うと，日をまたいで開いたままの
     // 画面では表示（前日）と記録（翌日の第 1 試合）が食い違う
@@ -411,7 +420,7 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     matchNoError,
     /** まだサーバーに届いていない操作があるか（ある間は保存できない） */
     hasPending,
-    clearLastCommit: draft.clearLastCommit,
+    prepareSave,
     selectedPlayers,
     unmatchedPlayers,
     isOdd,

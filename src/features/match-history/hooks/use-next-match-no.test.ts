@@ -122,6 +122,31 @@ describe('useNextMatchNo', () => {
       await waitFor(() => expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed));
       expect(result.current.nextMatchNo).toBeNull();
     });
+
+    // 仕様（Issue #360）: 応答が無い取得は失敗として扱う（未取得のまま保存できない状態を続けない）
+    test.each([
+      { label: '既定は 15 秒', timeoutMs: undefined, expected: 15_000 },
+      { label: '引数で 5 秒', timeoutMs: 5_000, expected: 5_000 },
+    ])('応答が無いまま時間が過ぎたら fetchFailed エラーになる（$label）', async ({ timeoutMs, expected }) => {
+      const controller = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+      (fetch as ReturnType<typeof vi.fn>).mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+          }),
+      );
+
+      const { result } = renderHook(() => useNextMatchNo(DATE_A, timeoutMs));
+      expect(result.current.loading).toBe(true);
+      expect(timeout.mock.calls).toEqual([[expected]]);
+
+      await act(async () => controller.abort(new DOMException('timeout', 'TimeoutError')));
+
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
+      expect(result.current.nextMatchNo).toBeNull();
+      expect(result.current.loading).toBe(false);
+    });
   });
 
   describe('日付の切り替え', () => {

@@ -204,6 +204,23 @@ await withBrowser({ role: 'master', orgId: offlineOrgId }, async (master, { cont
         `直前の試合と同じ組が出た: ${repeated.join(' / ')}（保存した組: ${savedKeys.join(' / ')}）`,
       );
     });
+
+    // 試合番号も通知が無ければ進まないため，確認を開いたときに取り直す（Issue #360）
+    await check('続けて master が確認を開くと第2試合と出て，第2試合として保存される', master, async () => {
+      await master.getByRole('button', { name: '確定・保存' }).click();
+      const dialog = master.getByRole('dialog');
+      await dialog.getByText(/第2試合/).waitFor({ timeout: TIMEOUT });
+      assert(await master.getByText('接続が切れています').isVisible(), '確認を開く前に接続が戻っている');
+      await dialog.getByRole('button', { name: '保存', exact: true }).click();
+      await master
+        .getByRole('status')
+        .filter({ hasText: /対戦データを保存しました.*第2試合/ })
+        .waitFor({ timeout: TIMEOUT });
+      const { data, error } = await adminClient().from('matches').select('match_no').eq('org_id', offlineOrgId);
+      if (error) throw new Error(`対戦の取得に失敗: ${error.message}`);
+      const numbers = data.map((row) => row.match_no).sort().join();
+      assert(numbers === '1,1,1,1,2,2,2,2', `保存された試合番号が違う（${numbers}）`);
+    });
   });
 });
 

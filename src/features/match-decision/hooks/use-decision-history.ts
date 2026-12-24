@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { MATCH_DECISION_HISTORY_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
+import { MATCH_DECISION_REFRESH_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
 import type { RealtimeTable } from '@/constants/realtime';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
@@ -83,7 +83,7 @@ export function useDecisionHistory(enabled: boolean, historyRevision = 0) {
   }, []);
 
   const refreshBeforeDecide = async () => {
-    const signal = AbortSignal.timeout(MATCH_DECISION_HISTORY_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(MATCH_DECISION_REFRESH_TIMEOUT_MS);
     await new Promise<void>((resolve) => {
       settleWaiters.current.add(resolve);
       // 追い越した取得はもっと長く待つことがあるため，待つ側でも時間を区切る．

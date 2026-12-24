@@ -56,7 +56,7 @@ export function MatchDecisionLayout({
     addParticipants,
     clearParticipants,
     clearParticipantsConfirm,
-    clearLastCommit,
+    prepareSave,
     removePair,
     clearAllPairs,
     toggleLock,
@@ -148,7 +148,7 @@ export function MatchDecisionLayout({
           onToggleRestLock={toggleRestLock}
           onSelectRestPlayer={selectRestPlayer}
           onSave={saveMatches}
-          onOpenSaveConfirm={clearLastCommit}
+          onOpenSaveConfirm={prepareSave}
           historyLoad={historyLoad}
           preferences={preferences}
           onSetPreference={setPreference}

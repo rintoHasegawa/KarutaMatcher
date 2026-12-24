@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { MATCH_DECISION_HISTORY_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
+import { MATCH_DECISION_REFRESH_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
 import { emitDbChange } from '@/test-utils/realtime';
 
 import { useDecisionHistory } from './use-decision-history';
@@ -296,7 +296,7 @@ describe('組み合わせを計算する直前の取り直し（onRefreshBeforeD
 
   /** 「対戦を決める」の時間切れ（5 秒）だけを起こす．ほかの取得（15 秒）はまだ待っている */
   async function expireDecision() {
-    const own = timeouts.filter(({ ms }) => ms === MATCH_DECISION_HISTORY_TIMEOUT_MS);
+    const own = timeouts.filter(({ ms }) => ms === MATCH_DECISION_REFRESH_TIMEOUT_MS);
     expect(own).toHaveLength(1);
     await act(async () => own[0].controller.abort(new DOMException('timeout', 'TimeoutError')));
     // 待つのをやめた取得は，通信も打ち切る
@@ -323,7 +323,7 @@ describe('組み合わせを計算する直前の取り直し（onRefreshBeforeD
   }
 
   test('待つ時間は 5 秒', () => {
-    expect(MATCH_DECISION_HISTORY_TIMEOUT_MS).toBe(5_000);
+    expect(MATCH_DECISION_REFRESH_TIMEOUT_MS).toBe(5_000);
   });
 
   test('対戦・休みの両方を取れたら終わり，新しい履歴になる．その後に時間が過ぎても警告しない', async () => {
