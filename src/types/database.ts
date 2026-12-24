@@ -333,7 +333,7 @@ export type Database = {
           email: string
           expires_at: string
           id: string
-          invited_by: string
+          invited_by: string | null
           org_id: string
           role: string
           token: string
@@ -344,7 +344,7 @@ export type Database = {
           email: string
           expires_at?: string
           id?: string
-          invited_by: string
+          invited_by?: string | null
           org_id: string
           role?: string
           token?: string
@@ -355,7 +355,7 @@ export type Database = {
           email?: string
           expires_at?: string
           id?: string
-          invited_by?: string
+          invited_by?: string | null
           org_id?: string
           role?: string
           token?: string
