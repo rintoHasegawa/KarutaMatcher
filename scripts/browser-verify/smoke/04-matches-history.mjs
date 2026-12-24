@@ -100,11 +100,17 @@ await withBrowser({ role: 'viewer' }, async (page) => {
     const add = await countAddLinks(page);
     assert(add === 0, 'viewer に対戦履歴の「追加」導線が見えている');
 
-    // 以前の URL（/matches/decide）からも，/matches を経て対戦履歴へ移る
+    // 以前の URL（/matches/decide）からも，/matches を経て対戦履歴へ移る．移る前に出欠を取得しない（Issue #340）
+    const attendanceRequests = [];
+    page.on('request', (req) => {
+      const { pathname } = new URL(req.url());
+      if (pathname === '/api/attendance-sheets/day') attendanceRequests.push(`${req.method()} ${pathname}`);
+    });
     for (const path of ['/matches', '/matches/decide']) {
       await page.goto(orgUrl(path), { timeout: TIMEOUT });
       await page.waitForURL((url) => url.pathname.endsWith('/history'), { timeout: TIMEOUT });
     }
+    assert(attendanceRequests.length === 0, `viewer で出欠を取得している: ${attendanceRequests.join(', ')}`);
   });
 });
 

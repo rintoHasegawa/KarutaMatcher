@@ -157,7 +157,7 @@ describe('MatchesPage（対戦を決める画面）', () => {
     });
 
     // 仕様（SPEC_02 権限）: viewer は対戦を決める画面に入れない（履歴へ移す）
-    test('viewer では何も描画せず履歴へ移し，選手・下書き・対戦履歴・休み履歴を取得しない', async () => {
+    test('viewer では何も描画せず履歴へ移し，選手・下書き・対戦履歴・休み履歴・出欠を取得しない', async () => {
       setupServer();
 
       const { container } = renderPage({ session: { role: 'viewer' } });
@@ -166,7 +166,7 @@ describe('MatchesPage（対戦を決める画面）', () => {
       expect(container).toBeEmptyDOMElement();
       const paths = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
       expect(
-        paths.filter((path) => /^\/api\/(players|match-draft|match-rests)/.test(path) || path === '/api/matches'),
+        paths.filter((path) => /^\/api\/(players|match-draft|match-rests|attendance-sheets)/.test(path) || path === '/api/matches'),
       ).toEqual([]);
     });
   });
