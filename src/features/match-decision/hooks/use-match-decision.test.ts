@@ -294,3 +294,34 @@ describe('useMatchDecision の端末ごとの状態', () => {
     expect((await setup()).current.searchTimeLimit).toBe(DEFAULT_SEARCH_TIME_LIMIT_MS);
   });
 });
+
+// 仕様（Issue #354）: 履歴を取り直してから計算する．自分の保存が履歴に入っていないと分かっているときは決めない
+describe('useMatchDecision の決める直前の履歴の取り直し', () => {
+  test.each([
+    { label: '自分の保存が入っていない履歴（outdated）になったら決めない', outdated: true, pairs: 0 },
+    { label: '最新の履歴なら決める', outdated: false, pairs: 1 },
+  ])('待つ間に$label', async ({ outdated, pairs }) => {
+    server = createMatchDraftServer({ players: [draftPlayer(1), draftPlayer(2)], draft: draftOf({ participantIds: [P1, P2] }) });
+    let finishRefresh = () => {};
+    const load = {
+      ready: true,
+      failed: false,
+      retrying: false,
+      onRetry: () => {},
+      onRefreshBeforeDecide: () => new Promise<void>((resolve) => (finishRefresh = resolve)),
+    };
+    const { result, rerender } = renderHook(({ historyLoad }) => useMatchDecision([], [], historyLoad), {
+      wrapper: MatchDraftTestProvider,
+      initialProps: { historyLoad: { ...load, outdated: false } },
+    });
+    await waitFor(() => expect(result.current.selectedPlayers).toHaveLength(2));
+
+    act(() => result.current.decideMatches());
+    expect(result.current.deciding).toBe(true);
+    rerender({ historyLoad: { ...load, outdated } });
+    await act(async () => finishRefresh());
+
+    expect(result.current.deciding).toBe(false);
+    expect(result.current.decidedPairs).toHaveLength(pairs);
+  });
+});

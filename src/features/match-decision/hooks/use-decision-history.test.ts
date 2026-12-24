@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
+import { MATCH_DECISION_HISTORY_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
 import { emitDbChange } from '@/test-utils/realtime';
 
 import { useDecisionHistory } from './use-decision-history';
@@ -278,5 +278,122 @@ describe('自分の保存の後の取り直し（historyRevision）', () => {
     expect(result.current).toMatchObject({ loading: false, historyLoad: { ready: false, failed: true } });
     await succeed(1, 'b');
     expect(result.current.historyLoad).toMatchObject({ ready: true, failed: false, outdated: false });
+  });
+});
+
+/** 仕様: 「対戦を決める」を押すたびに取り直し，最長 5 秒待つ．失敗・時間切れは前回の履歴を残して警告する（Issue #354） */
+describe('組み合わせを計算する直前の取り直し（onRefreshBeforeDecide）', () => {
+  let timeouts: { ms: number; controller: AbortController }[];
+
+  beforeEach(() => {
+    timeouts = [];
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      timeouts.push({ ms, controller });
+      return controller.signal;
+    });
+  });
+
+  /** 「対戦を決める」の時間切れ（5 秒）だけを起こす．ほかの取得（15 秒）はまだ待っている */
+  async function expireDecision() {
+    const own = timeouts.filter(({ ms }) => ms === MATCH_DECISION_HISTORY_TIMEOUT_MS);
+    expect(own).toHaveLength(1);
+    await act(async () => own[0].controller.abort(new DOMException('timeout', 'TimeoutError')));
+    // 待つのをやめた取得は，通信も打ち切る
+    expect(round(1).matches.init?.signal?.aborted).toBe(true);
+  }
+
+  /** 最初の取得（履歴 a）を済ませ，取り直しを始める（2 回目の取得＝round(1)） */
+  async function startRefresh() {
+    const { result, rerender } = renderHook(({ revision }) => useDecisionHistory(true, revision), {
+      initialProps: { revision: 0 },
+    });
+    await succeed(0, 'a');
+    const onSettled = vi.fn();
+    act(() => void result.current.historyLoad.onRefreshBeforeDecide?.().then(onSettled));
+    expect(round(1).rests).toBeDefined();
+    expect(onSettled).not.toHaveBeenCalled();
+    return { result, onSettled, save: (revision: number) => rerender({ revision }) };
+  }
+
+  /** 他の人の保存の通知で，後から始まった取得（round(2)）に追い越させる */
+  async function overtake() {
+    emitDbChange('matches');
+    await waitFor(() => expect(round(2).rests).toBeDefined());
+  }
+
+  test('待つ時間は 5 秒', () => {
+    expect(MATCH_DECISION_HISTORY_TIMEOUT_MS).toBe(5_000);
+  });
+
+  test('対戦・休みの両方を取れたら終わり，新しい履歴になる．その後に時間が過ぎても警告しない', async () => {
+    const { result, onSettled } = await startRefresh();
+    await act(async () => round(1).matches.respond(match('b')));
+    expect(onSettled).not.toHaveBeenCalled();
+    await act(async () => round(1).rests.respond(match('rest-b')));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(ids(result)).toEqual([['b'], ['rest-b']]);
+
+    await expireDecision();
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: false, outdated: false });
+  });
+
+  test.each([
+    ['失敗', () => failRound(1)],
+    ['時間切れ', expireDecision],
+  ])('%sでも終わり，前回の履歴を残して失敗を伝える', async (_label, finish) => {
+    const { result, onSettled } = await startRefresh();
+    await finish();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: true, outdated: false });
+  });
+
+  test.each([
+    ['成功', () => succeed(1, 'old')],
+    ['失敗', () => failRound(1)],
+  ])('後から始まった取得に追い越されたら，自分の取得が%sしても使わず，そちらが終わるまで待つ', async (_label, finishOwn) => {
+    const { result, onSettled } = await startRefresh();
+    await overtake();
+    await finishOwn();
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+    expect(result.current.historyLoad.failed).toBe(false);
+
+    await succeed(2, 'new');
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(ids(result)).toEqual([['new'], ['rest-new']]);
+  });
+
+  test('追い越した取得の応答が無くても 5 秒で終わり，失敗を伝える．後から届いたら新しい履歴にして警告を消す', async () => {
+    const { result, onSettled } = await startRefresh();
+    await overtake();
+    await expireDecision();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+    expect(result.current.historyLoad).toMatchObject({ ready: true, failed: true });
+
+    await succeed(2, 'late');
+    expect(result.current.historyLoad.failed).toBe(false);
+    expect(ids(result)).toEqual([['late'], ['rest-late']]);
+  });
+
+  test('待つ間に自分の保存で古くなり，その取り直しに失敗したら，古い履歴のまま終わる', async () => {
+    const { result, onSettled, save } = await startRefresh();
+    save(1);
+    await succeed(1, 'before-save');
+    expect(onSettled).not.toHaveBeenCalled();
+    await failRound(2);
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(result.current.historyLoad).toMatchObject({ failed: true, outdated: true });
+    expect(ids(result)).toEqual([['a'], ['rest-a']]);
+  });
+
+  test('待つ間に自分の保存で古くなり，その取り直しの前に時間切れになったら，古い履歴のまま終わり，まだ警告しない', async () => {
+    const { result, onSettled, save } = await startRefresh();
+    save(1);
+    await expireDecision();
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(result.current.historyLoad).toMatchObject({ failed: false, outdated: true });
   });
 });

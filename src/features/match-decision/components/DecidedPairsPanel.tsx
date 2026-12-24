@@ -11,6 +11,7 @@ import { isIndividualPair } from '@/utils/team-match';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import { findPairIndex, pairRef, type PairRef } from '../utils/draft-actions';
+import { canDecideMatches } from '../hooks/match-decision-compute';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
@@ -33,6 +34,8 @@ type DecidedPairsPanelProps = {
   unmatchedCount: number;
   reshuffleCount: number;
   saving: boolean;
+  /** 「対戦を決める」の結果を待っているか（待つ間は決め直しも保存もさせない） */
+  deciding?: boolean;
   /** まだサーバーに届いていない操作があるか（ある間は保存させない） */
   hasPending?: boolean;
   error: string | null;
@@ -92,6 +95,7 @@ export function DecidedPairsPanel({
   unmatchedCount,
   reshuffleCount,
   saving,
+  deciding = false,
   hasPending = false,
   error,
   onSetReferencePeriod,
@@ -173,9 +177,9 @@ export function DecidedPairsPanel({
       onToggleLock={onToggleLock}
     />
   );
-  const isHistoryReady = historyLoad ? historyLoad.ready && !historyLoad.outdated : true;
-  // 保存中に決めた組は，保存が終わった後の下書き（次の試合）に入る．保存中の試合を含まない履歴で決めさせない
-  const canDecide = isHistoryReady && !saving && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
+  const canDecide = !deciding && canDecideMatches({ historyLoad, saving, reshuffleCount, unmatchedCount });
+  // 結果を待つ間に保存すると，保存した試合を含まない履歴で決めた組が次の試合に入りうる
+  const saveBlocked = deciding || hasPending || unmatchedCount > 0;
   const [showConfirm, setShowConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // 日付の確定前・試合番号の取得中（日付が変わった直後・保存直後の取り直し中）は，何として保存されるかが
@@ -223,8 +227,18 @@ export function DecidedPairsPanel({
       {historyLoad && <HistoryLoadNotice {...historyLoad} />}
 
       <div className="flex items-center gap-3">
-        <Button onClick={onDecide} disabled={!canDecide}>
-          対戦を決める
+        <Button onClick={onDecide} disabled={!canDecide} aria-busy={deciding} className="relative">
+          {deciding ? (
+            <>
+              {/* 待つ間もボタンの幅が変わらないよう，元の文字は見えなくするだけで残す */}
+              <span className="invisible" aria-hidden>
+                対戦を決める
+              </span>
+              <span className="absolute inset-0 flex items-center justify-center">決定中...</span>
+            </>
+          ) : (
+            '対戦を決める'
+          )}
         </Button>
         {participantCount !== undefined && participantCount < MIN_PARTICIPANTS && (
           <span className="text-sm text-amber-600">参加者を {MIN_PARTICIPANTS} 人以上選んでください</span>
@@ -302,7 +316,7 @@ export function DecidedPairsPanel({
           )}
 
           <div className="mt-4 flex items-center gap-2">
-            <Button onClick={openSaveConfirm} disabled={saving || hasPending || unmatchedCount > 0}>
+            <Button onClick={openSaveConfirm} disabled={saving || saveBlocked}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
             <Button variant="danger" onClick={() => setShowClearConfirm(true)} disabled={saving}>
@@ -317,7 +331,7 @@ export function DecidedPairsPanel({
               confirmLabel="保存"
               confirmVariant="primary"
               cancelLabel="キャンセル"
-              confirmDisabled={saveTargetPending || hasPending || unmatchedCount > 0}
+              confirmDisabled={saveTargetPending || saveBlocked}
               onConfirm={() => { setShowConfirm(false); onSave(); }}
               onCancel={() => setShowConfirm(false)}
             />

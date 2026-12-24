@@ -72,6 +72,7 @@ export function MatchDecisionLayout({
     preferences,
     setPreference,
     decideMatches,
+    deciding,
     swapPlayers,
     teamGroups,
     createTeamGroup,
@@ -80,7 +81,7 @@ export function MatchDecisionLayout({
     addPairsToTeamGroup,
     removePairFromTeamGroup,
     saveMatches,
-  } = useMatchDecision(history, restHistory);
+  } = useMatchDecision(history, restHistory, historyLoad);
 
   const removeParticipant = (playerId: string) => setParticipant(playerId, false);
 
@@ -129,6 +130,7 @@ export function MatchDecisionLayout({
           unmatchedCount={unmatchedPlayers.length}
           reshuffleCount={reshuffleCount}
           saving={saving}
+          deciding={deciding}
           hasPending={hasPending}
           error={error}
           onSetReferencePeriod={setReferencePeriod}

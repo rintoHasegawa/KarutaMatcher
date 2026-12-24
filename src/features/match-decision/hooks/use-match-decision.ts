@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useEffect, useEffectEvent, useMemo } from 'react';
 
 import type { RealtimeTable } from '@/constants/realtime';
 import { MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
@@ -34,8 +34,9 @@ import type { RestRecord } from '../utils/rest-scoring';
 import type { MatchRecord } from '../utils/types';
 
 import { loadSearchTimeLimit, saveSearchTimeLimit } from './match-decision-session';
-import { computeDecision } from './match-decision-compute';
+import { canDecideMatches, computeDecision } from './match-decision-compute';
 import { activeTeamGroups } from './match-decision-reducers';
+import type { HistoryLoad } from './use-decision-history';
 import { usePairLossConfirm } from './use-pair-loss-confirm';
 
 /** 選択中の選手の位置 */
@@ -75,8 +76,9 @@ const EMPTY_STATE = hydrateDraft(emptyDraft(), []);
  * 対戦決定の状態管理フック．
  * 参加者・ペア・休み・団体戦・対戦希望・参照期間は，かるた会で共有する下書き（useMatchDraft）が持ち，
  * 操作は選手 ID で対象を指す DraftAction にして送る．選択中の選手・探索時間・保存中の状態は端末ごとに持つ
+ * @param historyLoad - 履歴の取得の状態（渡すと，「対戦を決める」のたびに履歴を取り直してから計算する）
  */
-export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord[]) {
+export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord[], historyLoad?: HistoryLoad) {
   const draft = useMatchDraft();
   const { dispatch, commit, hasPending } = draft;
   // 表示（バナーの日付・試合番号）と保存に使う日付．サーバー描画中は null（未確定）で，
@@ -96,6 +98,8 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
   const [searchTimeLimit, setSearchTimeLimitState] = useState(loadSearchTimeLimit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 「対戦を決める」の進み具合（refreshing: 履歴を取り直している，refreshed: 取り直しが終わり計算できる） */
+  const [decideStep, setDecideStep] = useState<'idle' | 'refreshing' | 'refreshed'>('idle');
 
   const sharedState = draft.state ?? EMPTY_STATE;
   const state = useMemo<MatchDecisionState>(
@@ -310,9 +314,27 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
   // ── アルゴリズム ──
 
   const decideMatches = () => {
+    if (decideStep !== 'idle') return;
+    setError(null);
+    // 結果が下書きに入るのは取り直しの後のため，前の保存の表示は押した時点で消す
+    draft.clearLastCommit();
+    const refreshHistory = historyLoad?.onRefreshBeforeDecide;
+    if (!refreshHistory) {
+      setDecideStep('refreshed');
+      return;
+    }
+    // 他の人の保存は通知でしか分からず，接続が切れている間や通知が届く前は手元の履歴に入っていない（Issue #354）
+    const refreshThenDecide = async () => {
+      setDecideStep('refreshing');
+      await refreshHistory();
+      setDecideStep('refreshed');
+    };
+    void refreshThenDecide();
+  };
+
+  const applyDecision = () => {
     const lockedCount = state.lockedIndices.size;
     const decided = computeDecision(state, history, restHistory);
-    setError(null);
     // 探索は乱数と時間切れで結果が変わるため，計算した結果を操作として送る
     dispatchAndDeselect({
       type: 'applyDecision',
@@ -328,6 +350,22 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
         decided.previousPairing?.map((p) => ({ p1: p.player1Id, p2: p.player2Id })) ?? null,
     });
   };
+
+  const finishDecision = useEffectEvent(() => {
+    setDecideStep('idle');
+    // 取り直しを待つ間も参加者・ペアを変えられるため，決められる状態かをもう一度確かめる
+    if (canDecideMatches({ historyLoad, saving, reshuffleCount, unmatchedCount: unmatchedPlayers.length })) {
+      applyDecision();
+    }
+  });
+
+  // 押した時点ではなく，取り直しが終わった後に描画した最新の状態・履歴で計算する．
+  // エフェクトなので，待っている間に画面を離れたら計算しない
+  useEffect(() => {
+    // 計算は 1 回の操作につき 1 度だけで，ここでの状態の更新が続けて再描画を起こすことはない
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (decideStep === 'refreshed') finishDecision();
+  }, [decideStep]);
 
   // ── 保存 ──
 
@@ -399,6 +437,8 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     setPreference,
     clearAllPreferences,
     decideMatches,
+    /** 「対戦を決める」を押してから，結果が出るまでの間か（ある間は決め直しも保存もできない） */
+    deciding: decideStep !== 'idle',
     swapPlayers,
     replaceWithUnmatched,
     createTeamGroup,

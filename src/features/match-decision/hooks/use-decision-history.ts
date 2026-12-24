@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
+import { MATCH_DECISION_HISTORY_TIMEOUT_MS, MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
 import type { RealtimeTable } from '@/constants/realtime';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { apiFetch } from '@/lib/api/client';
@@ -30,11 +30,15 @@ export type HistoryLoad = {
   outdated?: boolean;
   retrying: boolean;
   onRetry: () => void;
+  /**
+   * 組み合わせを計算する直前に履歴を取り直す．成功・失敗・時間切れのどれかで必ず終わる
+   * （結果は history・failed・outdated に反映される）
+   */
+  onRefreshBeforeDecide?: () => Promise<void>;
 };
 
-async function fetchJson<T>(path: string): Promise<T> {
-  // 応答が無いまま読み込み中が続かないよう，時間を区切って失敗にする
-  const res = await apiFetch(path, { signal: AbortSignal.timeout(MATCH_DRAFT_REQUEST_TIMEOUT_MS) });
+async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  const res = await apiFetch(path, { signal });
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 }
@@ -52,14 +56,18 @@ export function useDecisionHistory(enabled: boolean, historyRevision = 0) {
   const [failedRevision, setFailedRevision] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   const latestRequest = useRef(0);
+  /** 最新の取得が終わるのを待っている処理（後から始まった取得に追い越されたら，そちらが終わるまで待つ） */
+  const settleWaiters = useRef(new Set<() => void>());
 
-  const load = useCallback(async (revision: number) => {
+  const load = useCallback(async (revision: number, timeoutSignal?: AbortSignal) => {
     const request = ++latestRequest.current;
+    // 応答が無いまま読み込み中が続かないよう，時間を区切って失敗にする
+    const signal = timeoutSignal ?? AbortSignal.timeout(MATCH_DRAFT_REQUEST_TIMEOUT_MS);
     let next: HistoryData | null = null;
     try {
       const [matches, rests] = await Promise.all([
-        fetchJson<MatchRecord[]>('/api/matches'),
-        fetchJson<RestRecord[]>('/api/match-rests'),
+        fetchJson<MatchRecord[]>('/api/matches', signal),
+        fetchJson<RestRecord[]>('/api/match-rests', signal),
       ]);
       next = { matches, rests, revision };
     } catch (err) {
@@ -70,7 +78,29 @@ export function useDecisionHistory(enabled: boolean, historyRevision = 0) {
     if (next) setData(next);
     setFailedRevision(next === null ? revision : null);
     setRetrying(false);
+    for (const settle of settleWaiters.current) settle();
+    settleWaiters.current.clear();
   }, []);
+
+  const refreshBeforeDecide = async () => {
+    const signal = AbortSignal.timeout(MATCH_DECISION_HISTORY_TIMEOUT_MS);
+    await new Promise<void>((resolve) => {
+      settleWaiters.current.add(resolve);
+      // 追い越した取得はもっと長く待つことがあるため，待つ側でも時間を区切る．
+      // 待っている間に自分の保存で古くなっていれば，この失敗は警告にならない（failed の判定）
+      signal.addEventListener(
+        'abort',
+        () => {
+          // 待ち終わった後の時間切れは関係ない
+          if (!settleWaiters.current.delete(resolve)) return;
+          setFailedRevision(historyRevision);
+          resolve();
+        },
+        { once: true },
+      );
+      void load(historyRevision, signal);
+    });
+  };
 
   useEffect(() => {
     if (!enabled) return;
@@ -98,6 +128,7 @@ export function useDecisionHistory(enabled: boolean, historyRevision = 0) {
       setRetrying(true);
       void load(historyRevision);
     },
+    onRefreshBeforeDecide: refreshBeforeDecide,
   };
 
   return {
