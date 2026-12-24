@@ -861,6 +861,29 @@ describe('useMatchAdd: ほかの人の変更', () => {
     expect(result.current.error).toBeNull();
   });
 
+  // 仕様（SPEC_01）: 途中挿入か末尾への追加だけ．末尾の番号を超えると番号が飛ぶ
+  test('試合番号が上限（末尾の番号）を超えていたら保存せず，上限に直せば保存できる', async () => {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 3 } });
+    const { result } = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(result.current.matchNo).toBe(3));
+    await waitFor(() => expect(result.current.players).toHaveLength(3));
+    act(() => result.current.addPair('p1', 'p2'));
+    act(() => result.current.setMatchNo(4));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(postBodies(fetchMock)).toEqual([]);
+    expect(result.current.error).toBe('試合番号は3以下で入力してください');
+    expect(result.current.pairs).toHaveLength(1);
+
+    act(() => result.current.setMatchNo(3));
+    await act(() => result.current.save());
+    expect(postBodies(fetchMock)).toEqual([expect.objectContaining({ matchNo: 3 })]);
+  });
+
   describe('ほかの人が対戦を保存・削除したときの試合番号', () => {
     async function renderWithNextNo(initial: number) {
       const nextNoByDate: Record<string, number> = { [TODAY]: initial };

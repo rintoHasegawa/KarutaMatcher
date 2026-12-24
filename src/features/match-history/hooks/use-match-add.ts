@@ -188,6 +188,11 @@ export function useMatchAdd(): UseMatchAddReturn {
       setError(MATCH_NO_MESSAGES.notReady);
       return false;
     }
+    // 入力欄の max は保存ボタンでは検証されないため，ここで確かめる
+    if (maxMatchNo != null && matchNo > maxMatchNo) {
+      setError(MATCH_NO_MESSAGES.exceedsMax(maxMatchNo));
+      return false;
+    }
     if (pairs.length === 0) {
       setError('ペアを1つ以上追加してください');
       return false;
@@ -241,7 +246,7 @@ export function useMatchAdd(): UseMatchAddReturn {
       endSubmit();
       return false;
     }
-  }, [date, matchNo, pairs, players, beginSubmit, endSubmit]);
+  }, [date, matchNo, maxMatchNo, pairs, players, beginSubmit, endSubmit]);
 
   return {
     date,

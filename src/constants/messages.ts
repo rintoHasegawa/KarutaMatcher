@@ -37,6 +37,8 @@ export const MATCH_DATE_MESSAGES = {
 export const MATCH_NO_MESSAGES = {
   fetchFailed: '試合番号の取得に失敗しました。ページを再読み込みしてください',
   notReady: '試合番号が決まっていないため保存できません',
+  /** 末尾の番号より大きい（保存すると番号が飛ぶ） */
+  exceedsMax: (max: number) => `試合番号は${max}以下で入力してください`,
   /** 対戦を決める画面用．保存の時点で番号を取り直して割り当てるため，再読み込みではなく保存できることを伝える */
   fetchFailedAssignOnSave: '試合番号を取得できませんでした（保存時に次の番号を割り当てます）',
 } as const;
