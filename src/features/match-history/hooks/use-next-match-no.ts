@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
+import { MATCH_DRAFT_REQUEST_TIMEOUT_MS } from '@/constants/match-draft';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
 /** 取得結果（成功時は番号、失敗時はエラーメッセージ） */
@@ -29,8 +30,12 @@ type UseNextMatchNoReturn = {
  * - 日付切替前の古い応答は破棄する
  * - 保存後など同じ日付のまま番号が進んだときは `refresh` で取り直す
  * - 日付が未確定（null．サーバー描画・ハイドレーション中）の間は取得せず、未取得のまま返す
+ * @param timeoutMs - 応答が無い取得を失敗とみなすまでの時間（未取得のまま保存できない状態を続けないため）
  */
-export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
+export function useNextMatchNo(
+  date: string | null,
+  timeoutMs: number = MATCH_DRAFT_REQUEST_TIMEOUT_MS,
+): UseNextMatchNoReturn {
   const [result, setResult] = useState<FetchResult | null>(null);
 
   // 日付が変わったら前の日付の結果を捨てる。effect 内で同期的に setState すると
@@ -57,7 +62,9 @@ export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
     let cancelled = false;
     async function fetchNextNo() {
       try {
-        const res = await apiFetch(`/api/matches/next-match-no?date=${date}`);
+        const res = await apiFetch(`/api/matches/next-match-no?date=${date}`, {
+          signal: AbortSignal.timeout(timeoutMs),
+        });
         if (!res.ok) throw new Error(MATCH_NO_MESSAGES.fetchFailed);
         const { matchNo } = await res.json();
         if (typeof matchNo !== 'number') throw new Error(MATCH_NO_MESSAGES.fetchFailed);
@@ -68,7 +75,7 @@ export function useNextMatchNo(date: string | null): UseNextMatchNoReturn {
     }
     fetchNextNo();
     return () => { cancelled = true; };
-  }, [date, reloadKey]);
+  }, [date, reloadKey, timeoutMs]);
 
   // 日付切替直後のレンダーでは result がまだ前の日付のものなので、日付が一致する時だけ使う
   const current = resultDate === date ? result : null;

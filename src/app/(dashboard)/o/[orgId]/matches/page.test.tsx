@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
+import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import { renderWithAuth } from '@/test-utils/auth';
 import { createMatchDraftServer, draftOf, draftPair, draftPlayer, jsonRes, pid } from '@/test-utils/match-draft';
 import { emitDraftChange } from '@/test-utils/realtime';
@@ -309,6 +310,90 @@ describe('MatchesPage（対戦を決める画面）', () => {
       expect(await screen.findByText('保存できない理由')).toBeInTheDocument();
       expect(screen.queryByText(/対戦データを保存しました/)).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: '対戦ペア（1組）' })).toBeInTheDocument();
+    });
+  });
+
+  /** リアルタイムの通知は 1 度も流さない（接続が切れている間に他の人が保存した状態．Issue #360） */
+  describe('試合番号の取り直し（通知なし）', () => {
+    /** 参加者が 2 人いて，第 3 試合と表示している画面を開く */
+    async function renderThird(pairs = [draftPair(pid(1), pid(2))]) {
+      const server = setupServer({ draft: draftOf({ participantIds: [pid(1), pid(2)], pairs }) });
+      renderPage();
+      await screen.findByText('第3試合');
+      return server;
+    }
+
+    /** これ以降の試合番号の取得を，応答するか時間切れになるまで止める */
+    function holdMatchNo() {
+      const original = vi.mocked(fetch).getMockImplementation()!;
+      const waiting: ((res: Response) => void)[] = [];
+      vi.mocked(fetch).mockImplementation((url, init) => {
+        if (!String(url).startsWith('/api/matches/next-match-no')) return original(url, init);
+        return new Promise((resolve, reject) => {
+          waiting.push(resolve);
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        });
+      });
+      return {
+        count: () => waiting.length,
+        respond: (matchNo: number) => act(async () => waiting.forEach((resolve) => resolve(jsonRes({ matchNo })))),
+      };
+    }
+
+    async function openConfirm(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: '確定・保存' }));
+      const dialog = screen.getByRole('dialog');
+      return { dialog, confirm: within(dialog).getByRole('button', { name: '保存' }) };
+    }
+
+    test('保存の確認を開くと取り直し，終わるまで番号を出さず「保存」を押せない．届いたら新しい番号で押せる', async () => {
+      const user = userEvent.setup();
+      await renderThird();
+      const matchNo = holdMatchNo();
+
+      const { dialog, confirm } = await openConfirm(user);
+      expect(dialog).toHaveTextContent('試合番号を取得中…');
+      expect(dialog).not.toHaveTextContent('第3試合');
+      expect(confirm).toBeDisabled();
+
+      await matchNo.respond(4);
+      expect(dialog).toHaveTextContent(`${TODAY} 第4試合`);
+      expect(confirm).toBeEnabled();
+    });
+
+    test('確認を開いて 5 秒応答が無ければ，取得できなかったと案内して保存できる', async () => {
+      const user = userEvent.setup();
+      const server = await renderThird();
+      holdMatchNo();
+      const timeouts: { ms: number; controller: AbortController }[] = [];
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const controller = new AbortController();
+        timeouts.push({ ms, controller });
+        return controller.signal;
+      });
+
+      const { dialog, confirm } = await openConfirm(user);
+      expect(confirm).toBeDisabled();
+      expect(timeouts.map(({ ms }) => ms)).toEqual([5_000]);
+      await act(async () => timeouts[0].controller.abort(new DOMException('timeout', 'TimeoutError')));
+
+      expect(dialog).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailedAssignOnSave);
+      await user.click(confirm);
+      await waitFor(() => expect(server.commits).toHaveLength(1));
+    });
+
+    test('「対戦を決める」を押すと取り直し，終わるまで前の番号を出したままにする', async () => {
+      const user = userEvent.setup();
+      await renderThird([]);
+      const matchNo = holdMatchNo();
+
+      await user.click(decideButton());
+      await waitFor(() => expect(matchNo.count()).toBe(1));
+      expect(screen.getByText('第3試合')).toBeInTheDocument();
+
+      await matchNo.respond(4);
+      expect(screen.getByText('第4試合')).toBeInTheDocument();
+      expect(screen.queryByText('第3試合')).not.toBeInTheDocument();
     });
   });
 

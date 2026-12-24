@@ -32,10 +32,10 @@ export const MATCH_DRAFT_RETRY_MAX_MS = 30_000;
 export const MATCH_DRAFT_REQUEST_TIMEOUT_MS = 15_000;
 
 /**
- * 「対戦を決める」を押してから，対戦履歴の取り直しを待つ最長の時間（ミリ秒）．
- * 過ぎたら前回の履歴で決めるため，押した人を待たせないよう，ほかの通信より短くする
+ * 「対戦を決める」の対戦履歴と，保存の確認の試合番号の取り直しを待つ最長の時間（ミリ秒）．
+ * 過ぎても先へ進める（前回の履歴で決める・番号なしで保存できる）ため，押した人を待たせないよう，ほかの通信より短くする
  */
-export const MATCH_DECISION_HISTORY_TIMEOUT_MS = 5_000;
+export const MATCH_DECISION_REFRESH_TIMEOUT_MS = 5_000;
 
 /** 操作を送れないままこの時間が経ったら，画面に知らせる（ミリ秒） */
 export const MATCH_DRAFT_DELAYED_NOTICE_MS = 3_000;
