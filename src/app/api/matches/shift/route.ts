@@ -47,8 +47,29 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
 
-  // 試合番号ごとにグループ化して連番に振り直す
+  // 試合番号ごとにグループ化する（この順に 1 から振り直す）
   const matchNos = [...new Set(rows.map((r) => r.match_no))].sort((a, b) => a - b);
+
+  // 対戦の無い試合番号に残った休みを削除（試合全体削除時の連動）．
+  // 番号を詰めた後では，詰めた先に残った休みが UNIQUE 制約に衝突するか，別の試合の休みになるため，先に消す
+  const { data: restRows, error: restFetchError } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', session.orgId)
+    .eq('date', date);
+
+  if (restFetchError) {
+    return serverError(restFetchError);
+  }
+
+  const orphanIds = (restRows ?? []).filter((r) => !matchNos.includes(r.match_no)).map((r) => r.id);
+  if (orphanIds.length > 0) {
+    const { error: restDeleteError } = await supabase.from('match_rests').delete().in('id', orphanIds);
+
+    if (restDeleteError) {
+      return serverError(restDeleteError);
+    }
+  }
 
   for (let i = 0; i < matchNos.length; i++) {
     const oldNo = matchNos[i];
@@ -76,20 +97,6 @@ export async function PUT(request: NextRequest) {
 
     if (restUpdateError) {
       return serverError(restUpdateError);
-    }
-  }
-
-  // matches に存在しない試合番号の休みレコードを削除（試合全体削除時の連動）
-  const remainingNos = new Set(matchNos.map((_, i) => i + 1));
-  const { data: restRows } = await supabase
-    .from('match_rests')
-    .select('id, match_no')
-    .eq('org_id', session.orgId)
-    .eq('date', date);
-  if (restRows) {
-    const orphanIds = restRows.filter((r) => !remainingNos.has(r.match_no)).map((r) => r.id);
-    if (orphanIds.length > 0) {
-      await supabase.from('match_rests').delete().in('id', orphanIds);
     }
   }
 
