@@ -107,4 +107,36 @@ describe('filterHistoryByPeriod（recent_days は今日を含めて n 日分）'
 
     expect(dates).toEqual(['2026-12-16', '2026-12-15', '2026-12-10', '2026-12-09', '2026-11-17']);
   });
+
+  // 入力欄には負の数・大きすぎる数も入り，下書きにもそのまま残る
+  test.each([-5, 0, 0.5, Number.NaN, -Infinity])('days が %s なら既定（30 日）で絞る', (days) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+
+    const dates = filterHistoryByPeriod(history, { type: 'recent_days', days }).map((m) => m.date);
+
+    expect(dates).toEqual(['2026-12-16', '2026-12-15', '2026-12-10', '2026-12-09', '2026-11-17']);
+  });
+
+  test.each([400, 400_000, 1_000_000, 1e12])('days が大きければ（%s 日）すべての履歴を使う', (days) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-16T12:00:00Z'));
+
+    expect(filterHistoryByPeriod(history, { type: 'recent_days', days })).toEqual(history);
+  });
+});
+
+describe('filterHistoryByPeriod（recent_matches の不正な値）', () => {
+  // 1 日 1 試合で 12 試合（新しい順）
+  const history = Array.from({ length: 12 }, (_, i) =>
+    createMatch({ date: `2026-12-${String(12 - i).padStart(2, '0')}`, match_no: 1 }),
+  );
+
+  test.each([-5, 0, 0.5, Number.NaN])('matches が %s なら既定（10 試合）で絞る', (matches) => {
+    expect(filterHistoryByPeriod(history, { type: 'recent_matches', matches })).toEqual(history.slice(0, 10));
+  });
+
+  test('matches が大きければすべての履歴を使う', () => {
+    expect(filterHistoryByPeriod(history, { type: 'recent_matches', matches: 1e12 })).toEqual(history);
+  });
 });
