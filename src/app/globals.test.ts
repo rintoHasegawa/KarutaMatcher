@@ -172,6 +172,10 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
     ['text-blue-700', 'bg-gray-50'],
     // 出欠の回答で選択中の×
     ['text-gray-900', 'bg-gray-100'],
+    // 空の休み枠（枠の面は警告の淡い橙．選択中・入れ替え先は，その上に淡い藍が重なる）
+    ['text-amber-700', 'bg-amber-50'],
+    ['text-blue-600', 'bg-blue-50'],
+    ['text-blue-600', 'bg-amber-50'],
   ])('%s / %s', async (text, bg) => {
     const css = await buildCss(GLOBALS_CSS, [text, bg]);
 
@@ -183,6 +187,7 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
   test.each([
     ['赤', 'red'],
     ['橙', 'orange'],
+    ['警告の橙', 'amber'],
   ])('画面側の%s（%s）の文字は 700 以上の濃さ', (_, hue) => {
     // hover: は，文字の無い×印のボタン（アイコンの目安は 3:1）で使うため対象外にする
     const paleText = new RegExp(`(?<!hover:)\\btext-${hue}-(?:50|[1-6]00)\\b`);

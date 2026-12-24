@@ -156,8 +156,8 @@ export function RestPlayerLane({
                 isSelected
                   ? 'border-blue-500 bg-blue-50 text-blue-600 ring-2 ring-blue-400 cursor-pointer'
                   : hasOtherSelection
-                    ? 'border-blue-300 bg-blue-50/50 text-blue-400 ring-1 ring-blue-300 cursor-pointer'
-                    : 'border-amber-300 bg-amber-50/50 text-amber-400 cursor-pointer'
+                    ? 'border-blue-300 bg-blue-50/50 text-blue-600 ring-1 ring-blue-300 cursor-pointer'
+                    : 'border-amber-300 bg-amber-50/50 text-amber-700 cursor-pointer'
               }`}
             >
               {isSelected ? '選手をクリック' : hasOtherSelection ? 'ここをクリック' : '休みを選択'}
