@@ -8,10 +8,10 @@
  * 前提: `supabase start` でローカルスタックが起動していること。
  * 順番を固定した同時実行の検証は，psql で片方のトランザクションを開いたままにして行う（docker が使えないときはスキップ）。
  */
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   addMember,
@@ -293,40 +293,58 @@ describe('同時の変更', () => {
   }, 60000);
 
   describe.skipIf(!psqlAvailable)('先の変更が確定する前に後の変更が来たとき', () => {
-    /** 先の変更をトランザクションの中で行い，確定を holdSeconds 秒遅らせる．変更を終えて待ちに入ったら戻る */
-    async function holdChange(actor: TestUser, target: TestUser, role: string, end: 'COMMIT' | 'ROLLBACK' = 'COMMIT') {
-      const holdSeconds = 2;
+    /** 確定させずに保持しているトランザクションの psql（途中で落ちたテストの後始末用） */
+    const openSessions: ChildProcess[] = [];
+
+    afterEach(() => {
+      // 入力を閉じると psql が終わり，確定していない変更は取り消される（確定済みなら何も起きない）
+      for (const child of openSessions.splice(0)) child.stdin!.end();
+    });
+
+    /** pg_stat_activity を条件で数え，1 件になるまで待つ */
+    const waitForSession = (query: string) =>
+      expect.poll(() => psql(query), { timeout: 10000, interval: 50 }).toBe('1');
+
+    /**
+     * 先の変更をトランザクションの中で行い，release を呼ぶまで確定させない．変更を終えたら戻る。
+     * 決まった秒数だけ保持する形にすると，負荷で確認が遅れたときに先に確定して落ちるため，合図で確定させる（Issue #372）。
+     */
+    async function holdChange(actor: TestUser, target: TestUser, role: string) {
       const name = `role-test-${crypto.randomUUID()}`;
-      let finished = false;
+      let child!: ChildProcess;
       const done = new Promise<void>((resolve, reject) => {
-        const child = execFile(
+        child = execFile(
           'docker',
           ['exec', '-i', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-At', '-v', 'ON_ERROR_STOP=1'],
-          (error) => {
-            finished = true;
-            if (error) reject(error);
-            else resolve();
-          },
+          (error) => (error ? reject(error) : resolve()),
         );
-        child.stdin!.end(`
-          SET application_name = '${name}';
-          BEGIN;
-          SELECT public.change_member_role('${org}', '${actor.id}', '${target.id}', '${role}');
-          SELECT pg_sleep(${holdSeconds});
-          ${end};
-        `);
       });
       done.catch(() => {});
-      await expect
-        .poll(
-          () =>
-            psql(
-              `SELECT count(*) FROM pg_stat_activity WHERE application_name = '${name}' AND query LIKE 'SELECT pg_sleep%';`,
-            ),
-          { timeout: 8000, interval: 50 },
-        )
-        .toBe('1');
-      return { done, isFinished: () => finished };
+      openSessions.push(child);
+      child.stdin!.write(`
+        SET application_name = '${name}';
+        BEGIN;
+        SELECT public.change_member_role('${org}', '${actor.id}', '${target.id}', '${role}');
+      `);
+      await waitForSession(
+        `SELECT count(*) FROM pg_stat_activity
+         WHERE application_name = '${name}' AND state = 'idle in transaction'
+           AND query LIKE 'SELECT public.change_member_role%';`,
+      );
+      return {
+        /** 後の変更が，この変更の確定を待って止まるまで待つ */
+        waitUntilBlocking: () =>
+          waitForSession(
+            `SELECT count(*) FROM pg_stat_activity w
+             JOIN pg_stat_activity h ON h.pid = ANY (pg_blocking_pids(w.pid))
+             WHERE h.application_name = '${name}';`,
+          ),
+        /** 確定（または取り消し）し，psql が終わるまで待つ */
+        release: (end: 'COMMIT' | 'ROLLBACK' = 'COMMIT') => {
+          child.stdin!.end(`${end};\n`);
+          return done;
+        },
+      };
     }
 
     it('後の変更は確定を待ち，操作者が降格されていれば拒否される（master が 3 人いても）', async () => {
@@ -336,33 +354,39 @@ describe('同時の変更', () => {
         [masterC, 'master'],
       ]);
       const held = await holdChange(masterA, masterB, 'editor');
-      expect(await change(masterB, masterA, 'editor')).toBe('member_role_actor_forbidden');
-      await held.done;
+      const later = change(masterB, masterA, 'editor');
+      await held.waitUntilBlocking();
+      await held.release();
+      expect(await later).toBe('member_role_actor_forbidden');
       expect(await roleOf(masterA)).toBe('master');
       expect(await roleOf(masterB)).toBe('editor');
-    }, 20000);
+    });
 
     it('後から降りる人は，先に降りた人の結果を見て拒否される', async () => {
       const held = await holdChange(masterA, masterA, 'editor');
-      expect(await change(masterB, masterB, 'editor')).toBe('member_role_last_master');
-      await held.done;
+      const later = change(masterB, masterB, 'editor');
+      await held.waitUntilBlocking();
+      await held.release();
+      expect(await later).toBe('member_role_last_master');
       expect(await masterCount()).toBe(1);
-    }, 20000);
+    });
 
     it('先の変更が取り消されたら，後の変更は通る', async () => {
-      const held = await holdChange(masterA, masterA, 'editor', 'ROLLBACK');
-      expect(await change(masterB, masterB, 'editor')).toBeNull();
-      await held.done;
+      const held = await holdChange(masterA, masterA, 'editor');
+      const later = change(masterB, masterB, 'editor');
+      await held.waitUntilBlocking();
+      await held.release('ROLLBACK');
+      expect(await later).toBeNull();
       expect(await roleOf(masterA)).toBe('master');
       expect(await roleOf(masterB)).toBe('editor');
-    }, 20000);
+    });
 
     it('権限の変更中も，同じ会の選手の追加は待たされない', async () => {
       const held = await holdChange(masterA, editor, 'viewer');
+      // 待たされる作りなら，release より前のここで止まり，DB の制限時間で失敗する
       await createPlayer();
-      expect(held.isFinished()).toBe(false);
-      await held.done;
-    }, 20000);
+      await held.release();
+    });
   });
 });
 
