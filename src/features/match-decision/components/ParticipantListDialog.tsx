@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 
 import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +12,7 @@ import { PLAYER_MESSAGES } from '@/constants/messages';
 import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import type { ActiveFilter } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
+import { useDialogOpen } from '@/hooks/use-dialog-open';
 import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
 import { groupPlayers } from '../utils/player-order';
@@ -38,15 +39,8 @@ type ParticipantListDialogProps = ParticipantListProps & {
  * 押した時点で参加者（共有の下書き）に反映するため，保存ボタンは無い
  */
 export function ParticipantListDialog({ open, onClose, ...listProps }: ParticipantListDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useDialogOpen(open);
   const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) dialog.showModal();
-    else dialog.close();
-  }, [open]);
 
   return (
     <dialog

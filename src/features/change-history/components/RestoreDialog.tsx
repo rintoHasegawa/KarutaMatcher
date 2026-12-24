@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { useDialogOpen } from '@/hooks/use-dialog-open';
 
 import {
   describeRestoreItem,
@@ -64,16 +65,8 @@ export function RestoreDialog({
   onConfirm,
   onCancel,
 }: RestoreDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [showDetails, setShowDetails] = useState(false);
-  const open = target !== null;
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const dialogRef = useDialogOpen(target !== null);
 
   const items = [...(preview?.items ?? [])].sort(
     (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
