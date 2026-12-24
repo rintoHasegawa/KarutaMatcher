@@ -47,6 +47,8 @@ async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] 
   }
 }
 
+const REST_FETCH_FAILED_MESSAGE = '休みの取得に失敗しました';
+
 const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'team_matches', 'players'];
 
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
@@ -64,6 +66,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
   const [refreshKey, setRefreshKey] = useState(0);
   const silentRef = useRef(false);
+  /** 今の一覧を取得したときの条件（まだ 1 度も表示していなければ null） */
+  const shownFilterRef = useRef<HistoryFilter | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +105,13 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           : [];
         const teams = await teamsRequest;
         if (cancelled) return;
+        if (!restRes.ok) {
+          // 休みが読めないまま反映すると，表示中の休みが消えて見える．静かな取り直しでは今の表示を残す
+          if (silent && shownFilterRef.current === filter) throw new Error(REST_FETCH_FAILED_MESSAGE);
+          // 今の条件の表示がまだ無いときは，対戦の一覧だけでも表示する
+          setError(REST_FETCH_FAILED_MESSAGE);
+        }
+        shownFilterRef.current = filter;
         // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）
         if (!teams) setTeamMatchError(TEAM_MATCH_MESSAGES.fetchFailed);
         setTeamMatchMap(new Map((teams ?? []).map((t) => [t.id, t])));

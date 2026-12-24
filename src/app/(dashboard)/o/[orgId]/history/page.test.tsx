@@ -47,13 +47,13 @@ const MATCHES = [
   },
 ];
 
-function setupFetch(opts: { matchesOk?: boolean; teamOk?: boolean }) {
-  const { matchesOk = true, teamOk = true } = opts;
+function setupFetch(opts: { matchesOk?: boolean; teamOk?: boolean; restsOk?: boolean }) {
+  const { matchesOk = true, teamOk = true, restsOk = true } = opts;
   (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
     const path = String(url);
     if (path.startsWith('/api/players')) return Promise.resolve(okRes(PLAYERS));
     if (path.startsWith('/api/matches?')) return Promise.resolve(matchesOk ? okRes(MATCHES) : errRes());
-    if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
+    if (path.startsWith('/api/match-rests')) return Promise.resolve(restsOk ? okRes([]) : errRes());
     if (path.startsWith('/api/team-matches')) {
       return Promise.resolve(
         teamOk
@@ -103,5 +103,14 @@ describe('HistoryPage: 団体戦の取得失敗の注意', () => {
 
     await screen.findByText('対戦データの取得に失敗しました');
     expect(screen.queryByText(TEAM_NOTICE)).not.toBeInTheDocument();
+  });
+
+  test('休みの取得にも失敗したら，両方の失敗を知らせて対戦は表示する', async () => {
+    setupFetch({ teamOk: false, restsOk: false });
+    renderWithAuth(<HistoryPage />);
+
+    await screen.findByText('2026-04-01');
+    expect(screen.getByText('休みの取得に失敗しました')).toBeInTheDocument();
+    expect(screen.getByText(TEAM_NOTICE)).toBeInTheDocument();
   });
 });

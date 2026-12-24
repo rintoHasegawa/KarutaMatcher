@@ -348,8 +348,13 @@ describe('useMatchHistoryPage: 他の人の変更の反映（リアルタイム�
   });
 });
 
+// 仕様: 休みが読めないまま反映すると，表示中の休みが消え参加人数が 1 人少なく見える．
+// 静かな取り直しでは今の表示を残し（試合の編集画面と同じ），残す表示が無いときは対戦だけを出して，どちらも error で知らせる
 describe('useMatchHistoryPage: 休みの取得', () => {
   const REST = { player_id: 'p3', date: '2026-04-01', match_no: 1 };
+  const REST_KEY = '2026-04-01:1';
+  const REST_ERROR = '休みの取得に失敗しました';
+  const errRes = { ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response;
 
   /** 応答を差し替えながら使う．matchId は一覧が差し替わったかを見分けるための対戦の ID */
   const server = { matchId: 'm1', rests: () => Promise.resolve(okRes([REST])) };
@@ -372,6 +377,61 @@ describe('useMatchHistoryPage: 休みの取得', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  test('静かな取り直しで休みだけ失敗したら，表示中の休みと対戦を残して error で知らせる', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.restPlayerMap.get(REST_KEY)?.name).toBe('ウメ'));
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.refresh());
+
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+    expect(result.current.restPlayerMap.get(REST_KEY)?.name).toBe('ウメ');
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.loading).toBe(false);
+
+    // 次の取り直しで取得できたら，新しい内容にしてエラーを消す
+    server.rests = () => Promise.resolve(okRes([]));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+    expect(result.current.error).toBeNull();
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  test('最初の取得で休みだけ失敗したら，対戦は表示して error で知らせる', async () => {
+    server.rests = () => Promise.resolve(errRes);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe(REST_ERROR);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  test('最初の取得を静かな取り直しが追い越し，休みだけ失敗しても対戦は表示する', async () => {
+    server.rests = () => Promise.resolve(errRes);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe(REST_ERROR);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+  });
+
+  test('条件を変えた取得を静かな取り直しが追い越し，休みだけ失敗したら，前の条件の一覧を残さない', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.restPlayerMap.size).toBe(1));
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.setFilter({ dateFrom: '2026-05-01', dateTo: '', playerName: '' }));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.restPlayerMap.size).toBe(0);
   });
 
   test('休みの本文を読む間に条件が変わったら，古い条件の一覧で上書きしない', async () => {
