@@ -406,9 +406,14 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
 
   /**
    * 行を実際に書き換える簡易 DB．match_rests は本物と同じく 1 試合 1 休みの UNIQUE 制約を持つ
-   * （結果を順に返す共通モックでは，更新と削除の順序による衝突を再現できない）
+   * （結果を順に返す共通モックでは，更新と削除の順序による衝突を再現できない）．
+   * afterRead は，そのテーブルを最初に読んだ直後に割り込むほかの人の操作
    */
-  function createMatchDb(initial: { matches: Row[]; match_rests: Row[] }) {
+  function createMatchDb(
+    initial: { matches: Row[]; match_rests: Row[] },
+    afterRead: Partial<Record<keyof typeof initial, (db: typeof initial) => void>> = {},
+  ) {
+    const interrupts = { ...afterRead };
     const client = createAuthedMockClient(USER, {
       tables: { players: [ownPlayers({ id: P_A }, { id: P_B })] },
     });
@@ -434,7 +439,10 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
           return { data: null, error: null };
         }
         if (newNo === undefined) {
-          return { data: structuredClone(targets).sort((a, b) => b.match_no - a.match_no), error: null };
+          const data = structuredClone(targets).sort((a, b) => b.match_no - a.match_no);
+          interrupts[table]?.(db);
+          delete interrupts[table];
+          return { data, error: null };
         }
         const isTaken = db[table].some((row) => row.match_no === newNo && !targets.includes(row));
         if (table === 'match_rests' && targets.length > 0 && isTaken) {
@@ -468,8 +476,8 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
           filters.push((row) => row.match_no >= value);
           return builder;
         },
-        in: (_column: string, values: string[]) => {
-          filters.push((row) => values.includes(row.id));
+        in: (column: 'id' | 'match_no', values: unknown[]) => {
+          filters.push((row) => values.includes(row[column]));
           return builder;
         },
         then: (resolve: (value: Result) => unknown) => resolve(run()),
@@ -532,6 +540,46 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
     expect(byNo(db.match_rests)).toEqual({ 3: 'r3' });
   });
 
+  test('末尾への追加: 対戦を確かめた直後にほかの人が同じ番号で保存しても，その試合の休みは消さない', async () => {
+    const { client, db } = createMatchDb({ matches: MATCHES, match_rests: [] }, {
+      matches: (current) => {
+        current.matches.push({ id: 'other', match_no: 4 });
+        current.match_rests.push({ id: 'r4', match_no: 4 });
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await add(4);
+
+    expect(res.status).toBe(201);
+    expect(db.match_rests).toEqual([{ id: 'r4', match_no: 4 }]);
+  });
+
+  // 第 3 試合が欠番の日に，休みを読んだ直後，ほかの人の操作で第 4 試合が休みごと第 3 試合に詰まる
+  test.each([
+    ['末尾への追加', 4, { 3: 'r4' }],
+    ['途中挿入', 2, { 4: 'r4' }],
+  ])('%s: 休みを読んだ直後に番号が詰まっても，動いた先の試合の休みは消さない', async (_label, matchNo, expected) => {
+    const { client, db } = createMatchDb(
+      {
+        matches: [1, 2, 4].map((no) => ({ id: `m${no}`, match_no: no })),
+        match_rests: [{ id: 'r4', match_no: 4 }],
+      },
+      {
+        match_rests: (current) => {
+          current.matches[2].match_no = 3;
+          current.match_rests[0].match_no = 3;
+        },
+      },
+    );
+    mockApiClient.current = client;
+
+    const res = await add(matchNo);
+
+    expect(res.status).toBe(201);
+    expect(byNo(db.match_rests)).toEqual(expected);
+  });
+
   const FAIL = { data: null, error: { message: 'fail' } };
   test.each([
     ['途中挿入で休みの取得', [{ data: [{ match_no: 1 }] }, { data: [{ id: 'm1', match_no: 1 }] }], [FAIL]],
@@ -540,7 +588,8 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
       [{ data: [{ match_no: 1 }] }, { data: [{ id: 'm1', match_no: 1 }] }],
       [{ data: [{ id: 'orphan', match_no: 2 }] }, FAIL],
     ],
-    ['末尾への追加で孤立した休みの削除', [{ data: [] }], [FAIL]],
+    ['末尾への追加で休みの取得', [{ data: [] }], [FAIL]],
+    ['末尾への追加で孤立した休みの削除', [{ data: [] }], [{ data: [{ id: 'orphan', match_no: 1 }] }, FAIL]],
   ])('%sに失敗したら 500 で，番号を変えず対戦も作成しない', async (_label, matches, matchRests) => {
     const client = createAuthedMockClient(USER, {
       tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches, match_rests: matchRests },
@@ -550,8 +599,8 @@ describe('POST /api/matches（shiftExisting）の孤立した休み', () => {
     const res = await add(1);
 
     expect(res.status).toBe(500);
-    expect(client.calls.matches.update).toBeUndefined();
-    expect(client.calls.matches.insert).toBeUndefined();
+    expect(client.calls.matches?.update).toBeUndefined();
+    expect(client.calls.matches?.insert).toBeUndefined();
   });
 });
 

@@ -113,6 +113,16 @@ async function shiftMatchNumbers(
   date: string,
   matchNo: number,
 ): Promise<{ message: string } | null> {
+  // 対戦より先に取得する（後に取得すると、間に保存された試合の休みを「対戦が無い」と誤って消すため）
+  const { data: rests, error: restsError } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', orgId)
+    .eq('date', date)
+    .gte('match_no', matchNo);
+
+  if (restsError) return restsError;
+
   const { data: existing, error: existingError } = await supabase
     .from('matches')
     .select('match_no')
@@ -124,24 +134,16 @@ async function shiftMatchNumbers(
   if (existingError) return existingError;
   if (!existing || existing.length === 0) {
     // ずらす試合が無くても、この番号に残った休みがあると新しい試合の休みになってしまう
+    const leftoverIds = (rests ?? []).filter((r) => r.match_no === matchNo).map((r) => r.id);
+    if (leftoverIds.length === 0) return null;
+    // 読んだ後に別の番号へ動いた休みは消さないよう、番号も条件にする
     const { error } = await supabase
       .from('match_rests')
       .delete()
-      .eq('org_id', orgId)
-      .eq('date', date)
+      .in('id', leftoverIds)
       .eq('match_no', matchNo);
     return error;
   }
-
-  // 対戦より先に取得する（後に取得すると、間に保存された試合の休みを「対戦が無い」と誤って消すため）
-  const { data: rests, error: restsError } = await supabase
-    .from('match_rests')
-    .select('id, match_no')
-    .eq('org_id', orgId)
-    .eq('date', date)
-    .gte('match_no', matchNo);
-
-  if (restsError) return restsError;
 
   const { data: toShift, error: toShiftError } = await supabase
     .from('matches')
@@ -157,9 +159,14 @@ async function shiftMatchNumbers(
   // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
   const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
 
-  const orphanIds = (rests ?? []).filter((r) => !affectedNos.includes(r.match_no)).map((r) => r.id);
-  if (orphanIds.length > 0) {
-    const { error } = await supabase.from('match_rests').delete().in('id', orphanIds);
+  const orphans = (rests ?? []).filter((r) => !affectedNos.includes(r.match_no));
+  if (orphans.length > 0) {
+    // 読んだ後に別の番号へ動いた休みは消さないよう、番号も条件にする
+    const { error } = await supabase
+      .from('match_rests')
+      .delete()
+      .in('id', orphans.map((r) => r.id))
+      .in('match_no', orphans.map((r) => r.match_no));
     if (error) return error;
   }
 
