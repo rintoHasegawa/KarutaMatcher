@@ -9,6 +9,7 @@ import { playersApiPath } from '@/constants/api';
 import { AUTH_MESSAGES, MEMBER_MESSAGES } from '@/constants/messages';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { orgPath } from '@/constants/org';
+import { ROLE_LABELS } from '@/constants/role';
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { useSession } from '@/contexts/auth-context';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
@@ -25,13 +26,6 @@ type Member = {
 };
 
 const UNLINKED_LABEL = '未設定';
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: '管理者',
-  master: 'マスター',
-  editor: '編集メンバー',
-  viewer: '閲覧メンバー',
-};
 
 /** 確認を待っている権限の変更（マスターへの昇格・マスターからの降格） */
 type PendingRoleChange = { member: Member; newRole: string };
@@ -350,8 +344,8 @@ export default function MembersPage() {
             onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
             className="mt-1 block rounded border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
           >
-            <option value="editor">編集メンバー</option>
-            <option value="viewer">閲覧メンバー</option>
+            <option value="editor">{ROLE_LABELS.editor}</option>
+            <option value="viewer">{ROLE_LABELS.viewer}</option>
           </select>
         </div>
         <div>
@@ -468,9 +462,9 @@ export default function MembersPage() {
                         }}
                         className="rounded border border-gray-300 px-2 py-1 text-sm disabled:opacity-50"
                       >
-                        <option value="master">マスター</option>
-                        <option value="editor">編集メンバー</option>
-                        <option value="viewer">閲覧メンバー</option>
+                        <option value="master">{ROLE_LABELS.master}</option>
+                        <option value="editor">{ROLE_LABELS.editor}</option>
+                        <option value="viewer">{ROLE_LABELS.viewer}</option>
                       </select>
                     )}
                   </td>
