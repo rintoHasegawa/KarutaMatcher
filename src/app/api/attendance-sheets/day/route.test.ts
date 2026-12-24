@@ -18,6 +18,7 @@ import {
   ATTENDANCE_FORCE_REFRESH_MIN_INTERVAL_MS,
   ATTENDANCE_MESSAGES,
 } from '@/constants/attendance';
+import { createFakePostgrestClient } from '@/test-utils/fake-postgrest';
 import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
@@ -449,6 +450,57 @@ describe('POST /api/attendance-sheets/day の返す内容', () => {
     expect(body.sheets[0].ambiguousNames).toEqual(['鈴木 花子']);
     // 当たっていない回答者は時間帯の回答に入らない
     expect(Object.keys(body.slots[0].answers)).toEqual(['p-yamada']);
+  });
+
+  test('その日の出欠表の回答が 1 回の取得の上限（max_rows）を超えても，全員の回答を回答者の並び順で返す', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const org = { org_id: 'org-A' };
+    const sheetIds = [1, 2, 3, 4].map(id);
+    // 回答者 300 人の出欠表が 4 つ．id の順は position の逆にする
+    const responses = sheetIds.flatMap((sheetId, s) =>
+      Array.from({ length: 300 }, (_, i) => ({
+        ...org,
+        id: id(s * 300 + (299 - i)),
+        sheet_id: sheetId,
+        position: i,
+        name: `回答者${i}`,
+        answers: [ATTENDANCE_ANSWER.YES],
+        player_id: i < 298 ? `p${i}` : null,
+      })),
+    );
+    const data = createFakePostgrestClient({
+      tables: {
+        attendance_sheets: sheetIds.map((sheetId) => ({ ...org, id: sheetId, source: 'app', title: sheetId, fetched_at: null })),
+        attendance_choices: sheetIds.map((sheetId, s) => ({
+          ...org, id: id(s), sheet_id: sheetId, date: DATE, position: 0, label: '12/2(水)', time_label: null,
+        })),
+        attendance_responses: responses,
+      },
+      maxRows: 1000,
+    });
+    const client = setClient({});
+    const authFrom = client.from.getMockImplementation() as (table: string) => unknown;
+    client.from.mockImplementation((table: string) =>
+      table.startsWith('attendance_') ? data.from(table as 'attendance_sheets') : authFrom(table),
+    );
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.slots.map((s: { answers: object }) => Object.keys(s.answers).length)).toEqual([298, 298, 298, 298]);
+    expect(body.sheets.map((s: { unmatchedNames: string[] }) => s.unmatchedNames)).toEqual(
+      sheetIds.map(() => ['回答者298', '回答者299']),
+    );
+  });
+
+  test('回答の読み込みに失敗したら 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setClient({ ...sheetAFixture(isoAgo(1_000)), responses: { data: null, error: { message: 'fail' } } });
+
+    const res = await POST(dayRequest({ date: DATE, refresh: 'none' }));
+
+    expect(res.status).toBe(500);
   });
 
   test('読み込みに失敗したら 500', async () => {

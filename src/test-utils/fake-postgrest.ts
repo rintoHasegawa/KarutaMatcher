@@ -22,6 +22,8 @@ const CONDITIONS: Record<string, (value: unknown, operand: string) => boolean> =
   gt: (value, operand) => String(value) > operand,
   gte: (value, operand) => String(value) >= operand,
   lte: (value, operand) => String(value) <= operand,
+  // in.(a,b)（引用符が要る値には対応しない）
+  in: (value, operand) => operand.slice(1, -1).split(',').includes(String(value)),
 };
 
 const RESERVED_PARAMS = ['select', 'order', 'limit', 'offset'];
