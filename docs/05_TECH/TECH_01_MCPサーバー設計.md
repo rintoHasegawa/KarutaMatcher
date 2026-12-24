@@ -103,7 +103,7 @@ MCP:  人 ─→ AI クライアント ──→ MCP サーバー（/api/mcp）�
 | Supabase Auth の API（`/auth/v1/user` 等） | DB のポリシーでは塞げない（下の「既知の制約」）．書き込み権限を得る経路になるパスワードのログインは，下の「パスワードのログインの拒否」で塞いだ |
 
 - 方式の選択: PostgREST の pre-request 関数（OAuth のトークンの GET・HEAD 以外を一律に拒否）は採らなかった．`authenticator` ロールの設定を変える必要があり Supabase のホスティングで使えるかを確かめられないこと，supabase-js の `rpc()` は読み取りの関数も POST で呼ぶため，今後 MCP のツールで RPC を使うと巻き込まれること，Realtime・Storage には効かないことによる．MCP のツール（`src/lib/mcp/`・`src/lib/supabase/`）の処理では RPC を使っていない（呼び出しごとの確認の `register_mcp_call` だけが使う）
-- 漏れの検出: `supabase/tests/oauth_client_read_only.test.ts` が，RLS が無効なテーブル・3 つの RESTRICTIVE ポリシーが揃っていない public のテーブル，`is_oauth_client_request()` を呼ばない「anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数」があると失敗する．テーブル・関数を足したときはマイグレーションに同じポリシー・判定を入れる
+- 漏れの検出: `supabase/tests/oauth_client_read_only.test.ts` が，RLS が無効なテーブル・3 つの RESTRICTIVE ポリシーが揃っていない public のテーブルがあると失敗する．「anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数」は，AI クライアントを拒否する関数と許可する関数（今は `register_mcp_call` だけ）の一覧をテストに書き，実際の DB と一致しないとき・拒否する側の関数が本体の最初の文で拒否していないときに失敗する（Issue #361．以前は `is_oauth_client_request()` の文字列があるかだけを見ていたため，条件を逆にして AI を通す関数も合格していた）．テーブル・関数を足したときはマイグレーションに同じポリシー・判定を入れ，関数はテストの拒否する側の一覧に足す．許可する側に足すのは，段階 3 等で AI に許すと決めた関数だけとし，本人の権限・所属を関数の中で確かめていることを OAuth のトークンを使ったテストで示す
 - 段階 3 では，許可するテーブル・操作のポリシーだけを外す（または条件を緩める）
 
 #### 既知の制約（OAuth のトークンで呼べる Supabase Auth の API）
