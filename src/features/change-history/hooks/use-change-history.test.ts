@@ -15,7 +15,7 @@ import type { AuditOperation } from '../utils/types';
 
 const NAMES = { players: {}, gradeOptions: {}, gradeTemplates: {}, users: {} };
 
-function op(id: string): AuditOperation {
+function op(id: string, overrides?: Partial<AuditOperation>): AuditOperation {
   return {
     operationId: id,
     userId: null,
@@ -26,6 +26,7 @@ function op(id: string): AuditOperation {
     tables: ['players'],
     restoreOf: null,
     changes: [],
+    ...overrides,
   };
 }
 
@@ -116,7 +117,7 @@ describe('useChangeHistory: 他の人の変更の反映（リアルタイム）'
     await waitFor(() => expect(firstPageCalls()).toHaveLength(2));
   });
 
-  test('「もっと見る」の後は自動で読み直さず hasNewChanges を立てる（読んでいた位置を保つ）', async () => {
+  test('「もっと見る」の後に新しい変更が来ても一覧は読み直さず hasNewChanges を立てる（読んでいた位置を保つ）', async () => {
     const { result } = await renderLoaded();
     act(() => result.current.loadMore());
     await waitFor(() =>
@@ -127,7 +128,8 @@ describe('useChangeHistory: 他の人の変更の反映（リアルタイム）'
     emitDbChange('matches');
     await waitFor(() => expect(result.current.hasNewChanges).toBe(true));
     await wait(50);
-    expect(firstPageCalls()).toHaveLength(1);
+    // 先頭ページの取得は，最初の表示と，新しい変更があるかの裏での確認の 2 回だけ
+    expect(firstPageCalls()).toHaveLength(2);
     expect(result.current.operations.map((o) => o.operationId)).toEqual(['v1', 'older']);
   });
 
@@ -142,7 +144,9 @@ describe('useChangeHistory: 他の人の変更の反映（リアルタイム）'
       await result.current.reload();
     });
     expect(result.current.hasNewChanges).toBe(false);
-    expect(result.current.operations.map((o) => o.operationId)).toEqual(['v2']);
+    // v2 は裏での確認の応答．読み直しは改めて取得した v3 を出す
+    expect(firstPageCalls()).toHaveLength(3);
+    expect(result.current.operations.map((o) => o.operationId)).toEqual(['v3']);
   });
 
   test('reload の後は先頭ページだけに戻るので，次の通知では再び自動で読み直す', async () => {
@@ -167,10 +171,18 @@ describe('useChangeHistory: 他の人の変更の反映（リアルタイム）'
 
     act(() => result.current.setFilter({ dateFrom: '', dateTo: '', userId: '', table: 'players' }));
     await waitFor(() => expect(result.current.hasNewChanges).toBe(false));
-    await waitFor(() => expect(firstPageCalls()).toHaveLength(2));
+    // 最初の表示・裏での確認・絞り込みの変更による読み直し
+    await waitFor(() => expect(firstPageCalls()).toHaveLength(3));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['v3']),
+    );
 
     emitDbChange('players');
-    await waitFor(() => expect(firstPageCalls()).toHaveLength(3));
+    await waitFor(() =>
+      expect(result.current.operations.map((o) => o.operationId)).toEqual(['v4']),
+    );
+    expect(firstPageCalls()).toHaveLength(4);
+    expect(result.current.hasNewChanges).toBe(false);
   });
 
   test('300ms 以内に続けて届いた通知は 1 回の読み直しにまとめる', async () => {
@@ -198,7 +210,7 @@ function deferredJsonResponse() {
 }
 
 function page(ids: string[], nextCursor: number | null = 10) {
-  return { operations: ids.map(op), names: NAMES, nextCursor, restorableSince: 'x' };
+  return { operations: ids.map((id) => op(id)), names: NAMES, nextCursor, restorableSince: 'x' };
 }
 
 const TABLE_FILTER = { dateFrom: '', dateTo: '', userId: '', table: 'players' };
@@ -378,5 +390,292 @@ describe('useChangeHistory: 古い応答と連打', () => {
 
     await act(async () => releaseOld({ error: '古いエラー' }));
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe('useChangeHistory: 「もっと見る」の後の「新しい変更があります」', () => {
+  /** サーバーにある操作．先頭ページは絞り込みごとに返す内容を変えられる */
+  let firstPage: (url: string) => AuditOperation[];
+  let secondPage: AuditOperation[];
+  /** 裏での確認の応答を差し替える（null なら firstPage の内容を返す） */
+  let checkResponse: (() => Promise<Response>) | null;
+  const serverMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('before=')) {
+      return Response.json({ ...page([], null), operations: secondPage });
+    }
+    if (checkResponse) return checkResponse();
+    return Response.json({ ...page([]), operations: firstPage(url) });
+  });
+
+  const urls = () => serverMock.mock.calls.map(([url]) => String(url));
+  const firstPageUrls = () => urls().filter((url) => !url.includes('before='));
+
+  beforeEach(() => {
+    firstPage = () => [op('a'), op('b')];
+    secondPage = [op('c')];
+    checkResponse = null;
+    serverMock.mockClear();
+    vi.stubGlobal('fetch', serverMock);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  type View = Awaited<ReturnType<typeof renderLoadedMore>>;
+  const ids = (view: View) => view.result.current.operations.map((o) => o.operationId);
+
+  /** 2 ページ目まで読んだ状態にする．states には描画ごとの表示の状態が残る */
+  async function renderLoadedMore(filter?: typeof TABLE_FILTER) {
+    const states: { loading: boolean; error: string | null }[] = [];
+    const view = renderHook(() => {
+      const history = useChangeHistory(null);
+      states.push({ loading: history.loading, error: history.error });
+      return history;
+    });
+    const { result } = view;
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    if (filter) {
+      const before = firstPageUrls().length;
+      act(() => result.current.setFilter(filter));
+      await waitFor(() => expect(firstPageUrls()).toHaveLength(before + 1));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+    }
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.loading).toBe(false);
+    states.length = 0;
+    return { ...view, states };
+  }
+
+  /** 通知を流し，裏での確認の取得が始まるまで待つ */
+  async function notify(table: Parameters<typeof emitDbChange>[0]) {
+    const before = firstPageUrls().length;
+    emitDbChange(table);
+    await waitFor(() => expect(firstPageUrls()).toHaveLength(before + 1));
+  }
+
+  /** 応答の反映が終わるまで待つ */
+  const settle = () => act(() => wait(30));
+
+  test('再接続（null）が来ても，新しい変更が無ければ知らせない', async () => {
+    const view = await renderLoadedMore();
+    await notify(null);
+    await settle();
+    expect(view.result.current.hasNewChanges).toBe(false);
+    expect(ids(view)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('再接続（null）のときに新しい変更があれば知らせ，一覧は変えない', async () => {
+    const view = await renderLoadedMore();
+    firstPage = () => [op('new', { lastSeq: 9 }), op('a')];
+    await notify(null);
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+    expect(ids(view)).toEqual(['a', 'b', 'c']);
+    expect(view.result.current.hasMore).toBe(false);
+  });
+
+  test('新しい変更が無かった後も，次の通知で改めて確かめて知らせる', async () => {
+    const view = await renderLoadedMore();
+    await notify(null);
+    await settle();
+    expect(view.result.current.hasNewChanges).toBe(false);
+
+    firstPage = () => [op('new', { lastSeq: 9 }), op('a')];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+  });
+
+  test('2 ページ目で読み込み済みの操作が先頭ページに入っていても知らせない', async () => {
+    const view = await renderLoadedMore();
+    firstPage = () => [op('a'), op('c')];
+    await notify('players');
+    await settle();
+    expect(view.result.current.hasNewChanges).toBe(false);
+  });
+
+  test.each([
+    ['1 ページ目', 'a'],
+    ['2 ページ目', 'c'],
+  ])('%s の操作に変更が加わった（lastSeq だけが変わった）ときも知らせる', async (_, id) => {
+    const view = await renderLoadedMore();
+    firstPage = () => [op(id, { lastSeq: 2 }), op('b')];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+  });
+
+  test('操作 ID が同じでも操作者が違えば，別の操作として知らせる', async () => {
+    const view = await renderLoadedMore();
+    firstPage = () => [op('a', { userId: 'u2' }), op('a'), op('b')];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+  });
+
+  test('絞り込み中は，条件に合わない変更では知らせず，条件に合う変更で知らせる', async () => {
+    const view = await renderLoadedMore(TABLE_FILTER);
+    // 絞り込みなしの先頭ページにだけ新しい操作がある
+    const newMatch = op('new-match', { lastSeq: 8, tables: ['matches'] });
+    firstPage = (url) => (url.includes('table=players') ? [op('a'), op('b')] : [newMatch, op('a')]);
+    await notify('matches');
+    await settle();
+    expect(view.result.current.hasNewChanges).toBe(false);
+
+    firstPage = (url) =>
+      url.includes('table=players') ? [op('new-player', { lastSeq: 9 }), op('a')] : [newMatch];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+  });
+
+  test('裏での確認は，今の絞り込みのすべての条件で先頭ページを取得する', async () => {
+    await renderLoadedMore({
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-10',
+      userId: 'u1',
+      table: 'players',
+    });
+    await notify('players');
+    const params = new URL(firstPageUrls().at(-1)!, 'http://localhost').searchParams;
+    expect(Object.fromEntries(params)).toEqual({
+      from: new Date('2026-12-01T00:00:00').toISOString(),
+      to: new Date('2026-12-11T00:00:00').toISOString(),
+      user: 'u1',
+      table: 'players',
+    });
+  });
+
+  test('裏での確認中も確認後も「読み込み中」やエラーを出さず，一覧も変えない', async () => {
+    const view = await renderLoadedMore();
+    const res = deferredJsonResponse();
+    checkResponse = async () => res.res;
+    await notify('players');
+    await settle();
+    expect(view.result.current.hasNewChanges).toBe(false);
+    expect(ids(view)).toEqual(['a', 'b', 'c']);
+
+    await act(async () => res.release(page(['new'])));
+    expect(view.result.current.hasNewChanges).toBe(true);
+    expect(ids(view)).toEqual(['a', 'b', 'c']);
+    expect(view.states.filter((s) => s.loading || s.error !== null)).toEqual([]);
+  });
+
+  const FAILURES: [string, () => Promise<Response>][] = [
+    ['500 応答', async () => Response.json({ error: 'サーバーエラー' }, { status: 500 })],
+    ['通信断', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ];
+
+  test.each(FAILURES)(
+    '裏での確認が%sで失敗したら，エラーは出さずに知らせる',
+    async (_, respond) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const view = await renderLoadedMore();
+      checkResponse = respond;
+      await notify('players');
+      await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+      expect(ids(view)).toEqual(['a', 'b', 'c']);
+      expect(view.states.filter((s) => s.loading || s.error !== null)).toEqual([]);
+    },
+  );
+
+  test('既に知らせているときは，次の通知で確認の取得をしない', async () => {
+    const view = await renderLoadedMore();
+    firstPage = () => [op('new', { lastSeq: 9 })];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
+
+    const before = urls().length;
+    emitDbChange('players');
+    await act(() => wait(REALTIME_REFRESH_DEBOUNCE_MS + 150));
+    expect(urls()).toHaveLength(before);
+    expect(view.result.current.hasNewChanges).toBe(true);
+  });
+
+  /** 確認の応答を止めたまま通知を流す．戻り値で古い確認の結果を後から届ける */
+  async function startPendingCheck() {
+    let settleCheck!: { resolve: (res: Response) => void; reject: (err: unknown) => void };
+    checkResponse = () =>
+      new Promise((resolve, reject) => {
+        settleCheck = { resolve, reject };
+      });
+    await notify('players');
+    checkResponse = null;
+    return settleCheck;
+  }
+
+  const RESTARTS: [string, (view: View) => void][] = [
+    ['絞り込みの変更', (view) => view.result.current.setFilter(TABLE_FILTER)],
+    ['読み直し', (view) => void view.result.current.reload()],
+  ];
+  const STALE_RESULTS: [string, (check: Awaited<ReturnType<typeof startPendingCheck>>) => void][] =
+    [
+      ['未読の操作を含む応答', (check) => check.resolve(Response.json(page(['stale'])))],
+      ['500 応答', (check) => check.resolve(Response.json({ error: 'x' }, { status: 500 }))],
+      ['通信断', (check) => check.reject(new TypeError('Failed to fetch'))],
+    ];
+
+  describe.each(RESTARTS)('確認中に%sをした場合', (_, restart) => {
+    test.each(STALE_RESULTS)(
+      '読み直しの完了後に古い確認の結果（%s）が届いても知らせない',
+      async (__, deliver) => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const view = await renderLoadedMore();
+        const check = await startPendingCheck();
+        act(() => restart(view));
+        await waitFor(() => expect(ids(view)).toEqual(['a', 'b']));
+
+        deliver(check);
+        await settle();
+        expect(view.result.current.hasNewChanges).toBe(false);
+        expect(view.result.current.error).toBeNull();
+        expect(ids(view)).toEqual(['a', 'b']);
+      },
+    );
+
+    test('読み直しの途中に古い確認の結果が届いても，完了後まで知らせない', async () => {
+      const view = await renderLoadedMore();
+      const check = await startPendingCheck();
+      const reloadRes = deferredJsonResponse();
+      checkResponse = async () => reloadRes.res;
+      const before = firstPageUrls().length;
+      act(() => restart(view));
+      await waitFor(() => expect(firstPageUrls()).toHaveLength(before + 1));
+      await settle();
+
+      check.resolve(Response.json(page(['stale'])));
+      await settle();
+      expect(view.result.current.hasNewChanges).toBe(false);
+
+      await act(async () => reloadRes.release(page(['fresh'])));
+      await waitFor(() => expect(ids(view)).toEqual(['fresh']));
+      expect(view.result.current.hasNewChanges).toBe(false);
+    });
+
+    test('読み直して再び「もっと見る」まで進んだ後に古い確認の結果が届いても知らせない', async () => {
+      const view = await renderLoadedMore();
+      const check = await startPendingCheck();
+      act(() => restart(view));
+      await waitFor(() => expect(ids(view)).toEqual(['a', 'b']));
+      act(() => view.result.current.loadMore());
+      await waitFor(() => expect(ids(view)).toEqual(['a', 'b', 'c']));
+
+      check.resolve(Response.json(page(['stale'])));
+      await settle();
+      expect(view.result.current.hasNewChanges).toBe(false);
+    });
+  });
+
+  test('読み直した後は，前の一覧にあった操作ではなく今の一覧と見比べる', async () => {
+    const view = await renderLoadedMore();
+    // 読み直すと c が無くなっている
+    secondPage = [op('d')];
+    await act(async () => {
+      await view.result.current.reload();
+    });
+    act(() => view.result.current.loadMore());
+    await waitFor(() => expect(ids(view)).toEqual(['a', 'b', 'd']));
+
+    firstPage = () => [op('c'), op('a')];
+    await notify('players');
+    await waitFor(() => expect(view.result.current.hasNewChanges).toBe(true));
   });
 });
