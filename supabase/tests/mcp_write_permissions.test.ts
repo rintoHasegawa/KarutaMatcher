@@ -362,6 +362,8 @@ describe('関数の実行権限', () => {
       ['mcp_text_length', { p_value: 'a' }],
       ['mcp_validate_player', { p_org_id: orgId, p_input: {}, p_require_all: false }],
       ['mcp_rematch_attendance', { p_org_id: orgId, p_names: ['a'], p_player_id: player1 }],
+      ['mcp_match_draft_in_progress', { p_org_id: orgId, p_state: {} }],
+      ['mcp_match_draft_reference_period', { p_state: {} }],
     ];
     const clients = [
       userClient(user),
@@ -388,7 +390,14 @@ describe('関数の実行権限', () => {
           AND has_function_privilege(r.rolname, p.oid, 'EXECUTE');
       `).split('\n');
       expect(executable.sort()).toEqual(
-        [...WRITE_FUNCTIONS, 'list_mcp_write_permissions', 'set_mcp_write_permission']
+        [
+          ...WRITE_FUNCTIONS,
+          // 認可は mcp_match_draft.test.ts で確かめる
+          'mcp_check_write',
+          'mcp_save_match_draft',
+          'list_mcp_write_permissions',
+          'set_mcp_write_permission',
+        ]
           .map((name) => `authenticated:${name}`)
           .sort(),
       );

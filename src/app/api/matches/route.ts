@@ -7,8 +7,8 @@ import {
   parseMatchSlot,
 } from '@/lib/api/match-validation';
 import { serverError } from '@/lib/api/response';
+import { fetchOrgMatches } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
-import { applyDateRange, orderMatchesNewestFirst } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
 import { RANKS } from '@/constants/rank';
@@ -147,19 +147,13 @@ export async function GET(request: NextRequest) {
   const dateFrom = searchParams.get('date_from');
   const dateTo = searchParams.get('date_to');
 
-  const query = applyDateRange(
-    orderMatchesNewestFirst(supabase.from('matches').select('*').eq('org_id', session.orgId)),
-    dateFrom,
-    dateTo,
-  );
-
-  const { data, error } = await query;
+  const { matches, error } = await fetchOrgMatches(supabase, session.orgId, { dateFrom, dateTo });
 
   if (error) {
     return serverError(error);
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json(matches);
 }
 
 /**

@@ -2,7 +2,8 @@
  * MCP サーバー（AI 連携 段階 2・3）の定数。設計は docs/05_TECH/TECH_01_MCPサーバー設計.md
  */
 
-import { MAX_CARD_DIFF } from '@/constants/match';
+import { MAX_CARD_DIFF, MIN_PARTICIPANTS } from '@/constants/match';
+import { MATCH_DRAFT_MAX_PARTICIPANTS } from '@/constants/match-draft';
 import {
   GUEST_ORG_NAME_MAX_LENGTH,
   PLAYER_NAME_KANA_MAX_LENGTH,
@@ -58,6 +59,12 @@ export const MCP_MAX_RESULTS_PER_CALL = 50;
 /** AI が書く対戦の備考の最大文字数（画面には上限が無いが，長文を書き込ませない．DB 関数 mcp_record_match_results と同じ値） */
 export const MCP_NOTE_MAX_LENGTH = 200;
 
+/**
+ * 組み合わせの計算（create_match_draft）の探索時間の上限（ミリ秒）．
+ * 画面の既定（3 秒）より短くするのは，選手・履歴の取得と保存を合わせて Netlify の関数の実行時間に余裕をもって収めるため
+ */
+export const MCP_DRAFT_SEARCH_TIME_LIMIT_MS = 2_000;
+
 /** アクセストークンに求める aud・role（Supabase Auth のログイン済みユーザー） */
 export const MCP_TOKEN_AUDIENCE = 'authenticated';
 
@@ -83,11 +90,12 @@ export const MCP_WRITE_NOTICE =
 
 /** MCP サーバー全体の説明（initialize の instructions） */
 export const MCP_SERVER_INSTRUCTIONS =
-  'KarutaMatcher（競技かるたの練習会で対戦の組み合わせを決める Web アプリ）のデータを読み取り，対戦結果の記録と選手の登録・編集をするツールです。' +
+  'KarutaMatcher（競技かるたの練習会で対戦の組み合わせを決める Web アプリ）のデータを読み取り，対戦結果の記録・選手の登録と編集・対戦の組み合わせの下書きをするツールです。' +
   'まず list_organizations で所属するかるた会の ID を調べ，その ID を他のツールに渡してください。' +
   '書き込みは，利用者に頼まれたときだけ行ってください。最初は読み取りだけで，利用者が「AI 連携」画面で許可すると書き込めます。' +
-  '記録済みの結果の上書きと同じ名前の選手の登録は，止まって返ってきた今の内容を利用者に見せ，確かめてから行ってください。' +
-  '削除・メンバーの管理・設定の変更・対戦の組み合わせの作成はできません。日付は日本時間の YYYY-MM-DD です。' +
+  '記録済みの結果の上書き・同じ名前の選手の登録・決めかけの組み合わせの置き換えは，止まって返ってきた今の内容を利用者に見せ，確かめてから行ってください。' +
+  '対戦の組み合わせは「対戦決定」の下書きに入れるところまでで，確定・保存は利用者が画面で行います。' +
+  '削除・メンバーの管理・設定の変更はできません。日付は日本時間の YYYY-MM-DD です。' +
   `アプリの使い方は /llms.txt（使い方ガイド）を参照してください。${MCP_UNTRUSTED_DATA_NOTICE}`;
 
 /** ツールの結果で返す定型のエラーメッセージ（内部の詳細は返さない） */
@@ -150,6 +158,52 @@ export const MCP_PLAYER_PROBLEM_MESSAGES: Record<string, string> = {
   'guest_org_name.too_long': `所属かるた会は${GUEST_ORG_NAME_MAX_LENGTH}文字以内で指定してください`,
   'guest_org_name.requires_guest': '所属かるた会を指定できるのはゲストの選手だけです',
 };
+
+/** 組み合わせの下書き（get_match_draft・create_match_draft）のメッセージ */
+export const MCP_DRAFT_MESSAGES = {
+  needsConfirmation:
+    '下書きに決めかけの組か休みがあるため止めました（何も変更していません）。current（今の下書き）を利用者に見せ，置き換えてよいと確かめられたときだけ，' +
+    'current の version を replace_version に入れて，同じ指定で呼び直してください。下書きは変更履歴に残らず，置き換えると元に戻せないことも伝えてください。',
+  changedSinceConfirmation:
+    '確認した後に下書きが変わったため止めました（何も変更していません）。current（今の下書き）をもう一度利用者に見せ，' +
+    '置き換えてよいと確かめられたときだけ，current の version を replace_version に入れて呼び直してください。',
+  changedWhileDeciding:
+    '組み合わせを決めている間に，ほかの人が下書きを変えたため止めました（何も変更していません）。current（今の下書き）を利用者に見せ，どうするか確かめてください。',
+  teamMatchesWillBeDissolved: '下書きには団体戦（team_match）があり，置き換えると団体戦は解除されます。このことも伝えてください。',
+  unsupported:
+    'アプリが新しくなったため，この下書きは AI 連携から扱えません（何も変更していません）。時間をおいて再度お試しください。画面の「対戦決定」からは操作できます',
+  created:
+    '組み合わせを「対戦決定」の下書きに入れました。まだ対戦としては保存していません。draft の組（pairs）と休み（rest_player）を利用者に伝え，' +
+    '画面の「対戦決定」で確かめて保存してくださいと案内してください（保存は AI からはできません）。下書きはかるた会の全員の画面に反映されています。',
+  /** 書けたかどうか分からないとき */
+  saveFailed:
+    '処理の途中でエラーが発生しました。下書きが変わったかどうかを get_match_draft で確かめてから，必要なら再度お試しください',
+} as const;
+
+/** 組み合わせに指定できない理由（DB 関数 mcp_save_match_draft の reason と，アプリだけで確かめるもの）の説明 */
+export const MCP_DRAFT_PROBLEM_MESSAGES = {
+  no_draft_participants:
+    '今の下書きに参加者がいません（何も変更していません）。参加者を利用者に聞き，participant_ids で指定してください',
+  too_few_participants: `参加者は ${MIN_PARTICIPANTS} 人以上が必要です（何も変更していません）`,
+  too_many_participants: `参加者は ${MATCH_DRAFT_MAX_PARTICIPANTS} 人までです（何も変更していません）`,
+  duplicate_participant: '同じ選手が参加者に 2 回指定されています（何も変更していません）',
+  participant_not_found:
+    '参加者に，見つからない選手（削除された選手を含む）がいます（何も変更していません）。list_players で ID を確かめてください',
+  pair_invalid: '組の指定が不正です（何も変更していません）',
+  pair_same_player: '同じ選手どうしの組が指定されています（何も変更していません）',
+  pair_not_participant:
+    '組に，参加者でない選手が指定されています（何も変更していません）。participant_ids（省略時は今の下書きの参加者）に含めてください',
+  pair_duplicate_player: '同じ選手が 2 つ以上の組に指定されています（何も変更していません）',
+  rest_not_participant:
+    '休みに，参加者でない選手が指定されています（何も変更していません）。休みの選手も participant_ids に含めてください',
+  rest_in_pair: '休みの選手が，組にも指定されています（何も変更していません）',
+  rest_with_even_participants:
+    '参加者が偶数のため，休みの選手は指定できません（何も変更していません）。来ない選手は参加者から外してください',
+  unmatched_players: '組にも休みにも入っていない参加者がいます（何も変更していません）',
+  preference_invalid: '対戦希望の値が不正です（何も変更していません）',
+  preference_not_participant: '対戦希望に，参加者でない選手が指定されています（何も変更していません）',
+  duplicate_preference: '同じ選手の対戦希望が 2 回指定されています（何も変更していません）',
+} as const;
 
 /** 書き込みが済んだ結果に添える，元に戻す方法の案内 */
 export const MCP_UNDO_NOTICE =

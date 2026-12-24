@@ -4,8 +4,8 @@ import { authenticate } from '@/lib/auth/authenticate';
 import { parseMatchSlot } from '@/lib/api/match-validation';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
+import { fetchOrgRests } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
-import { applyDateRange } from '@/lib/supabase/query';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
 import { isUuid } from '@/utils/uuid';
@@ -35,23 +35,13 @@ export async function GET(request: NextRequest) {
 
   const dateFrom = searchParams.get('date_from');
 
-  const query = applyDateRange(
-    supabase
-      .from('match_rests')
-      .select('player_id, date, match_no')
-      .eq('org_id', session.orgId)
-      .order('date', { ascending: false })
-      .order('match_no', { ascending: false }),
-    dateFrom,
-  );
-
-  const { data, error } = await query;
+  const { rests, error } = await fetchOrgRests(supabase, session.orgId, { dateFrom });
 
   if (error) {
     return serverError(error);
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json(rests);
 }
 
 /**

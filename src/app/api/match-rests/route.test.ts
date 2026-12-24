@@ -68,12 +68,15 @@ describe('GET /api/match-rests', () => {
     expect(await res.json()).toEqual(rests);
   });
 
-  test('date_from フィルタ付きでも 200', async () => {
-    mockApiClient.current = createAuthedMockClient(USER, {
+  test('date_from で，自分の会の休みをその日以降に絞り込む', async () => {
+    const client = createAuthedMockClient(USER, {
       tables: { match_rests: [{ data: [] }] },
     });
+    mockApiClient.current = client;
     const res = await GET(buildRequest('http://localhost/api/match-rests?date_from=2026-01-01'));
     expect(res.status).toBe(200);
+    expect(client.calls.match_rests.eq).toEqual([['org_id', USER.orgId]]);
+    expect(client.calls.match_rests.gte).toEqual([['date', '2026-01-01']]);
   });
 
   test('Supabase エラー時は 500', async () => {

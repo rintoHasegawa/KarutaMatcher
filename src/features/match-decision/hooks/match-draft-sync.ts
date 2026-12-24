@@ -1,7 +1,6 @@
 import { playersApiPath } from '@/constants/api';
 import {
   MATCH_DRAFT_API_PATH,
-  MATCH_DRAFT_CARRY_OVER_MS,
   MATCH_DRAFT_COMMIT_API_PATH,
   MATCH_DRAFT_CONFLICT_JITTER_MS,
   MATCH_DRAFT_DELAYED_NOTICE_MS,
@@ -16,9 +15,11 @@ import { readApiErrorMessage } from '@/lib/api/client';
 
 import { applyDraftAction, countLostPairs, type DraftAction } from '../utils/draft-actions';
 import {
+  currentDraft,
   draftPlayerIds,
   emptyDraft,
   isSameDraft,
+  latestDate,
   normalizeDraft,
   parseDraft,
   type DraftState,
@@ -219,13 +220,8 @@ export function createMatchDraftSync(orgId: string) {
     updateBase();
   }
 
-  /** 前の日の下書きは空として扱う．ただし最後の操作から間もなければ（日付をまたいだ練習）続きとして扱う */
   function updateBase(): void {
-    if (!confirmed) return;
-    const { date, draft, updatedAt } = confirmed;
-    const isPastDay = today !== null && date !== null && date < today;
-    const isRecent = updatedAt !== null && Date.now() - Date.parse(updatedAt) < MATCH_DRAFT_CARRY_OVER_MS;
-    base = isPastDay && !isRecent ? emptyDraft() : draft;
+    if (confirmed) base = currentDraft(confirmed, today);
   }
 
   /** @returns 取得できたか */
@@ -522,14 +518,6 @@ function replay(base: DraftState, actions: DraftAction[], players: MatchPlayer[]
 
 function normalize(draft: DraftState, players: MatchPlayer[]): DraftState {
   return normalizeDraft(draft, new Set(players.map((p) => p.id)));
-}
-
-/**
- * 下書きの日付．サーバーの下書きが先の日付なら（この端末の時計が遅れている），
- * 端末どうしで日付を書き換え合わないようそちらを使う
- */
-export function latestDate(rowDate: string | null, today: string): string {
-  return rowDate !== null && rowDate > today ? rowDate : today;
 }
 
 async function readJson<T>(res: Response): Promise<T | null> {

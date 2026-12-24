@@ -62,6 +62,7 @@ const OAUTH_ALLOWED_FUNCTIONS = [
   'mcp_record_match_results(uuid,jsonb)',
   'mcp_create_player(uuid,jsonb,boolean)',
   'mcp_update_player(uuid,uuid,jsonb)',
+  'mcp_save_match_draft(uuid,bigint,uuid[],jsonb,uuid,boolean,jsonb,bigint)',
 ];
 
 /**

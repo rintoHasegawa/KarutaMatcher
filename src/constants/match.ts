@@ -62,6 +62,18 @@ export const SEARCH_TIME_OPTIONS = [
   { value: 10000, label: '10秒' },
 ] as const;
 
+/** 全部の組み合わせを調べる最大の人数（14 人で約 13.5 万通り，16 人で約 200 万通り） */
+export const EXHAUSTIVE_SEARCH_MAX_PLAYERS = 14;
+
+/** 局所探索で，一度に混ぜる組の数 */
+export const LOCAL_SEARCH_SHUFFLE_PAIRS = 3;
+
+/** 局所探索で，良くならないまま混ぜ直す回数の上限（1 組あたり） */
+export const LOCAL_SEARCH_STALL_PER_PAIR = 100;
+
+/** 局所探索で，新しい案から始めても良くならなければ終える回数 */
+export const LOCAL_SEARCH_MAX_STALE_RESTARTS = 10;
+
 /** 参照期間の種類 */
 export const REFERENCE_PERIOD_TYPES = {
   ALL: 'all',

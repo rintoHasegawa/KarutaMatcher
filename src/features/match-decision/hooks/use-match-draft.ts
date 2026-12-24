@@ -9,9 +9,9 @@ import { useLocalToday } from '@/hooks/use-local-today';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { WRITE_ROLES } from '@/lib/auth/roles';
 
-import { hydrateDraft } from '../utils/draft-state';
+import { hydrateDraft, latestDate } from '../utils/draft-state';
 import { removeLegacySession } from './match-decision-session';
-import { createMatchDraftSync, latestDate } from './match-draft-sync';
+import { createMatchDraftSync } from './match-draft-sync';
 
 /** 選手の一覧（名前・級・区分）に影響するテーブル */
 const PLAYER_TABLES: readonly RealtimeTable[] = ['players', 'grade_templates', 'grade_options'];

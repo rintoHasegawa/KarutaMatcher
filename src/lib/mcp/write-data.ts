@@ -22,7 +22,8 @@ const DENIED_MESSAGES = {
   role_forbidden: MCP_MESSAGES.writeRoleForbidden,
 } as const;
 
-const deniedSchema = z.object({
+/** 認可で断られたときの DB 関数の戻り値 */
+export const deniedSchema = z.object({
   status: z.enum(['session_revoked', 'write_not_allowed', 'org_not_found', 'role_forbidden']),
 });
 
@@ -145,7 +146,8 @@ function toJsonArg(value: unknown): Json {
   return JSON.parse(JSON.stringify(value)) as Json;
 }
 
-function denied(status: keyof typeof DENIED_MESSAGES): WriteRejection {
+/** 認可で断られた理由を，AI に返す文言にする */
+export function denied(status: keyof typeof DENIED_MESSAGES): WriteRejection {
   return { ok: false, message: DENIED_MESSAGES[status] };
 }
 

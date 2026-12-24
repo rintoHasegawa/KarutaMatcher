@@ -10,7 +10,7 @@ import { mapById } from '@/utils/collection';
 
 import { dayDecayWeight } from './decay';
 
-import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions } from './types';
+import type { MatchPlayer, MatchRecord, MatchPair, MatchPreference, PreferenceMap, ScoreOptions, SearchSettings } from './types';
 
 // 直近ほど重みを大きくするための正規化係数（index=0 が最大重み、index=BIAS_LOOKBACK で最小）
 const BIAS_WEIGHT_SPAN = BIAS_LOOKBACK + 1;
@@ -220,6 +220,29 @@ export function calculateWeightedDeviation(
   return Math.abs(weightedSum / totalWeight);
 }
 
+/** 各選手の直近の符号付き級差（新しい順）を集める */
+function buildRecentSignedDiffs(
+  playerMap: Map<string, MatchPlayer>,
+  history: MatchRecord[],
+): Map<string, number[]> {
+  // 両選手が対象に含まれる対戦のみ偏り計算の対象とする（片方でも欠ける対戦はカウントもしない）
+  const knownHistory = history.filter(
+    (match) => playerMap.has(match.player1_id) && playerMap.has(match.player2_id),
+  );
+
+  // 対戦時点の級（player1_rank / player2_rank）を使い、級変更後も正確な偏りを計算する
+  return accumulatePerPlayer<number[]>(
+    knownHistory,
+    BIAS_LOOKBACK,
+    (store, selfId, opponentId, match) => {
+      const selfRank = selfId === match.player1_id ? match.player1_rank : match.player2_rank;
+      const opponentRank = selfId === match.player1_id ? match.player2_rank : match.player1_rank;
+      if (!store.has(selfId)) store.set(selfId, []);
+      store.get(selfId)!.push(calculateSignedRankDiff(selfRank, opponentRank));
+    },
+  );
+}
+
 /**
  * 級差偏りスコアを計算する
  * 各選手の直近対戦の符号付き級差を時間減衰で加重平均し、偏りの合計を返す
@@ -230,24 +253,7 @@ export function calculateBiasScore(
   history: MatchRecord[],
 ): number {
   const playerMap = mapById(players);
-
-  // 両選手が対象に含まれる対戦のみ偏り計算の対象とする（片方でも欠ける対戦はカウントもしない）
-  const knownHistory = history.filter(
-    (match) => playerMap.has(match.player1_id) && playerMap.has(match.player2_id),
-  );
-
-  // 各選手の直近の符号付き級差履歴を構築（新しい順）
-  // 対戦時点の級（player1_rank / player2_rank）を使い、級変更後も正確な偏りを計算する
-  const recentSignedDiffs = accumulatePerPlayer<number[]>(
-    knownHistory,
-    BIAS_LOOKBACK,
-    (store, selfId, opponentId, match) => {
-      const selfRank = selfId === match.player1_id ? match.player1_rank : match.player2_rank;
-      const opponentRank = selfId === match.player1_id ? match.player2_rank : match.player1_rank;
-      if (!store.has(selfId)) store.set(selfId, []);
-      store.get(selfId)!.push(calculateSignedRankDiff(selfRank, opponentRank));
-    },
-  );
+  const recentSignedDiffs = buildRecentSignedDiffs(playerMap, history);
 
   // 各ペアの両選手について加重偏差を計算
   let totalDeviation = 0;
@@ -345,6 +351,65 @@ export function calculatePreferenceScore(
   return { bindingScore, spectrumScore };
 }
 
+/** 合計スコアの内訳（重みを掛ける前） */
+export type ScoreComponents = {
+  violations: number;
+  binding: number;
+  experience: number;
+  bias: number;
+  spectrum: number;
+};
+
+/** 1 組分のスコアの内訳．級差偏りは選手ごとに分けて持つ */
+export type PairScore = Omit<ScoreComponents, 'bias'> & { bias1: number; bias2: number };
+
+/** 内訳に重みを掛けて合計スコアにする */
+export function combineScore(
+  components: ScoreComponents,
+  weights: SearchSettings['weights'],
+): number {
+  return (
+    components.violations * weights.W1 +
+    components.binding +
+    components.experience * weights.W2 +
+    components.bias * weights.W3 +
+    components.spectrum * weights.W4
+  );
+}
+
+/**
+ * 1 組ずつ採点する関数を作る（履歴の集計を 1 回で済ませ，多くの組を速く採点する）
+ * 全組の内訳を順に足して combineScore に渡すと，calculateTotalScore と同じ値になる
+ */
+export function createPairScorer(
+  players: MatchPlayer[],
+  history: MatchRecord[],
+  { today, preferences }: { today: Date; preferences: PreferenceMap },
+): (player1: MatchPlayer, player2: MatchPlayer) => PairScore {
+  const recentOpponents = buildRecentOpponentMap(history);
+  const matchCountMap = buildMatchCountMap(history, today);
+  const recentSignedDiffs = buildRecentSignedDiffs(mapById(players), history);
+
+  const calculateBias = (self: MatchPlayer, opponent: MatchPlayer) =>
+    calculateWeightedDeviation(
+      calculateSignedRankDiff(self.rank, opponent.rank),
+      recentSignedDiffs.get(self.id) ?? [],
+    );
+
+  return (player1, player2) => {
+    const pairs = [{ player1Id: player1.id, player2Id: player2.id }];
+    const { bindingScore, spectrumScore } = calculatePreferenceScore(pairs, [player1, player2], preferences);
+    return {
+      violations: countConsecutiveViolations(pairs, recentOpponents),
+      binding: bindingScore,
+      experience: calculateExperienceScore(pairs, matchCountMap),
+      bias1: calculateBias(player1, player2),
+      bias2: calculateBias(player2, player1),
+      spectrum: spectrumScore,
+    };
+  };
+}
+
 /**
  * 対戦案の合計スコアを計算する
  */
@@ -368,12 +433,15 @@ export function calculateTotalScore(
   const biasScore = calculateBiasScore(pairs, players, history);
   const { bindingScore, spectrumScore } = calculatePreferenceScore(pairs, players, preferences);
 
-  return (
-    violations * settings.weights.W1 +
-    bindingScore +
-    experienceScore * settings.weights.W2 +
-    biasScore * settings.weights.W3 +
-    spectrumScore * settings.weights.W4
+  return combineScore(
+    {
+      violations,
+      binding: bindingScore,
+      experience: experienceScore,
+      bias: biasScore,
+      spectrum: spectrumScore,
+    },
+    settings.weights,
   );
 }
 

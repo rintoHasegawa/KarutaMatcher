@@ -9,6 +9,7 @@ import {
 } from '@/constants/mcp';
 import { isValidDateKey } from '@/utils/attendance-choice';
 
+import { getMatchDraft } from './draft-data';
 import { toolData, toolError } from './result';
 import type { createMcpSupabaseClient } from './supabase';
 import {
@@ -204,6 +205,27 @@ export function registerReadTools(server: McpServer): void {
       runOrgTool('get_next_match_number', ctx, org_id, async (supabase) => {
         if (!isValidDateKey(date)) return toolError(MCP_MESSAGES.invalidDate);
         return toolData('次の試合番号です。', await getNextMatchNumber(supabase, org_id, date));
+      }),
+  );
+
+  server.registerTool(
+    'get_match_draft',
+    {
+      title: '対戦決定の下書き',
+      description:
+        'かるた会の「対戦決定」の下書き（まだ保存していない，決めている途中の対戦の組み合わせ）を返す。下書きはかるた会ごとに 1 つで，画面と共有している。' +
+        '参加者・組（locked は固定，note は連続対戦の印，team_match は団体戦のチーム名）・休み・対戦希望・組にも休みにも入っていない選手（unmatched_players）・更新日時を返す。' +
+        '前の日の下書きは画面と同じく空として返す（日付をまたいで続けているときを除く）。保存済みの対戦は get_match_history で調べる。' +
+        `${MCP_UNTRUSTED_DATA_NOTICE}`,
+      inputSchema: z.object({ org_id: orgIdSchema }),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async ({ org_id }, ctx) =>
+      runOrgTool('get_match_draft', ctx, org_id, async (supabase) => {
+        const result = await getMatchDraft(supabase, org_id);
+        return result.ok
+          ? toolData('「対戦決定」の下書きです（まだ対戦としては保存されていません）。', result.data)
+          : toolError(result.message);
       }),
   );
 }
