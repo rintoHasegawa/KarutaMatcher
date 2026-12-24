@@ -328,7 +328,7 @@ function MatchGroupRow({
 
   return (
     <div className={`${indent ? 'ml-4' : ''}`}>
-      <div className={`rounded-lg border ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
+      <div className={`rounded-lg border bg-white ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
         <div
           role="button"
           tabIndex={0}
@@ -457,7 +457,7 @@ export function MatchHistoryTable({
       // 640px（sm）未満では展開したペアと同じくカードにする（Issue #165．横スクロールで備考が隠れ，
       // 選手名や列見出しが途中で折り返して読みにくいため）．sm 以上は従来の表
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm max-sm:block">
+        <table className="w-full border-collapse text-sm max-sm:block sm:bg-white">
           <thead className="max-sm:hidden">
             <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
               <th className="px-3 py-2">日付</th>
@@ -527,7 +527,7 @@ export function MatchHistoryTable({
               mg.matches.some((m) => m.winner_id === null || m.card_diff === null),
             );
             return (
-              <div key={dg.date} className={`rounded-lg border ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
+              <div key={dg.date} className={`rounded-lg border bg-white ${hasUnrecorded ? 'border-amber-300' : 'border-gray-200'}`}>
                 <button
                   type="button"
                   className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm hover:bg-gray-50"

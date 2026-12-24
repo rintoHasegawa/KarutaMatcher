@@ -134,7 +134,7 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
         // @container は詳細行の幅をスクロール領域の幅に合わせるため（PlayerStatRow 参照）
         <div className="@container overflow-x-auto">
           {/* 列を減らさない代わりに折り返しを禁止し，選手名・区分が 1 文字ずつ縦に折り返すのを防ぐ */}
-          <table className="w-full border-collapse whitespace-nowrap text-sm">
+          <table className="w-full border-collapse whitespace-nowrap bg-white text-sm">
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
                 <th className={`${STICKY_NAME_CELL} bg-gray-50`}>選手名</th>

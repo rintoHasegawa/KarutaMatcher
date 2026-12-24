@@ -250,6 +250,29 @@ describe('Header', () => {
         'page',
       );
     });
+
+    test('現在ページのリンクだけが見た目でも区別され、色以外の手がかり（下線）も付く（パネル・デスクトップ両方）', async () => {
+      navigation.pathname = '/o/test-org-id/history';
+      const user = userEvent.setup();
+      renderWithAuth(<Header />, { session: { role: 'admin' } });
+
+      await openMenu(user);
+
+      for (const container of [getPanel(), getDesktopNav()]) {
+        const nav = container.querySelector('nav') ?? container;
+        const links = within(nav).getAllByRole('link');
+        const current = links.filter((link) => link.getAttribute('aria-current') === 'page');
+        const others = links.filter((link) => !current.includes(link));
+
+        expect(current.map((link) => link.textContent)).toEqual(['対戦履歴']);
+        expect(current[0]).toHaveClass('underline');
+        // 他のリンクは全て同じ見た目で、現在ページのリンクとは異なる
+        expect(others.length).toBeGreaterThan(1);
+        expect(new Set(others.map((link) => link.className)).size).toBe(1);
+        expect(others[0].className).not.toBe(current[0].className);
+        expect(others[0]).not.toHaveClass('underline');
+      }
+    });
   });
 
   describe('閉じる条件', () => {

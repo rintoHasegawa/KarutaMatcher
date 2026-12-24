@@ -110,7 +110,7 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
               onClick={() => setShowFilter((v) => !v)}
               aria-expanded={showFilter}
               aria-controls="change-history-filter"
-              className="rounded border border-gray-300 px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
+              className="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
             >
               絞り込み{activeFilters > 0 ? `（${activeFilters}）` : ''}
             </button>
@@ -128,7 +128,7 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
       )}
 
       {!record && showFilter && (
-        <div id="change-history-filter" className="mt-4 rounded-lg border border-gray-200 p-3">
+        <div id="change-history-filter" className="mt-4 rounded-lg border border-gray-200 bg-white p-3">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="text-sm text-gray-700">
               いつから
@@ -226,7 +226,7 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
       <div className="mt-6 space-y-6">
         {days.map((day) => (
           <section key={day.key} aria-label={formatDateHeading(day.key)}>
-            <h2 className="sticky top-0 z-10 bg-white/95 py-1 text-sm font-bold text-gray-700">
+            <h2 className="sticky top-0 z-10 bg-background/95 py-1 text-sm font-bold text-gray-700">
               {formatDateHeading(day.key)}
             </h2>
             <ul className="mt-2 space-y-2">
@@ -259,7 +259,7 @@ export function ChangeHistoryView({ record }: ChangeHistoryViewProps) {
       )}
 
       {canRestore && !record && (
-        <details className="mt-10 rounded-lg border border-gray-200 p-3 text-sm">
+        <details className="mt-10 rounded-lg border border-gray-200 bg-white p-3 text-sm">
           <summary className="cursor-pointer text-gray-600">詳細な復元（日時を指定して戻す）</summary>
           <form onSubmit={handleRestoreSince} className="mt-3">
             <p className="text-xs text-gray-500">

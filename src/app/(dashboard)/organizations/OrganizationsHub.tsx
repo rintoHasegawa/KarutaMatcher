@@ -104,7 +104,7 @@ export function OrganizationsHub({
             {ORGANIZATION_MESSAGES.fetchFailed}
           </p>
         ) : hasMemberships ? (
-          <ul className="mt-2 divide-y rounded border border-gray-200">
+          <ul className="mt-2 divide-y rounded border border-gray-200 bg-white">
             {memberships.map((m) => (
               <li key={m.id} className="flex items-center justify-between px-4 py-3">
                 <div>

@@ -241,7 +241,7 @@ export function DecidedPairsPanel({
           )}
         </Button>
         {participantCount !== undefined && participantCount < MIN_PARTICIPANTS && (
-          <span className="text-sm text-amber-600">参加者を {MIN_PARTICIPANTS} 人以上選んでください</span>
+          <span className="text-sm text-amber-700">参加者を {MIN_PARTICIPANTS} 人以上選んでください</span>
         )}
         {unmatchedCount > 0 && (
           <span className="text-xs text-gray-500">
@@ -346,7 +346,7 @@ export function DecidedPairsPanel({
               onCancel={() => setShowClearConfirm(false)}
             />
             {unmatchedCount > 0 && (
-              <span className="ml-3 text-xs text-amber-600">
+              <span className="ml-3 text-xs text-amber-700">
                 未対戦の選手が {unmatchedCount} 名います
               </span>
             )}

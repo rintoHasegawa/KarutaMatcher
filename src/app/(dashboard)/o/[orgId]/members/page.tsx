@@ -398,10 +398,10 @@ export default function MembersPage() {
         {loading ? (
           <p className="mt-4 text-sm text-gray-500">読み込み中...</p>
         ) : (
-          <table className="mt-2 w-full text-sm">
+          <table className="mt-2 w-full bg-white text-sm">
             <thead>
               <tr className="border-b text-left text-gray-500">
-                <th className="py-2">メールアドレス</th>
+                <th className="py-2 pl-2 pr-2 sm:pl-3">メールアドレス</th>
                 <th className="py-2 pr-2">選手</th>
                 <th className="py-2">権限</th>
                 <th className="py-2" />
@@ -410,14 +410,14 @@ export default function MembersPage() {
             <tbody>
               {members.map((member) => (
                 <tr key={member.id} className="border-b">
-                  <td className="break-all py-2 pr-2">{member.email}</td>
+                  <td className="break-all py-2 pl-2 pr-2 sm:pl-3">{member.email}</td>
                   <td className="py-2 pr-2">
                     {canSetPlayer(member) ? (
                       <select
                         aria-label={`${member.email} の選手`}
                         value={member.playerId ?? ''}
                         onChange={(e) => handlePlayerChange(member.id, e.target.value)}
-                        className={`w-full max-w-40 rounded border px-2 py-1 text-sm ${
+                        className={`w-full min-w-20 max-w-40 rounded border px-2 py-1 text-sm ${
                           member.playerId ? 'border-gray-300' : 'border-amber-400 bg-amber-50'
                         }`}
                       >
@@ -458,13 +458,13 @@ export default function MembersPage() {
                       </select>
                     )}
                   </td>
-                  <td className="py-2 pl-3 text-right">
+                  <td className="px-2 py-2 text-right sm:px-3">
                     {member.id !== session.userId &&
                       member.role !== 'master' &&
                       member.role !== 'admin' && (
                         <button
                           onClick={() => handleDelete(member.id)}
-                          className="whitespace-nowrap text-xs text-red-500 hover:text-red-700"
+                          className="whitespace-nowrap text-xs text-red-600 hover:text-red-700"
                         >
                           削除
                         </button>

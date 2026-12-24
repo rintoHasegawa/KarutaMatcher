@@ -49,7 +49,7 @@ export function GradeTemplateSelector({ hasExisting, onSelect, onSkip }: GradeTe
               type="button"
               disabled={applying}
               onClick={() => handleSelect(preset.key)}
-              className="rounded-lg border border-gray-200 p-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
+              className="rounded-lg border border-gray-200 bg-white p-4 text-left transition-colors hover:border-blue-300 hover:bg-blue-50 disabled:opacity-50"
             >
               <h3 className="mb-2 font-medium text-gray-900">{preset.name}</h3>
               <div className="flex flex-wrap gap-1">

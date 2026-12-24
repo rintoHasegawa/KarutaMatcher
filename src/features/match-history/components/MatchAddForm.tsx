@@ -124,7 +124,7 @@ export function MatchAddForm({
             </span>
           )}
           {isInsert && (
-            <span className="text-xs text-amber-600">
+            <span className="text-xs text-amber-700">
               ※ 既存の第{matchNo}試合以降の番号が1つずつ繰り下がります
             </span>
           )}

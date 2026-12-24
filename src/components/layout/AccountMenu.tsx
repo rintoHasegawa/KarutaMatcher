@@ -7,6 +7,8 @@ import { HELP_PATH } from '@/constants/help';
 import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 
+import { HEADER_FOCUS_CLASS } from './header-styles';
+
 /**
  * アカウントメニュー・モバイルのメニューパネルに並べるリンク項目（並び順を両方でそろえる）。
  * ログアウトはボタンのため、両方ともこの後ろに置く
@@ -149,7 +151,7 @@ export function AccountMenu({
         aria-controls={menuId}
         aria-label={`アカウントメニュー（${email}）`}
         title={email}
-        className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+        className={`flex items-center gap-1 rounded px-2 py-1 text-xs text-header-foreground hover:bg-white/10 hover:text-white ${HEADER_FOCUS_CLASS}`}
       >
         {/* 長いアドレスでヘッダーが折り返さないよう幅を制限する（全文は title とメニュー内で確認できる） */}
         <span className="max-w-40 truncate">{email}</span>

@@ -15,6 +15,7 @@ import type { UserRole } from '@/lib/auth/roles';
 import { createClient } from '@/lib/supabase/client';
 
 import { AccountMenu, accountLinkItems } from './AccountMenu';
+import { HEADER_FOCUS_CLASS } from './header-styles';
 
 // roles を指定した項目は、そのロールを持つメンバーにのみ表示する（未指定なら全員）
 const NAV_ITEMS: { path: string; label: string; roles?: UserRole[] }[] = [
@@ -88,18 +89,21 @@ export function Header({
   }
 
   function navLinkClass(href: string) {
-    return `whitespace-nowrap text-sm font-medium transition-colors hover:text-blue-600 ${
-      pathname.startsWith(href) ? 'text-blue-600' : 'text-gray-600'
+    return `whitespace-nowrap text-sm font-medium transition-colors hover:text-white ${HEADER_FOCUS_CLASS} ${
+      // 帯の上では白と淡い緑の差だけでは現在のページが分かりにくいため，下線も付ける
+      pathname.startsWith(href)
+        ? 'text-white underline decoration-2 underline-offset-4'
+        : 'text-header-foreground'
     }`;
   }
 
   return (
-    <header className="border-b bg-white">
+    <header className="bg-header">
       <div className={`${PAGE_CONTAINER_CLASS} flex items-center gap-6 py-3`}>
         <Link
           href={orgPath(orgId, '/matches')}
           onClick={closeMenu}
-          className="shrink-0 text-lg font-bold text-gray-900"
+          className={`shrink-0 text-lg font-bold text-white ${HEADER_FOCUS_CLASS}`}
         >
           KarutaMatcher
         </Link>
@@ -132,7 +136,7 @@ export function Header({
           aria-expanded={isMenuOpen}
           aria-controls={MOBILE_MENU_ID}
           aria-label={isMenuOpen ? 'メニューを閉じる' : 'メニューを開く'}
-          className="ml-auto rounded p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900 lg:hidden"
+          className={`ml-auto rounded p-2 text-header-foreground hover:bg-white/10 hover:text-white lg:hidden ${HEADER_FOCUS_CLASS}`}
         >
           {isMenuOpen ? <CloseIcon className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
         </button>
@@ -140,7 +144,7 @@ export function Header({
       <div
         id={MOBILE_MENU_ID}
         hidden={!isMenuOpen}
-        className={`${PAGE_CONTAINER_CLASS} border-t py-2 lg:hidden`}
+        className={`${PAGE_CONTAINER_CLASS} border-t border-white/20 py-2 lg:hidden`}
       >
         <nav aria-label="メインナビゲーション（モバイル）" className="flex flex-col">
           {visibleNavItems.map((item) => {
@@ -158,20 +162,20 @@ export function Header({
             );
           })}
         </nav>
-        <div className="mt-2 flex flex-col border-t pt-2">
+        <div className="mt-2 flex flex-col border-t border-white/20 pt-2">
           {accountLinkItems(showAiConnections).map((item) => (
             <Link
               key={item.href}
               href={item.href}
               onClick={closeMenu}
-              className="py-2 text-sm text-gray-500 hover:text-gray-700"
+              className={`py-2 text-sm text-header-foreground hover:text-white ${HEADER_FOCUS_CLASS}`}
             >
               {item.label}
             </Link>
           ))}
           <button
             onClick={handleLogout}
-            className="py-2 text-left text-sm text-gray-500 hover:text-gray-700"
+            className={`py-2 text-left text-sm text-header-foreground hover:text-white ${HEADER_FOCUS_CLASS}`}
           >
             ログアウト
           </button>

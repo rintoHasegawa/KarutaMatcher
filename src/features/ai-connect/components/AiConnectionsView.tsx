@@ -104,7 +104,7 @@ export function AiConnectionsView() {
           許可している AI クライアントはありません。
         </p>
       ) : (
-        <ul className="divide-y rounded border border-gray-200">
+        <ul className="divide-y rounded border border-gray-200 bg-white">
           {grants.map((grant) => (
             <GrantRow
               key={grant.client.id}
