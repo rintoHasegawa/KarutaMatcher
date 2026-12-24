@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
+import { MAX_MATCHES_PER_SAVE } from '@/lib/api/match-save';
 import {
   INVALID_CARD_DIFF_MESSAGE,
   isValidCardDiff,
@@ -87,6 +88,16 @@ function hasDuplicatePlayer(playerIds: string[]): boolean {
 /** 対戦時の級は未指定（未指定・null はサーバーで選手の今の級を補う）か RANKS のいずれか */
 function isOptionalRank(rank: unknown): boolean {
   return rank === undefined || rank === null || (RANKS as readonly unknown[]).includes(rank);
+}
+
+/** 備考は未指定（未指定・null は空にする）か文字列 */
+function isOptionalNote(note: unknown): boolean {
+  return note === undefined || note === null || typeof note === 'string';
+}
+
+/** 未指定（undefined・null）か真偽値か（'false' のような文字列は真と扱われてしまうため受け付けない） */
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'boolean';
 }
 
 /**
@@ -233,6 +244,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
   }
 
+  if (pairs.length > MAX_MATCHES_PER_SAVE || !isOptionalBoolean(shiftExisting)) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
+
   if (!pairs.every(hasPlayerIds)) {
     return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
   }
@@ -249,6 +264,10 @@ export async function POST(request: NextRequest) {
 
   if (!pairs.every((pair) => isOptionalRank(pair.player1Rank) && isOptionalRank(pair.player2Rank))) {
     return NextResponse.json({ error: INVALID_RANK_MESSAGE }, { status: 400 });
+  }
+
+  if (!pairs.every((pair) => isOptionalNote(pair.note))) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
 
   const teamInputs = parseTeams(teams, pairs);

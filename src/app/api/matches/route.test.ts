@@ -3,6 +3,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
+import { MAX_MATCHES_PER_SAVE } from '@/lib/api/match-save';
 import { makeRequest } from '@/test-utils/request';
 
 import {
@@ -1082,6 +1083,55 @@ describe('POST /api/matches の結果（winnerId・cardDiff）・級・ボディ
     expect(res.status).toBe(201);
     const inserted = client.calls.matches.insert[0][0] as Array<Record<string, unknown>>;
     expect(inserted[0]).toMatchObject({ winner_id: null, card_diff: null });
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['備考が数値', { pairs: [{ ...PAIR, note: 1 }] }],
+    ['備考がオブジェクト', { pairs: [{ ...PAIR, note: { text: 'メモ' } }] }],
+    ["shiftExisting が文字列の 'false'", { pairs: [PAIR], shiftExisting: 'false' }],
+    ['shiftExisting が数値', { pairs: [PAIR], shiftExisting: 1 }],
+    ['ペアが上限より多い', { pairs: Array.from({ length: MAX_MATCHES_PER_SAVE + 1 }, () => PAIR) }],
+  ])('%sなら 400「リクエストの形式が不正です」で繰り下げ・作成をしない', async (_label, input) => {
+    const client = shiftableClient();
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, shiftExisting: true, ...input })),
+    );
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('リクエストの形式が不正です');
+    expectNoShiftOrWrites(client);
+  });
+
+  test('備考・shiftExisting が null なら未指定として作成し，繰り下げない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { players: [ownPlayers({ id: P_A }, { id: P_B })], matches: [{ data: [{ id: 'm1' }] }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(
+      buildRequest(
+        URL,
+        postBody({ date: '2026-04-01', matchNo: 1, pairs: [{ ...PAIR, note: null }], shiftExisting: null }),
+      ),
+    );
+    expect(res.status).toBe(201);
+    expect((client.calls.matches.insert[0][0] as Array<Record<string, unknown>>)[0].note).toBe('');
+    expect(client.calls.matches.update).toBeUndefined();
+  });
+
+  test('ペアがちょうど上限の数なら作成できる', async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const pairs = Array.from({ length: MAX_MATCHES_PER_SAVE }, (_, i) => ({
+      player1Id: id(i * 2),
+      player2Id: id(i * 2 + 1),
+    }));
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        players: [ownPlayers(...pairs.flatMap((p) => [{ id: p.player1Id }, { id: p.player2Id }]))],
+        matches: [{ data: [] }],
+      },
+    });
+    const res = await POST(buildRequest(URL, postBody({ date: '2026-04-01', matchNo: 1, pairs })));
+    expect(res.status).toBe(201);
   });
 
   test('指定した勝者・枚数差はペアごとに同じ insert の winner_id・card_diff に入り，結果更新（update）は行わない', async () => {
