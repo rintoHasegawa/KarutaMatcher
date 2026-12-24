@@ -12,7 +12,8 @@ import {
 import { isUuid } from '@/utils/uuid';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** YYYY-MM-DD の形（PostgreSQL に無い 0 年は除く） */
+const DATE_PATTERN = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 
 /** 日付（YYYY-MM-DD）が実在する日かを確かめる（2027-02-30 等を受け付けない） */
 export function isValidDateKey(value: unknown): value is string {

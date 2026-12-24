@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { parseMatchSlot } from '@/lib/api/match-validation';
-import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
+import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateFilter, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { teamMatchRpcErrorResponse } from '@/lib/api/team-match';
 import { WRITE_ROLES } from '@/lib/auth/session';
@@ -19,6 +19,12 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
 
+  const dateFrom = searchParams.get('date_from');
+  const dateTo = searchParams.get('date_to');
+  if (!isDateFilter(dateFrom) || !isDateFilter(dateTo)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
+  }
+
   const query = applyDateRange(
     supabase
       .from('team_matches')
@@ -27,8 +33,8 @@ export async function GET(request: NextRequest) {
       .order('date', { ascending: false })
       .order('created_at', { ascending: true })
       .order('id', { ascending: true }),
-    searchParams.get('date_from'),
-    searchParams.get('date_to'),
+    dateFrom,
+    dateTo,
   );
 
   const { data, error } = await query;

@@ -6,6 +6,7 @@ import {
   isValidCardDiff,
   parseMatchSlot,
 } from '@/lib/api/match-validation';
+import { INVALID_DATE_MESSAGE, isDateFilter } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgMatches } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
@@ -180,6 +181,9 @@ export async function GET(request: NextRequest) {
 
   const dateFrom = searchParams.get('date_from');
   const dateTo = searchParams.get('date_to');
+  if (!isDateFilter(dateFrom) || !isDateFilter(dateTo)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
+  }
 
   const { matches, error } = await fetchOrgMatches(supabase, session.orgId, { dateFrom, dateTo });
 

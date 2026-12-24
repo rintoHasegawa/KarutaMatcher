@@ -9,6 +9,7 @@ import {
   type AttendanceSource,
 } from '@/constants/attendance';
 import { authenticate } from '@/lib/auth/authenticate';
+import { isDateString } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -18,8 +19,6 @@ import {
   refreshAttendanceSheet,
 } from '@/lib/supabase/attendance';
 import type { AttendanceDay, AttendanceDaySheet, AttendanceDaySlot } from '@/types/attendance';
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 同じ選手に複数の回答者が対応づいたときに採る回答の優先度（参加の意思が強い方を採る） */
 const ANSWER_PRIORITY: Record<AttendanceAnswer, number> = {
@@ -48,7 +47,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const date: unknown = body?.date;
   const refresh: unknown = body?.refresh ?? 'auto';
-  if (typeof date !== 'string' || !DATE_PATTERN.test(date) || Number.isNaN(Date.parse(date))) {
+  if (!isDateString(date)) {
     return NextResponse.json({ error: '日付が不正です' }, { status: 400 });
   }
   if (refresh !== 'auto' && refresh !== 'force' && refresh !== 'none') {

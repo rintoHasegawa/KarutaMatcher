@@ -289,3 +289,37 @@ describe('POST /api/team-matches の入力検証', () => {
     expectNoDbAccess(client);
   });
 });
+
+/** 期待: 日付の絞り込みが実在する YYYY-MM-DD でなければ 400 で DB に問い合わせない．空文字は絞り込みなし */
+describe('GET /api/team-matches の日付の絞り込みの検証', () => {
+  test.each([
+    ['日付の形でない date_from', 'date_from=abc'],
+    ['実在しない date_from', 'date_from=2026-02-31'],
+    ['0 年の date_from', 'date_from=0000-01-01'],
+    ['ゼロ埋めなしの date_from', 'date_from=2026-4-1'],
+    ['日付の形でない date_to', 'date_to=abc'],
+    ['実在しない date_to', 'date_to=2026-02-31'],
+    ['0 年の date_to', 'date_to=0000-01-01'],
+    ['ゼロ埋めなしの date_to', 'date_to=2026-4-1'],
+  ])('%s は 400', async (_label, query) => {
+    const client = createAuthedMockClient(USER, { tables: { team_matches: [{ data: [] }] } });
+    mockApiClient.current = client;
+
+    const res = await GET(makeRequest(`http://localhost/api/team-matches?${query}`));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('日付の形式が不正です');
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+
+  test('空文字は絞り込みなしとして扱う', async () => {
+    const client = createAuthedMockClient(USER, { tables: { team_matches: [{ data: [] }] } });
+    mockApiClient.current = client;
+
+    const res = await GET(makeRequest('http://localhost/api/team-matches?date_from=&date_to='));
+
+    expect(res.status).toBe(200);
+    expect(client.calls.team_matches.gte ?? []).toEqual([]);
+    expect(client.calls.team_matches.lte ?? []).toEqual([]);
+  });
+});

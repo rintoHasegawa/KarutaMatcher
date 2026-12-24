@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
 import { parseMatchSlot } from '@/lib/api/match-validation';
-import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
+import { INVALID_BODY_MESSAGE, INVALID_DATE_MESSAGE, isDateFilter, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgRests } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
@@ -34,6 +34,9 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
 
   const dateFrom = searchParams.get('date_from');
+  if (!isDateFilter(dateFrom)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
+  }
 
   const { rests, error } = await fetchOrgRests(supabase, session.orgId, { dateFrom });
 
