@@ -82,7 +82,7 @@ export function UnmatchedSidebar({
       {/* 選手一覧 */}
       <div className="max-h-[60vh] overflow-y-auto p-2">
         {unmatchedPlayers.length === 0 ? (
-          <p className="py-4 text-center text-xs text-gray-400">
+          <p className="py-4 text-center text-xs text-gray-500">
             {participantCount === 0
               ? '参加者がいません。上の検索欄か「一覧から選ぶ」で追加してください'
               : '全員対戦済みです'}

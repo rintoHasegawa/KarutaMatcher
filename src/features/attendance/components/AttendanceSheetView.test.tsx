@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { UserRole } from '@/lib/auth/roles';
 import { renderWithAuth } from '@/test-utils/auth';
+import { grayTextShade } from '@/test-utils/gray-shade';
 import type { AttendanceResponse, AttendanceSheetDetail } from '@/types/attendance';
 
 import { AttendanceSheetView } from './AttendanceSheetView';
@@ -107,6 +108,16 @@ describe('AttendanceSheetView', () => {
 
       const row2 = within(table).getByRole('row', { name: /12\/2\(水\) 19:30-21:00/ });
       expect(within(row2).getAllByRole('cell').map((c) => c.textContent)).toEqual(['2', '1', '△', '○', '×', '○']);
+    });
+
+    test('×（不参加）は読める濃さで，未回答の「－」より濃い（SPEC_01「配色」）', async () => {
+      setupFetch(detail({ responses: [response({ name: '山田太郎', answers: [1, 3, 0] })] }));
+      await renderView();
+
+      const no = screen.getByRole('cell', { name: '×' });
+      const none = screen.getByRole('cell', { name: '－' });
+      expect(grayTextShade(no)).toBeGreaterThanOrEqual(500);
+      expect(grayTextShade(no)).toBeGreaterThan(grayTextShade(none));
     });
 
     test('日付を読み取れなかった候補に「日付不明」を付ける', async () => {

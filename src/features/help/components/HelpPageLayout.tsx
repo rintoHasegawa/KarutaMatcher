@@ -48,7 +48,7 @@ export function HelpToc({ sections }: { sections: readonly HelpSection[] }) {
               href={helpSectionPath(section.slug)}
               className="block rounded border border-gray-200 bg-white px-4 py-3 text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
             >
-              <span className="mr-2 text-gray-400">{i + 1}.</span>
+              <span className="mr-2 text-gray-500">{i + 1}.</span>
               {section.title}
             </Link>
           </li>

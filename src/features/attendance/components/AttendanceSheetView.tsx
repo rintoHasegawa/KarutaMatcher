@@ -26,7 +26,7 @@ const ANSWER_CLASSES: Record<AttendanceAnswer, string> = {
   [ATTENDANCE_ANSWER.NONE]: 'text-gray-300',
   [ATTENDANCE_ANSWER.YES]: 'font-bold text-green-700',
   [ATTENDANCE_ANSWER.MAYBE]: 'font-bold text-amber-700',
-  [ATTENDANCE_ANSWER.NO]: 'text-gray-400',
+  [ATTENDANCE_ANSWER.NO]: 'text-gray-500',
 };
 
 function countAnswer(responses: AttendanceResponse[], position: number, answer: AttendanceAnswer): number {

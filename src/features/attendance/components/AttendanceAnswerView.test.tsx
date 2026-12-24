@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { grayTextShade } from '@/test-utils/gray-shade';
 import type { PublicAttendanceSheet } from '@/types/attendance';
 
 import { AttendanceAnswerView } from './AttendanceAnswerView';
@@ -79,6 +80,18 @@ describe('AttendanceAnswerView', () => {
       expect(within(rowA).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '1', '○', '△']);
       const rowB = within(table).getByRole('row', { name: /1\/13\(水\)/ });
       expect(within(rowB).getAllByRole('cell').map((c) => c.textContent)).toEqual(['1', '0', '×', '○']);
+    });
+
+    test('×（不参加）は読める濃さで，未回答の「－」より濃い（SPEC_01「配色」）', () => {
+      const responses: PublicAttendanceSheet['responses'] = [
+        { id: 'r1', name: '山田太郎', comment: null, answers: [3, 0] },
+      ];
+      render(<AttendanceAnswerView token={TOKEN} initialSheet={sheet({ responses })} />);
+
+      const no = screen.getByRole('cell', { name: '×' });
+      const none = screen.getByRole('cell', { name: '－' });
+      expect(grayTextShade(no)).toBeGreaterThanOrEqual(500);
+      expect(grayTextShade(no)).toBeGreaterThan(grayTextShade(none));
     });
 
     test('候補は渡された順（表示の順）で並べる', () => {

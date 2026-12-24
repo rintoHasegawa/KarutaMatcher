@@ -29,9 +29,9 @@ type RestoreDialogProps = {
 const STATUS_STYLES: Record<RestoreItem['status'], string> = {
   ok: 'text-blue-700',
   conflict: 'text-amber-700',
-  noop: 'text-gray-400',
-  forbidden: 'text-gray-400',
-  excluded: 'text-gray-400',
+  noop: 'text-gray-500',
+  forbidden: 'text-gray-500',
+  excluded: 'text-gray-500',
   error: 'text-red-700',
 };
 

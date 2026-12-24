@@ -160,6 +160,18 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
     ['text-red-700', 'bg-gray-100'],
     ['text-red-700', 'bg-red-50'],
     ['text-red-700', 'bg-blue-50'],
+    // 補助文字が載る面（カード・表，淡い面，ホバー中の面）
+    ['text-gray-500', 'bg-white'],
+    ['text-gray-500', 'bg-gray-50'],
+    ['text-gray-500', 'bg-gray-100'],
+    ['text-gray-500', 'bg-blue-50'],
+    // 選手一覧の「ゲスト」（表とホバー中の行）
+    ['text-orange-700', 'bg-white'],
+    ['text-orange-700', 'bg-gray-50'],
+    // 最終変更のリンク（ホバー中の行の上でホバーしたとき）
+    ['text-blue-700', 'bg-gray-50'],
+    // 出欠の回答で選択中の×
+    ['text-gray-900', 'bg-gray-100'],
   ])('%s / %s', async (text, bg) => {
     const css = await buildCss(GLOBALS_CSS, [text, bg]);
 
@@ -168,9 +180,12 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
     );
   });
 
-  test('画面側の赤い文字は red-700 以上の濃さ', () => {
+  test.each([
+    ['赤', 'red'],
+    ['橙', 'orange'],
+  ])('画面側の%s（%s）の文字は 700 以上の濃さ', (_, hue) => {
     // hover: は，文字の無い×印のボタン（アイコンの目安は 3:1）で使うため対象外にする
-    const paleRedText = /(?<!hover:)\btext-red-(?:50|[1-6]00)\b/;
+    const paleText = new RegExp(`(?<!hover:)\\btext-${hue}-(?:50|[1-6]00)\\b`);
     const files = listSourceFiles();
 
     expect(files.length).toBeGreaterThan(0);
@@ -178,7 +193,7 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
       files.flatMap((file) =>
         readFileSync(path.join(SRC_DIR, file), 'utf8')
           .split('\n')
-          .flatMap((line, i) => (paleRedText.test(line) ? [`${file}:${i + 1}`] : [])),
+          .flatMap((line, i) => (paleText.test(line) ? [`${file}:${i + 1}`] : [])),
       ),
     ).toEqual([]);
   });
