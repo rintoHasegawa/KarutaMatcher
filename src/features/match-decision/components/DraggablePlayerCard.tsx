@@ -81,7 +81,7 @@ export function DraggablePlayerCard({
   const miniBadge = preference ? PREFERENCE_MINI_BADGE[preference] : null;
 
   const badgeEl = miniBadge && (
-    <span className={`absolute right-0.5 top-0 rounded-sm px-1 text-[10px] font-bold leading-tight opacity-80 ${miniBadge.color}`}>
+    <span className={`absolute right-0.5 top-0 rounded-sm px-1 text-[10px] font-bold leading-tight ${miniBadge.color}`}>
       {miniBadge.label}
     </span>
   );
