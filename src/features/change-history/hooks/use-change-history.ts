@@ -18,6 +18,7 @@ function mergeNames(a: AuditNames, b: AuditNames): AuditNames {
     gradeOptions: { ...a.gradeOptions, ...b.gradeOptions },
     gradeTemplates: { ...a.gradeTemplates, ...b.gradeTemplates },
     users: { ...a.users, ...b.users },
+    attendanceSheetSources: { ...a.attendanceSheetSources, ...b.attendanceSheetSources },
   };
 }
 

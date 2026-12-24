@@ -287,6 +287,27 @@ describe('useChangeHistory: 古い応答と連打', () => {
     expect(result.current.operations.map((o) => o.operationId)).toEqual(['new']);
   });
 
+  test('「もっと見る」の後も，1 ページ目の出欠表の取り込み元を残す（「取り込み」の要約が「追加」に変わらない）', async () => {
+    const pageOf = (id: string, attendanceSheetSources: Record<string, string>, nextCursor: number | null) =>
+      new Response(
+        JSON.stringify({
+          operations: [op(id)],
+          names: { ...NAMES, attendanceSheetSources },
+          nextCursor,
+          restorableSince: 'x',
+        }),
+      );
+    fetchMock.mockResolvedValueOnce(pageOf('first', { s1: 'chouseisan' }, 10));
+    fetchMock.mockResolvedValueOnce(pageOf('second', { s2: 'app' }, null));
+    const { result } = renderHook(() => useChangeHistory(null));
+    await waitFor(() => expect(result.current.operations).toHaveLength(1));
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.operations).toHaveLength(2));
+
+    expect(result.current.names.attendanceSheetSources).toEqual({ s1: 'chouseisan', s2: 'app' });
+  });
+
   test('「もっと見る」を続けて 2 回押しても取得は 1 回で，行が重複しない', async () => {
     const { result } = await renderLoaded();
 
