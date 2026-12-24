@@ -558,6 +558,27 @@ export type Database = {
         }
         Relationships: []
       }
+      mcp_write_permissions: {
+        Row: {
+          client_id: string
+          consent_granted_at: string
+          created_at: string
+          user_id: string
+        }
+        Insert: {
+          client_id: string
+          consent_granted_at: string
+          created_at?: string
+          user_id: string
+        }
+        Update: {
+          client_id?: string
+          consent_granted_at?: string
+          created_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       memberships: {
         Row: {
           created_at: string
@@ -815,6 +836,23 @@ export type Database = {
           user_id: string | null
         }[]
       }
+      list_mcp_write_permissions: { Args: never; Returns: string[] }
+      mcp_create_player: {
+        Args: {
+          p_allow_same_name?: boolean
+          p_org_id: string
+          p_player: Json
+        }
+        Returns: Json
+      }
+      mcp_record_match_results: {
+        Args: { p_org_id: string; p_results: Json }
+        Returns: Json
+      }
+      mcp_update_player: {
+        Args: { p_changes: Json; p_org_id: string; p_player_id: string }
+        Returns: Json
+      }
       save_app_attendance_choices: {
         Args: {
           p_choices: Json
@@ -860,6 +898,10 @@ export type Database = {
           p_state: Json
         }
         Returns: Json
+      }
+      set_mcp_write_permission: {
+        Args: { p_allowed: boolean; p_client_id: string }
+        Returns: undefined
       }
       update_team_match: {
         Args: {

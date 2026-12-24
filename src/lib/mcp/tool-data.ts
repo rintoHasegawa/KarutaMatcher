@@ -127,7 +127,7 @@ export async function getMatchHistory(
     orderMatchesNewestFirst(
       supabase
         .from('matches')
-        .select('id, date, match_no, player1_id, player2_id, winner_id, card_diff, note, team_match_id', {
+        .select('id, date, match_no, player1_id, player2_id, winner_id, card_diff, note, team_match_id, is_locked', {
           count: 'exact',
         })
         .eq('org_id', orgId),
@@ -173,6 +173,7 @@ export async function getMatchHistory(
   }
 
   const items = rows.map((m) => ({
+    id: m.id,
     date: m.date,
     match_no: m.match_no,
     player1: playerRef(m.player1_id),
@@ -182,6 +183,8 @@ export async function getMatchHistory(
     card_diff: m.card_diff,
     note: m.note,
     is_team_match: m.team_match_id !== null,
+    // 編集から保護されている対戦には結果を記録できない
+    is_locked: m.is_locked,
     rest_player: restsByMatch.get(`${m.date}#${m.match_no}`) ?? null,
   }));
 

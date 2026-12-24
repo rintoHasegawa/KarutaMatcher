@@ -78,6 +78,14 @@ describe('OAuthConsentView', () => {
     expect(screen.getByRole('link', { name: 'プライバシーポリシー' })).toHaveAttribute('href', '/privacy');
   });
 
+  test('後から「AI 連携」画面で書き込みを許可できることと，その範囲を示す', () => {
+    render(<OAuthConsentView {...props} />);
+
+    const item = screen.getByText(/読み取るだけで/);
+    expect(item).toHaveTextContent(/つないだ直後の AI は/);
+    expect(item).toHaveTextContent(/後から「AI 連携」画面で許可すると、対戦結果の記録と選手の登録・編集/);
+  });
+
   // TECH_01「AI 連携の管理画面（/ai-connections）」: 許可した AI は「AI 連携」画面から解除できる
   test('許可した AI を「AI 連携」画面（/ai-connections）から解除できることを示すリンクがある', () => {
     render(<OAuthConsentView {...props} />);

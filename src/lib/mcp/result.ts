@@ -29,6 +29,15 @@ export function toolData(summary: string, data: unknown): CallToolResult {
 }
 
 /**
+ * 書き込まずに止めた結果（理由と今の値などのデータを付ける）。データは toolData と同じく囲んで返す
+ * @param summary - データの前に置く説明（固定の文言だけを渡す．ユーザー入力を混ぜない）
+ * @param data - 返すデータ（JSON にする）
+ */
+export function toolRejection(summary: string, data: unknown): CallToolResult {
+  return { ...toolData(summary, data), isError: true };
+}
+
+/**
  * ツールの失敗の結果（固定の文言だけを返す．内部の詳細・入力値は含めない）
  * @param message - src/constants/mcp.ts の MCP_MESSAGES の文言
  */
