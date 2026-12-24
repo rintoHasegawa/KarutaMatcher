@@ -41,23 +41,22 @@ export async function fetchOrgStatistics(
     return { statistics: null, error: matchError };
   }
 
-  // 選手データを取得（削除済みも含む、区分の sort_order も取得）
-  let playerQuery = supabase
+  // 選手データを取得（削除済みも含む、区分の sort_order も取得）．
+  // 状態で絞り込むときも，直接対決の相手の名前が要るため全員を取得する
+  const { data: players, error: playerError } = await supabase
     .from('players')
     .select('*, grade_options(label, sort_order)')
     .eq('org_id', orgId);
-
-  if (activeFilter === 'active') {
-    playerQuery = playerQuery.eq('is_active', true);
-  } else if (activeFilter === 'inactive') {
-    playerQuery = playerQuery.eq('is_active', false);
-  }
-
-  const { data: players, error: playerError } = await playerQuery;
 
   if (playerError) {
     return { statistics: null, error: playerError };
   }
 
-  return { statistics: calculateStatistics(matches ?? [], players ?? []), error: null };
+  const statistics = calculateStatistics(matches ?? [], players ?? [], (player) => {
+    if (activeFilter === 'active') return player.is_active;
+    if (activeFilter === 'inactive') return !player.is_active;
+    return true;
+  });
+
+  return { statistics, error: null };
 }
