@@ -10,7 +10,8 @@ import { AI_CONNECTIONS_MESSAGES } from '@/constants/mcp';
  *   許可した日時（日本時間）・許可したスコープ（同意画面と同じ説明文）を出す
  * - 0 件のとき・取得に失敗したときはその旨を表示する
  * - 「解除」は確認ダイアログを経て revokeGrant({ clientId }) を呼び，成功したら一覧を取り直す
- * - 解除前に発行された接続が最長 1 時間ほど使える場合がある旨を断定しない書き方で示す
+ * - 解除するとツールはすぐに使えなくなるが，DB の API を直接呼ばれた分は最長 1 時間ほど
+ *   読み取れることがある旨を断定しない書き方で示す
  * - 一覧・解除はブラウザの Supabase クライアントから直接呼ぶ
  */
 
@@ -143,13 +144,16 @@ describe('AiConnectionsView: 一覧', () => {
     expect(within(item).getByText(/許可した情報.*なし/)).toBeInTheDocument();
   });
 
-  test('解除後も最長 1 時間ほど使える場合がある旨を断定しない書き方で示す', async () => {
+  test('解除するとツールをすぐに使えなくなること，DB の API の直接の呼び出しは最長 1 時間ほど残りうることを示す', async () => {
     listReturns([]);
     render(<AiConnectionsView />);
 
-    expect(
-      screen.getByText(/解除する前に発行された接続は、解除後も最長 1 時間ほど使える場合があります。/),
-    ).toBeInTheDocument();
+    const note = screen.getByText(/最長 1 時間ほど/);
+    expect(note).toHaveTextContent(/AI 連携のツールをすぐに使えなくなり/);
+    expect(note).toHaveTextContent(/データベースの API を直接呼び出された場合は、解除後も最長 1 時間ほど読み取れることがあります/);
+    // 変更前の説明（ツールも解除後しばらく使える）を残さない
+    expect(note).not.toHaveTextContent(/使える場合があります/);
+    await screen.findByText('許可している AI クライアントはありません。');
   });
 
   test('プライバシーポリシーとかるた会一覧へのリンクがある', async () => {

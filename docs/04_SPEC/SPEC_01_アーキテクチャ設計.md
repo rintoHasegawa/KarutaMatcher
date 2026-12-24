@@ -72,6 +72,7 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `match_rests` | 休み選手の記録 |
 | `team_matches` | 団体戦（同じ試合番号の複数のペアのまとまり） |
 | `match_drafts` | 対戦決定の下書き（決めている途中の状態．かるた会ごとに 1 つ） |
+| `mcp_call_counts` | AI 連携（MCP）の呼び出し回数（ユーザーごとに 1 行） |
 | `attendance_sheets` | 出欠表（調整さんの出欠表 1 つ，またはアプリで作った出欠表 1 つ） |
 | `attendance_choices` | 出欠表の候補（日付・時間帯） |
 | `attendance_responses` | 出欠表の回答（回答者 1 人ごと） |
@@ -203,6 +204,20 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 ※ `state` の形と検証は `src/features/match-decision/utils/draft-state.ts`．画面が知らない新しい形式（`v` が大きい）の下書きは，読み書きせず再読み込みを案内する．
 ※ 変更履歴（`audit_logs`）には記録しない（操作のたびに書き換わる途中の状態で，復元の対象にならないため）．
 
+### mcp_call_counts
+
+AI 連携（MCP）の呼び出し回数．回数の制限に使う（Issue #297）．ユーザーごとに 1 行を使い回す．
+
+| カラム | 型 | 説明 |
+| --- | --- | --- |
+| `user_id` | UUID (PK, FK) | ユーザー ID（ユーザーの削除で一緒に消える） |
+| `minute_start` | TIMESTAMPTZ | 数えている 1 分間の始まり |
+| `minute_count` | INTEGER | その 1 分間の回数 |
+| `day` | DATE | 数えている日（日本時間） |
+| `day_count` | INTEGER | その日の回数 |
+
+※ 読み書きは DB 関数 `register_mcp_call` だけが行う（ユーザーからは読み書きできない）．上限と動作は [TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「呼び出しごとの確認」．変更履歴（`audit_logs`）には記録しない．
+
 ### attendance_sheets
 
 調整さんの出欠表から取り込んだ内容（スナップショット．取り込み直しで置き換える．Issue #208），またはアプリで作った出欠表（Issue #274）．
@@ -330,7 +345,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 | `restore_of` | JSONB (NULL) | 復元操作で書かれた行に，何を戻したか（`{"mode": "operation", "operation_id", "user_id"}` または `{"mode": "since", "since"}`） |
 | `created_at` | TIMESTAMPTZ | 操作日時 |
 
-- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）・`attendance_sheets`（登録・削除と `title`・`source_hash` の更新のみ．取り込みのたびに変わる `fetched_at`・`source_updated_at` だけの更新は記録しない）・`attendance_choices`・`attendance_responses`．`invitations`・`attendance_answer_links`（回答用 URL）はトークンを含むため，`match_drafts` は途中の状態のため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
+- 記録は DB の AFTER 行トリガー（`audit_log_row_change`）が行う．対象は `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options`（共有テンプレートとその区分は除く）・`memberships`・`organizations`（UPDATE のみ）・`attendance_sheets`（登録・削除と `title`・`source_hash` の更新のみ．取り込みのたびに変わる `fetched_at`・`source_updated_at` だけの更新は記録しない）・`attendance_choices`・`attendance_responses`．`invitations`・`attendance_answer_links`（回答用 URL）はトークンを含むため，`match_drafts` は途中の状態のため，`mcp_call_counts`（AI 連携の呼び出し回数）は利用者のデータではないため対象外．値が変わらない更新（`updated_by` だけの更新を含む）は記録しない
 - 操作 ID は API ルートがリクエストごとに発行してヘッダー `x-audit-operation` で渡す（`authenticate` が `createApiClient` に付ける）．無ければトランザクション ID から決める．復元関数は GUC `app.audit_operation` で付ける
 - 保存期間は 1 年．pg_cron のジョブ `purge-expired-audit-logs` が毎日それより古いログを削除する
 - 復元できるのは `players`・`matches`・`match_rests`・`team_matches`・`grade_templates`・`grade_options` の行全体と，`organizations` の `grade_template_id` 列だけ（`memberships`・`organizations` の他の列・出欠表の 3 テーブルは記録・閲覧のみ．調整さんの出欠表は取り込み直せば戻り，アプリの出欠表は master が出欠表の画面で直せるため）
