@@ -225,7 +225,11 @@ export function resolveAnchorDate(title: string, referenceDate: string): string 
   }
   if (fiscalYearMatch) {
     const fiscalYear = Number(fiscalYearMatch[1]);
-    if (month === null) return toDateKey(Date.UTC(fiscalYear, 6, 15));
+    if (month === null) {
+      // 年度だけのときは 4/1 と翌年 4/1 の中間（9/30，うるう日を含む年度は 10/1）を基準にする．
+      // 1 日でもずれると，曜日の無い 4/1 か 3/31 が年度の外の年になる
+      return toDateKey((Date.UTC(fiscalYear, 3, 1) + Date.UTC(fiscalYear + 1, 3, 1)) / 2);
+    }
     return toDateKey(Date.UTC(month <= 3 ? fiscalYear + 1 : fiscalYear, month - 1, 15));
   }
   if (month !== null) {
