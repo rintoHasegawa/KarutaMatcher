@@ -1,18 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
-import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
 import { parseExpectedPlayer, updatePlayerIfUnchanged } from '@/lib/api/player-conflict';
-import { INVALID_GUEST_MESSAGE, isRank, parseGuestOrgName } from '@/lib/api/player-validation';
+import { resolvePlayerGradeOption } from '@/lib/api/player-grade-option';
+import {
+  INVALID_ACTIVE_MESSAGE,
+  INVALID_GUEST_MESSAGE,
+  INVALID_RANK_MESSAGE,
+  isRank,
+  parseGuestOrgName,
+  parsePlayerName,
+  parsePlayerNameKana,
+} from '@/lib/api/player-validation';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
-import { isOrgGradeOption } from '@/lib/supabase/organization';
 import type { TablesUpdate } from '@/types/database';
-import { isHiraganaOnly, toHiragana } from '@/utils/kana';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -70,41 +76,29 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
 
-  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName, expected: rawExpected } = body;
-  // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
-  const nameKana = typeof rawNameKana === 'string' ? toHiragana(rawNameKana.trim()) : rawNameKana;
+  const { name, nameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName, expected: rawExpected } = body;
 
   const expected = rawExpected === undefined ? null : parseExpectedPlayer(rawExpected);
   if (rawExpected !== undefined && !expected) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
 
-  if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
-    return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
+  const parsedName = name === undefined ? null : parsePlayerName(name);
+  if (parsedName && 'error' in parsedName) {
+    return NextResponse.json({ error: parsedName.error }, { status: 400 });
   }
 
-  if (name !== undefined && typeof name === 'string' && name.trim().length > PLAYER_NAME_MAX_LENGTH) {
-    return NextResponse.json({ error: `名前は${PLAYER_NAME_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
-  }
-
-  if (nameKana !== undefined && (typeof nameKana !== 'string' || nameKana === '')) {
-    return NextResponse.json({ error: 'よみは必須です' }, { status: 400 });
-  }
-
-  if (nameKana !== undefined && typeof nameKana === 'string' && nameKana.length > PLAYER_NAME_KANA_MAX_LENGTH) {
-    return NextResponse.json({ error: `よみは${PLAYER_NAME_KANA_MAX_LENGTH}文字以内で入力してください` }, { status: 400 });
-  }
-
-  if (nameKana !== undefined && typeof nameKana === 'string' && !isHiraganaOnly(nameKana)) {
-    return NextResponse.json({ error: 'よみはひらがなで入力してください' }, { status: 400 });
+  const parsedNameKana = nameKana === undefined ? null : parsePlayerNameKana(nameKana);
+  if (parsedNameKana && 'error' in parsedNameKana) {
+    return NextResponse.json({ error: parsedNameKana.error }, { status: 400 });
   }
 
   if (rank !== undefined && !isRank(rank)) {
-    return NextResponse.json({ error: '級が不正です' }, { status: 400 });
+    return NextResponse.json({ error: INVALID_RANK_MESSAGE }, { status: 400 });
   }
 
   if (isActive !== undefined && typeof isActive !== 'boolean') {
-    return NextResponse.json({ error: 'アクティブの指定が不正です' }, { status: 400 });
+    return NextResponse.json({ error: INVALID_ACTIVE_MESSAGE }, { status: 400 });
   }
 
   if (isGuest !== undefined && typeof isGuest !== 'boolean') {
@@ -119,30 +113,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: guestOrg.error }, { status: 400 });
   }
 
-  // 区分は null・空なら未設定に戻す。指定されていれば、この会のテンプレートの区分かを確かめる
-  // （RLS は所属するどの会のテンプレートの区分も通すため）
-  // UUID の形でない ID は DB に問い合わせると 500 になるため、ここで弾く
-  if (gradeOptionId !== undefined && gradeOptionId !== null && gradeOptionId !== '' && !isUuid(gradeOptionId)) {
-    return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
-  }
-
-  if (gradeOptionId) {
-    const { owned, error: gradeError } = await isOrgGradeOption(supabase, session.orgId, gradeOptionId);
-
-    if (gradeError) {
-      return serverError(gradeError);
-    }
-
-    if (!owned) {
-      return NextResponse.json({ error: '区分の指定が不正です' }, { status: 400 });
-    }
-  }
+  const grade = await resolvePlayerGradeOption(supabase, session.orgId, gradeOptionId);
+  if (grade instanceof NextResponse) return grade;
 
   const updateData: TablesUpdate<'players'> = { updated_by: session.userId };
-  if (name !== undefined) updateData.name = name.trim();
-  if (nameKana !== undefined) updateData.name_kana = nameKana;
+  if (parsedName) updateData.name = parsedName.value;
+  if (parsedNameKana) updateData.name_kana = parsedNameKana.value;
   if (rank !== undefined) updateData.rank = rank;
-  if (gradeOptionId !== undefined) updateData.grade_option_id = gradeOptionId || null;
+  if (gradeOptionId !== undefined) updateData.grade_option_id = grade.gradeOptionId;
   if (isActive !== undefined) updateData.is_active = isActive;
   if (isGuest !== undefined) updateData.is_guest = isGuest;
   if (isGuest !== undefined || guestOrgName !== undefined) updateData.guest_org_name = guestOrg.value;
