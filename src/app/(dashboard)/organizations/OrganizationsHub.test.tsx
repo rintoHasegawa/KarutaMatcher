@@ -87,6 +87,19 @@ describe('OrganizationsHub: 所属するかるた会の表示', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ['admin', '管理者'],
+    ['master', 'マスター'],
+    ['editor', '編集メンバー'],
+    ['viewer', '閲覧メンバー'],
+    ['unknown-role', 'unknown-role'],
+  ])('権限 %s は「%s」と表示する（知らない値はそのまま）', async (role, label) => {
+    setupFetch(async () => okRes([{ id: 'org-a', name: '東京かるた会', role }]));
+    await renderLoaded();
+
+    expect(within(screen.getByRole('listitem')).getByText(label)).toBeInTheDocument();
+  });
+
   test('所属 0 件なら，入りたい人と始めたい人を見出しで分けて案内する', async () => {
     setupFetch();
     await renderLoaded();

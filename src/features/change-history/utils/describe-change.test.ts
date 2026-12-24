@@ -66,6 +66,16 @@ describe('formatValue: ID は名前で表示する', () => {
     expect(formatValue('matches', 'date', '2026-12-16', NAMES)).toBe('2026/12/16');
     expect(formatValue('matches', 'card_diff', 3, NAMES)).toBe('3枚');
   });
+
+  test.each([
+    ['admin', '管理者'],
+    ['master', 'マスター'],
+    ['editor', '編集メンバー'],
+    ['viewer', '閲覧メンバー'],
+    ['unknown-role', 'unknown-role'],
+  ])('権限 %s は「%s」と表示する（知らない値はそのまま）', (role, label) => {
+    expect(formatValue('memberships', 'role', role, NAMES)).toBe(label);
+  });
 });
 
 describe('diffFields', () => {
