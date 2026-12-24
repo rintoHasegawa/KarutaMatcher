@@ -8,6 +8,8 @@ import { isOverSoftLimit } from '@/components/ui/Input';
 import { GRADE_LABEL_MAX_LENGTH } from '@/constants/grade';
 import { useDragReorder } from '@/hooks/use-drag-reorder';
 
+import type { GradeLabelDrafts } from '../hooks/use-grade-options-manager';
+
 type GradeOption = {
   id: string;
   label: string;
@@ -22,12 +24,14 @@ type GradeOptionListProps = {
   onReorder: (orderedIds: string[]) => Promise<boolean>;
   /** true の場合は一覧表示のみ（追加・編集・削除・並べ替えの操作を出さない．viewer 向け） */
   readOnly?: boolean;
+  /** 名前の変更の入力途中の内容を，同じ画面を開いている人と共有する（省略時はこの一覧の中だけで持つ） */
+  labelDrafts?: GradeLabelDrafts;
 };
 
 /** 区分選択肢の一覧・編集・追加・削除・ドラッグ並べ替え */
-export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder, readOnly = false }: GradeOptionListProps) {
+export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder, readOnly = false, labelDrafts }: GradeOptionListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editLabel, setEditLabel] = useState('');
+  const [localEditLabel, setLocalEditLabel] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [adding, setAdding] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<GradeOption | null>(null);
@@ -45,23 +49,32 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
     onReorder: (reordered) => onReorder(reordered.map((o) => o.id)),
   });
 
+  const editLabel = (editingId !== null ? labelDrafts?.valueOf(editingId) : undefined) ?? localEditLabel;
+
   const handleStartEdit = (option: GradeOption) => {
     setEditingId(option.id);
-    setEditLabel(option.label);
+    setLocalEditLabel(option.label);
+  };
+
+  const handleChangeLabel = (label: string) => {
+    setLocalEditLabel(label);
+    if (editingId) labelDrafts?.setValue(editingId, label);
   };
 
   const editOverLimit = isOverSoftLimit(editLabel, GRADE_LABEL_MAX_LENGTH);
 
   const handleSaveEdit = async () => {
     if (!editingId || editLabel.trim() === '' || editOverLimit) return;
-    await onUpdate(editingId, editLabel.trim());
+    // 保存できなかったとき（ほかの人の変更とぶつかった等）は，入力を残してやり直せるようにする
+    if (!(await onUpdate(editingId, editLabel.trim()))) return;
     setEditingId(null);
-    setEditLabel('');
+    setLocalEditLabel('');
   };
 
   const handleCancelEdit = () => {
+    if (editingId) labelDrafts?.discard(editingId);
     setEditingId(null);
-    setEditLabel('');
+    setLocalEditLabel('');
   };
 
   const handleAdd = async () => {
@@ -106,6 +119,8 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
           const isDragging = dragFromIndex === index;
           const offsetY = offsets?.[index] ?? 0;
           const canDrag = !readOnly && editingId !== option.id;
+          const draftLabel = labelDrafts?.valueOf(option.id);
+          const typing = labelDrafts?.typingLabel(option.id);
 
           return (
             <div
@@ -126,18 +141,27 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
             >
               {editingId === option.id ? (
                 <>
-                  <input
-                    type="text"
-                    value={editLabel}
-                    maxLength={GRADE_LABEL_MAX_LENGTH * 2}
-                    onChange={(e) => setEditLabel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !editOverLimit) handleSaveEdit();
-                      if (e.key === 'Escape') handleCancelEdit();
-                    }}
-                    className="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    autoFocus
-                  />
+                  <div className="min-w-0 flex-1">
+                    <input
+                      type="text"
+                      value={editLabel}
+                      maxLength={GRADE_LABEL_MAX_LENGTH * 2}
+                      onChange={(e) => handleChangeLabel(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !editOverLimit) handleSaveEdit();
+                        if (e.key === 'Escape') handleCancelEdit();
+                      }}
+                      className="w-full rounded border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      autoFocus
+                      {...labelDrafts?.compositionHandlers(option.id)}
+                    />
+                    {labelDrafts?.conflictMessage(option.id) && (
+                      <p role="alert" className="mt-1 text-xs wrap-anywhere text-red-700">
+                        {labelDrafts.conflictMessage(option.id)}
+                      </p>
+                    )}
+                    {typing && <p className="mt-1 text-xs text-blue-700">{typing}</p>}
+                  </div>
                   {editOverLimit && (
                     <span className="text-xs text-amber-700">{GRADE_LABEL_MAX_LENGTH}文字以内</span>
                   )}
@@ -151,7 +175,13 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
               ) : (
                 <>
                   {!readOnly && <span className="text-gray-300" aria-hidden="true">⠿</span>}
-                  <span className="min-w-0 flex-1 break-all text-sm">{option.label}</span>
+                  <span className="min-w-0 flex-1 break-all text-sm">
+                    {option.label}
+                    {draftLabel !== undefined && draftLabel !== option.label && (
+                      <span className="block text-xs text-gray-500">保存前の入力: {draftLabel || '（空欄）'}</span>
+                    )}
+                    {typing && <span className="block text-xs text-blue-700">{typing}</span>}
+                  </span>
                   {!readOnly && (
                     <>
                       <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => handleStartEdit(option)}>

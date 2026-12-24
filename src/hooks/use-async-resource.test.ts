@@ -103,7 +103,26 @@ describe('useAsyncResource', () => {
     expect(result.current.loading).toBe(false);
   });
 
-  test('refresh が成功すると前の error は消える', async () => {
+  // 仕様（Issue #258）: ほかの人の変更を反映しただけで，保存の失敗の表示が消えないようにする
+  test('refresh が成功しても，保存の失敗（setError した error）は消えない．refetch なら消える', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(['a']).mockResolvedValue(['b']);
+    const { result } = renderHook(() => useAsyncResource(fetcher, [] as string[], 'failed'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setError('保存できませんでした'));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.data).toEqual(['b']);
+    expect(result.current.error).toBe('保存できませんでした');
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+    expect(result.current.error).toBeNull();
+  });
+
+  test('refresh が成功すると，取得の失敗の error は消える', async () => {
     const fetcher = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(['ok']);
     const { result } = renderHook(() => useAsyncResource(fetcher, [] as string[], 'failed'));
     await waitFor(() => expect(result.current.error).toBe('failed'));

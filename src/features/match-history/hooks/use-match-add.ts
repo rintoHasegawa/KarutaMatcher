@@ -7,6 +7,7 @@ import { INVALID_CARD_DIFF_MESSAGE } from '@/lib/api/match-validation';
 import { playersApiPath } from '@/constants/api';
 import { MAX_CARD_DIFF } from '@/constants/match';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
 import { localToday } from '@/utils/local-date';
 
@@ -49,6 +50,19 @@ type UseMatchAddReturn = {
   usedPlayerIds: Set<string>;
 };
 
+async function fetchActivePlayers(): Promise<EditPlayer[]> {
+  const res = await apiFetch(playersApiPath('active'));
+  if (!res.ok) throw new Error('選手データの取得に失敗しました');
+  const data: EditPlayer[] = await res.json();
+  return data.map((p) => ({
+    id: p.id,
+    name: p.name,
+    name_kana: p.name_kana,
+    rank: p.rank,
+    deleted_at: p.deleted_at,
+  }));
+}
+
 export function useMatchAdd(): UseMatchAddReturn {
   const today = localToday();
   const [date, setDate] = useState(today);
@@ -65,20 +79,8 @@ export function useMatchAdd(): UseMatchAddReturn {
     async function load() {
       setLoading(true);
       try {
-        const res = await apiFetch(playersApiPath('active'));
-        if (!res.ok) throw new Error('選手データの取得に失敗しました');
-        const data = await res.json();
-        if (!cancelled) {
-          setPlayers(
-            data.map((p: EditPlayer) => ({
-              id: p.id,
-              name: p.name,
-              name_kana: p.name_kana,
-              rank: p.rank,
-              deleted_at: p.deleted_at,
-            })),
-          );
-        }
+        const data = await fetchActivePlayers();
+        if (!cancelled) setPlayers(data);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'エラーが発生しました');
       } finally {
@@ -88,6 +90,18 @@ export function useMatchAdd(): UseMatchAddReturn {
     load();
     return () => { cancelled = true; };
   }, []);
+
+  // ほかの人が選手を追加・変更したら候補に反映する．入力途中のペアの選手は，候補から外れても名前を出せるよう残す
+  useRealtimeRefresh(['players'], async () => {
+    try {
+      const data = await fetchActivePlayers();
+      const ids = new Set(data.map((p) => p.id));
+      const inPairs = new Set(pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]));
+      setPlayers((prev) => [...data, ...prev.filter((p) => !ids.has(p.id) && inPairs.has(p.id))]);
+    } catch (e) {
+      console.error('Failed to refresh players:', e);
+    }
+  });
 
   // 日付を変えたら常に自動採番へ戻す（手動入力は捨てる）。取得値だけをキーにすると、
   // 切替先の次の番号が偶然同じ時に手動値が残るため、日付もキーに含める（SPEC_01）。

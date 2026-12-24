@@ -15,6 +15,11 @@ export const TEAM_MATCH_MESSAGES = {
   pairsNotInSameMatch: '同じ日・同じ試合番号のペアだけを団体戦にまとめられます',
   pairsInOtherTeam: '別の団体戦に入っているペアは選べません',
   pairsChanged: 'ペアが他の操作で変わりました．画面を読み込み直してから，もう一度操作してください',
+  changedByOthers:
+    'ほかの人がこの団体戦を先に変更していたため，保存しませんでした．今の内容を確かめて，もう一度操作してください',
+  /** 変更のフォームを開いている間に，ほかの人が変更していた（今の内容はフォームの上の一覧に出ている） */
+  formChangedByOthers: (team1Name: string, team2Name: string) =>
+    `ほかの人がこの団体戦（今は「${team1Name} vs ${team2Name}」）を先に変更していたため，保存しませんでした．上の一覧で今の内容を確かめてください．もう一度押すと，今の入力で保存します`,
   notFound: '団体戦が見つかりません',
   createFailed: '団体戦の作成に失敗しました',
   updateFailed: '団体戦の更新に失敗しました',
@@ -22,6 +27,8 @@ export const TEAM_MATCH_MESSAGES = {
   swapFailed: '左右の入れ替えに失敗しました',
   fetchFailed: '団体戦の取得に失敗しました',
   noIndividualPairs: '個人戦のペアはありません（すべて団体戦に入っています）',
+  /** 編集している間に，ほかの人が試合のペアを全部削除した */
+  allPairsDeleted: 'この試合のペアはすべて削除されています。「ペアを追加」から入力し直せます',
   unsavedChanges: '団体戦を変更する前に，ペアの変更を保存するか破棄してください',
 } as const;
 

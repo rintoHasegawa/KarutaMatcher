@@ -24,6 +24,8 @@ type TeamMatchEditPanelProps = {
   playerName: (playerId: string) => string;
   busy: boolean;
   error: string | null;
+  /** 変更の保存が，ほかの人の変更とぶつかって止まったことの知らせ（止まるたびに新しい値にし，matches・teamMatches は取り直した後のもの） */
+  updateConflict?: { teamId: string } | null;
   /** 操作できない理由（未保存のペアの変更がある等．null なら操作できる） */
   disabledReason: string | null;
   onCreate: (input: TeamMatchInput) => Promise<boolean>;
@@ -42,7 +44,20 @@ type TeamMatchEditPanelProps = {
 };
 
 /** 編集中のフォーム（new は新しい団体戦，それ以外は変更する団体戦の ID） */
-type FormState = { target: 'new' | string; team1Name: string; team2Name: string; matchIds: Set<string> };
+type FormState = {
+  target: 'new' | string;
+  team1Name: string;
+  team2Name: string;
+  matchIds: Set<string>;
+  /** フォームを開いたときの保存済みの内容（開いている間にほかの人が変えていないかを確かめるため） */
+  base: string | null;
+};
+
+/** 団体戦の保存済みの内容（チーム名・ペア）を，比べられる形にする */
+function teamSignature(team: TeamMatch, matches: readonly MatchEditData[]): string {
+  const matchIds = matches.filter((m) => m.team_match_id === team.id).map((m) => m.id);
+  return JSON.stringify([team.team1_name, team.team2_name, matchIds.sort()]);
+}
 
 /** 試合の編集画面の団体戦の欄（団体戦の作成・チーム名とペアの変更・解除・ペアの左右の入れ替え） */
 export function TeamMatchEditPanel({
@@ -51,6 +66,7 @@ export function TeamMatchEditPanel({
   playerName,
   busy,
   error,
+  updateConflict = null,
   disabledReason,
   onCreate,
   onUpdate,
@@ -71,6 +87,14 @@ export function TeamMatchEditPanel({
   const teamIds = new Set(teams.map((t) => t.id));
   const individuals = matches.filter((m) => isIndividualPair(m.team_match_id, teamIds));
   const disabled = busy || disabledReason !== null;
+
+  // 保存が API で止まったときは，理由と今の内容を出している．その変更を，次の保存で submitForm がもう一度止めないようにする
+  const [seenConflict, setSeenConflict] = useState(updateConflict);
+  if (updateConflict !== seenConflict) {
+    setSeenConflict(updateConflict);
+    const team = teams.find((t) => t.id === updateConflict?.teamId);
+    if (form && team && form.target === team.id) setForm({ ...form, base: teamSignature(team, matches) });
+  }
 
   // 落とせるのは個人戦のペアだけ．別の団体戦からの移動は 2 回の保存に分かれ，途中で失敗すると
   // どちらの団体戦にも入っていない状態が残るため受け付けない（いったん個人戦に外してから入れる）
@@ -121,8 +145,15 @@ export function TeamMatchEditPanel({
             team1Name: team.team1_name,
             team2Name: team.team2_name,
             matchIds: new Set(matches.filter((m) => m.team_match_id === team.id).map((m) => m.id)),
+            base: teamSignature(team, matches),
           }
-        : { target: 'new', team1Name: DEFAULT_TEAM_NAMES.team1, team2Name: DEFAULT_TEAM_NAMES.team2, matchIds: new Set() },
+        : {
+            target: 'new',
+            team1Name: DEFAULT_TEAM_NAMES.team1,
+            team2Name: DEFAULT_TEAM_NAMES.team2,
+            matchIds: new Set(),
+            base: null,
+          },
     );
   };
 
@@ -134,6 +165,11 @@ export function TeamMatchEditPanel({
     setForm({ ...form, matchIds: next });
   };
 
+  // フォームで選べるペア: 個人戦のペアと，変更中の団体戦に入っているペア
+  const selectablePairs = form
+    ? matches.filter((m) => individuals.includes(m) || (form.target !== 'new' && m.team_match_id === form.target))
+    : [];
+
   const submitForm = async () => {
     if (!form) return;
     const team1Name = normalizeTeamName(form.team1Name);
@@ -142,19 +178,25 @@ export function TeamMatchEditPanel({
       setFormError(TEAM_MATCH_MESSAGES.invalidTeamName);
       return;
     }
-    if (form.matchIds.size === 0) {
+    // 開いている間に，ほかの人が削除した・別の団体戦に入れたペアは，一覧に出ておらず外せないため送らない
+    const matchIds = [...form.matchIds].filter((id) => selectablePairs.some((m) => m.id === id));
+    if (matchIds.length === 0) {
       setFormError(TEAM_MATCH_MESSAGES.noPairs);
       return;
     }
-    const input = { team1Name, team2Name, matchIds: [...form.matchIds] };
+    // フォームを開いている間にほかの人が変えていたら，いったん止めて知らせる（もう一度押すと今の入力で保存する）
+    const team = teams.find((t) => t.id === form.target);
+    const current = team ? teamSignature(team, matches) : null;
+    if (team && current !== form.base) {
+      setForm({ ...form, base: current });
+      setFormError(TEAM_MATCH_MESSAGES.formChangedByOthers(team.team1_name, team.team2_name));
+      return;
+    }
+    setFormError(null);
+    const input = { team1Name, team2Name, matchIds };
     const ok = form.target === 'new' ? await onCreate(input) : await onUpdate(form.target, input);
     if (ok) setForm(null);
   };
-
-  // フォームで選べるペア: 個人戦のペアと，変更中の団体戦に入っているペア
-  const selectablePairs = form
-    ? matches.filter((m) => individuals.includes(m) || (form.target !== 'new' && m.team_match_id === form.target))
-    : [];
 
   return (
     // ページ全体の背景クリック（入れ替えの選択解除）に反応させない

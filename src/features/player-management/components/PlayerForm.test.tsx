@@ -219,3 +219,43 @@ describe('PlayerForm', () => {
     });
   });
 });
+
+/** 仕様（Issue #258）: ぶつかった欄のそばに，保存済みの値を画面の表記で出す */
+describe('PlayerForm の共同編集の表示', () => {
+  function renderSharing(conflicts: Partial<PlayerFormData>, formData: Partial<PlayerFormData> = {}) {
+    return renderForm({
+      formData: { ...defaultFormData, ...formData },
+      sharing: {
+        typingLabel: () => null,
+        conflictValue: (field) => conflicts[field],
+        compositionHandlers: () => ({ onCompositionStart: vi.fn(), onCompositionEnd: vi.fn() }),
+        isGuestRemovedByOthers: false,
+      },
+    });
+  }
+
+  test.each<[string, Partial<PlayerFormData>, string]>([
+    ['名前', { name: '鈴木' }, '鈴木'],
+    ['級', { rank: 'A' }, 'A級'],
+    ['区分', { gradeOptionId: 'g2' }, '中高生'],
+    ['区分（未設定）', { gradeOptionId: '' }, '未設定'],
+    ['区分（一覧に無い）', { gradeOptionId: 'gone' }, '削除された区分'],
+    ['ゲスト', { isGuest: true }, 'ゲスト選手'],
+    ['ゲスト（外された）', { isGuest: false }, 'ゲストではない'],
+    ['アクティブ', { isActive: true }, 'アクティブ'],
+    ['アクティブ（外された）', { isActive: false }, 'アクティブではない'],
+  ])('%s の保存済みの値を出す', (_label, conflicts, text) => {
+    renderSharing(conflicts);
+    expect(screen.getAllByText(/^保存済みの内容:/).map((el) => el.textContent)).toEqual([`保存済みの内容: ${text}`]);
+  });
+
+  test('ゲストの会名が消されていたら（空欄）と出す', () => {
+    renderSharing({ guestOrgName: '' }, { isGuest: true, guestOrgName: 'B会' });
+    expect(screen.getByText('保存済みの内容: （空欄）')).toBeInTheDocument();
+  });
+
+  test('共有しない（選手の追加）ときは，状態の表示を出さない', () => {
+    renderForm();
+    expect(screen.queryByText(/保存済みの内容|入力中/)).not.toBeInTheDocument();
+  });
+});

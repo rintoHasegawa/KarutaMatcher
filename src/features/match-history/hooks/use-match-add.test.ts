@@ -2,9 +2,12 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
+import { emitDbChange, resetFormShareMock, sentFormShares } from '@/test-utils/realtime';
 import { localToday } from '@/utils/local-date';
 
 import { useMatchAdd } from './use-match-add';
+
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
 // 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
@@ -751,5 +754,60 @@ describe('useMatchAdd: 二重送信の防止', () => {
     });
     expect(ok).toBe(true);
     expect(postBodies(fetchMock)).toHaveLength(1);
+  });
+});
+
+// 仕様（Issue #258）: 「対戦履歴の追加」の入力途中は共有しない．選手の候補だけ，ほかの人の変更に合わせる
+describe('useMatchAdd: ほかの人の変更', () => {
+  beforeEach(() => {
+    resetFormShareMock();
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderWithPlayers() {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 3 } });
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    const server = { respond: () => okRes(PLAYERS) };
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).startsWith('/api/players') ? Promise.resolve(server.respond()) : base(url, init),
+    );
+    const { result } = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(result.current.matchNo).toBe(3));
+    await waitFor(() => expect(result.current.players).toHaveLength(3));
+    return { result, server };
+  }
+
+  test('入力途中の内容を送らない', async () => {
+    const { result } = await renderWithPlayers();
+    act(() => result.current.addPair('p1', 'p2'));
+    act(() => result.current.updatePair(0, 'note', 'メモ'));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+    expect(sentFormShares()).toEqual([]);
+  });
+
+  test('選手が変わったら候補を取り直し，入力途中のペアと，そのペアの選手は残す', async () => {
+    const { result, server } = await renderWithPlayers();
+    act(() => result.current.addPair('p1', 'p2'));
+    // p2（ペアに入っている）と p3（入っていない）が削除され，p4 が増えた
+    server.respond = () => okRes([PLAYERS[0], player('p4', 'え選手')]);
+    emitDbChange('players');
+
+    await waitFor(() => expect(result.current.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p4']));
+    expect(result.current.pairs).toEqual([expect.objectContaining({ player1Id: 'p1', player2Id: 'p2' })]);
+    expect(result.current.loading).toBe(false);
+  });
+
+  test('取り直しに失敗したら，今の候補を残してエラーを出さない', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result, server } = await renderWithPlayers();
+    server.respond = () => ngRes();
+    emitDbChange('players');
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('Failed to refresh players:', expect.anything()));
+    expect(result.current.players).toHaveLength(3);
+    expect(result.current.error).toBeNull();
   });
 });

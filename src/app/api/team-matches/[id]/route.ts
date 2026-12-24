@@ -16,9 +16,37 @@ function notFound() {
   return NextResponse.json({ error: TEAM_MATCH_MESSAGES.notFound }, { status: 404 });
 }
 
+/** 画面で見ていた団体戦の内容 */
+type ExpectedTeam = { team1Name: string; team2Name: string; matchIds: string[] };
+
+/** 画面で見ていた団体戦の内容を検証する（不正なら null） */
+function parseExpected(value: unknown): ExpectedTeam | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { team1Name, team2Name, matchIds } = value as Record<string, unknown>;
+  if (typeof team1Name !== 'string' || typeof team2Name !== 'string') return null;
+  if (!Array.isArray(matchIds) || !matchIds.every(isUuid)) return null;
+  return { team1Name, team2Name, matchIds };
+}
+
+/** 画面で見ていた内容と，今の団体戦の内容が違うか */
+function isTeamChanged(
+  expected: ExpectedTeam,
+  team: { team1_name: string; team2_name: string },
+  matchIds: string[],
+): boolean {
+  const seen = new Set(expected.matchIds);
+  return (
+    expected.team1Name !== team.team1_name ||
+    expected.team2Name !== team.team2_name ||
+    seen.size !== matchIds.length ||
+    matchIds.some((matchId) => !seen.has(matchId))
+  );
+}
+
 /**
  * 団体戦のチーム名・含めるペアを変更する．
- * ボディ: { team1Name?: string, team2Name?: string, matchIds?: string[] }
+ * ボディ: { team1Name?: string, team2Name?: string, matchIds?: string[], expected?: { team1Name, team2Name, matchIds } }
+ * expected（画面で見ていた内容）を渡すと，今の内容と違うとき（ほかの人が先に変えていた）は何も変えずに 409 を返す．
  * matchIds を渡すと，団体戦に含めるペアをその一覧に置き換える（外したペアは個人戦に戻る）．
  * ペアを全部外すときは DELETE を使う．
  * 書き込みは DB 関数 update_team_match の 1 回だけで行い，途中で失敗しても一部だけ変わった状態を残さない（Issue #227）
@@ -36,7 +64,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (!body) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
-  const { team1Name: rawTeam1, team2Name: rawTeam2, matchIds } = body;
+  const { team1Name: rawTeam1, team2Name: rawTeam2, matchIds, expected: rawExpected } = body;
 
   let team1Name: string | null = null;
   let team2Name: string | null = null;
@@ -53,9 +81,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: '更新するフィールドがありません' }, { status: 400 });
   }
 
+  const expected = rawExpected === undefined ? null : parseExpected(rawExpected);
+  if (rawExpected !== undefined && !expected) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
+
   const { data: team, error: fetchError } = await supabase
     .from('team_matches')
-    .select('id, date')
+    .select('id, date, team1_name, team2_name')
     .eq('id', id)
     .eq('org_id', session.orgId)
     .maybeSingle();
@@ -80,19 +113,39 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     });
     if (!check.ok) {
       if ('error' in check) return serverError(check.error);
+      // ほかの人が先にペアを削除した等で指定が合わなくなったときは，入力の誤りではなく衝突として知らせる
+      if (expected) {
+        const { data: pairs, error: pairsError } = await supabase
+          .from('matches')
+          .select('id')
+          .eq('org_id', session.orgId)
+          .eq('team_match_id', id);
+        if (pairsError) return serverError(pairsError);
+        if (isTeamChanged(expected, team, pairs.map((pair) => pair.id))) {
+          return NextResponse.json({ error: TEAM_MATCH_MESSAGES.changedByOthers }, { status: 409 });
+        }
+      }
       return NextResponse.json({ error: check.message }, { status: 400 });
     }
     newMatchIds = check.matchIds;
   }
 
   // チーム名の更新とペアの付け替えを 1 トランザクションで行う（RLS は利用者の権限で効く）
-  const { data: updated, error: updateError } = await supabase.rpc('update_team_match', {
+  const changes = {
     p_org_id: session.orgId,
     p_team_match_id: id,
     p_team1_name: team1Name,
     p_team2_name: team2Name,
     p_match_ids: newMatchIds,
-  });
+  };
+  const { data: updated, error: updateError } = expected
+    ? await supabase.rpc('update_team_match_if_unchanged', {
+        ...changes,
+        p_expected_team1_name: expected.team1Name,
+        p_expected_team2_name: expected.team2Name,
+        p_expected_match_ids: expected.matchIds,
+      })
+    : await supabase.rpc('update_team_match', changes);
 
   if (updateError) return teamMatchRpcErrorResponse(updateError);
   if (!updated) return notFound();

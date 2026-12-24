@@ -6,7 +6,9 @@ import { useMatchEdit } from './use-match-edit';
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
 // 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
 // （x-org-id 付与自体は src/lib/api/client.test.ts で検証する）。
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  // エラー本文の整形は実物を使う
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
   apiFetch: (...args: Parameters<typeof fetch>) =>
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
@@ -73,6 +75,22 @@ function restCalls(fetchMock: ReturnType<typeof vi.fn>) {
   return fetchMock.mock.calls
     .filter(([url]) => String(url) === '/api/match-rests')
     .map(([, init]) => init as RequestInit | undefined);
+}
+
+const RESULTS_URL = '/api/matches/results';
+const PAIRINGS_URL = '/api/matches/pairings';
+const SHIFT_URL = '/api/matches/shift';
+
+/** 指定した URL・メソッドの呼び出し */
+function callsTo(fetchMock: ReturnType<typeof vi.fn>, url: string, method: string) {
+  return fetchMock.mock.calls.filter(
+    ([u, init]) => String(u) === url && (init as RequestInit | undefined)?.method === method,
+  );
+}
+
+/** 指定した URL・メソッドの呼び出しのボディ（呼び出し順） */
+function bodiesTo(fetchMock: ReturnType<typeof vi.fn>, url: string, method = 'PUT') {
+  return callsTo(fetchMock, url, method).map(([, init]) => JSON.parse((init as RequestInit).body as string));
 }
 
 describe('useMatchEdit', () => {
@@ -172,7 +190,8 @@ describe('useMatchEdit', () => {
     expect(result.current.hasPairingChanges()).toBe(true);
   });
 
-  test('savePairing: 休みを設定すると match-rests へ PUT が呼ばれる', async () => {
+  // 組み合わせと休みは，途中まで保存された状態を残さないよう 1 回の PUT /api/matches/pairings で保存する（Issue #258）
+  test('savePairing: 休みの設定を，編集を始めたときの組み合わせと一緒に 1 回の PUT で送る', async () => {
     const { result, fetchMock } = await renderLoaded({
       matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
       players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')],
@@ -184,16 +203,20 @@ describe('useMatchEdit', () => {
       await result.current.savePairing();
     });
 
-    const puts = restCalls(fetchMock).filter((init) => init?.method === 'PUT');
-    expect(puts).toHaveLength(1);
-    expect(JSON.parse(puts[0]!.body as string)).toEqual({
-      date: DATE,
-      matchNo: 1,
-      playerId: 'p3',
-    });
+    expect(bodiesTo(fetchMock, PAIRINGS_URL)).toEqual([
+      {
+        date: DATE,
+        matchNo: 1,
+        expected: { pairs: { m1: ['p1', 'p2'] }, restPlayerId: null },
+        deletes: [],
+        updates: [],
+        inserts: [],
+        restPlayerId: 'p3',
+      },
+    ]);
   });
 
-  test('savePairing: 休みを解除すると match-rests へ DELETE が呼ばれる', async () => {
+  test('savePairing: 休みの解除を restPlayerId: null で送る', async () => {
     const { result, fetchMock } = await renderLoaded({
       matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
       players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')],
@@ -205,12 +228,15 @@ describe('useMatchEdit', () => {
       await result.current.savePairing();
     });
 
-    const deletes = restCalls(fetchMock).filter((init) => init?.method === 'DELETE');
-    expect(deletes).toHaveLength(1);
-    expect(JSON.parse(deletes[0]!.body as string)).toEqual({ date: DATE, matchNo: 1 });
+    expect(bodiesTo(fetchMock, PAIRINGS_URL)).toEqual([
+      expect.objectContaining({
+        expected: { pairs: { m1: ['p1', 'p2'] }, restPlayerId: 'p3' },
+        restPlayerId: null,
+      }),
+    ]);
   });
 
-  test('savePairing: 休みが変わっていなければ match-rests への書き込みは呼ばれない', async () => {
+  test('savePairing: 休みを変えていなければ，今の休みのまま送る', async () => {
     const { result, fetchMock } = await renderLoaded({
       matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
       players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')],
@@ -229,13 +255,15 @@ describe('useMatchEdit', () => {
       await result.current.savePairing();
     });
 
-    const writes = restCalls(fetchMock).filter(
-      (init) => init?.method === 'PUT' || init?.method === 'DELETE',
-    );
-    expect(writes).toHaveLength(0);
+    expect(bodiesTo(fetchMock, PAIRINGS_URL)).toEqual([
+      expect.objectContaining({
+        updates: [{ id: 'm1', player1Id: 'p2', player2Id: 'p1' }],
+        restPlayerId: 'p3',
+      }),
+    ]);
   });
 
-  test('整合性B: 1ペアだけの削除では休みの DELETE は呼ばれない', async () => {
+  test('整合性B: 1ペアだけの削除では休みを残し，試合番号も詰めない', async () => {
     const { result, fetchMock } = await renderLoaded({
       matches: [
         matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' }),
@@ -250,26 +278,41 @@ describe('useMatchEdit', () => {
       await result.current.savePairing();
     });
 
-    // 試合は m2 が残るため休みは維持され、DELETE は呼ばれない
-    const deletes = restCalls(fetchMock).filter((init) => init?.method === 'DELETE');
-    expect(deletes).toHaveLength(0);
+    expect(bodiesTo(fetchMock, PAIRINGS_URL)).toEqual([
+      expect.objectContaining({ deletes: ['m1'], updates: [], restPlayerId: 'p5' }),
+    ]);
+    expect(callsTo(fetchMock, SHIFT_URL, 'PUT')).toHaveLength(0);
   });
 
-  test('整合性B: 全ペア削除で試合が空になると休みの DELETE が呼ばれる', async () => {
-    const { result, fetchMock } = await renderLoaded({
-      matches: [matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' })],
-      players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ')],
-      rests: [{ player_id: 'p3', date: DATE, match_no: 1 }],
-    });
+  // 空になった試合の休みは，保存の DB 関数が同じトランザクションで消す（supabase/tests/ で確かめる）
+  test('整合性B: 全ペア削除では全ペアの削除を 1 回で送り，その後に試合番号を詰め，休みも画面から消える', async () => {
+    const opts = {
+      matches: [
+        matchRow({ id: 'm1', player1_id: 'p1', player2_id: 'p2' }),
+        matchRow({ id: 'm2', player1_id: 'p3', player2_id: 'p4' }),
+      ],
+      players: [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウノ'), player('p4', 'エダ'), player('p5', 'オカ')],
+      rests: [{ player_id: 'p5', date: DATE, match_no: 1 }],
+    };
+    const { result, fetchMock } = await renderLoaded(opts);
 
     act(() => result.current.deletePair('m1'));
+    act(() => result.current.deletePair('m2'));
+    // 保存されると，サーバーのペアも休みも無くなる
+    opts.matches = [];
+    opts.rests = [];
     await act(async () => {
       await result.current.savePairing();
     });
 
-    const deletes = restCalls(fetchMock).filter((init) => init?.method === 'DELETE');
-    expect(deletes).toHaveLength(1);
-    expect(JSON.parse(deletes[0]!.body as string)).toEqual({ date: DATE, matchNo: 1 });
+    expect(bodiesTo(fetchMock, PAIRINGS_URL)).toEqual([
+      expect.objectContaining({ deletes: ['m1', 'm2'], updates: [], inserts: [] }),
+    ]);
+    expect(bodiesTo(fetchMock, SHIFT_URL)).toEqual([{ date: DATE }]);
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.indexOf(SHIFT_URL)).toBeGreaterThan(urls.indexOf(PAIRINGS_URL));
+    expect(result.current.matches).toEqual([]);
+    expect(result.current.restPlayerId).toBeNull();
   });
 
   test('整合性B: deleteMatch で試合を丸ごと削除すると休みの DELETE が呼ばれる', async () => {
@@ -515,18 +558,16 @@ describe('useMatchEdit: 二重送信の防止', () => {
     return { ok: false, json: async () => ({ error }) } as Response;
   }
 
-  /** /api/matches/m1 への指定メソッドの呼び出し */
-  function m1Calls(fetchMock: ReturnType<typeof vi.fn>, method: string) {
-    return fetchMock.mock.calls.filter(
-      ([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit | undefined)?.method === method,
-    );
-  }
-
-  /** /api/matches/m1 への指定メソッドの応答だけを差し替える */
-  function overrideM1(fetchMock: ReturnType<typeof vi.fn>, method: string, respond: () => Promise<Response>) {
+  /** 指定した URL・メソッドの応答だけを差し替える */
+  function override(
+    fetchMock: ReturnType<typeof vi.fn>,
+    target: string,
+    method: string,
+    respond: () => Promise<Response>,
+  ) {
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-      if (String(url) === '/api/matches/m1' && init?.method === method) return respond();
+      if (String(url) === target && init?.method === method) return respond();
       return base(url, init);
     });
   }
@@ -547,7 +588,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
       const pending = deferred<Response>();
-      overrideM1(fetchMock, 'PUT', () => pending.promise);
+      override(fetchMock, RESULTS_URL, 'PUT', () => pending.promise);
 
       let first!: Promise<boolean>;
       let second!: Promise<boolean>;
@@ -557,13 +598,13 @@ describe('useMatchEdit: 二重送信の防止', () => {
       });
 
       expect(await second).toBe(false);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(1);
 
       await act(async () => {
         pending.resolve(okRes({ success: true }));
         expect(await first).toBe(true);
       });
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(1);
     });
 
     test('オプション未指定なら成功後に送信中が解除される（画面に留まって続けて編集できる）', async () => {
@@ -584,7 +625,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
         ok = await result.current.saveResults();
       });
       expect(ok).toBe(true);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(2);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(2);
     });
 
     test('keepSavingOnSuccess: true なら成功後も送信中のまま（遷移完了まで再送信できない）', async () => {
@@ -604,13 +645,13 @@ describe('useMatchEdit: 二重送信の防止', () => {
         again = await result.current.saveResults();
       });
       expect(again).toBe(false);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(1);
     });
 
     test('PUT が失敗（res.ok が false）すると keepSavingOnSuccess: true でも解除され，再送信できる', async () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
-      overrideM1(fetchMock, 'PUT', () => Promise.resolve(ngRes('更新できません')));
+      override(fetchMock, RESULTS_URL, 'PUT', () => Promise.resolve(ngRes('更新できません')));
 
       let ok: boolean | undefined;
       await act(async () => {
@@ -620,18 +661,18 @@ describe('useMatchEdit: 二重送信の防止', () => {
       expect(result.current.saving).toBe(false);
       expect(result.current.error).toBe('更新できません');
 
-      overrideM1(fetchMock, 'PUT', () => Promise.resolve(okRes({ success: true })));
+      override(fetchMock, RESULTS_URL, 'PUT', () => Promise.resolve(okRes({ success: true })));
       await act(async () => {
         ok = await result.current.saveResults();
       });
       expect(ok).toBe(true);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(2);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(2);
     });
 
     test('通信エラー（fetch が reject）でも解除され，false を返す', async () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.updateEdit('m1', 'winnerId', 'p1'));
-      overrideM1(fetchMock, 'PUT', () => Promise.reject(new Error('network down')));
+      override(fetchMock, RESULTS_URL, 'PUT', () => Promise.reject(new Error('network down')));
 
       let ok: boolean | undefined;
       await act(async () => {
@@ -653,23 +694,23 @@ describe('useMatchEdit: 二重送信の防止', () => {
       expect(ok).toBe(false);
       expect(result.current.saving).toBe(false);
       expect(result.current.error).toMatch(/枚数差は0〜\d+の整数で入力してください/);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(0);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(0);
 
       act(() => result.current.updateEdit('m1', 'cardDiff', '5'));
       await act(async () => {
         ok = await result.current.saveResults();
       });
       expect(ok).toBe(true);
-      expect(m1Calls(fetchMock, 'PUT')).toHaveLength(1);
+      expect(callsTo(fetchMock, RESULTS_URL, 'PUT')).toHaveLength(1);
     });
   });
 
   describe('savePairing', () => {
-    test('同一ティックで 2 回呼んでも DELETE は 1 回だけで，2 回目は false を返す', async () => {
+    test('同一ティックで 2 回呼んでも PUT は 1 回だけで，2 回目は false を返す', async () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.deletePair('m1'));
       const pending = deferred<Response>();
-      overrideM1(fetchMock, 'DELETE', () => pending.promise);
+      override(fetchMock, PAIRINGS_URL, 'PUT', () => pending.promise);
 
       let first!: Promise<boolean>;
       let second!: Promise<boolean>;
@@ -679,13 +720,13 @@ describe('useMatchEdit: 二重送信の防止', () => {
       });
 
       expect(await second).toBe(false);
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+      expect(callsTo(fetchMock, PAIRINGS_URL, 'PUT')).toHaveLength(1);
 
       await act(async () => {
         pending.resolve(okRes({ success: true }));
         expect(await first).toBe(true);
       });
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+      expect(callsTo(fetchMock, PAIRINGS_URL, 'PUT')).toHaveLength(1);
     });
 
     test('オプション未指定なら成功後に送信中が解除される', async () => {
@@ -718,13 +759,13 @@ describe('useMatchEdit: 二重送信の防止', () => {
         again = await result.current.savePairing();
       });
       expect(again).toBe(false);
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+      expect(callsTo(fetchMock, PAIRINGS_URL, 'PUT')).toHaveLength(1);
     });
 
     test('API が失敗すると keepSavingOnSuccess: true でも解除され，再送信できる', async () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.deletePair('m1'));
-      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(ngRes('削除できません')));
+      override(fetchMock, PAIRINGS_URL, 'PUT', () => Promise.resolve(ngRes('保存できません')));
 
       let ok: boolean | undefined;
       await act(async () => {
@@ -732,20 +773,20 @@ describe('useMatchEdit: 二重送信の防止', () => {
       });
       expect(ok).toBe(false);
       expect(result.current.saving).toBe(false);
-      expect(result.current.error).toBe('削除できません');
+      expect(result.current.error).toBe('保存できません');
 
-      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(okRes({ success: true })));
+      override(fetchMock, PAIRINGS_URL, 'PUT', () => Promise.resolve(okRes({ success: true })));
       await act(async () => {
         ok = await result.current.savePairing();
       });
       expect(ok).toBe(true);
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(2);
+      expect(callsTo(fetchMock, PAIRINGS_URL, 'PUT')).toHaveLength(2);
     });
 
     test('通信エラー（fetch が reject）でも解除され，false を返す', async () => {
       const { result, fetchMock } = await renderLoaded();
       act(() => result.current.deletePair('m1'));
-      overrideM1(fetchMock, 'DELETE', () => Promise.reject(new Error('network down')));
+      override(fetchMock, PAIRINGS_URL, 'PUT', () => Promise.reject(new Error('network down')));
 
       let ok: boolean | undefined;
       await act(async () => {
@@ -761,7 +802,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
     test('同一ティックで 2 回呼んでも DELETE は 1 回だけで，2 回目は false を返す', async () => {
       const { result, fetchMock } = await renderLoaded();
       const pending = deferred<Response>();
-      overrideM1(fetchMock, 'DELETE', () => pending.promise);
+      override(fetchMock, '/api/matches/m1', 'DELETE', () => pending.promise);
 
       let first!: Promise<boolean>;
       let second!: Promise<boolean>;
@@ -776,7 +817,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
         pending.resolve(okRes({ success: true }));
         expect(await first).toBe(true);
       });
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(1);
+      expect(callsTo(fetchMock, '/api/matches/m1', 'DELETE')).toHaveLength(1);
     });
 
     test('成功すると true を返し，送信中のまま（遷移完了まで再実行できない）', async () => {
@@ -793,7 +834,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
 
     test('失敗すると例外を投げずに false を返し，送信中が解除される', async () => {
       const { result, fetchMock } = await renderLoaded();
-      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(ngRes('削除できません')));
+      override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.resolve(ngRes('削除できません')));
 
       await act(async () => {
         await expect(result.current.deleteMatch()).resolves.toBe(false);
@@ -805,27 +846,27 @@ describe('useMatchEdit: 二重送信の防止', () => {
 
     test('通信エラーでも例外を投げずに false を返し，再実行できる', async () => {
       const { result, fetchMock } = await renderLoaded();
-      overrideM1(fetchMock, 'DELETE', () => Promise.reject(new Error('network down')));
+      override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.reject(new Error('network down')));
 
       await act(async () => {
         await expect(result.current.deleteMatch()).resolves.toBe(false);
       });
       expect(result.current.saving).toBe(false);
 
-      overrideM1(fetchMock, 'DELETE', () => Promise.resolve(okRes({ success: true })));
+      override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.resolve(okRes({ success: true })));
       let ok: boolean | undefined;
       await act(async () => {
         ok = await result.current.deleteMatch();
       });
       expect(ok).toBe(true);
-      expect(m1Calls(fetchMock, 'DELETE')).toHaveLength(2);
+      expect(callsTo(fetchMock, '/api/matches/m1', 'DELETE')).toHaveLength(2);
     });
   });
 });
 
 // 仕様（Issue #151）: 編集画面を開いてすぐ入力・勝者選択をしても値が消えず，保存すると入力どおりに保存される。
 // StrictMode の二重実行やパラメータ変更で破棄された（effect のクリーンアップ後に返った）取得の応答は
-// state に反映しない。保存後の再取得は従来どおり保存済みの値で初期化する
+// state に反映しない。保存後の再取得では，触っていない欄を保存済みの値に合わせ，未保存の結果は残す（Issue #258）
 describe('useMatchEdit: 破棄された取得の応答を反映しない', () => {
   type Deferred<T> = { promise: Promise<T>; resolve: (v: T) => void };
   function deferred<T>(): Deferred<T> {
@@ -911,15 +952,20 @@ describe('useMatchEdit: 破棄された取得の応答を反映しない', () =>
     await act(async () => {
       expect(await result.current.saveResults()).toBe(true);
     });
-    const put = fetchMock.mock.calls.find(
-      ([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit)?.method === 'PUT',
-    );
-    expect(put).toBeDefined();
-    expect(JSON.parse((put![1] as RequestInit).body as string)).toEqual({
-      winner_id: 'p1',
-      card_diff: 3,
-      note: '',
-    });
+    // 入力した欄だけを，変える前の値を添えて送る（触っていない備考は送らない）
+    expect(bodiesTo(fetchMock, RESULTS_URL)).toEqual([
+      {
+        changes: [
+          {
+            id: 'm1',
+            player1Id: 'p1',
+            player2Id: 'p2',
+            set: { winnerId: 'p1', cardDiff: 3 },
+            expected: { winnerId: null, cardDiff: null },
+          },
+        ],
+      },
+    ]);
   });
 
   test('パラメータ変更で破棄された取得の応答が後から返っても，新しい試合の表示と入力を上書きしない', async () => {
@@ -1037,7 +1083,7 @@ describe('useMatchEdit: 破棄された取得の応答を反映しない', () =>
     expect(result.current.error).toBe('対戦データの取得に失敗しました');
   });
 
-  test('savePairing 成功後の再取得では，編集中の値を保存済みの値で初期化する', async () => {
+  test('savePairing 成功後の再取得では，触っていない欄を保存済みの値に合わせ，未保存の結果は残す', async () => {
     const fetchMock = fetch as ReturnType<typeof vi.fn>;
     let matchesGetCount = 0;
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -1068,9 +1114,10 @@ describe('useMatchEdit: 破棄された取得の応答を反映しない', () =>
 
     await waitFor(() => expect(matchesGetCount).toBe(2));
     await waitFor(() =>
-      expect(result.current.edits.get('m1')).toEqual({ winnerId: 'p2', cardDiff: '4', note: 'サーバー' }),
+      expect(result.current.edits.get('m1')).toEqual({ winnerId: 'p2', cardDiff: '9', note: 'サーバー' }),
     );
-    expect(result.current.hasResultChanges()).toBe(false);
+    expect(result.current.hasResultChanges()).toBe(true);
+    expect(result.current.hasPairingChanges()).toBe(false);
     expect(result.current.loading).toBe(false);
   });
 

@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { GRADE_TEMPLATE_MESSAGES } from '@/constants/messages';
 
+import { emitDbChange } from '@/test-utils/realtime';
+
 import { useGradeTemplate } from './use-grade-template';
+
+vi.mock('@/contexts/realtime-context', async () => (await import('@/test-utils/realtime')).realtimeContextMock);
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは HTTP 呼び出し内容の
 // 検証が目的のため、グローバル fetch へ引数をそのまま透過するモックにする
@@ -126,5 +130,30 @@ describe('useGradeTemplate（特性化テスト）', () => {
     });
 
     await waitFor(() => expect(result.current.error).toBe(GRADE_TEMPLATE_MESSAGES.applyFailed));
+  });
+});
+
+/** 仕様（Issue #258）: テンプレートは，ほかの人の保存結果を自動で反映する */
+describe('useGradeTemplate（ほかの人の変更の反映）', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each(['grade_templates', 'organizations'] as const)('%s が変わったら，読み込み中にせず取り直す', async (table) => {
+    let current = sampleTemplate;
+    vi.stubGlobal('fetch', vi.fn(async () => okRes(current)));
+    const loadings: boolean[] = [];
+    const { result } = renderHook(() => {
+      const state = useGradeTemplate();
+      loadings.push(state.loading);
+      return state;
+    });
+    await waitFor(() => expect(result.current.template).toEqual(sampleTemplate));
+    loadings.length = 0;
+
+    current = { id: 't2', name: '学校用' };
+    emitDbChange(table);
+    await waitFor(() => expect(result.current.template).toEqual(current), { timeout: 3000 });
+    expect(loadings).not.toContain(true);
   });
 });

@@ -25,6 +25,7 @@ vi.mock('@/lib/supabase/attendance', () => ({
   rematchAttendanceResponses: vi.fn(async () => null),
 }));
 
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { rematchAttendanceResponses } from '@/lib/supabase/attendance';
 import { GET, PATCH, DELETE } from './route';
@@ -819,5 +820,235 @@ describe('PATCH /api/players/[id] の入力検証', () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('級が不正です');
     expectNoWrites(client);
+  });
+});
+
+/**
+ * 仕様（Issue #258）: ボディの expected（編集を始めたときの値）から変えた項目だけを保存する．
+ * その項目をほかの人が先に別の値で保存していたら，409 で何も書かず，ぶつかった項目と保存済みの値を返す．
+ * 比較と更新の間にほかの保存が挟まっても上書きしない（UPDATE の条件に変更前の値を入れる）．
+ */
+describe('PATCH /api/players/[id] の保存の衝突（expected 付き）', () => {
+  /** 編集を始めたときの保存済みの行 */
+  const ROW = {
+    id: PLAYER_ID,
+    org_id: 'org-1',
+    name: '山田',
+    name_kana: 'やまだ',
+    rank: 'C',
+    grade_option_id: null,
+    is_guest: true,
+    is_active: true,
+    guest_org_name: 'A会',
+  };
+  const EXPECTED = {
+    name: '山田',
+    nameKana: 'やまだ',
+    rank: 'C',
+    gradeOptionId: '',
+    isGuest: true,
+    isActive: true,
+    guestOrgName: 'A会',
+  };
+
+  /**
+   * 画面と同じく全項目と expected を送る
+   * @param rows - players への問い合わせ（読む → 更新 → …）の応答を順に並べたもの
+   */
+  async function save(values: Record<string, unknown>, rows: unknown[], expected: unknown = EXPECTED) {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: rows.map((data) => ({ data })),
+        organizations: [{ data: { grade_template_id: TEMPLATE_ID } }],
+        grade_options: [{ data: { id: GRADE_ID } }],
+      },
+    });
+    mockApiClient.current = client;
+    const body = { ...EXPECTED, gradeOptionId: null, ...values, expected };
+    const res = await PATCH(buildRequest({ method: 'PATCH', body: JSON.stringify(body) }), makeParams());
+    return { res, client, updates: (client.calls.players?.update ?? []).map((args) => args[0]) };
+  }
+
+  test('変えた項目だけを更新し，UPDATE の条件に変更前の値・この会・未削除を付ける', async () => {
+    const after = { ...ROW, name: '佐藤' };
+    const { res, client, updates } = await save({ name: '佐藤' }, [ROW, after]);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(after);
+    expect(updates).toEqual([{ name: '佐藤', updated_by: USER.id }]);
+    expect(client.calls.players.eq).toContainEqual(['name', '山田']);
+    expect(client.calls.players.eq.filter(([column]) => column === 'org_id')).toEqual([
+      ['org_id', USER.orgId],
+      ['org_id', USER.orgId],
+    ]);
+    expect(client.calls.players.is.filter(([column]) => column === 'deleted_at')).toHaveLength(2);
+  });
+
+  test('変更前の値が空（null）なら，UPDATE の条件は is null にする', async () => {
+    const { res, client, updates } = await save({ gradeOptionId: GRADE_ID }, [ROW, { ...ROW, grade_option_id: GRADE_ID }]);
+    expect(res.status).toBe(200);
+    expect(updates).toEqual([{ grade_option_id: GRADE_ID, updated_by: USER.id }]);
+    expect(client.calls.players.is).toContainEqual(['grade_option_id', null]);
+  });
+
+  test('変えていない項目をほかの人が変えていても，衝突にせず上書きもしない', async () => {
+    const current = { ...ROW, rank: 'A', is_active: false, guest_org_name: 'B会' };
+    const { res, updates } = await save({ name: '佐藤' }, [current, { ...current, name: '佐藤' }]);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ name: '佐藤', rank: 'A', is_active: false, guest_org_name: 'B会' });
+    expect(updates).toEqual([{ name: '佐藤', updated_by: USER.id }]);
+  });
+
+  test.each([
+    ['名前', { name: '佐藤' }, { name: '鈴木' }, { name: '鈴木' }],
+    ['よみ', { nameKana: 'さとう' }, { name_kana: 'すずき' }, { nameKana: 'すずき' }],
+    ['級', { rank: 'B' }, { rank: 'A' }, { rank: 'A' }],
+    ['区分', { gradeOptionId: GRADE_ID }, { grade_option_id: OTHER_ORG_GRADE }, { gradeOptionId: OTHER_ORG_GRADE }],
+    ['会名', { guestOrgName: 'B会' }, { guest_org_name: 'C会' }, { guestOrgName: 'C会' }],
+    ['会名（消されていた）', { guestOrgName: 'B会' }, { guest_org_name: null }, { guestOrgName: null }],
+  ])('変えた項目（%s）が先に別の値で保存されていたら 409 で，何も書かずに保存済みの値を返す', async (_label, mine, theirs, conflicts) => {
+    const { res, updates } = await save(mine, [{ ...ROW, ...theirs }]);
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: EDIT_CONFLICT_MESSAGES.changedByOthers, conflicts });
+    expect(updates).toEqual([]);
+    expect(rematchAttendanceResponses).not.toHaveBeenCalled();
+  });
+
+  test('1 つでもぶつかれば，ぶつかっていない項目も書かない．知らせるのはぶつかった項目だけ', async () => {
+    const { res, updates } = await save({ name: '佐藤', rank: 'B', isActive: false }, [{ ...ROW, rank: 'A' }]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).conflicts).toEqual({ rank: 'A' });
+    expect(updates).toEqual([]);
+  });
+
+  test('ほかの人が先に同じ値で保存していたら，衝突にも更新にもせず 200 を返す', async () => {
+    const current = { ...ROW, name: '佐藤' };
+    const { res, updates } = await save({ name: '佐藤' }, [current]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(current);
+    expect(updates).toEqual([]);
+  });
+
+  test('何も変えずに保存したら，ほかの人の変更を戻さず今の値を返す', async () => {
+    const current = { ...ROW, name: '鈴木', rank: 'A' };
+    const { res, updates } = await save({}, [current]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(current);
+    expect(updates).toEqual([]);
+  });
+
+  test('比較と更新の間に同じ項目が保存されたら，上書きせず 409 になる', async () => {
+    // 読んだときは変わっていないが，UPDATE が条件に合わず 0 行 → 読み直すと変わっていた
+    const { res, updates } = await save({ name: '佐藤' }, [ROW, null, { ...ROW, name: '鈴木' }]);
+    expect(res.status).toBe(409);
+    expect((await res.json()).conflicts).toEqual({ name: '鈴木' });
+    expect(updates).toHaveLength(1);
+  });
+
+  test('比較と更新の間に削除されたら 404', async () => {
+    const { res } = await save({ name: '佐藤' }, [ROW, null, null]);
+    expect(res.status).toBe(404);
+  });
+
+  test('UPDATE が毎回すれ違うときも，保存できたことにせず 409 を返す', async () => {
+    const { res } = await save({ name: '佐藤' }, [ROW, null, ROW, null, ROW, null, ROW, null]);
+    expect(res.status).toBe(409);
+  });
+
+  describe('ゲストと会名', () => {
+    test('会名を変える間にゲストから外されていたら，ゲスト・会名の両方の保存済みの値を返す', async () => {
+      const { res, updates } = await save({ guestOrgName: 'B会' }, [{ ...ROW, is_guest: false, guest_org_name: null }]);
+      expect(res.status).toBe(409);
+      expect((await res.json()).conflicts).toEqual({ isGuest: false, guestOrgName: null });
+      expect(updates).toEqual([]);
+    });
+
+    test('会名だけを変えるときも，UPDATE の条件にゲストであることを含める', async () => {
+      const { res, client } = await save({ guestOrgName: 'B会' }, [ROW, { ...ROW, guest_org_name: 'B会' }]);
+      expect(res.status).toBe(200);
+      expect(client.calls.players.eq).toContainEqual(['is_guest', true]);
+      expect(client.calls.players.eq).toContainEqual(['guest_org_name', 'A会']);
+    });
+
+    test('2 回目の保存（知らされた値を expected にする）では，ゲストに戻して自分の会名を保存する', async () => {
+      const current = { ...ROW, is_guest: false, guest_org_name: null };
+      const { res, updates } = await save(
+        { guestOrgName: 'B会' },
+        [current, { ...current, is_guest: true, guest_org_name: 'B会' }],
+        { ...EXPECTED, isGuest: false, guestOrgName: '' },
+      );
+      expect(res.status).toBe(200);
+      expect(updates).toEqual([{ is_guest: true, guest_org_name: 'B会', updated_by: USER.id }]);
+    });
+
+    test('ゲストでない選手の保存では，送られてきた会名は保存しない', async () => {
+      const current = { ...ROW, is_guest: false, guest_org_name: null };
+      const { res, updates } = await save({ isGuest: false, guestOrgName: 'B会' }, [current], {
+        ...EXPECTED,
+        isGuest: false,
+        guestOrgName: '',
+      });
+      expect(res.status).toBe(200);
+      expect(updates).toEqual([]);
+    });
+
+    test('ゲストを外す保存は会名も消すため，会名が変えられていたらぶつかる', async () => {
+      const { res, updates } = await save({ isGuest: false }, [{ ...ROW, guest_org_name: 'C会' }]);
+      expect(res.status).toBe(409);
+      expect((await res.json()).conflicts).toEqual({ guestOrgName: 'C会' });
+      expect(updates).toEqual([]);
+    });
+  });
+
+  test.each([
+    ['オブジェクトでない', 'x'],
+    ['null', null],
+    ['配列', []],
+    ['文字列の項目が数値', { ...EXPECTED, name: 1 }],
+    ['真偽値の項目が文字列', { ...EXPECTED, isGuest: 'true' }],
+  ])('expected の形が不正（%s）なら 400 で，何も書かない', async (_label, expected) => {
+    const { res, client } = await save({ name: '佐藤' }, [ROW], expected);
+    expect(res.status).toBe(400);
+    expect(client.calls.players).toBeUndefined();
+  });
+
+  test('読みがカタカナのままの選手も，ひらがなの expected と同じとみなす（UPDATE の条件は DB の値のまま）', async () => {
+    const { res, client, updates } = await save({ nameKana: 'さとう' }, [
+      { ...ROW, name_kana: 'ヤマダ' },
+      { ...ROW, name_kana: 'さとう' },
+    ]);
+    expect(res.status).toBe(200);
+    expect(updates).toEqual([{ name_kana: 'さとう', updated_by: USER.id }]);
+    expect(client.calls.players.eq).toContainEqual(['name_kana', 'ヤマダ']);
+  });
+
+  test('名前が変わったときだけ，変更前後の名前で出欠を照合し直す', async () => {
+    await save({ rank: 'B' }, [ROW, { ...ROW, rank: 'B' }]);
+    expect(rematchAttendanceResponses).not.toHaveBeenCalled();
+
+    await save({ name: '佐藤' }, [ROW, { ...ROW, name: '佐藤' }]);
+    expect(rematchAttendanceResponses).toHaveBeenCalledTimes(1);
+    const [, orgId, names, playerId] = vi.mocked(rematchAttendanceResponses).mock.calls[0];
+    expect(orgId).toBe(USER.orgId);
+    expect(playerId).toBe(PLAYER_ID);
+    expect(names).toEqual(expect.arrayContaining(['山田', '佐藤', 'やまだ']));
+  });
+
+  test('読み取り・更新の DB エラーは 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const players of [
+      [{ data: null, error: { message: 'fail' } }],
+      [{ data: ROW }, { data: null, error: { message: 'fail' } }],
+    ]) {
+      mockApiClient.current = createAuthedMockClient(USER, { tables: { players } });
+      const res = await PATCH(
+        buildRequest({ method: 'PATCH', body: JSON.stringify({ name: '佐藤', expected: EXPECTED }) }),
+        makeParams(),
+      );
+      expect(res.status).toBe(500);
+    }
+    vi.mocked(console.error).mockRestore();
   });
 });

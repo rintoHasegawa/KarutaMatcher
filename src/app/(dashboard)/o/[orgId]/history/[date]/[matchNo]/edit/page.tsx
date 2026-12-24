@@ -3,10 +3,12 @@
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { SharedFieldStatus } from '@/components/ui/SharedFieldStatus';
 import { PairDropZone } from '@/components/team-match/PairDropZone';
 import { useOrgId } from '@/contexts/org-context';
 import { useMatchEdit } from '@/features/match-history/hooks/use-match-edit';
@@ -41,11 +43,19 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     hasChanges,
     hasResultChanges,
     hasPairingChanges,
+    hasOwnChanges,
+    notice,
+    matchReplaced,
     playerName,
     isDeletedPlayer,
     edits,
     updateEdit,
     saveResults,
+    resultTypingLabel,
+    resultConflictLabel,
+    resultCompositionHandlers,
+    pairingTypingLabel,
+    pairingConflictLabel,
     pairingEdits,
     deletedIds,
     newPairs,
@@ -66,6 +76,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     savePairing,
     switchMode,
     discardAndSwitchMode,
+    discardChanges,
     deleteMatch,
     replacingPlayer,
     replaceSearch,
@@ -87,9 +98,13 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     selectRestPlayer,
     clearRest,
     reload,
-  } = useMatchEdit({ date, matchNo });
+  } = useMatchEdit({
+    date,
+    matchNo,
+    sharePath: isRedirecting ? undefined : orgPath(orgId, `/history/${date}/${matchNo}/edit`),
+  });
 
-  const teamMatchEdit = useTeamMatchEdit({ date, matchNo, reloadMatches: reload });
+  const teamMatchEdit = useTeamMatchEdit({ date, matchNo, matches, reloadMatches: reload });
   // 団体戦に入れたペアは団体戦の欄の表にだけ出し，下の表には個人戦のペアだけを出す（同じペアを 2 か所に出さない）
   const teamMatchIds = new Set(teamMatchEdit.teamMatches.map((t) => t.id));
   const individualMatches = matches.filter((m) => isIndividualPair(m.team_match_id, teamMatchIds));
@@ -124,6 +139,12 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     });
   };
 
+  const resultSharing = {
+    typingLabel: resultTypingLabel,
+    conflictLabel: resultConflictLabel,
+    compositionHandlers: resultCompositionHandlers,
+  };
+
   // 組み合わせの編集の状態は useMatchEdit に 1 つだけ持ち，団体戦ごと・個人戦の表に同じものを渡す
   // （表ごとに状態を分けると，団体戦と個人戦をまたぐ選手の入れ替えができなくなる）
   const pairingTableProps = {
@@ -156,7 +177,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const [pendingMode, setPendingMode] = useState<'result' | 'pairing' | null>(null);
 
   const handleSwitchMode = (target: 'result' | 'pairing') => {
-    if (hasChanges()) {
+    // ほかの人が入力途中の内容だけなら，その人の画面に残っているため尋ねない（離れるときも同じ）
+    if (hasOwnChanges()) {
       setPendingMode(target);
       setShowModeChangeConfirm(true);
     } else {
@@ -185,8 +207,14 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     router.push(orgPath(orgId, '/history'));
   };
 
+  const discardAndLeave = () => {
+    // 同じ画面を開いているほかの人の画面からも，自分の入力途中の内容を消す
+    discardChanges();
+    router.push(orgPath(orgId, '/history'));
+  };
+
   const handleBack = () => {
-    if (hasChanges()) {
+    if (hasOwnChanges()) {
       setShowLeaveConfirm(true);
     } else {
       router.push(orgPath(orgId, '/history'));
@@ -201,6 +229,20 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     return (
       <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
         <p className="text-gray-500">読み込み中...</p>
+      </div>
+    );
+  }
+
+  if (matchReplaced) {
+    return (
+      <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
+        <p
+          role="alert"
+          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+        >
+          {EDIT_CONFLICT_MESSAGES.matchReplaced}
+        </p>
+        <Button onClick={() => router.push(orgPath(orgId, '/history'))}>対戦履歴に戻る</Button>
       </div>
     );
   }
@@ -231,7 +273,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
                 <Button onClick={saveAndLeave} disabled={saving}>
                   保存して戻る
                 </Button>
-                <Button variant="danger" onClick={() => router.push(orgPath(orgId, '/history'))}>
+                <Button variant="danger" onClick={discardAndLeave}>
                   破棄して戻る
                 </Button>
                 <Button variant="secondary" onClick={() => setShowLeaveConfirm(false)}>
@@ -316,6 +358,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         </div>
       )}
 
+      {notice && (
+        <div
+          role="alert"
+          className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
+        >
+          {notice}
+        </div>
+      )}
+
       {saved && (
         <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700">
           保存しました
@@ -329,6 +380,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
           playerName={playerName}
           busy={teamMatchEdit.busy || saving}
           error={teamMatchEdit.error}
+          updateConflict={teamMatchEdit.updateConflict}
           // 団体戦の操作は保存後に対戦を読み直すため，未保存の結果・組み合わせの変更があると消えてしまう
           disabledReason={hasChanges() ? TEAM_MATCH_MESSAGES.unsavedChanges : null}
           onCreate={teamMatchEdit.createTeamMatch}
@@ -344,6 +396,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
                     onUpdateEdit={updateEdit}
                     renderRowActions={renderPairActions}
                     pairDrag={pairDrag}
+                    sharing={resultSharing}
                   />
                 )
               : (pairs, renderPairActions) => (
@@ -360,7 +413,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         />
       )}
 
-      {matches.length === 0 ? (
+      {/* 組み合わせの編集中に，ほかの人が全ペアを削除したときは，入力と衝突の知らせを残して保存し直せるようにする */}
+      {matches.length === 0 && !(editMode === 'pairing' && hasPairingChanges()) ? (
         <p className="text-sm text-gray-500">対戦データが見つかりません</p>
       ) : editMode === 'result' ? (
         <>
@@ -382,6 +436,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
                 edits={edits}
                 onUpdateEdit={updateEdit}
                 pairDrag={pairDrag}
+                sharing={resultSharing}
               />
             ) : (
               <p className="text-xs text-gray-500">{TEAM_MATCH_MESSAGES.noIndividualPairs}</p>
@@ -405,11 +460,15 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
         </>
       ) : (
         <>
+          <div className="mb-2">
+            <SharedFieldStatus typing={pairingTypingLabel} conflict={pairingConflictLabel} />
+          </div>
           {/* 保存前の追加・削除で組数が変わるため，「結果を編集」と違って組数は出さない */}
           {hasTeamPairs && <h2 className="mb-2 text-sm font-semibold text-gray-800">個人戦</h2>}
           <PairingEditTable
             {...pairingTableProps}
             matches={individualMatches}
+            isMatchEmpty={matches.length === 0}
             newPairs={newPairs}
             addingPair={addingPair}
             addPairSelection={addPairSelection}

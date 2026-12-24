@@ -4,6 +4,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ORG_ID_HEADER } from '@/constants/org';
 
 import { apiFetch, readApiErrorMessage, setActiveOrgId } from './client';
+import { estimateServerTime } from './server-clock';
 
 /**
  * apiFetch は「アクティブなかるた会 ID」を x-org-id ヘッダとして自動付与する
@@ -84,6 +85,24 @@ describe('apiFetch', () => {
     const fetchMock = fetch as ReturnType<typeof vi.fn>;
     expect(new Headers((fetchMock.mock.calls[0][1] as RequestInit).headers).get(ORG_ID_HEADER)).toBe('org-1');
     expect(new Headers((fetchMock.mock.calls[1][1] as RequestInit).headers).get(ORG_ID_HEADER)).toBe('org-2');
+  });
+
+  // 仕様（Issue #258）: 入力途中の共有で使う番号の下限を，API の応答の Date から見積もる
+  test('応答の Date でサーバーの時刻の見積もりを更新し，応答はそのまま返す', async () => {
+    const serverTime = Date.parse('2090-01-01T00:00:00Z');
+    const res = new Response('{}', { status: 409, headers: { date: new Date(serverTime).toUTCString() } });
+    vi.mocked(fetch).mockResolvedValue(res);
+    expect(estimateServerTime()).toBeLessThan(serverTime);
+
+    expect(await apiFetch('/api/players')).toBe(res);
+
+    expect(estimateServerTime()).toBeGreaterThanOrEqual(serverTime);
+    expect(estimateServerTime()).toBeLessThan(serverTime + 60_000);
+  });
+
+  test('通信に失敗したら，そのまま例外を投げる', async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError('offline'));
+    await expect(apiFetch('/api/players')).rejects.toThrow('offline');
   });
 });
 

@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 
 import { PairingEditTable } from './PairingEditTable';
 import type { MatchEditData, PairingEdit, EditPlayer } from '../utils/types';
@@ -185,5 +186,33 @@ describe('PairingEditTable 検索欄', () => {
     render(<PairingEditTable {...baseProps({ editingRest: true, restSearch: 'ウノ' })} />);
 
     expect(screen.getByPlaceholderText(PLAYER_SEARCH_PLACEHOLDER)).toHaveValue('ウノ');
+  });
+});
+
+describe('PairingEditTable ペアが無いときの文言（Issue #258）', () => {
+  const DELETED = 'この試合のペアはすべて削除されています。「ペアを追加」から入力し直せます';
+  const empty = { matches: [], pairingEdits: new Map<string, PairingEdit>() };
+
+  test('試合の全ペアが削除されたときは，入力し直せることを伝え，「ペアを追加」を出す', () => {
+    render(<PairingEditTable {...baseProps({ ...empty, isMatchEmpty: true })} />);
+    expect(screen.getByText(DELETED)).toBeInTheDocument();
+    expect(screen.queryByText(TEAM_MATCH_MESSAGES.noIndividualPairs)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ペアを追加' })).toBeInTheDocument();
+  });
+
+  test('団体戦だけの試合では，別の文言（個人戦のペアが無い）を出す', () => {
+    render(<PairingEditTable {...baseProps(empty)} />);
+    expect(screen.getByText(TEAM_MATCH_MESSAGES.noIndividualPairs)).toBeInTheDocument();
+    expect(screen.queryByText(DELETED)).not.toBeInTheDocument();
+  });
+
+  test('追加したペアがあれば，どちらの文言も出さない', () => {
+    render(
+      <PairingEditTable
+        {...baseProps({ ...empty, isMatchEmpty: true, newPairs: [{ player1Id: 'p1', player2Id: 'p2' }] })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'アカ' })).toBeInTheDocument();
+    expect(screen.queryByText(DELETED)).not.toBeInTheDocument();
   });
 });

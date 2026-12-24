@@ -187,3 +187,96 @@ describe('TeamMatchEditPanel', () => {
     expect(screen.getByText('m1,m2')).toBeInTheDocument();
   });
 });
+
+// 仕様（Issue #258）: 団体戦の欄は入力途中を共有せず，保存するときに，フォームを開いた後のほかの人の変更を検知する
+describe('TeamMatchEditPanel: フォームを開いている間にほかの人が変えた', () => {
+  const PAIRS = [
+    match('m1', 'a', 'b', { team_match_id: 't1' }),
+    match('m2', 'c', 'd', { team_match_id: 't1' }),
+    match('m3', 'e', 'f'),
+  ];
+
+  function renderPanel() {
+    const props: React.ComponentProps<typeof TeamMatchEditPanel> = {
+      matches: PAIRS,
+      teamMatches: [TEAM],
+      playerName: (id: string) => NAMES[id] ?? id,
+      busy: false,
+      error: null,
+      disabledReason: null,
+      onCreate: vi.fn(async () => true),
+      onUpdate: vi.fn(async () => true),
+      onDissolve: vi.fn(async () => true),
+      onSwapSides: vi.fn(async () => true),
+    };
+    const view = render(<TeamMatchEditPanel {...props} />);
+    return {
+      props,
+      update: (next: Partial<typeof props>) => view.rerender(<TeamMatchEditPanel {...props} {...next} />),
+    };
+  }
+
+  /** 「変更」を開き，チームB の名前を神戸にする */
+  async function editTeamB() {
+    await userEvent.click(screen.getByRole('button', { name: '変更' }));
+    const nameB = screen.getByLabelText('チームB の名前');
+    await userEvent.clear(nameB);
+    await userEvent.type(nameB, '神戸');
+  }
+  const save = () => userEvent.click(screen.getByRole('button', { name: '変更を保存' }));
+
+  test('チーム名が変わっていたら送らずに知らせ，入力を残し，もう一度押すと自分の入力で保存する', async () => {
+    const { props, update } = renderPanel();
+    await editTeamB();
+    update({ teamMatches: [{ ...TEAM, team1_name: '京都' }] });
+
+    await save();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('京都 vs 大阪');
+    expect(screen.getByLabelText('チームB の名前')).toHaveValue('神戸');
+
+    await save();
+    expect(props.onUpdate).toHaveBeenCalledWith('t1', { team1Name: '東京', team2Name: '神戸', matchIds: ['m1', 'm2'] });
+  });
+
+  test('含めるペアが変わっていても止める', async () => {
+    const { props, update } = renderPanel();
+    await editTeamB();
+    update({ matches: PAIRS.map((m) => ({ ...m, team_match_id: 't1' })) });
+    await save();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  test('結果だけが変わった・並び順だけが違うなら，止めずに保存する', async () => {
+    const { props, update } = renderPanel();
+    await editTeamB();
+    update({ matches: [PAIRS[1], { ...PAIRS[0], winner_id: 'a' }, PAIRS[2]] });
+    await save();
+    expect(props.onUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  test('新しく作るときも，選んだ後にほかの人が削除した・別の団体戦に入れたペアは送らない', async () => {
+    const { props, update } = renderPanel();
+    const individuals = ['m3', 'm4', 'm5'].map((id) => match(id, 'e', 'f'));
+    update({ matches: [...PAIRS.slice(0, 2), ...individuals] });
+    await userEvent.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    for (const checkbox of screen.getAllByRole('checkbox')) await userEvent.click(checkbox);
+    for (const checkbox of screen.getAllByRole('checkbox')) expect(checkbox).toBeChecked();
+
+    // m4 は削除され，m5 は t1 に入った
+    update({ matches: [...PAIRS.slice(0, 2), individuals[0], { ...individuals[2], team_match_id: 't1' }] });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    await userEvent.click(screen.getAllByRole('button', { name: '団体戦を作る' }).at(-1)!);
+    expect(props.onCreate).toHaveBeenCalledWith(expect.objectContaining({ matchIds: ['m3'] }));
+  });
+
+  test('ほかの人が削除したペアは，もう一度押したときに送らない（画面に出ておらず，外せないため）', async () => {
+    const { props, update } = renderPanel();
+    await editTeamB();
+    update({ matches: [PAIRS[0], PAIRS[2]] });
+    await save();
+    await save();
+    expect(props.onUpdate).toHaveBeenCalledWith('t1', { team1Name: '東京', team2Name: '神戸', matchIds: ['m1'] });
+  });
+});

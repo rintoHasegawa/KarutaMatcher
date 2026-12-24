@@ -1,5 +1,7 @@
 import { ORG_ID_HEADER } from '@/constants/org';
 
+import { noteServerTime } from './server-clock';
+
 // アクティブなかるた会 ID。OrgProvider（クライアント）から同期される。
 // apiFetch はフックではない素の関数のため、Context ではなくモジュール変数で保持する。
 let activeOrgId: string | null = null;
@@ -23,7 +25,9 @@ export async function apiFetch(
   if (activeOrgId) {
     headers.set(ORG_ID_HEADER, activeOrgId);
   }
-  return fetch(path, { ...options, headers });
+  const res = await fetch(path, { ...options, headers });
+  noteServerTime(res);
+  return res;
 }
 
 /**

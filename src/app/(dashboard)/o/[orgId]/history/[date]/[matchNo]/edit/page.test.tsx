@@ -15,7 +15,8 @@ vi.mock('next/navigation', () => ({
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が目的のため、
 // グローバル fetch へ引数をそのまま透過する（x-org-id 付与は src/lib/api/client.test.ts で検証する）
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  readApiErrorMessage: (await importOriginal<typeof import('@/lib/api/client')>()).readApiErrorMessage,
   apiFetch: (...args: Parameters<typeof fetch>) => (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
 }));
@@ -62,8 +63,8 @@ function ngRes(error: string) {
 }
 
 /**
- * 画面表示に必要な GET を仕込み，/api/matches/m1 への書き込みは引数どおりに応答する
- * @param write - PUT / DELETE /api/matches/m1 の応答
+ * 画面表示に必要な GET を仕込み，結果の保存と対戦の削除は引数どおりに応答する
+ * @param write - PUT /api/matches/results・DELETE /api/matches/m1 の応答
  */
 function setupFetch(write: () => Promise<Response> = () => Promise.resolve(okRes({ success: true }))) {
   const fetchMock = fetch as ReturnType<typeof vi.fn>;
@@ -72,16 +73,17 @@ function setupFetch(write: () => Promise<Response> = () => Promise.resolve(okRes
     if (path.startsWith('/api/matches?')) return Promise.resolve(okRes(MATCHES));
     if (path.startsWith('/api/players')) return Promise.resolve(okRes(PLAYERS));
     if (path.startsWith('/api/match-rests')) return Promise.resolve(okRes([]));
-    if (path === '/api/matches/m1' && (init?.method === 'PUT' || init?.method === 'DELETE')) return write();
+    if (path === '/api/matches/results' && init?.method === 'PUT') return write();
+    if (path === '/api/matches/m1' && init?.method === 'DELETE') return write();
     return Promise.resolve(okRes({ success: true }));
   });
   return fetchMock;
 }
 
-function writeCount(method: string) {
+function writeCount(method: string, path = '/api/matches/m1') {
   const fetchMock = fetch as ReturnType<typeof vi.fn>;
   return fetchMock.mock.calls.filter(
-    ([url, init]) => String(url) === '/api/matches/m1' && (init as RequestInit | undefined)?.method === method,
+    ([url, init]) => String(url) === path && (init as RequestInit | undefined)?.method === method,
   ).length;
 }
 
@@ -125,7 +127,7 @@ describe('MatchEditPage: 保存・削除の失敗時の遷移', () => {
 
       await waitFor(() => expect(push).toHaveBeenCalledWith(HISTORY_PATH));
       expect(push).toHaveBeenCalledTimes(1);
-      expect(writeCount('PUT')).toBe(1);
+      expect(writeCount('PUT', '/api/matches/results')).toBe(1);
     });
 
     test('成功後の遷移待ちの間は保存中のまま（保存ボタンが無効）', async () => {
@@ -184,7 +186,7 @@ describe('MatchEditPage: 保存・削除の失敗時の遷移', () => {
 
       await waitFor(() => expect(screen.getAllByRole('button', { name: 'ペアを削除' }).length).toBeGreaterThan(0));
       expect(screen.queryByPlaceholderText('備考')).not.toBeInTheDocument();
-      expect(writeCount('PUT')).toBe(1);
+      expect(writeCount('PUT', '/api/matches/results')).toBe(1);
     });
 
     test('保存に失敗するとモードを切り替えず，未保存の変更とエラーを残す', async () => {
@@ -446,13 +448,18 @@ describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
       await user.click(screen.getAllByRole('button', { name: '保存' })[1]);
     }
 
-    /** 選手を入れ替えたペアの本文（相手が変わるので結果は消える） */
-    const replaced = (player1_id: string, player2_id: string) => ({
-      player1_id,
-      player2_id,
-      winner_id: null,
-      card_diff: null,
-      note: '',
+    /** MIXED のペアを編集して保存したときの本文（組み合わせは 1 回の PUT で全部送る．相手が変わったペアの結果は API が消す） */
+    const pairingBody = (updates: { id: string; player1Id: string; player2Id: string }[]) => ({
+      date: DATE,
+      matchNo: 1,
+      expected: {
+        pairs: { m1: ['p1', 'p2'], m2: ['p3', 'p4'], m3: ['p5', 'p6'], m4: ['p7', 'p8'] },
+        restPlayerId: null,
+      },
+      deletes: [],
+      updates,
+      inserts: [],
+      restPlayerId: null,
     });
 
     test('団体戦のペアはその団体戦の枠の中だけ，残りは個人戦の表だけに出る', async () => {
@@ -480,8 +487,14 @@ describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
 
       await waitFor(() =>
         expect(writes()).toEqual([
-          ['PUT', '/api/matches/m1', replaced('p8', 'p2')],
-          ['PUT', '/api/matches/m4', replaced('p7', 'p1')],
+          [
+            'PUT',
+            '/api/matches/pairings',
+            pairingBody([
+              { id: 'm1', player1Id: 'p8', player2Id: 'p2' },
+              { id: 'm4', player1Id: 'p7', player2Id: 'p1' },
+            ]),
+          ],
         ]),
       );
     });
@@ -494,8 +507,14 @@ describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
 
       await waitFor(() =>
         expect(writes()).toEqual([
-          ['PUT', '/api/matches/m1', replaced('p5', 'p2')],
-          ['PUT', '/api/matches/m3', replaced('p1', 'p6')],
+          [
+            'PUT',
+            '/api/matches/pairings',
+            pairingBody([
+              { id: 'm1', player1Id: 'p5', player2Id: 'p2' },
+              { id: 'm3', player1Id: 'p1', player2Id: 'p6' },
+            ]),
+          ],
         ]),
       );
     });
@@ -519,8 +538,19 @@ describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
 
       await waitFor(() =>
         expect(writes()).toEqual([
-          ['POST', '/api/matches', { date: DATE, matchNo: 1, pairs: [{ player1Id: 'p9', player2Id: 'p10' }] }],
-          ['PUT', '/api/match-rests', { date: DATE, matchNo: 1, playerId: 'p7' }],
+          [
+            'PUT',
+            '/api/matches/pairings',
+            {
+              date: DATE,
+              matchNo: 1,
+              expected: { pairs: { m1: ['p1', 'p2'], m2: ['p3', 'p4'] }, restPlayerId: null },
+              deletes: [],
+              updates: [],
+              inserts: [{ player1Id: 'p9', player2Id: 'p10' }],
+              restPlayerId: 'p7',
+            },
+          ],
         ]),
       );
     });
@@ -529,7 +559,13 @@ describe('MatchEditPage: 団体戦と個人戦をまたぐ編集', () => {
   describe('結果を編集: 取っ手のドラッグ', () => {
     const tokyo = () => screen.getByText('東京 vs 大阪');
     const individuals = () => screen.getByText(/^個人戦（\d+組）$/);
-    const tokyoInput = (matchIds: string[]) => ({ team1Name: '東京', team2Name: '大阪', matchIds });
+    /** 東京 vs 大阪 のペアを置き換える本文（expected は画面で見ていた内容） */
+    const tokyoInput = (matchIds: string[]) => ({
+      team1Name: '東京',
+      team2Name: '大阪',
+      matchIds,
+      expected: { team1Name: '東京', team2Name: '大阪', matchIds: ['m1', 'm2'] },
+    });
 
     test('個人戦のペアを団体戦の枠に落とすと，今のペア＋落としたペアで PUT する', async () => {
       await renderEdit(MIXED);

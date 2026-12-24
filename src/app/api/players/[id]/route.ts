@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { PLAYER_NAME_MAX_LENGTH, PLAYER_NAME_KANA_MAX_LENGTH } from '@/constants/player';
+import { parseExpectedPlayer, updatePlayerIfUnchanged } from '@/lib/api/player-conflict';
 import { INVALID_GUEST_MESSAGE, isRank, parseGuestOrgName } from '@/lib/api/player-validation';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
@@ -46,7 +48,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return NextResponse.json(data);
 }
 
-/** 選手を更新する（名前・読みを変えたときは，変更前後の名前の出欠の回答を照合し直す） */
+/**
+ * 選手を更新する（名前・読みを変えたときは，変更前後の名前の出欠の回答を照合し直す）．
+ * ボディに expected（編集を始めたときの値．項目名は更新する値と同じ）を付けると，そこから変えた項目だけを保存する．
+ * その項目をほかの人が先に別の値で保存していたら，何も変えずに 409 { error, conflicts: { <項目>: 今の値 } } を返す
+ */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const { id } = await params;
   const auth = await authenticate(WRITE_ROLES);
@@ -64,9 +70,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
 
-  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName } = body;
+  const { name, nameKana: rawNameKana, rank, gradeOptionId, isGuest, isActive, guestOrgName, expected: rawExpected } = body;
   // 読みはひらがなで保存する．カタカナで送られてきた場合（古い画面・API の直接利用）はひらがなに直してから検証する
   const nameKana = typeof rawNameKana === 'string' ? toHiragana(rawNameKana.trim()) : rawNameKana;
+
+  const expected = rawExpected === undefined ? null : parseExpectedPlayer(rawExpected);
+  if (rawExpected !== undefined && !expected) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
 
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '')) {
     return NextResponse.json({ error: '名前は必須です' }, { status: 400 });
@@ -136,6 +147,33 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   if (isGuest !== undefined) updateData.is_guest = isGuest;
   if (isGuest !== undefined || guestOrgName !== undefined) updateData.guest_org_name = guestOrg.value;
 
+  if (expected) {
+    const result = await updatePlayerIfUnchanged(
+      supabase,
+      { orgId: session.orgId, playerId: id },
+      updateData,
+      expected,
+    );
+    switch (result.kind) {
+      case 'error':
+        return serverError(result.error);
+      case 'not_found':
+        return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
+      case 'conflict':
+        return NextResponse.json(
+          { error: EDIT_CONFLICT_MESSAGES.changedByOthers, conflicts: result.conflicts },
+          { status: 409 },
+        );
+      case 'unchanged':
+        return NextResponse.json(result.data);
+      case 'updated':
+        if (result.data.name !== result.before.name || result.data.name_kana !== result.before.name_kana) {
+          await rematchRenamedPlayer(audit, session.orgId, id, result.data, result.before);
+        }
+        return NextResponse.json(result.data);
+    }
+  }
+
   // 名前・読みを変えると出欠の照合が変わるため，変更前の名前を控えておく（照合し直しに使うだけで，読めなくても更新は進める）
   const renaming = name !== undefined || nameKana !== undefined;
   const { data: before } = renaming
@@ -166,19 +204,30 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: NOT_FOUND_MESSAGE }, { status: 404 });
   }
 
-  if (renaming) {
-    // 出欠の回答は master 以上しか書き換えられない（RLS）ため，選手を編集できるロールを確かめたうえで service role で書く
-    const matchError = await rematchAttendanceResponses(
-      createAdminClient(audit),
-      session.orgId,
-      [data.name, data.name_kana, ...(before ? [before.name, before.name_kana] : [])],
-      id,
-    );
-    // 選手の更新は済んでいるため失敗にはしない（次の「最新を取り込む」で照合し直される）
-    if (matchError) console.error('Failed to rematch attendance responses after updating player:', matchError);
-  }
+  if (renaming) await rematchRenamedPlayer(audit, session.orgId, id, data, before);
 
   return NextResponse.json(data);
+}
+
+type PlayerNames = { name: string; name_kana: string };
+
+/** 名前・読みが変わった選手の，変更前後の名前の出欠の回答を照合し直す */
+async function rematchRenamedPlayer(
+  audit: Parameters<typeof createAdminClient>[0],
+  orgId: string,
+  playerId: string,
+  after: PlayerNames,
+  before: PlayerNames | null,
+): Promise<void> {
+  // 出欠の回答は master 以上しか書き換えられない（RLS）ため，選手を編集できるロールを確かめたうえで service role で書く
+  const matchError = await rematchAttendanceResponses(
+    createAdminClient(audit),
+    orgId,
+    [after.name, after.name_kana, ...(before ? [before.name, before.name_kana] : [])],
+    playerId,
+  );
+  // 選手の更新は済んでいるため失敗にはしない（次の「最新を取り込む」で照合し直される）
+  if (matchError) console.error('Failed to rematch attendance responses after updating player:', matchError);
 }
 
 /** 選手をソフトデリートする（この選手に当たっていた出欠の回答と，同じ名前の回答を照合し直す） */

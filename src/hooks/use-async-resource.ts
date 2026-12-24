@@ -39,7 +39,8 @@ export function useAsyncResource<T>(
   const refresh = useCallback(async () => {
     try {
       setData(await fetcher());
-      setError(null);
+      // 消すのは取得の失敗だけにする（保存の失敗の表示が，ほかの人の変更を反映しただけで消えないように）
+      setError((prev) => (prev === fetchErrorMessage ? null : prev));
     } catch {
       setError(fetchErrorMessage);
     }

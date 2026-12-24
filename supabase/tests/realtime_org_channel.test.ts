@@ -2,10 +2,12 @@
 /**
  * かるた会ごとの Realtime チャンネル（org:<かるた会 ID>）の統合テスト（ローカル Supabase の実 DB・Realtime を叩く）。
  *
- * 対象: supabase/migrations/20261218000000_realtime_org_channel.sql
+ * 対象: supabase/migrations/20261218000000_realtime_org_channel.sql・
+ *       20261224062440_form_share_and_conflict_checks.sql（クライアントからの Broadcast の送信．Issue #258）
  *   - realtime_topic_org_id: トピック 'org:<UUID>' から会 ID を取り出す（形が違えば NULL）
  *   - realtime.messages の RLS: 受信（Broadcast・Presence）はその会のメンバーのみ．
- *     送信は Presence のみ・その会のメンバーのみ（クライアントからの Broadcast の送信は拒否）
+ *     Presence の送信はその会のメンバーのみ．Broadcast の送信はその会の admin・master・editor のみ
+ *     （viewer・他の会のメンバー・未ログイン・AI クライアントは拒否）
  *   - realtime_notify_audit_change: 監査ログの記録を起点に db_change { table } を送る．
  *     同じトランザクション・同じ会・同じテーブルは 1 通にまとめる．行の中身・操作者は載せない
  *   - 関数の EXECUTE 権限
@@ -35,36 +37,46 @@ import {
   userClient,
   type TestUser,
 } from './audit-test-helpers';
+import { obtainOAuthToken } from './oauth-test-helpers';
 
 let orgA = '';
 let orgB = '';
 let editor: TestUser; // orgA の editor
-let viewer: TestUser; // orgA の viewer
+let master: TestUser; // orgA の master
+let orgAdmin: TestUser; // orgA の admin
+let viewer: TestUser; // orgA の viewer．orgB では editor（ほかの会の権限が効かないことの確認用）
 let outsider: TestUser; // orgB の master．orgA には所属しない
 const usersToDelete: string[] = [];
+const oauthClientsToDelete: string[] = [];
 
 beforeAll(async () => {
   orgA = await createOrg('rt-a');
   orgB = await createOrg('rt-b');
-  [editor, viewer, outsider] = await Promise.all([
+  [editor, master, orgAdmin, viewer, outsider] = await Promise.all([
     createTestUser('rt-editor'),
+    createTestUser('rt-master'),
+    createTestUser('rt-admin'),
     createTestUser('rt-viewer'),
     createTestUser('rt-outsider'),
   ]);
-  usersToDelete.push(editor.id, viewer.id, outsider.id);
+  usersToDelete.push(editor.id, master.id, orgAdmin.id, viewer.id, outsider.id);
   await addMember(editor.id, orgA, 'editor');
+  await addMember(master.id, orgA, 'master');
+  await addMember(orgAdmin.id, orgA, 'admin');
   await addMember(viewer.id, orgA, 'viewer');
+  await addMember(viewer.id, orgB, 'editor');
   await addMember(outsider.id, orgB, 'master');
 });
 
 afterAll(async () => {
+  for (const id of oauthClientsToDelete) await admin.auth.admin.oauth.deleteClient(id);
   await cleanupOrgs([orgA, orgB]);
   await deleteUsers(usersToDelete);
 });
 
 /** 利用者として（authenticated・JWT の sub を設定して）SQL を実行するための前置き */
-function asUser(userId: string, topic: string | null): string {
-  const claims = JSON.stringify({ sub: userId, role: 'authenticated' });
+function asUser(userId: string, topic: string | null, extraClaims: Record<string, unknown> = {}): string {
+  const claims = JSON.stringify({ sub: userId, role: 'authenticated', ...extraClaims });
   return `
     SET LOCAL ROLE authenticated;
     SELECT set_config('request.jwt.claims', '${claims}', true);
@@ -154,11 +166,16 @@ describe.skipIf(!psqlAvailable)('realtime.messages の RLS（private チャン�
   }
 
   /** 利用者として 1 行入れられるか（ロールバックして残さない） */
-  function canInsert(userId: string, topic: string, extension: string): boolean {
+  function canInsert(
+    userId: string,
+    topic: string,
+    extension: string,
+    extraClaims: Record<string, unknown> = {},
+  ): boolean {
     try {
       psql(`
         BEGIN;
-        ${asUser(userId, topic)}
+        ${asUser(userId, topic, extraClaims)}
         INSERT INTO realtime.messages (topic, extension, event, payload, private)
         VALUES ('${topic}', '${extension}', 'test', '{}'::jsonb, true);
         ROLLBACK;
@@ -188,8 +205,38 @@ describe.skipIf(!psqlAvailable)('realtime.messages の RLS（private チャン�
     expect(canInsert(viewer.id, `org:${orgA}`, 'presence')).toBe(true);
   });
 
-  it('メンバーでもクライアントからの Broadcast の送信は拒否される', () => {
-    expect(canInsert(editor.id, `org:${orgA}`, 'broadcast')).toBe(false);
+  // 仕様（Issue #258）: 編集フォームの入力途中の内容は，画面どうしが Broadcast で送り合う
+  it('その会の admin・master・editor は Broadcast を送信できる', () => {
+    for (const user of [orgAdmin, master, editor]) {
+      expect(canInsert(user.id, `org:${orgA}`, 'broadcast')).toBe(true);
+    }
+  });
+
+  it('viewer は Broadcast を送信できない（ほかの会で editor でも）', () => {
+    expect(canInsert(viewer.id, `org:${orgA}`, 'broadcast')).toBe(false);
+    // 前提: editor である会のチャンネルには送れる
+    expect(canInsert(viewer.id, `org:${orgB}`, 'broadcast')).toBe(true);
+  });
+
+  it('他の会のメンバーは master でも Broadcast を送信できない', () => {
+    expect(canInsert(outsider.id, `org:${orgA}`, 'broadcast')).toBe(false);
+  });
+
+  it('会のチャンネル以外（トピックの形が違う）には editor でも Broadcast を送信できない', () => {
+    for (const topic of [`team:${orgA}`, `org:${orgA}:x`, 'org:', 'lobby']) {
+      expect(canInsert(editor.id, topic, 'broadcast')).toBe(false);
+    }
+  });
+
+  it('Broadcast・Presence 以外の種類は editor でも送信できない', () => {
+    expect(canInsert(editor.id, `org:${orgA}`, 'postgres_changes')).toBe(false);
+  });
+
+  it('AI 連携のトークン（client_id 付き）では，editor 以上でも Broadcast・Presence を送信できない', () => {
+    for (const user of [orgAdmin, master, editor]) {
+      expect(canInsert(user.id, `org:${orgA}`, 'broadcast', { client_id: 'ai-client' })).toBe(false);
+      expect(canInsert(user.id, `org:${orgA}`, 'presence', { client_id: 'ai-client' })).toBe(false);
+    }
   });
 
   it('他の会のメンバーは Presence を送信できない', () => {
@@ -207,6 +254,20 @@ describe.skipIf(!psqlAvailable)('realtime.messages の RLS（private チャン�
       ROLLBACK;
     `);
     expect(out).toMatch(/count=0/);
+
+    for (const extension of ['broadcast', 'presence']) {
+      expect(() =>
+        psql(`
+          BEGIN;
+          SET LOCAL ROLE anon;
+          SELECT set_config('request.jwt.claims', '{"role":"anon"}', true);
+          SELECT set_config('realtime.topic', 'org:${orgA}', true);
+          INSERT INTO realtime.messages (topic, extension, event, payload, private)
+          VALUES ('org:${orgA}', '${extension}', 'test', '{}'::jsonb, true);
+          ROLLBACK;
+        `),
+      ).toThrow(/row-level security|permission denied/);
+    }
   });
 });
 
@@ -346,7 +407,7 @@ describe('Realtime サーバー経由の参加と受信', { timeout: LIVE_TEST_T
     for (const c of clients.splice(0)) await c.removeAllChannels();
   });
 
-  function realtimeClient(user: TestUser): SupabaseClient {
+  function realtimeClient(user: Pick<TestUser, 'token'>): SupabaseClient {
     const c = createClient(SUPABASE_URL, ANON_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
       accessToken: async () => user.token,
@@ -454,5 +515,48 @@ describe('Realtime サーバー経由の参加と受信', { timeout: LIVE_TEST_T
     await expect.poll(() => tables(own), { timeout: RECEIVE_TIMEOUT }).toContain('organizations');
 
     expect(tables(own)).not.toContain('grade_templates');
+  });
+
+  // 仕様（Issue #258）: 編集フォームの入力途中の内容（クライアントからの Broadcast）
+  describe('クライアントからの Broadcast の送信', () => {
+    /** 参加して form_share の受信を記録し，送信もできるチャンネルを返す */
+    async function joinForShare(user: Pick<TestUser, 'token'>) {
+      const client = realtimeClient(user);
+      await client.realtime.setAuth();
+      const received: unknown[] = [];
+      const channel = client.channel(`org:${orgA}`, { config: { private: true } });
+      channel.on('broadcast', { event: 'form_share' }, ({ payload }) => received.push(payload.from));
+      const status = await new Promise<string>((resolve) => {
+        const timer = setTimeout(() => resolve('NO_RESPONSE'), JOIN_TIMEOUT);
+        channel.subscribe((state) => {
+          clearTimeout(timer);
+          resolve(state);
+        });
+      });
+      expect(status).toBe('SUBSCRIBED');
+      const send = (from: string) =>
+        channel.send({ type: 'broadcast', event: 'form_share', payload: { from } });
+      return { received, send };
+    }
+
+    it('editor が送った内容は viewer にも届き，viewer・AI 連携のトークンが送った内容はだれにも届かない', async () => {
+      const oauth = await obtainOAuthToken(editor, oauthClientsToDelete);
+      const editorTab = await joinForShare(editor);
+      const masterTab = await joinForShare(master);
+      const viewerTab = await joinForShare(viewer);
+      const aiTab = await joinForShare({ token: oauth.accessToken });
+
+      // 許されない送信を先に行い，その後に editor が送った内容が届いた時点で，先の分が届いていないことを確かめる
+      await viewerTab.send('viewer');
+      await aiTab.send('ai');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await editorTab.send('editor');
+
+      await expect.poll(() => viewerTab.received, { timeout: RECEIVE_TIMEOUT }).toContain('editor');
+      await expect.poll(() => masterTab.received, { timeout: RECEIVE_TIMEOUT }).toContain('editor');
+      expect(viewerTab.received).toEqual(['editor']);
+      expect(masterTab.received).toEqual(['editor']);
+      expect(editorTab.received).toEqual([]);
+    });
   });
 });

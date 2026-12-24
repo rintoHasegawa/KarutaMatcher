@@ -2,9 +2,21 @@ import type { ReactNode } from 'react';
 
 import { PairDragHandle } from '@/components/team-match/PairDragHandle';
 import { DeletedBadge } from '@/components/ui/DeletedBadge';
+import { SharedFieldStatus } from '@/components/ui/SharedFieldStatus';
+import type { CompositionHandlers } from '@/hooks/use-shared-form';
 
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
 import type { MatchEditData, ResultEditState } from '../utils/types';
+
+/** 入力途中の内容を共有しているときの，欄ごとの状態 */
+export type ResultEditSharing = {
+  /** 「○○さんが入力中」（いなければ null） */
+  typingLabel: (matchId: string, field: keyof ResultEditState) => string | null;
+  /** 保存がぶつかった欄の，今の保存済みの内容（ぶつかっていなければ null） */
+  conflictLabel: (matchId: string, field: keyof ResultEditState) => string | null;
+  /** 日本語入力の変換中に，ほかの人の入力で変換が壊れないようにするためのハンドラー */
+  compositionHandlers: (matchId: string, field: keyof ResultEditState) => CompositionHandlers | undefined;
+};
 
 type ResultEditTableProps = {
   matches: MatchEditData[];
@@ -19,10 +31,12 @@ type ResultEditTableProps = {
     onStart: (matchId: string) => void;
     onEnd: () => void;
   };
+  /** 共同編集の状態（省略時は出さない） */
+  sharing?: ResultEditSharing;
 };
 
 /** 試合の結果（勝者・枚数差・備考）の編集表 */
-export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions, pairDrag }: ResultEditTableProps) {
+export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions, pairDrag, sharing }: ResultEditTableProps) {
   // 操作の列がある表は固定幅の列だけで 600px になり，タブレット幅では備考欄が潰れてボタンと重なる．
   // 1024px（lg）未満では選手の列と余白を詰めて，備考に幅を残す
   const compact = Boolean(renderRowActions);
@@ -66,6 +80,13 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
         const winnerName =
           edit.winnerId === match.player1_id ? player1Name : edit.winnerId === match.player2_id ? player2Name : null;
 
+        const statusOf = (field: keyof ResultEditState) => (
+          <SharedFieldStatus
+            typing={sharing?.typingLabel(match.id, field)}
+            conflict={sharing?.conflictLabel(match.id, field)}
+          />
+        );
+
         // カードでは「選手1→選手2→勝者→枚数差→備考」の順に縦に並べる．
         // DOM は表の列順（選手1・枚差・選手2・備考）のままなので order で並べ替える
         return (
@@ -100,6 +121,7 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
                 {player1Name}
                 {match.player1?.deleted_at && <DeletedBadge />}
               </button>
+              {statusOf('winnerId')}
             </td>
             <td className="max-sm:order-4 max-sm:block sm:px-2 sm:py-2 sm:text-center">
               <label htmlFor={`diff-${match.id}`} className="mb-1 block text-xs text-gray-500 sm:sr-only">
@@ -113,7 +135,9 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
                 onChange={(e) => onUpdateEdit(match.id, 'cardDiff', e.target.value.replace(/[^0-9]/g, ''))}
                 className="w-16 rounded-md border border-gray-300 px-2 py-1.5 text-center text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="-"
+                {...sharing?.compositionHandlers(match.id, 'cardDiff')}
               />
+              {statusOf('cardDiff')}
             </td>
             <td className={`overflow-hidden max-sm:order-2 max-sm:block sm:py-2 ${cellPaddingClass}`}>
               <span className="mb-1 block text-xs text-gray-500 sm:hidden">選手2</span>
@@ -145,7 +169,9 @@ export function ResultEditTable({ matches, edits, onUpdateEdit, renderRowActions
                 onChange={(e) => onUpdateEdit(match.id, 'note', e.target.value)}
                 className="w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="備考"
+                {...sharing?.compositionHandlers(match.id, 'note')}
               />
+              {statusOf('note')}
             </td>
             {renderRowActions && (
               <td className="max-sm:order-6 max-sm:block sm:px-2 sm:py-2">{renderRowActions(match)}</td>
