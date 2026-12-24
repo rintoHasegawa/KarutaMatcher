@@ -68,9 +68,9 @@ export default function PlayersPage() {
         />
       </div>
 
-      {error && <p className="mb-4 text-red-600">{error}</p>}
+      {error && <p className="mb-4 text-red-700">{error}</p>}
       {deleteError && (
-        <p role="alert" className="mb-4 text-red-600">
+        <p role="alert" className="mb-4 text-red-700">
           {deleteError}
         </p>
       )}

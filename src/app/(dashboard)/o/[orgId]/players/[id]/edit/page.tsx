@@ -128,7 +128,7 @@ export default function EditPlayerPage() {
   if (notFound) {
     return (
       <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
-        <p className="text-center text-red-600">選手が見つかりません</p>
+        <p className="text-center text-red-700">選手が見つかりません</p>
       </div>
     );
   }

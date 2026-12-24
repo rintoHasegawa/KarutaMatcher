@@ -70,7 +70,7 @@ export default function SettingsPage() {
         <p className="mb-4 rounded bg-gray-50 px-3 py-2 text-sm text-gray-500">閲覧のみ可能です。変更するには編集権限が必要です。</p>
       )}
 
-      {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
+      {error && <p className="mb-4 text-sm text-red-700">{error}</p>}
 
       {/* 狭い幅ではサイドバーの固定幅で本文が潰れるため，sm 未満は縦並びにする */}
       <div className="flex flex-col gap-6 sm:flex-row">
@@ -182,7 +182,7 @@ function GradeSection({
             <Button variant="secondary" className="text-xs" onClick={onShowSelector}>
               テンプレートを変更
             </Button>
-            <Button variant="ghost" className="text-xs text-red-600" onClick={onConfirmRemove}>
+            <Button variant="ghost" className="text-xs text-red-700" onClick={onConfirmRemove}>
               区分を削除
             </Button>
           </div>

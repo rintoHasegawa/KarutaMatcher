@@ -162,7 +162,7 @@ export function TeamMatchEditPanel({
       <h2 className="mb-2 text-sm font-semibold text-gray-800">団体戦</h2>
       {disabledReason && <p className="mb-2 text-xs text-amber-700">{disabledReason}</p>}
       {error && (
-        <p role="alert" className="mb-2 text-sm text-red-600">
+        <p role="alert" className="mb-2 text-sm text-red-700">
           {error}
         </p>
       )}
@@ -248,7 +248,7 @@ export function TeamMatchEditPanel({
                     />
                   </fieldset>
                   {addError && (
-                    <p role="alert" className="text-sm text-red-600">
+                    <p role="alert" className="text-sm text-red-700">
                       {addError}
                     </p>
                   )}
@@ -299,7 +299,7 @@ export function TeamMatchEditPanel({
               />
             </fieldset>
             {formError && (
-              <p role="alert" className="text-sm text-red-600">
+              <p role="alert" className="text-sm text-red-700">
                 {formError}
               </p>
             )}

@@ -134,7 +134,7 @@ export function OAuthConsentMessage({ message }: { message: string }) {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">AI クライアントの接続</h1>
-      <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">{message}</p>
+      <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">{message}</p>
     </div>
   );
 }

@@ -119,7 +119,7 @@ export function AttendanceSheetsView() {
       {loading && sheets.length === 0 ? (
         <p className="text-gray-500">読み込み中...</p>
       ) : error ? (
-        <p className="text-sm text-red-600">{error}</p>
+        <p className="text-sm text-red-700">{error}</p>
       ) : sheets.length === 0 ? (
         <p className="text-sm text-gray-500">登録されている出欠表はありません。</p>
       ) : (

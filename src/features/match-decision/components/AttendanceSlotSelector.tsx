@@ -88,7 +88,7 @@ export function AttendanceSlotSelector({
       <p className="mt-1 text-xs text-gray-500">
         時間帯を選ぶと ○ の選手を参加者に選びます（△ の選手は印が付くだけで、選びません）。
       </p>
-      {error && <p className="mt-1 text-sm text-red-600">{error}</p>}
+      {error && <p className="mt-1 text-sm text-red-700">{error}</p>}
       {day.sheets.map((sheet) => (
         <div key={sheet.id} className="mt-1 text-xs">
           {/* アプリの出欠表は回答がそのまま保存されるため，取り込み日時を出さない */}

@@ -51,7 +51,7 @@ function LoginForm() {
   return (
     <div className="mt-6 space-y-4">
       {error && (
-        <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
+        <p className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       )}
 
       <button

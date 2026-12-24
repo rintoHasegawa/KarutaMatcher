@@ -119,7 +119,7 @@ export function MatchAddForm({
             />
           </div>
           {matchNoError && (
-            <span role="alert" className="text-xs text-red-600">
+            <span role="alert" className="text-xs text-red-700">
               {matchNoError}
             </span>
           )}
@@ -274,7 +274,7 @@ export function MatchAddForm({
                       <button
                         type="button"
                         onClick={() => onRemovePair(i)}
-                        className="inline-flex items-center gap-1 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-500"
+                        className="inline-flex items-center gap-1 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-red-700"
                         aria-label="ペアを削除"
                       >
                         <CloseIcon />

@@ -100,7 +100,7 @@ export function OrganizationsHub({
         {loading ? (
           <p className="mt-4 text-sm text-gray-500">読み込み中...</p>
         ) : loadFailed ? (
-          <p className="mt-4 rounded bg-red-50 px-3 py-2 text-sm text-red-600">
+          <p className="mt-4 rounded bg-red-50 px-3 py-2 text-sm text-red-700">
             {ORGANIZATION_MESSAGES.fetchFailed}
           </p>
         ) : hasMemberships ? (

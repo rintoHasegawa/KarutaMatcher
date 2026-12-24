@@ -209,7 +209,7 @@ export function TeamGroupPanel({
                     </legend>
                     <PairCheckList items={checkItems(`add-${group.id}`)} />
                   </fieldset>
-                  {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+                  {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                   <div className="flex gap-2">
                     <Button onClick={() => handleAdd(group.id)} disabled={disabled}>
                       追加する
@@ -249,7 +249,7 @@ export function TeamGroupPanel({
               <legend className="mb-1 text-sm font-medium text-gray-700">団体戦に入れるペア</legend>
               <PairCheckList items={checkItems('select')} />
             </fieldset>
-            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
             <div className="flex gap-2">
               <Button onClick={handleCreate} disabled={disabled}>
                 団体戦にまとめる
