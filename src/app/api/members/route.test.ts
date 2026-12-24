@@ -260,6 +260,64 @@ describe('POST /api/members', () => {
     expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['空白だけ', '  ', 'メールアドレスは必須です'],
+    ['@ が無い', 'abc', MEMBER_MESSAGES.invalidEmail],
+    ['@ の前が無い', '@example.com', MEMBER_MESSAGES.invalidEmail],
+    ['@ の後が無い', 'a@', MEMBER_MESSAGES.invalidEmail],
+    ['途中に空白がある', 'a b@example.com', MEMBER_MESSAGES.invalidEmail],
+    ['2 つ並んでいる', 'a@example.com,b@example.com', MEMBER_MESSAGES.invalidEmail],
+  ])('メールアドレスが%sなら 400 で，認証ユーザーの検索も招待もしない', async (_label, email, message) => {
+    mockApiClient.current = inviterClient();
+    const admin = invitingAdmin();
+    mockAdminClient.current = admin;
+
+    const res = await invite({ ...INVITE, email });
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(message);
+    expect(admin.auth.admin.listUsers).not.toHaveBeenCalled();
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
+  test.each(['a.b+tag@sub.example.co.jp', "o'brien_1@example.com", 'a..b.@example.ne.jp', '選手@例え.jp'])(
+    '%s は形式の検証で拒否しない',
+    async (email) => {
+      mockApiClient.current = inviterClient();
+      mockAdminClient.current = invitingAdmin();
+      expect((await invite({ ...INVITE, email })).status).toBe(201);
+    },
+  );
+
+  test('前後の空白は除いて招待し，記録する', async () => {
+    const client = inviterClient();
+    mockApiClient.current = client;
+    const admin = invitingAdmin();
+    mockAdminClient.current = admin;
+
+    const res = await invite({ ...INVITE, email: ` ${INVITE.email}\n` });
+
+    expect(res.status).toBe(201);
+    expect(admin.auth.admin.inviteUserByEmail).toHaveBeenCalledWith(INVITE.email, expect.anything());
+    expect(client.calls.invitations.insert[0][0]).toMatchObject({ email: INVITE.email });
+  });
+
+  test('Supabase Auth が形式の誤りとして断ったら 400 で，所属を作らない', async () => {
+    mockApiClient.current = inviterClient();
+    const admin = createMockSupabaseClient();
+    admin.auth.admin.inviteUserByEmail.mockResolvedValue({
+      data: null,
+      error: { code: 'validation_failed', message: 'Unable to validate email address: invalid format' },
+    });
+    mockAdminClient.current = admin;
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(MEMBER_MESSAGES.invalidEmail);
+    expect(admin.from).not.toHaveBeenCalled();
+  });
+
   test('正常時は 201 で，選手つきの所属を作る', async () => {
     mockApiClient.current = inviterClient();
     const admin = invitingAdmin();

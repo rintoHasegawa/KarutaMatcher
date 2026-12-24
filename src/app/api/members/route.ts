@@ -9,6 +9,12 @@ import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 
+/**
+ * メールアドレスの形．@ の前後に文字があり空白を含まないことだけを確かめる
+ * （細かい規則は Supabase Auth が判定する．正しいアドレスを誤って拒否しないため）
+ */
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+$/;
+
 /** メンバー一覧を取得する */
 export async function GET() {
   const auth = await authenticate(MANAGE_ROLES);
@@ -81,10 +87,15 @@ export async function POST(request: NextRequest) {
   if (!body) {
     return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
   }
-  const { email, role, playerId } = body;
+  const { role, playerId } = body;
 
-  if (!email || typeof email !== 'string') {
+  // 前後の空白は，登録済みの人を探すとき（findAuthUserByEmail）と同じく区別しない
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  if (!email) {
     return NextResponse.json({ error: 'メールアドレスは必須です' }, { status: 400 });
+  }
+  if (!EMAIL_PATTERN.test(email)) {
+    return NextResponse.json({ error: MEMBER_MESSAGES.invalidEmail }, { status: 400 });
   }
 
   if (typeof role !== 'string' || !['editor', 'viewer'].includes(role)) {
@@ -136,6 +147,9 @@ export async function POST(request: NextRequest) {
       // 上で探してから招待するまでの間に登録された場合．もう一度送れば登録済みの人として追加される
       if (inviteError.code === 'email_exists' || inviteError.message.includes('already been registered')) {
         return NextResponse.json({ error: MEMBER_MESSAGES.justRegistered }, { status: 409 });
+      }
+      if (inviteError.code === 'validation_failed') {
+        return NextResponse.json({ error: MEMBER_MESSAGES.invalidEmail }, { status: 400 });
       }
       return serverError(inviteError);
     }
