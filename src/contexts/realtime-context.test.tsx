@@ -569,3 +569,246 @@ describe('RealtimeProvider: 通知の配信開始', () => {
     });
   });
 });
+
+/** 偽のタイマーを使うテストの共通部品（待ち時間は実際には待たない） */
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+/** 会を切り替えられる画面を開く（最初のチャンネルを作り終えるまで進める） */
+async function renderSwitchable() {
+  const ctx: { current: ReturnType<typeof useRealtime> } = { current: null };
+  function Probe() {
+    const value = useRealtime();
+    useEffect(() => {
+      ctx.current = value;
+    });
+    return null;
+  }
+  const ui = (orgId: string) => (
+    <RealtimeProvider orgId={orgId} userId="me">
+      <Probe />
+    </RealtimeProvider>
+  );
+  const view = render(ui(ORG));
+  await advance(0);
+  expect(channels).toHaveLength(1);
+  return {
+    ctx,
+    unmount: view.unmount,
+    switchOrg: async (orgId: string) => {
+      view.rerender(ui(orgId));
+      await advance(0);
+    },
+  };
+}
+
+const OTHER_ORG = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e';
+
+// 仕様（SPEC_01「在席表示」）: 送るのは 30 秒に 4 回まで．参加し直したときの送信も数える（Issue #369）
+describe('RealtimeProvider: 在席の送信の上限', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const sentPaths = (ch: FakeChannel) =>
+    ch.track.mock.calls.map(([meta]) => (meta as { path: string | null }).path);
+
+  test('続けて updatePresence しても送るのは 4 回までで，30 秒後に最後の内容を 1 回だけ送る', async () => {
+    const { ctx } = await renderSwitchable();
+    channels[0].setState('SUBSCRIBED');
+    for (let i = 1; i <= 8; i++) act(() => ctx.current!.updatePresence({ path: `/p${i}` }));
+    expect(sentPaths(channels[0])).toEqual([null, '/p1', '/p2', '/p3']);
+
+    await advance(29_999);
+    expect(channels[0].track).toHaveBeenCalledTimes(4);
+    await advance(1);
+    expect(sentPaths(channels[0])).toEqual([null, '/p1', '/p2', '/p3', '/p8']);
+    await advance(120_000);
+    expect(channels[0].track).toHaveBeenCalledTimes(5);
+  });
+
+  test('参加し直したときの送信も回数に数え，送れるようになったら新しいチャンネルで最後の内容を送る', async () => {
+    const { ctx } = await renderSwitchable();
+    channels[0].setState('SUBSCRIBED');
+    for (let i = 1; i <= 3; i++) act(() => ctx.current!.updatePresence({ path: `/p${i}` }));
+    channels[0].setState('CLOSED');
+    await advance(1_000);
+    channels[1].setState('SUBSCRIBED');
+    act(() => ctx.current!.updatePresence({ path: '/last' }));
+    expect(channels[1].track).not.toHaveBeenCalled();
+
+    await advance(28_999);
+    expect(channels[1].track).not.toHaveBeenCalled();
+    await advance(1);
+    expect(sentPaths(channels[1])).toEqual(['/last']);
+    expect(channels[0].track).toHaveBeenCalledTimes(4);
+  });
+
+  test('画面を離れたら，待っている送信をしない', async () => {
+    const { ctx, unmount } = await renderSwitchable();
+    channels[0].setState('SUBSCRIBED');
+    for (let i = 1; i <= 5; i++) act(() => ctx.current!.updatePresence({ path: `/p${i}` }));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(60_000);
+    expect(channels[0].track).toHaveBeenCalledTimes(4);
+  });
+});
+
+// 仕様（SPEC_01「チャンネル」）: サーバーに閉じられたら 1・5・15・以後 30 秒ごとの間隔で参加し直す（Issue #369）
+describe('RealtimeProvider: サーバーに閉じられたときの参加し直し', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** 最後のチャンネルが閉じられてから，ちょうど ms 後に次のチャンネルを作ることを確かめる */
+  async function expectRejoinAfter(ms: number) {
+    const count = channels.length;
+    channels[count - 1].setState('CLOSED');
+    await advance(ms - 1);
+    expect(channels).toHaveLength(count);
+    await advance(1);
+    expect(channels).toHaveLength(count + 1);
+  }
+
+  test('閉じられて 1 秒後に，setAuth を通って新しいチャンネルに参加し，つながるまで disconnected のままにする', async () => {
+    const { ctx } = await renderSwitchable();
+    const db = vi.fn<DbChangeListener>();
+    const draft = vi.fn<DraftChangeListener>();
+    act(() => {
+      ctx.current!.subscribeDbChanges(db);
+      ctx.current!.subscribeDraftChanges(draft);
+    });
+    channels[0].setState('SUBSCRIBED');
+    db.mockClear();
+    draft.mockClear();
+    order = [];
+    const auth = deferred();
+    setAuthImpl = () => auth.promise;
+
+    channels[0].setState('CLOSED');
+    expect(ctx.current?.status).toBe('disconnected');
+    await advance(999);
+    expect(order).toEqual([]);
+    await advance(1);
+    expect(order).toEqual(['setAuth:start']);
+    expect(ctx.current?.status).toBe('disconnected');
+
+    await act(async () => auth.resolve());
+    await advance(0);
+    expect(order).toEqual(['setAuth:start', 'setAuth:done', 'channel', 'subscribe']);
+    expect(channels).toHaveLength(2);
+    expect(channels[1].topic).toBe(`org:${ORG}`);
+    expect(channels[1].opts).toEqual(channels[0].opts);
+    expect(ctx.current?.status).toBe('disconnected');
+    expect(db).not.toHaveBeenCalled();
+
+    channels[1].setState('SUBSCRIBED');
+    expect(ctx.current?.status).toBe('connected');
+    expect(db.mock.calls).toEqual([[null]]);
+    expect(draft.mock.calls).toEqual([[null]]);
+    channels[1].broadcast('db_change', { table: 'players' });
+    expect(db).toHaveBeenLastCalledWith('players');
+  });
+
+  test('つながらないまま続けて閉じられると，1・5・15・30・30 秒の間隔で参加し直す', async () => {
+    await renderSwitchable();
+    for (const ms of [1_000, 5_000, 15_000, 30_000, 30_000]) await expectRejoinAfter(ms);
+  });
+
+  test('60 秒以上つながった後に閉じられたら 1 秒に戻り，60 秒未満なら戻らない', async () => {
+    await renderSwitchable();
+    await expectRejoinAfter(1_000);
+
+    channels[1].setState('SUBSCRIBED');
+    await advance(59_999);
+    await expectRejoinAfter(5_000);
+
+    channels[2].setState('SUBSCRIBED');
+    await advance(60_000);
+    await expectRejoinAfter(1_000);
+    await expectRejoinAfter(5_000);
+  });
+
+  test('画面を離れた後に届いた CLOSED では参加し直さない', async () => {
+    const { unmount } = await renderSwitchable();
+    channels[0].setState('SUBSCRIBED');
+    unmount();
+    channels[0].setState('CLOSED');
+    await advance(60_000);
+    expect(channels).toHaveLength(1);
+  });
+
+  test('参加し直すのを待っている間に画面を離れたら，参加し直さない', async () => {
+    const { unmount } = await renderSwitchable();
+    channels[0].setState('CLOSED');
+    await advance(500);
+    setAuth.mockClear();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(60_000);
+    expect(setAuth).not.toHaveBeenCalled();
+    expect(channels).toHaveLength(1);
+  });
+
+  test('会を切り替えた後は，前の会に参加し直さない（切り替えの後の CLOSED・待っている間の切り替え）', async () => {
+    const { ctx, switchOrg } = await renderSwitchable();
+    await switchOrg(OTHER_ORG);
+    channels[1].setState('SUBSCRIBED');
+    // 前の会のチャンネルの CLOSED が遅れて届いても，新しい会の接続と在席の送信に影響しない
+    channels[0].setState('CLOSED');
+    expect(ctx.current?.status).toBe('connected');
+    act(() => ctx.current!.updatePresence({ path: '/new' }));
+    expect(channels[1].track).toHaveBeenLastCalledWith({ userId: 'me', path: '/new' });
+    await advance(60_000);
+    expect(channels.map((c) => c.topic)).toEqual([`org:${ORG}`, `org:${OTHER_ORG}`]);
+    expect(ctx.current?.status).toBe('connected');
+
+    channels[1].setState('CLOSED');
+    await advance(500);
+    await switchOrg(ORG);
+    await advance(60_000);
+    expect(channels.map((c) => c.topic)).toEqual([`org:${ORG}`, `org:${OTHER_ORG}`, `org:${ORG}`]);
+  });
+
+  test('作り直した後に届いた古いチャンネルの状態変化は無視する', async () => {
+    const { ctx } = await renderSwitchable();
+    channels[0].setState('CLOSED');
+    await advance(1_000);
+
+    channels[0].setState('SUBSCRIBED');
+    expect(ctx.current?.status).toBe('disconnected');
+    expect(channels[0].track).not.toHaveBeenCalled();
+
+    channels[1].setState('SUBSCRIBED');
+    channels[0].setState('CHANNEL_ERROR');
+    channels[0].setState('CLOSED');
+    expect(ctx.current?.status).toBe('connected');
+    await advance(60_000);
+    expect(channels).toHaveLength(2);
+  });
+
+  test.each(['CHANNEL_ERROR', 'TIMED_OUT'])(
+    '%s では自分では作り直さず，supabase-js の再参加で同じチャンネルがつながる',
+    async (state) => {
+      const { ctx } = await renderSwitchable();
+      channels[0].setState('SUBSCRIBED');
+      channels[0].setState(state);
+      expect(ctx.current?.status).toBe('disconnected');
+      await advance(120_000);
+      expect(channels).toHaveLength(1);
+
+      channels[0].setState('SUBSCRIBED');
+      expect(ctx.current?.status).toBe('connected');
+    },
+  );
+});

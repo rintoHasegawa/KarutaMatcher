@@ -4,8 +4,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { RealtimeChannel, RealtimeSystemPayload } from '@supabase/supabase-js';
 
 import { AUDIT_TABLES } from '@/constants/audit';
-import { DB_CHANGE_EVENT, DRAFT_CHANGE_EVENT, orgChannelTopic, type RealtimeTable } from '@/constants/realtime';
+import {
+  DB_CHANGE_EVENT,
+  DRAFT_CHANGE_EVENT,
+  orgChannelTopic,
+  PRESENCE_SEND_LIMIT,
+  REALTIME_REJOIN_DELAYS_MS,
+  REALTIME_STABLE_MS,
+  type RealtimeTable,
+} from '@/constants/realtime';
 import { createClient } from '@/lib/supabase/client';
+import { createThrottledSender } from '@/utils/throttled-sender';
 
 /**
  * 1 つのタブが Presence で知らせる在席情報．
@@ -39,7 +48,7 @@ type RealtimeContextValue = {
   status: RealtimeStatus;
   /** 同じかるた会のチャンネルにいる全タブの在席情報（自分のタブを含む） */
   members: PresenceMeta[];
-  /** 自分の在席情報を部分的に更新して知らせる */
+  /** 自分の在席情報を部分的に更新して知らせる（続けて呼ぶと，送信の上限を超えないよう最後の内容だけを後で送る） */
   updatePresence: (patch: Partial<PresenceMeta>) => void;
   /** DB の変更の通知を購読する（戻り値で解除） */
   subscribeDbChanges: (listener: DbChangeListener) => () => void;
@@ -91,6 +100,7 @@ export function RealtimeProvider({
   const channelRef = useRef<RealtimeChannel | null>(null);
   const joinedRef = useRef(false);
   const presenceRef = useRef<PresenceMeta>({ userId, path: null });
+  const presenceSenderRef = useRef<ReturnType<typeof createThrottledSender> | null>(null);
 
   // ユーザーは在席情報の土台なので，変わったら差し替える（path 等の他の項目は残す）
   useEffect(() => {
@@ -111,14 +121,17 @@ export function RealtimeProvider({
     notifyDraft(null);
   }, [notify, notifyDraft]);
 
-  const track = useCallback(async () => {
-    const channel = channelRef.current;
-    if (!channel || !joinedRef.current) return;
-    try {
-      await channel.track(presenceRef.current);
-    } catch (err) {
-      console.error('Failed to track realtime presence:', err);
-    }
+  const track = useCallback(() => {
+    presenceSenderRef.current ??= createThrottledSender(() => {
+      const channel = channelRef.current;
+      // 参加していなければ送らない（参加したときに最新の在席を送る）
+      if (!channel || !joinedRef.current) return false;
+      channel.track(presenceRef.current).catch((err: unknown) => {
+        console.error('Failed to track realtime presence:', err);
+      });
+      return true;
+    }, PRESENCE_SEND_LIMIT);
+    presenceSenderRef.current.request();
   }, []);
 
   useEffect(() => {
@@ -126,11 +139,27 @@ export function RealtimeProvider({
     const topic = orgChannelTopic(orgId);
     let disposed = false;
     let channel: RealtimeChannel | null = null;
+    let joinedAt: number | null = null;
+    let closedCount = 0;
+    let rejoinTimer: ReturnType<typeof setTimeout> | undefined;
+
+    /** サーバーにチャンネルを閉じられたとき，間隔を空けて参加し直す（supabase-js は閉じられたチャンネルをつなぎ直さない） */
+    function scheduleRejoin() {
+      channel = null;
+      channelRef.current = null;
+      if (joinedAt !== null && Date.now() - joinedAt >= REALTIME_STABLE_MS) closedCount = 0;
+      joinedAt = null;
+      const delay = REALTIME_REJOIN_DELAYS_MS[Math.min(closedCount, REALTIME_REJOIN_DELAYS_MS.length - 1)];
+      closedCount += 1;
+      clearTimeout(rejoinTimer);
+      rejoinTimer = setTimeout(() => void connect(), delay);
+    }
 
     async function connect() {
       await pendingRemoval;
       if (disposed) return;
-      setStatus('connecting');
+      // 参加し直すときは，つながるまで「切れている」の表示のままにする
+      if (closedCount === 0) setStatus('connecting');
       // 画面を直接開いた・再読み込みした直後は，ブラウザのクライアントが Cookie からセッションを読み込んで
       // Realtime にトークンを渡し終える前に参加しうる．トークンなし（anon）で参加すると private チャンネルの
       // RLS で拒否され，参加し直すまでの通知を失うため，参加の前にトークンを渡し終えておく
@@ -175,15 +204,16 @@ export function RealtimeProvider({
           }
         })
         .subscribe((state, err) => {
-          if (disposed) return;
+          if (disposed || channel !== current) return;
           if (state === 'SUBSCRIBED') {
             joinedRef.current = true;
+            joinedAt = Date.now();
             setStatus('connected');
             // 画面の初回の取得から参加までの間・切れていた間の変更を取りこぼしているかもしれないので，
             // 参加のたびに（初回も）全部取り直させる
             refetchAll();
             // 再接続でサーバー側の在席は消えているため，参加のたびに知らせ直す
-            void track();
+            track();
             return;
           }
           joinedRef.current = false;
@@ -191,6 +221,7 @@ export function RealtimeProvider({
           if (state === 'CHANNEL_ERROR' || state === 'TIMED_OUT') {
             console.error(`Realtime channel ${state}:`, err);
           }
+          if (state === 'CLOSED') scheduleRejoin();
         });
     }
 
@@ -198,6 +229,8 @@ export function RealtimeProvider({
 
     return () => {
       disposed = true;
+      clearTimeout(rejoinTimer);
+      presenceSenderRef.current?.cancel();
       joinedRef.current = false;
       if (channel) {
         if (channelRef.current === channel) channelRef.current = null;
@@ -212,7 +245,7 @@ export function RealtimeProvider({
   const updatePresence = useCallback(
     (patch: Partial<PresenceMeta>) => {
       presenceRef.current = { ...presenceRef.current, ...patch, userId };
-      void track();
+      track();
     },
     [track, userId],
   );
