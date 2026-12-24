@@ -1168,4 +1168,93 @@ describe('MembersPage のマスターの昇格・降格', () => {
       },
     );
   });
+
+  /** 仕様: Issue #380・SPEC_01「一覧を一度も表示できないまま取得に失敗したとき」 */
+  describe('一覧を一度も表示できないままの取得の失敗', () => {
+    const LOADING = '読み込み中...';
+    const FETCH_FAILED = 'メンバーの一覧を取得できませんでした。ページを再読み込みしてください';
+    const failNetwork = () => Promise.reject(new TypeError('Failed to fetch'));
+
+    function expectOnlyFetchError() {
+      expect(screen.getByText(FETCH_FAILED)).toHaveAttribute('role', 'alert');
+      expect(screen.queryByText(LOADING)).toBeNull();
+      expect(screen.queryByRole('table')).toBeNull();
+    }
+
+    /** StrictMode で初回の取得を 2 回走らせ，両方を保留させる */
+    async function renderWithTwoPendingLists() {
+      mockSession.role = 'master' as never;
+      const oldList = deferred();
+      const newList = deferred();
+      respondList = vi.fn().mockReturnValueOnce(oldList.promise).mockReturnValueOnce(newList.promise);
+      render(<MembersPage />, { wrapper: StrictMode });
+      await waitFor(() => expect(listCount()).toBe(2));
+      return { oldList, newList };
+    }
+
+    test.each<[string, () => Promise<Res>]>([
+      ['通信エラー', failNetwork],
+      ['500', async () => res(500, { error: 'サーバーのエラー' })],
+      ['403', async () => res(403, { error: '一覧は見られません' })],
+      [
+        '成功応答の本文が読めない',
+        async () => ({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('Unexpected token')) }),
+      ],
+    ])('最初の取得に失敗したら（%s），表の代わりにエラーを出す', async (_l, failList) => {
+      mockSession.role = 'master' as never;
+      respondList = failList;
+      render(<MembersPage />);
+
+      await screen.findByText(FETCH_FAILED);
+      expectOnlyFetchError();
+    });
+
+    test('古い取得が先に失敗してもエラーを出さず，最新の一覧を出す', async () => {
+      const { oldList, newList } = await renderWithTwoPendingLists();
+
+      oldList.reject(new TypeError('Failed to fetch'));
+      await flush();
+      expect(screen.queryByText(FETCH_FAILED)).toBeNull();
+      expect(screen.getByText(LOADING)).toBeInTheDocument();
+
+      newList.resolve(res(200, [me, editor]));
+      expect(await screen.findByText(editor.email)).toBeInTheDocument();
+      expect(screen.queryByText(FETCH_FAILED)).toBeNull();
+    });
+
+    test.each(['古い取得の成功が先', '最新の取得の失敗が先'])(
+      '古い取得が成功しても，最新の取得が失敗したらエラーを出す（%s）',
+      async (order) => {
+        const { oldList, newList } = await renderWithTwoPendingLists();
+        const settle = [
+          () => oldList.resolve(res(200, [me, editor])),
+          () => newList.reject(new TypeError('Failed to fetch')),
+        ];
+        if (order === '最新の取得の失敗が先') settle.reverse();
+
+        for (const next of settle) {
+          next();
+          await flush();
+        }
+
+        expectOnlyFetchError();
+      },
+    );
+
+    test('最初の取得に失敗した後，招待に成功して一覧を取り直せたら，エラーが消えて一覧が出る', async () => {
+      mockSession.role = 'master' as never;
+      respondList = failNetwork;
+      const user = userEvent.setup();
+      render(<MembersPage />);
+      await screen.findByText(FETCH_FAILED);
+
+      respondChange = async () => res(201, { success: true, invited: true });
+      respondList = async () => res(200, [me, editor]);
+      await submitInvite(user);
+
+      expect(await screen.findByText(editor.email)).toBeInTheDocument();
+      expect(screen.queryByText(FETCH_FAILED)).toBeNull();
+      expect(screen.getByText(MEMBER_MESSAGES.invited)).toBeInTheDocument();
+    });
+  });
 });

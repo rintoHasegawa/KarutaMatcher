@@ -42,7 +42,8 @@ export default function MembersPage() {
   const [players, setPlayers] = useState<Player[]>([]);
   const [playersLoaded, setPlayersLoaded] = useState(false);
   const [playersError, setPlayersError] = useState('');
-  const [loading, setLoading] = useState(true);
+  /** 一覧の状態．failed は，一覧を一度も表示できないまま取得に失敗したとき */
+  const [listState, setListState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [invitePlayerId, setInvitePlayerId] = useState('');
@@ -57,14 +58,25 @@ export default function MembersPage() {
   /** 最後に始めた一覧の取得の番号．遅れて届いた古い一覧で，新しい表示を上書きしないために使う */
   const latestFetchRef = useRef(0);
 
+  /**
+   * 一覧の取得（変更の送信後の取り直しにも使う）．失敗しても例外は投げない．
+   * 表示済みの一覧の取り直しに失敗したときは，一覧も画面のエラーも変えない（変更の結果・拒否された理由の表示を残すため）
+   */
   const fetchMembers = useCallback(async () => {
     const fetchId = ++latestFetchRef.current;
-    const res = await apiFetch('/api/members');
-    const data = res.ok ? await res.json() : null;
-    // 古い取得が先に終わっても「読み込み中」を消さない（最新の一覧が届く前に空の表が出るため）
-    if (fetchId !== latestFetchRef.current) return;
-    if (data) setMembers(data);
-    setLoading(false);
+    // 古い取得が先に終わっても「読み込み中」を消さない（最新の一覧が届く前に空の表やエラーが出るため）
+    const isLatest = () => fetchId === latestFetchRef.current;
+    try {
+      const res = await apiFetch('/api/members');
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const data = await res.json();
+      if (!isLatest()) return;
+      setMembers(data);
+      setListState('loaded');
+    } catch (err) {
+      console.error('Failed to fetch members:', err);
+      if (isLatest()) setListState((prev) => (prev === 'loaded' ? prev : 'failed'));
+    }
   }, []);
 
   // 反映を待つ間プルダウンを無効にするとフォーカスが外れるため，元のプルダウンに戻す
@@ -146,21 +158,12 @@ export default function MembersPage() {
       setMessage(data.invited ? MEMBER_MESSAGES.invited : MEMBER_MESSAGES.added);
       setInviteEmail('');
       setInvitePlayerId('');
-      await refetchMembers();
+      await fetchMembers();
     } catch (err) {
       console.error('Failed to invite member:', err);
       setError(AUTH_MESSAGES.networkError);
     } finally {
       setInviting(false);
-    }
-  }
-
-  /** 変更の送信後の一覧の取り直し．失敗しても変更の結果は決まっているので，画面のエラーは変えない */
-  async function refetchMembers() {
-    try {
-      await fetchMembers();
-    } catch (err) {
-      console.error('Failed to refetch members:', err);
     }
   }
 
@@ -170,7 +173,7 @@ export default function MembersPage() {
    */
   async function refreshAfterRejection() {
     router.refresh();
-    await refetchMembers();
+    await fetchMembers();
   }
 
   /**
@@ -183,7 +186,7 @@ export default function MembersPage() {
     memberId: string,
     init: RequestInit,
     fallback: string,
-    onSuccess: () => void | Promise<void> = refetchMembers,
+    onSuccess: () => void | Promise<void> = fetchMembers,
   ) {
     setMessage('');
     setError('');
@@ -192,7 +195,7 @@ export default function MembersPage() {
       if (res.ok) {
         await onSuccess();
       } else if (res.status === 404) {
-        await refetchMembers();
+        await fetchMembers();
       } else {
         setError(await readApiErrorMessage(res, fallback));
         if (res.status === 409 || res.status === 403) await refreshAfterRejection();
@@ -235,7 +238,7 @@ export default function MembersPage() {
   /** 取り直しに失敗しても古い権限が残らないよう，手元の一覧にも反映しておく */
   async function applyRoleChange(memberId: string, newRole: string) {
     setMembers((prev) => prev.map((m) => (m.id === memberId ? { ...m, role: newRole } : m)));
-    await refetchMembers();
+    await fetchMembers();
   }
 
   /** マスターが関わる変更は，メンバー管理の権限そのものを渡す・外すことになるため確認を挟む */
@@ -386,7 +389,7 @@ export default function MembersPage() {
       {/* メンバー一覧 */}
       <div className="mt-8">
         <h2 className="text-sm font-medium text-gray-500">メンバー一覧</h2>
-        {!loading && unlinkedMembers.length > 0 && (
+        {listState === 'loaded' && unlinkedMembers.length > 0 && (
           <p
             role="status"
             className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
@@ -395,9 +398,13 @@ export default function MembersPage() {
             {unlinkedMembers.some((m) => !canSetPlayer(m)) && 'ほかのマスター・管理者の選手は、本人が設定します。'}
           </p>
         )}
-        {loading ? (
-          <p className="mt-4 text-sm text-gray-500">読み込み中...</p>
-        ) : (
+        {listState === 'loading' && <p className="mt-4 text-sm text-gray-500">読み込み中...</p>}
+        {listState === 'failed' && (
+          <p role="alert" className="mt-4 text-sm text-red-700">
+            {MEMBER_MESSAGES.fetchFailed}
+          </p>
+        )}
+        {listState === 'loaded' && (
           <table className="mt-2 w-full bg-white text-sm">
             <thead>
               <tr className="border-b text-left text-gray-500">
