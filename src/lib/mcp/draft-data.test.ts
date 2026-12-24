@@ -531,8 +531,15 @@ describe('createMatchDraft: 履歴', () => {
     expect(args.p_pairs[0].consecutive).toBe(false);
   });
 
-  test.each([0, -5, 1.5, 1e12])('下書きの日数がおかしな値（%s）でもエラーにしない', async (days) => {
-    expect((await dateFilter({ type: 'recent_days', days })).gte).toEqual([]);
+  // 画面（filterHistoryByPeriod）と同じ日数に直してから，日本時間で数える
+  test.each<[number, string]>([
+    [0, '2026-11-26'],
+    [-5, '2026-11-26'],
+    [1.5, '2026-12-24'],
+    [100_000, '1753-03-12'],
+    [1e12, '1753-03-12'],
+  ])('下書きの日数がおかしな値（%s）でもエラーにせず，画面と同じ範囲を日本時間で絞る', async (days, from) => {
+    expect((await dateFilter({ type: 'recent_days', days })).gte).toEqual([['date', from]]);
   });
 });
 

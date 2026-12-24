@@ -11,6 +11,11 @@ function positiveOr(value: number | undefined, defaultValue: number): number {
   return value !== undefined && value >= 1 ? value : defaultValue;
 }
 
+/** 「直近 n 日」の計算に使う日数．おかしな値は既定値・上限に直す */
+export function resolveRecentDays(days: number | undefined): number {
+  return Math.min(positiveOr(days, DEFAULT_RECENT_DAYS), MAX_RECENT_DAYS);
+}
+
 /**
  * 参照期間に基づいて対戦履歴をフィルタする
  * @param history - 全対戦履歴（日付・試合番号の降順でソート済み想定）
@@ -26,7 +31,7 @@ export function filterHistoryByPeriod(
       return history;
 
     case 'recent_days': {
-      const days = Math.min(positiveOr(period.days, DEFAULT_RECENT_DAYS), MAX_RECENT_DAYS);
+      const days = resolveRecentDays(period.days);
       // 今日を含めて days 日分（例: 7 日なら 6 日前〜今日）．days 日前からにすると days + 1 日分になる
       const cutoffStr = localDaysAgo(days - 1);
       return history.filter((m) => m.date >= cutoffStr);
