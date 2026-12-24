@@ -66,7 +66,6 @@ export function RestoreDialog({
   onCancel,
 }: RestoreDialogProps) {
   const [showDetails, setShowDetails] = useState(false);
-  const dialogRef = useDialogOpen(target !== null);
 
   const items = [...(preview?.items ?? [])].sort(
     (a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status),
@@ -80,12 +79,13 @@ export function RestoreDialog({
     onCancel();
   }
 
+  const dialogProps = useDialogOpen(target !== null, handleCancel);
+
   return (
     <dialog
-      ref={dialogRef}
+      {...dialogProps}
       aria-labelledby="restore-dialog-title"
       className="fixed top-1/2 left-1/2 max-h-[85vh] w-[min(36rem,95vw)] -translate-x-1/2 -translate-y-1/2 rounded-lg p-0 backdrop:bg-black/50"
-      onClose={handleCancel}
     >
       <div className="flex max-h-[85vh] flex-col p-5">
         <h2 id="restore-dialog-title" className="text-lg font-bold">

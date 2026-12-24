@@ -1,11 +1,11 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { useDialogOpen } from './use-dialog-open';
 
-function TestDialog({ open }: { open: boolean }) {
-  const dialogRef = useDialogOpen(open);
-  return <dialog ref={dialogRef} />;
+function TestDialog({ open, onClose = () => {} }: { open: boolean; onClose?: () => void }) {
+  const dialogProps = useDialogOpen(open, onClose);
+  return <dialog {...dialogProps} />;
 }
 
 describe('useDialogOpen', () => {
@@ -68,5 +68,29 @@ describe('useDialogOpen', () => {
 
     expect(container.querySelector('dialog')!.open).toBe(true);
     expect(showModal).toHaveBeenCalledTimes(1);
+  });
+
+  test('閉じて開き直した後に，前に閉じたときの close イベントが届いても onClose を呼ばない', () => {
+    const onClose = vi.fn();
+    const { container, rerender } = render(<TestDialog open onClose={onClose} />);
+    const dialog = container.querySelector('dialog')!;
+    rerender(<TestDialog open={false} onClose={onClose} />);
+    rerender(<TestDialog open onClose={onClose} />);
+
+    fireEvent(dialog, new Event('close'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog.open).toBe(true);
+  });
+
+  test('Esc 等でブラウザが閉じたら onClose を 1 回呼ぶ', () => {
+    const onClose = vi.fn();
+    const { container } = render(<TestDialog open onClose={onClose} />);
+    const dialog = container.querySelector('dialog')!;
+
+    dialog.removeAttribute('open');
+    fireEvent(dialog, new Event('close'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

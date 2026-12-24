@@ -39,14 +39,13 @@ type ParticipantListDialogProps = ParticipantListProps & {
  * 押した時点で参加者（共有の下書き）に反映するため，保存ボタンは無い
  */
 export function ParticipantListDialog({ open, onClose, ...listProps }: ParticipantListDialogProps) {
-  const dialogRef = useDialogOpen(open);
+  const dialogProps = useDialogOpen(open, onClose);
   const titleId = useId();
 
   return (
     <dialog
-      ref={dialogRef}
+      {...dialogProps}
       aria-labelledby={titleId}
-      onClose={onClose}
       className="fixed top-1/2 left-1/2 h-[94dvh] max-h-none w-[96vw] max-w-none -translate-x-1/2 -translate-y-1/2 rounded-lg p-0 backdrop:bg-black/50"
     >
       {/* 開くたびに検索・絞り込みを最初の状態に戻す（閉じている間は一覧を描画しない） */}

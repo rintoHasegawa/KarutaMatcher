@@ -666,7 +666,10 @@ describe('MembersPage のマスターの昇格・降格', () => {
       const user = await renderWith([me, other, editor]);
       await user.selectOptions(roleSelect(editor), 'マスター');
 
-      fireEvent(screen.getByRole('dialog'), new Event('close'));
+      const dialog = screen.getByRole('dialog');
+      // ブラウザは open を外してから close を発火する
+      dialog.removeAttribute('open');
+      fireEvent(dialog, new Event('close'));
 
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(sent()).toEqual([]);
