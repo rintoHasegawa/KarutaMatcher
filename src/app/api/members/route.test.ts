@@ -529,6 +529,52 @@ describe('POST /api/members の新しく作った人のロールバック', () =
   });
 });
 
+describe('POST /api/members の招待の記録（invitations）の失敗', () => {
+  const LOG_LABEL = 'Failed to record invitation:';
+
+  function setup(invitation: QueryResult) {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        players: [{ data: { is_guest: false } }],
+        memberships: [{ data: null }],
+        invitations: [invitation],
+      },
+    });
+    mockApiClient.current = client;
+    mockAdminClient.current = invitingAdmin();
+    return { client, log: vi.spyOn(console, 'error').mockImplementation(() => {}) };
+  }
+
+  test('記録に失敗しても 201 を返し，ログには code と message だけを残す', async () => {
+    const error = {
+      code: '23514',
+      message: 'new row violates check constraint',
+      details: `Failing row contains (${INVITE.email}).`,
+      hint: 'hint-text',
+    };
+    const { client, log } = setup({ error });
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ success: true, invited: true });
+    expect(client.calls.invitations.insert).toHaveLength(1);
+    // 引数全体の一致で，details・hint が無いことも確かめる
+    expect(log.mock.calls).toEqual([[LOG_LABEL, { code: error.code, message: error.message }]]);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(INVITE.email);
+  });
+
+  test('記録に成功したときはログを出さない', async () => {
+    const { client, log } = setup({ data: null });
+
+    const res = await invite(INVITE);
+
+    expect(res.status).toBe(201);
+    expect(client.calls.invitations.insert).toHaveLength(1);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 describe('POST /api/members の変更履歴の操作者', () => {
   test('service role のクライアントに操作者（自分）と操作 ID を渡す', async () => {
     mockApiClient.current = inviterClient();

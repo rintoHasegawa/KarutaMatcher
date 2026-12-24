@@ -8,6 +8,7 @@
  *   - EXECUTE は authenticated と service_role だけ．PUBLIC・anon には無い
  *   - 2 関数を使う RLS ポリシーは対象ロールが authenticated に限られる
  *   - 未ログイン（anon）のリクエストは権限エラーではなく 0 行になり，書き込みは RLS 違反で拒否される
+ *     （invitations は anon の SELECT の権限も外しているので権限エラーになる）
  *   - ログイン済みの利用者は従来どおり（メンバーは読める・ロールに応じて書ける・非メンバーは読めない）
  *
  * 前提: `supabase start` でローカルスタックが起動していること。
@@ -35,7 +36,7 @@ import {
 
 const DATE = '2026-12-18';
 
-/** 2 関数を使う RLS ポリシーを持つテーブル（anon の読み取りを確かめる対象） */
+/** 2 関数を使う RLS ポリシーを持つテーブル */
 const ORG_TABLES = [
   'organizations',
   'memberships',
@@ -48,6 +49,13 @@ const ORG_TABLES = [
   'audit_logs',
   'invitations',
 ] as const;
+
+/**
+ * 会のメンバーなら誰でも読め，anon は 0 行になるテーブル．
+ * invitations を読めるのは admin / master だけで，anon は権限エラーになる（Issue #370）．
+ * ロールごとの読み取りは invitations_rls.test.ts で確かめる
+ */
+const MEMBER_READABLE_TABLES = ORG_TABLES.filter((table) => table !== 'invitations');
 
 /**
  * 出欠のテーブル（Issue #285）．テーブル権限が authenticated・service_role にだけ付くため，
@@ -298,7 +306,7 @@ describe('未ログイン（anon）のリクエスト', () => {
     }
   });
 
-  it.each(ORG_TABLES)('%s の SELECT は権限エラーにならず 0 行になる', async (table) => {
+  it.each(MEMBER_READABLE_TABLES)('%s の SELECT は権限エラーにならず 0 行になる', async (table) => {
     const { data, error } = await anonClient().from(table).select('*');
     expect(error).toBeNull();
     expect(data).toEqual([]);
@@ -372,7 +380,7 @@ describe('ログイン済みの利用者（authenticated）は従来どおり', 
     expect(data).toBe(false); // service role には auth.uid() が無い
   });
 
-  it.each(ORG_TABLES)('viewer は所属する会の %s を読める', async (table) => {
+  it.each(MEMBER_READABLE_TABLES)('viewer は所属する会の %s を読める', async (table) => {
     const column = table === 'organizations' ? 'id' : 'org_id';
     const { data, error } = await userClient(viewer).from(table).select(column).eq(column, orgA);
     expect(error).toBeNull();

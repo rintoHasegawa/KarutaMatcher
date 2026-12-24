@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
- * 招待の記録（invitations）の書き込みの RLS の統合テスト（ローカル Supabase の実 DB を叩く）。
+ * 招待の記録（invitations）の RLS と列の権限 の統合テスト（ローカル Supabase の実 DB を叩く）。
  *
- * 仕様: SPEC_02「メンバーの招待」，SPEC_01「invitations」（Issue #367）。
+ * 仕様: SPEC_02「メンバーの招待」，SPEC_01「invitations」（Issue #367・#370）。
+ *   - 読めるのは，その会の admin / master だけ．招待トークン（token）は admin / master も読めない
  *   - 追加できるのは，その会の admin / master が invited_by を本人の ID にしたときだけ
  *   - UPDATE・DELETE は招待した本人を含め，authenticated からは常に拒否される
  * 退会で invited_by が NULL になることは user_delete.test.ts で確かめる。
@@ -14,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   addMember,
   admin,
+  anonClient,
   cleanupOrgs,
   createOrg,
   createTestUser,
@@ -67,6 +69,67 @@ afterAll(async () => {
   await cleanupOrgs([orgA, orgB].filter(Boolean));
   await deleteUsers(Object.values(users).map((u) => u.id));
 }, 60000);
+
+describe('invitations の SELECT', () => {
+  const READABLE = 'id, org_id, email, role, invited_by, expires_at, accepted_at, created_at';
+  let rows: Awaited<ReturnType<typeof invite>>[]; // admin と master が送った招待（全列）
+  const ids = () => rows.map((r) => r.id);
+
+  beforeAll(async () => {
+    rows = [await invite('admin'), await invite('master')];
+  });
+
+  it.each(MANAGERS)('%s は，自分と他の管理者が送った招待の token 以外の全列を読める', async (actor) => {
+    const { data, error } = await userClient(users[actor])
+      .from('invitations')
+      .select(READABLE)
+      .in('id', ids())
+      .order('created_at');
+
+    expect(error).toBeNull();
+    // service role で読んだ全列から token だけを除いたものと一致する（列の漏れがあれば落ちる）
+    expect(data).toEqual(
+      rows.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => column !== 'token'))),
+    );
+  });
+
+  it.each(MANAGERS)('%s でも，token は読めず，絞り込みや並べ替えにも使えない', async (actor) => {
+    const from = () => userClient(users[actor]).from('invitations');
+    const token = rows[0].token as string;
+    const results = {
+      token: await from().select('token'),
+      '*': await from().select('*'),
+      eq: await from().select('id').eq('token', token),
+      like: await from().select('id').like('token', `${token.slice(0, 1)}%`),
+      order: await from().select('id').order('token'),
+    };
+    for (const [label, { data, error }] of Object.entries(results)) {
+      expect(error?.code, label).toBe('42501');
+      expect(data, label).toBeNull();
+    }
+  });
+
+  it.each(OTHERS)('%s には 1 行も見えない', async (actor) => {
+    const { data, error } = await userClient(users[actor])
+      .from('invitations')
+      .select('id')
+      .eq('org_id', orgA);
+    expect(error).toBeNull();
+    expect(data).toEqual([]);
+  });
+
+  it('未ログイン（anon）は権限エラーになる', async () => {
+    const { data, error } = await anonClient().from('invitations').select('id');
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
+  });
+
+  it('service role は token を読める', async () => {
+    const { data, error } = await admin.from('invitations').select('token').eq('id', rows[0].id);
+    expect(error).toBeNull();
+    expect(data).toEqual([{ token: expect.stringMatching(/.+/) }]);
+  });
+});
 
 describe('invitations の INSERT', () => {
   it.each(MANAGERS)('%s は，invited_by を本人の ID にした招待を追加できる', async (actor) => {

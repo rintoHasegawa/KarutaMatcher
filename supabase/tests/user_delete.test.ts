@@ -102,12 +102,20 @@ async function insertRowsBy(user: TestUser, orgId: string, matchNo: number): Pro
     source: 'app',
     title: `出欠表${matchNo}`,
   });
-  const invitations = await insertRow(client, 'invitations', {
-    org_id: orgId,
-    email: `invitee-${crypto.randomUUID()}@example.test`,
-    role: 'viewer',
-    invited_by: user.id,
-  });
+  // 招待の token は利用者の JWT では読めない（Issue #370）ので，全列は service role で読む
+  const invited = await client
+    .from('invitations')
+    .insert({
+      org_id: orgId,
+      email: `invitee-${crypto.randomUUID()}@example.test`,
+      role: 'viewer',
+      invited_by: user.id,
+    })
+    .select('id')
+    .single();
+  expect(invited.error).toBeNull();
+  const invitations = (await getRow('invitations', invited.data!.id))!;
+  expect(invitations.token).toBeTruthy();
   return {
     players,
     matches,
