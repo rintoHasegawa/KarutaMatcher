@@ -14,7 +14,7 @@ import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
 export default function MatchesPage() {
   const isRedirecting = useViewerRedirect('/history');
   const { state, loadError, lastCommit, historyRevision } = useMatchDraft();
-  const attendance = useAttendanceParticipants();
+  const attendance = useAttendanceParticipants(!isRedirecting);
   const { history, restHistory, loading: historyLoading, historyLoad } = useDecisionHistory(
     !isRedirecting,
     historyRevision,

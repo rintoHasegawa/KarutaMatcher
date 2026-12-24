@@ -31,7 +31,7 @@ let server: ReturnType<typeof createMatchDraftServer>;
 /** 出欠の API の応答（取り込みのたびに読む） */
 let day: () => Response | Promise<Response>;
 
-async function setup(draft = draftOf({ participantIds: [P3, P4] }), initial = dayOf([SLOT1, SLOT2])) {
+function stubServer(draft = draftOf({ participantIds: [P3, P4] }), initial = dayOf([SLOT1, SLOT2])) {
   server = createMatchDraftServer({ players: [1, 2, 3, 4, 5].map((n) => draftPlayer(n)), draft });
   day = () => jsonRes(initial);
   vi.stubGlobal(
@@ -40,11 +40,16 @@ async function setup(draft = draftOf({ participantIds: [P3, P4] }), initial = da
       url === '/api/attendance-sheets/day' ? day() : server.handle(url, init),
     ),
   );
-  const { result } = renderHook(() => ({ attendance: useAttendanceParticipants(), draft: useMatchDraft() }), {
+}
+const dayRequests = () => vi.mocked(fetch).mock.calls.filter(([u]) => u === '/api/attendance-sheets/day');
+
+async function setup(...args: Parameters<typeof stubServer>) {
+  stubServer(...args);
+  const { result } = renderHook(() => ({ attendance: useAttendanceParticipants(true), draft: useMatchDraft() }), {
     wrapper: MatchDraftTestProvider,
   });
   await waitFor(() => expect(result.current.draft.state).not.toBeNull());
-  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => u === '/api/attendance-sheets/day')).toBe(true));
+  await waitFor(() => expect(dayRequests()).not.toEqual([]));
   await act(async () => {});
   const participants = () => [...(result.current.draft.state?.selectedIds ?? [])];
   return { result, participants };
@@ -162,6 +167,23 @@ describe('取り込み直し', () => {
     expect(result.current.attendance.error).toBe('取り込めませんでした');
     expect(participants()).toEqual([P1, P2]);
   });
+});
+
+// Issue #340: 別の画面へ移るロール（viewer）では出欠を取得しない
+test('enabled が false の間は出欠を取得せず，true になったら取得する', async () => {
+  stubServer();
+  const { result, rerender } = renderHook(
+    ({ enabled }) => ({ attendance: useAttendanceParticipants(enabled), draft: useMatchDraft() }),
+    { wrapper: MatchDraftTestProvider, initialProps: { enabled: false } },
+  );
+  await waitFor(() => expect(result.current.draft.state).not.toBeNull());
+  await act(async () => {});
+  expect(dayRequests()).toEqual([]);
+  expect(result.current.attendance).toMatchObject({ day: null, error: null });
+
+  rerender({ enabled: true });
+  await waitFor(() => expect(result.current.attendance.day?.slots).toHaveLength(2));
+  expect(dayRequests()).toHaveLength(1);
 });
 
 test('別の日の出欠は使わない', async () => {

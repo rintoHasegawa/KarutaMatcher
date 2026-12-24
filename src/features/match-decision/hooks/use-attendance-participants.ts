@@ -17,11 +17,14 @@ function yesPlayerIds(slot: AttendanceDaySlot): string[] {
     .map(([id]) => id);
 }
 
-/** 出欠の時間帯から参加者を選ぶ操作（選んだ時間帯と参加者は，かるた会で共有する下書きに持つ） */
-export function useAttendanceParticipants() {
+/**
+ * 出欠の時間帯から参加者を選ぶ操作（選んだ時間帯と参加者は，かるた会で共有する下書きに持つ）
+ * @param enabled - 出欠を取得するか（別の画面へ移る途中のロールでは取得しない）
+ */
+export function useAttendanceParticipants(enabled: boolean) {
   const { state, attendanceChoiceId, date: today, dispatch } = useMatchDraft();
   // 対戦の日の候補を含む出欠表を読む（調整さんの出欠表は開いたときに取り込み直す）
-  const { day, refreshing, error, refresh: refreshDay } = useAttendanceDay(today);
+  const { day, refreshing, error, refresh: refreshDay } = useAttendanceDay(enabled ? today : null);
   // 日をまたいで開いたままのときは前日の出欠を使わない
   const currentDay = day && day.date === today ? day : null;
   const selectedSlot = currentDay?.slots.find((s) => s.choiceId === attendanceChoiceId) ?? null;
