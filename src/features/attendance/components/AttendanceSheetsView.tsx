@@ -5,6 +5,7 @@ import Link from 'next/link';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { Input } from '@/components/ui/Input';
 import { RoleGuard } from '@/components/ui/RoleGuard';
 import { ATTENDANCE_SOURCE, type AttendanceSource } from '@/constants/attendance';
@@ -110,11 +111,7 @@ export function AttendanceSheetsView() {
         </form>
       </RoleGuard>
 
-      {actionError && (
-        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {actionError}
-        </p>
-      )}
+      {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
 
       {loading && sheets.length === 0 ? (
         <p className="text-gray-500">読み込み中...</p>
