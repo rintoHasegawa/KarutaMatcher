@@ -7,6 +7,7 @@ import { compile } from 'tailwindcss';
 import { describe, expect, test } from 'vitest';
 
 import { RANK_BORDER_COLORS, RANK_COLORS, RANKS, type Rank } from '@/constants/rank';
+import { PREFERENCE_MINI_BADGE } from '@/features/match-decision/components/PreferenceSelector';
 
 /**
  * 配色の回帰テスト．色の値そのものは固定せず（調整のたびに壊れるため），
@@ -201,6 +202,33 @@ describe('読みやすさ（文字と背景のコントラスト比 4.5:1 以上
           .flatMap((line, i) => (paleText.test(line) ? [`${file}:${i + 1}`] : [])),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('対戦希望の印の色', () => {
+  /** 印が実際に使っているクラスから，地と文字の色を求める */
+  async function resolveBadgeColors(className: string) {
+    const classNames = className.split(' ');
+    const bg = classNames.find((c) => c.startsWith('bg-'));
+    const text = classNames.find((c) => c.startsWith('text-'));
+    if (!bg || !text) throw new Error(`地か文字の色の指定が無い: ${className}`);
+    const css = await buildCss(GLOBALS_CSS, [bg, text]);
+    return { bg: resolveColor(css, bg), text: resolveColor(css, text) };
+  }
+
+  const badges = Object.values(PREFERENCE_MINI_BADGE);
+
+  test.each(badges)('「$label」は白文字で，地の色とのコントラスト比が 4.5:1 以上', async ({ color }) => {
+    const { bg, text } = await resolveBadgeColors(color);
+
+    expect(contrastRatio(text, '#000')).toBeCloseTo(21, 5);
+    expect(contrastRatio(text, bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('6 種類の地の色が互いに違う', async () => {
+    const colors = await Promise.all(badges.map(({ color }) => resolveBadgeColors(color)));
+
+    expect(new Set(colors.map(({ bg }) => bg)).size).toBe(6);
   });
 });
 
