@@ -17,6 +17,7 @@ import {
   operationNameSources,
   resolveAuditNames,
   toAuditChange,
+  toDbTimestamp,
   type AuditOperation,
 } from '@/lib/supabase/audit-log';
 import { isUuid } from '@/utils/uuid';
@@ -25,7 +26,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 function parseTimestamp(value: string | null): string | null | undefined {
   if (!value) return null;
-  return Number.isNaN(Date.parse(value)) ? undefined : new Date(value).toISOString();
+  return toDbTimestamp(value) ?? undefined;
 }
 
 /**
@@ -50,7 +51,7 @@ export async function GET(request: NextRequest) {
   const record = params.get('record');
 
   if (
-    (before !== null && !/^\d+$/.test(before)) ||
+    (before !== null && !(/^\d+$/.test(before) && Number.isSafeInteger(Number(before)))) ||
     from === undefined ||
     to === undefined ||
     (user !== null && user !== '' && !isUuid(user)) ||

@@ -221,6 +221,9 @@ describe('parseRestoreTarget', () => {
     ['userId が UUID でない', { mode: 'operation', operationId: OP_A, userId: 'x' }],
     ['since が無い', { mode: 'since' }],
     ['since が日時でない', { mode: 'since', since: 'yesterday' }],
+    ['since が 0 年', { mode: 'since', since: '0000-01-01' }],
+    ['since が 10000 年以降', { mode: 'since', since: '+275760-09-13' }],
+    ['since が紀元前', { mode: 'since', since: '-000001-01-01T00:00:00Z' }],
     ['since が文字列でない', { mode: 'since', since: 1700000000 }],
   ])('不正な指定は null（%s）', (_label, body) => {
     expect(parseRestoreTarget(body)).toBeNull();

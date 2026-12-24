@@ -146,7 +146,14 @@ describe('GET /api/audit-logs', () => {
 
   test.each([
     ['before が数字でない', '?before=abc'],
+    ['before が安全な整数を超える', '?before=9007199254740992'],
+    ['before の桁が多すぎる', `?before=1${'0'.repeat(30)}`],
     ['from が日時でない', '?from=yesterday'],
+    ['from が 0 年', '?from=0000-01-01'],
+    ['from が 10000 年以降', '?from=%2B275760-09-13'],
+    ['to が 0 年', '?to=0000-01-01'],
+    ['to が 10000 年以降', '?to=%2B010000-01-01T00:00:00Z'],
+    ['to が紀元前', '?to=-000001-01-01T00:00:00Z'],
     ['to が日時でない', '?to=xx'],
     ['user が UUID でない', '?user=someone'],
     ['table が記録対象外', '?table=invitations'],
