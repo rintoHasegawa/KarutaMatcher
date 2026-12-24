@@ -14,8 +14,12 @@
  * 前提: `supabase start` でローカルスタックが起動していること。
  * psql による検証は docker が使えないときだけスキップする。
  */
-import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createClient,
+  type RealtimeSystemPayload,
+  type SupabaseClient,
+} from '@supabase/supabase-js';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   ANON_KEY,
@@ -325,11 +329,21 @@ describe.skipIf(!psqlAvailable)('変更の通知（realtime_notify_audit_change�
 // 実際の Realtime サーバー経由の参加・受信
 // ------------------------------------------------------------
 
-describe('Realtime サーバー経由の参加と受信', () => {
+/**
+ * 参加・配信の準備・受信を待つ上限．待ち時間ではなく，来なければ失敗とみなす期限（来たらすぐ先へ進む）．
+ * 配信の準備は，そのとき開いている他のトランザクション（並列で動く他のテストのものを含む）が終わるまで待たされる
+ */
+const JOIN_TIMEOUT = 10000;
+const READY_TIMEOUT = 20000;
+const RECEIVE_TIMEOUT = 8000;
+const LIVE_TEST_TIMEOUT = 60000;
+
+describe('Realtime サーバー経由の参加と受信', { timeout: LIVE_TEST_TIMEOUT }, () => {
   const clients: SupabaseClient[] = [];
 
-  afterAll(async () => {
-    for (const c of clients) await c.removeAllChannels();
+  // 拒否されたチャンネルは裏で参加し直し続けるため，テストごとに閉じる
+  afterEach(async () => {
+    for (const c of clients.splice(0)) await c.removeAllChannels();
   });
 
   function realtimeClient(user: TestUser): SupabaseClient {
@@ -341,66 +355,104 @@ describe('Realtime サーバー経由の参加と受信', () => {
     return c;
   }
 
-  /** private チャンネルに参加し，最終的な状態（SUBSCRIBED / CHANNEL_ERROR 等）を返す */
-  async function join(
-    client: SupabaseClient,
-    topic: string,
-    onChange?: (payload: Record<string, unknown>) => void,
-  ): Promise<{ status: string; channel: RealtimeChannel }> {
-    await client.realtime.setAuth();
-    const channel = client.channel(topic, { config: { private: true } });
-    channel.on('broadcast', { event: 'db_change' }, ({ payload }) => onChange?.(payload));
-    const status = await new Promise<string>((resolve) => {
-      const timer = setTimeout(() => resolve('TIMEOUT'), 8000);
-      channel.subscribe((state) => {
-        if (
-          state === 'SUBSCRIBED' ||
-          state === 'CHANNEL_ERROR' ||
-          state === 'TIMED_OUT' ||
-          state === 'CLOSED'
-        ) {
-          clearTimeout(timer);
-          resolve(state);
-        }
-      });
-    });
-    return { status, channel };
+  interface Joined {
+    /** 最終的な状態（SUBSCRIBED / CHANNEL_ERROR 等） */
+    status: string;
+    /** 参加できなかったときの理由 */
+    reason: string;
+    /** 受け取った db_change の中身（届いた順） */
+    received: Record<string, unknown>[];
+    /** サーバーからの system メッセージ（配信の準備の結果） */
+    system: RealtimeSystemPayload[];
   }
 
+  /** private チャンネルに参加し，最初に決まった状態を返す（配信の準備は待たない） */
+  async function join(user: TestUser, topic: string): Promise<Joined> {
+    const client = realtimeClient(user);
+    await client.realtime.setAuth();
+    const received: Joined['received'] = [];
+    const system: Joined['system'] = [];
+    // replication_ready: DB からの Broadcast の配信（レプリケーション）が始まったら system で知らせてもらう
+    const channel = client.channel(topic, {
+      config: { private: true, broadcast: { replication_ready: true } },
+    });
+    channel.on('broadcast', { event: 'db_change' }, ({ payload }) => received.push(payload));
+    channel.on('system', {}, (payload: RealtimeSystemPayload) => system.push(payload));
+    const { status, reason } = await new Promise<{ status: string; reason: string }>((resolve) => {
+      const timer = setTimeout(() => resolve({ status: 'NO_RESPONSE', reason: '' }), JOIN_TIMEOUT);
+      channel.subscribe((state, err) => {
+        clearTimeout(timer);
+        resolve({ status: state, reason: err?.message ?? '' });
+      });
+    });
+    return { status, reason, received, system };
+  }
+
+  /**
+   * 参加し，DB からの Broadcast の配信が始まるまで待つ．
+   * SUBSCRIBED は「参加できた」だけで，配信はその後に始まる．始まる前にコミットした変更は，
+   * 遅れて届くのではなく二度と届かないため，保存は必ずこれを待ってから行う
+   */
+  async function joinAndWaitForDelivery(user: TestUser, topic: string): Promise<Joined> {
+    const joined = await join(user, topic);
+    expect(joined.status, `参加できない: ${joined.reason}`).toBe('SUBSCRIBED');
+    await expect
+      .poll(() => joined.system.filter((m) => m.extension === 'system').map((m) => m.status), {
+        timeout: READY_TIMEOUT,
+        message: '配信の準備（replication_ready）の知らせが来ない',
+      })
+      .toContain('ok');
+    return joined;
+  }
+
+  const tables = (j: Joined) => j.received.map((p) => p.table);
+
   it('メンバーは自分の会のチャンネルに参加でき，他の人の保存で db_change { table } を受け取る', async () => {
-    const received: Record<string, unknown>[] = [];
-    const { status } = await join(realtimeClient(viewer), `org:${orgA}`, (p) => received.push(p));
-    expect(status).toBe('SUBSCRIBED');
-    // 参加直後は DB からの Broadcast の配信の準備が整っていないことがあるため少し待つ
-    // （アプリは参加のたびに全部取り直すので，この間の取りこぼしは表示に影響しない）
-    await new Promise((r) => setTimeout(r, 1000));
+    const joined = await joinAndWaitForDelivery(viewer, `org:${orgA}`);
 
     const { error } = await userClient(editor)
       .from('players')
       .insert({ org_id: orgA, name: 'rt-live' });
     expect(error).toBeNull();
 
-    await expect.poll(() => received.length, { timeout: 8000 }).toBeGreaterThan(0);
-    expect(received[0].table).toBe('players');
+    await expect.poll(() => tables(joined), { timeout: RECEIVE_TIMEOUT }).toContain('players');
     // 行の中身・操作者は載せない
-    expect(Object.keys(received[0]).sort()).toEqual(['id', 'table']);
+    for (const payload of joined.received) {
+      expect(Object.keys(payload).sort()).toEqual(['id', 'table']);
+    }
   });
 
   it('他の会のメンバーはそのチャンネルに参加できない', async () => {
-    const { status } = await join(realtimeClient(outsider), `org:${orgA}`);
-    expect(status).not.toBe('SUBSCRIBED');
+    // Realtime が動いていない・準備中で参加できないだけの場合と区別するため，
+    // 同じチャンネルにメンバーは参加できることと，拒否の理由が権限であることを確かめる
+    const member = await join(viewer, `org:${orgA}`);
+    expect(member.status, `メンバーが参加できない: ${member.reason}`).toBe('SUBSCRIBED');
+
+    const { status, reason } = await join(outsider, `org:${orgA}`);
+    expect(status).toBe('CHANNEL_ERROR');
+    expect(reason).toMatch(/Unauthorized/);
   });
 
   it('他の会の変更は自分の会のチャンネルに届かない', async () => {
-    const received: Record<string, unknown>[] = [];
-    const { status } = await join(realtimeClient(viewer), `org:${orgA}`, (p) => received.push(p));
-    expect(status).toBe('SUBSCRIBED');
-    await new Promise((r) => setTimeout(r, 1000));
+    const [own, other] = await Promise.all([
+      joinAndWaitForDelivery(viewer, `org:${orgA}`),
+      joinAndWaitForDelivery(outsider, `org:${orgB}`),
+    ]);
 
-    const { error } = await admin.from('players').insert({ org_id: orgB, name: 'rt-other' });
-    expect(error).toBeNull();
+    // 1. orgB だけを変え，その通知が実際に配信されたことを orgB のチャンネルで確かめる
+    //    （grade_templates を変えるのはこのファイルでここだけなので，他の通知と取り違えない）
+    const change = await admin.from('grade_templates').insert({ org_id: orgB, name: 'rt-other' });
+    expect(change.error).toBeNull();
+    await expect
+      .poll(() => tables(other), { timeout: RECEIVE_TIMEOUT })
+      .toContain('grade_templates');
 
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(received).toEqual([]);
+    // 2. その後に orgA を変え，その通知が届くまで待つ．通知はコミットの順に配信されるため，
+    //    orgB の変更が orgA のチャンネルにも配られていれば，これより先に届いている
+    const fence = await admin.from('organizations').update({ name: 'rt-fence' }).eq('id', orgA);
+    expect(fence.error).toBeNull();
+    await expect.poll(() => tables(own), { timeout: RECEIVE_TIMEOUT }).toContain('organizations');
+
+    expect(tables(own)).not.toContain('grade_templates');
   });
 });
