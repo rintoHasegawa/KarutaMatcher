@@ -60,10 +60,10 @@ export default function MembersPage() {
   const fetchMembers = useCallback(async () => {
     const fetchId = ++latestFetchRef.current;
     const res = await apiFetch('/api/members');
-    if (res.ok) {
-      const data = await res.json();
-      if (fetchId === latestFetchRef.current) setMembers(data);
-    }
+    const data = res.ok ? await res.json() : null;
+    // 古い取得が先に終わっても「読み込み中」を消さない（最新の一覧が届く前に空の表が出るため）
+    if (fetchId !== latestFetchRef.current) return;
+    if (data) setMembers(data);
     setLoading(false);
   }, []);
 

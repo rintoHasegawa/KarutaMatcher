@@ -1,3 +1,5 @@
+import { StrictMode } from 'react';
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1119,5 +1121,51 @@ describe('MembersPage のマスターの昇格・降格', () => {
       expect(roleSelect(editor)).toHaveValue('viewer');
       expect(screen.queryByText(viewer.email)).toBeNull();
     });
+  });
+
+  /** 仕様: Issue #374・SPEC_01「取り直しでは『読み込み中』を出さない」 */
+  describe('「読み込み中...」の表示', () => {
+    const LOADING = '読み込み中...';
+
+    test.each([
+      ['成功', res(200, [me, editor])],
+      ['500', res(500, {})],
+    ])('初回の取得が重なり，古い取得が先に終わっても（%s），最新の一覧が届くまで空の表を出さない', async (_l, oldRes) => {
+      mockSession.role = 'master' as never;
+      const oldList = deferred();
+      const newList = deferred();
+      respondList = vi.fn().mockReturnValueOnce(oldList.promise).mockReturnValueOnce(newList.promise);
+      // 開発時と同じく，StrictMode で初回の取得を 2 回走らせる
+      render(<MembersPage />, { wrapper: StrictMode });
+      await waitFor(() => expect(listCount()).toBe(2));
+
+      oldList.resolve(oldRes);
+      await flush();
+      expect(screen.getByText(LOADING)).toBeInTheDocument();
+      expect(screen.queryByRole('table')).toBeNull();
+
+      newList.resolve(res(200, [me, viewer]));
+      expect(await screen.findByText(viewer.email)).toBeInTheDocument();
+      expect(screen.queryByText(LOADING)).toBeNull();
+      expect(screen.queryByText(editor.email)).toBeNull();
+    });
+
+    test.each([...operations, ['招待', submitInvite] as (typeof operations)[number]])(
+      '%sの成功後，一覧の取り直しを待つ間も表を出したままにする',
+      async (_l, operate) => {
+        const user = await renderWith([me, editor]);
+        const list = deferred();
+        respondList = () => list.promise;
+
+        await operate(user);
+        await waitFor(() => expect(listCount()).toBe(2));
+        await flush();
+        expect(screen.queryByText(LOADING)).toBeNull();
+        expect(rowOf(editor)).toBeInTheDocument();
+
+        list.resolve(res(200, [me, viewer]));
+        expect(await screen.findByText(viewer.email)).toBeInTheDocument();
+      },
+    );
   });
 });
