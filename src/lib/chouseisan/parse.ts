@@ -162,7 +162,12 @@ export function extractChouseisanData(html: string): Record<string, unknown> {
     if (html[i] === '}') return result;
 
     const keyEnd = scanString(html, i);
-    const key: unknown = JSON.parse(html.slice(i, keyEnd));
+    let key: unknown;
+    try {
+      key = JSON.parse(html.slice(i, keyEnd));
+    } catch {
+      throw new ChouseisanParseError('invalid key');
+    }
     i = skipWhitespace(html, keyEnd);
     if (html[i] !== ':') throw new ChouseisanParseError('colon expected');
     const valueStart = skipWhitespace(html, i + 1);

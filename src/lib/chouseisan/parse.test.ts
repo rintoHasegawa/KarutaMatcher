@@ -227,6 +227,14 @@ describe('parseChouseisanHtml', () => {
 
     test.each([
       ['event が無い', `{ "choices" : ${choice}, }`],
+      [
+        'キーに JSON として不正なエスケープがある',
+        `{ "\\x61": 1, "event": {"id": 1, "name": "練習", "members": []}, "choices" : ${choice}, }`,
+      ],
+      [
+        'キーに生の改行がある',
+        `{ "a\nb": 1, "event": {"id": 1, "name": "練習", "members": []}, "choices" : ${choice}, }`,
+      ],
       ['event がオブジェクトでない', `{ "event": "x", "choices" : ${choice}, }`],
       ['choices がどこにも無い', `{ "event": {"id": 1, "name": "練習", "members": [${member}]}, }`],
       ['choices が配列でない', `{ "event": {"id": 1, "name": "練習", "members": []}, "choices" : {}, }`],
