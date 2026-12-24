@@ -1,14 +1,18 @@
 // @vitest-environment node
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import { REFERENCE_PERIOD_TYPES } from '@/constants/match';
 
 import type { MatchPair, MatchPlayer } from '../utils/types';
 import type { RestRecord } from '../utils/rest-scoring';
+import { searchBestMatches } from '../utils/search';
 
 import type { MatchDecisionState, PlayerSelection } from './use-match-decision';
 import { canDecideMatches, computeDecision } from './match-decision-compute';
 import { createPair } from './match-decision-reducers';
+
+// 計算はそのまま動かし，渡った上限だけを確かめる
+vi.mock('../utils/search', { spy: true });
 
 function player(id: string): MatchPlayer {
   return { id, name: id, rank: 'C', grade_option_id: null, name_kana: '', is_active: true };
@@ -26,8 +30,6 @@ function makeState(players: MatchPlayer[], overrides: Partial<MatchDecisionState
     restPlayer: null,
     restLocked: false,
     referencePeriod: { type: REFERENCE_PERIOD_TYPES.ALL },
-    // 探索は少人数なら全列挙が一瞬で終わるため，短い制限で十分
-    searchTimeLimit: 200,
     preferences: new Map(),
     saving: false,
     error: null,
@@ -173,6 +175,17 @@ describe('computeDecision（休みを固定しているとき）', () => {
     expect(pairedIds(result.decidedPairs)).not.toContain('d');
     expect(result.lockedIndices).toEqual(new Set([0]));
     expect(result.selection).toBeNull();
+  });
+});
+
+// 仕様（SPEC_01「探索方式」）: 画面の上限は 3 秒．利用者には設定させない
+describe('computeDecision（探索時間の上限）', () => {
+  test.each([
+    { label: '省略すると 3 秒', args: [], expected: 3000 },
+    { label: '渡した値をそのまま使う', args: [1234], expected: 1234 },
+  ])('$label', ({ args, expected }) => {
+    computeDecision(makeState([a, b, c, d]), [], [], ...args);
+    expect(vi.mocked(searchBestMatches).mock.lastCall?.[2]?.settings?.timeLimitMs).toBe(expected);
   });
 });
 

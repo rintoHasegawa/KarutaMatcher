@@ -97,14 +97,14 @@ describe('MatchDraftProvider', () => {
     expect(names()).toBe('取得前');
   });
 
-  test('以前の版が sessionStorage に残した途中の状態を消す（探索時間は残す）', async () => {
-    for (const key of ['matchDecisionState', 'selectedParticipantIds', 'selectedAttendanceChoiceId']) {
+  test('以前の版が sessionStorage に残した途中の状態と探索時間を消し，無関係なキーは残す', async () => {
+    for (const key of ['matchDecisionState', 'selectedParticipantIds', 'selectedAttendanceChoiceId', 'matchSearchTimeLimit']) {
       sessionStorage.setItem(key, 'x');
     }
-    sessionStorage.setItem('matchSearchTimeLimit', '5000');
+    sessionStorage.setItem('unrelatedKey', 'x');
     renderDraft();
     await waitFor(() => expect(names()).toBe('選手1'));
-    expect(Object.keys(sessionStorage)).toEqual(['matchSearchTimeLimit']);
+    expect(Object.keys(sessionStorage)).toEqual(['unrelatedKey']);
   });
 });
 

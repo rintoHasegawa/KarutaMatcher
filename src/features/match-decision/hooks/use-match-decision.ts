@@ -33,7 +33,6 @@ import {
 import type { RestRecord } from '../utils/rest-scoring';
 import type { MatchRecord } from '../utils/types';
 
-import { loadSearchTimeLimit, saveSearchTimeLimit } from './match-decision-session';
 import { canDecideMatches, computeDecision } from './match-decision-compute';
 import { activeTeamGroups } from './match-decision-reducers';
 import type { HistoryLoad } from './use-decision-history';
@@ -54,7 +53,6 @@ export type MatchDecisionState = {
   restPlayer: MatchPlayer | null;
   restLocked: boolean;
   referencePeriod: ReferencePeriod;
-  searchTimeLimit: number;
   preferences: PreferenceMap;
   saving: boolean;
   error: string | null;
@@ -75,7 +73,7 @@ const EMPTY_STATE = hydrateDraft(emptyDraft(), []);
 /**
  * 対戦決定の状態管理フック．
  * 参加者・ペア・休み・団体戦・対戦希望・参照期間は，かるた会で共有する下書き（useMatchDraft）が持ち，
- * 操作は選手 ID で対象を指す DraftAction にして送る．選択中の選手・探索時間・保存中の状態は端末ごとに持つ
+ * 操作は選手 ID で対象を指す DraftAction にして送る．選択中の選手・保存中の状態は端末ごとに持つ
  * @param historyLoad - 履歴の取得の状態（渡すと，「対戦を決める」のたびに履歴を取り直してから計算する）
  */
 export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord[], historyLoad?: HistoryLoad) {
@@ -95,7 +93,6 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
   useRealtimeRefresh(MATCH_NO_TABLES, refreshNextMatchNoSilently);
 
   const [localSelection, setLocalSelection] = useState<LocalSelection | null>(null);
-  const [searchTimeLimit, setSearchTimeLimitState] = useState(loadSearchTimeLimit);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** 「対戦を決める」の進み具合（refreshing: 履歴を取り直している，refreshed: 取り直しが終わり計算できる） */
@@ -105,12 +102,11 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
   const state = useMemo<MatchDecisionState>(
     () => ({
       ...sharedState,
-      searchTimeLimit,
       selection: resolveSelection(sharedState, localSelection),
       saving,
       error,
     }),
-    [sharedState, searchTimeLimit, localSelection, saving, error],
+    [sharedState, localSelection, saving, error],
   );
 
   const teamGroups = useMemo(
@@ -246,11 +242,6 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
   // ── 設定・対戦希望 ──
 
   const setReferencePeriod = (period: ReferencePeriod) => dispatch({ type: 'setReferencePeriod', period });
-
-  const setSearchTimeLimit = useCallback((ms: number) => {
-    saveSearchTimeLimit(ms);
-    setSearchTimeLimitState(ms);
-  }, []);
 
   const setPreference = (playerId: string, preference: MatchPreference | null) =>
     dispatch({ type: 'setPreference', playerId, preference });
@@ -442,7 +433,6 @@ export function useMatchDecision(history: MatchRecord[], restHistory: RestRecord
     swapWithRest,
     replaceRestFromSidebar,
     setReferencePeriod,
-    setSearchTimeLimit,
     setPreference,
     clearAllPreferences,
     decideMatches,

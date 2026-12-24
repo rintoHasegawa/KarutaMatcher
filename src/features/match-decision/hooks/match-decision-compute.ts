@@ -1,4 +1,4 @@
-import { DEFAULT_WEIGHTS } from '@/constants/match';
+import { DEFAULT_SEARCH_TIME_LIMIT_MS, DEFAULT_WEIGHTS } from '@/constants/match';
 
 import type { SearchSettings, MatchRecord } from '../utils/types';
 import { searchBestMatches } from '../utils/search';
@@ -34,11 +34,15 @@ export function canDecideMatches({
   return isHistoryReady && !saving && reshuffleCount >= 2 && (reshuffleCount >= 4 || unmatchedCount > 0);
 }
 
-/** 対戦を決定する純粋計算 */
+/**
+ * 対戦を決定する純粋計算
+ * @param timeLimitMs - 探索時間の上限（ミリ秒）
+ */
 export function computeDecision(
   prev: MatchDecisionState,
   history: MatchRecord[],
   restHistory: RestRecord[],
+  timeLimitMs: number = DEFAULT_SEARCH_TIME_LIMIT_MS,
 ): MatchDecisionState {
   const lockedPairs = prev.decidedPairs.filter((_, i) => prev.lockedIndices.has(i));
   const lockedPlayerIds = new Set(
@@ -78,7 +82,7 @@ export function computeDecision(
 
   const filteredHistory = filterHistoryByPeriod(history, prev.referencePeriod);
   const settings: SearchSettings = {
-    timeLimitMs: prev.searchTimeLimit,
+    timeLimitMs,
     weights: { ...DEFAULT_WEIGHTS },
   };
 

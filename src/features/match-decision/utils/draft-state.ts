@@ -6,11 +6,7 @@
 
 import { z } from 'zod';
 
-import {
-  DEFAULT_SEARCH_TIME_LIMIT_MS,
-  MATCH_PREFERENCE_LABELS,
-  REFERENCE_PERIOD_TYPES,
-} from '@/constants/match';
+import { MATCH_PREFERENCE_LABELS, REFERENCE_PERIOD_TYPES } from '@/constants/match';
 import {
   MATCH_DRAFT_CARRY_OVER_MS,
   MATCH_DRAFT_FORMAT_VERSION,
@@ -201,7 +197,7 @@ export function draftAfterCommit(draft: DraftState): DraftState {
 
 /**
  * 下書きを画面の状態（選手の実体・添字）にする．今の選手一覧と食い違う内容は落とす．
- * 端末ごとの項目（selection・searchTimeLimit・saving・error）は既定値で返す
+ * 端末ごとの項目（selection・saving・error）は既定値で返す
  */
 export function hydrateDraft(draft: DraftState, players: MatchPlayer[]): MatchDecisionState {
   const playerMap = mapById(players);
@@ -229,7 +225,6 @@ export function hydrateDraft(draft: DraftState, players: MatchPlayer[]): MatchDe
     restPlayer: normalized.restPlayerId ? (playerMap.get(normalized.restPlayerId) ?? null) : null,
     restLocked: normalized.restLocked,
     referencePeriod: normalized.referencePeriod,
-    searchTimeLimit: DEFAULT_SEARCH_TIME_LIMIT_MS,
     preferences: new Map(Object.entries(normalized.preferences)),
     saving: false,
     error: null,

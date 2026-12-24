@@ -1,7 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { DEFAULT_SEARCH_TIME_LIMIT_MS, SEARCH_TIME_OPTIONS } from '@/constants/match';
 import { MATCH_DRAFT_MESSAGES } from '@/constants/match-draft';
 import { MATCH_NO_MESSAGES } from '@/constants/messages';
 import {
@@ -232,7 +231,7 @@ describe('useMatchDecision の団体戦', () => {
   });
 });
 
-// 仕様（SPEC_01「下書きの共有」）: 選択中の選手・探索時間は端末ごとに持つ
+// 仕様（SPEC_01「下書きの共有」）: 選択中の選手は端末ごとに持つ
 describe('useMatchDecision の端末ごとの状態', () => {
   test('1 回目のクリックは送らず，2 回目で操作として送る（未対戦どうしならペアになる）', async () => {
     const result = await setup(draftOf({ participantIds: [P1, P2] }));
@@ -280,18 +279,6 @@ describe('useMatchDecision の端末ごとの状態', () => {
       new Set([P3, P4]),
     );
     expect(server.draft().previousPairing).not.toBeNull();
-  });
-
-  test('探索時間は下書きに送らず sessionStorage に残す．選択肢に無い値は既定値に戻す', async () => {
-    const other = SEARCH_TIME_OPTIONS.find((o) => o.value !== DEFAULT_SEARCH_TIME_LIMIT_MS)!.value;
-    const result = await setup();
-    act(() => result.current.setSearchTimeLimit(other));
-    expect(result.current.searchTimeLimit).toBe(other);
-    expect(server.puts).toHaveLength(0);
-
-    expect((await setup()).current.searchTimeLimit).toBe(other);
-    sessionStorage.setItem('matchSearchTimeLimit', '12345');
-    expect((await setup()).current.searchTimeLimit).toBe(DEFAULT_SEARCH_TIME_LIMIT_MS);
   });
 });
 

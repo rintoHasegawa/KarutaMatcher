@@ -12,6 +12,7 @@ import {
   MCP_UNTRUSTED_DATA_TAG,
 } from '@/constants/mcp';
 import { emptyDraft } from '@/features/match-decision/utils/draft-state';
+import { searchBestMatches } from '@/features/match-decision/utils/search';
 import { createPlayerWithGrade } from '@/test-utils/fixtures/player';
 import { createMockSupabaseClient, type MockSupabaseClient } from '@/test-utils/supabase-mock';
 
@@ -57,6 +58,9 @@ vi.mock('@/lib/mcp/supabase', () => ({
     return state.client;
   }),
 }));
+
+// 計算はそのまま動かし，渡った探索時間の上限だけを確かめる
+vi.mock('@/features/match-decision/utils/search', { spy: true });
 
 import { DELETE, GET, POST } from './route';
 
@@ -1463,6 +1467,16 @@ describe('組み合わせの下書きのツール', () => {
       for (const log of Object.values(mock().calls)) {
         for (const method of ['insert', 'update', 'upsert', 'delete']) expect(log[method] ?? []).toEqual([]);
       }
+    });
+
+    // 仕様（SPEC_01「探索方式」）: MCP の上限は 2 秒（画面の 3 秒より短い）
+    test('組み合わせの計算に，探索時間の上限として 2 秒を渡す', async () => {
+      arrange();
+
+      await callTool('create_match_draft', CREATE_ARGS);
+
+      expect(searchBestMatches).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(searchBestMatches).mock.lastCall?.[2]?.settings?.timeLimitMs).toBe(2000);
     });
 
     test('決めかけの組があれば isError で，今の下書きをタグで囲んで返す', async () => {
