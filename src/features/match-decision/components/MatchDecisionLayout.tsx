@@ -40,7 +40,6 @@ export function MatchDecisionLayout({
     selection,
     restPlayer,
     referencePeriod,
-    searchTimeLimit,
     today,
     nextMatchNo,
     matchNoError,
@@ -68,7 +67,6 @@ export function MatchDecisionLayout({
     swapWithRest,
     replaceRestFromSidebar,
     setReferencePeriod,
-    setSearchTimeLimit,
     preferences,
     setPreference,
     decideMatches,
@@ -126,7 +124,6 @@ export function MatchDecisionLayout({
           restLocked={restLocked}
           isOdd={isOdd}
           referencePeriod={referencePeriod}
-          searchTimeLimit={searchTimeLimit}
           unmatchedCount={unmatchedPlayers.length}
           reshuffleCount={reshuffleCount}
           saving={saving}
@@ -134,7 +131,6 @@ export function MatchDecisionLayout({
           hasPending={hasPending}
           error={error}
           onSetReferencePeriod={setReferencePeriod}
-          onSetSearchTimeLimit={setSearchTimeLimit}
           onDecide={decideMatches}
           onSelectPairPlayer={selectPairPlayer}
           onSwap={swapPlayers}

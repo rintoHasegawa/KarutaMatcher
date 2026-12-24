@@ -15,7 +15,6 @@ import { canDecideMatches } from '../hooks/match-decision-compute';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import type { PlayerSelection } from '../hooks/use-match-decision';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
-import { SearchTimeSelector } from './SearchTimeSelector';
 import { HistoryLoadNotice } from './HistoryLoadNotice';
 import { MatchProposalView } from './MatchProposalView';
 import { RestPlayerLane } from './RestPlayerLane';
@@ -30,7 +29,6 @@ type DecidedPairsPanelProps = {
   restLocked: boolean;
   isOdd: boolean;
   referencePeriod: ReferencePeriod;
-  searchTimeLimit: number;
   unmatchedCount: number;
   reshuffleCount: number;
   saving: boolean;
@@ -40,7 +38,6 @@ type DecidedPairsPanelProps = {
   hasPending?: boolean;
   error: string | null;
   onSetReferencePeriod: (p: ReferencePeriod) => void;
-  onSetSearchTimeLimit: (ms: number) => void;
   onDecide: () => void;
   onSelectPairPlayer: (pairIndex: number, position: 'player1' | 'player2', playerId: string) => void;
   onSwap: (pairIndex: number, position: 'player1' | 'player2', newPlayerId: string, draggedPlayerId?: string) => void;
@@ -91,7 +88,6 @@ export function DecidedPairsPanel({
   restLocked,
   isOdd,
   referencePeriod,
-  searchTimeLimit,
   unmatchedCount,
   reshuffleCount,
   saving,
@@ -99,7 +95,6 @@ export function DecidedPairsPanel({
   hasPending = false,
   error,
   onSetReferencePeriod,
-  onSetSearchTimeLimit,
   onDecide,
   onSelectPairPlayer,
   onSwap,
@@ -212,14 +207,10 @@ export function DecidedPairsPanel({
 
       <section>
         <h2 className="mb-2 text-sm font-semibold text-gray-800">設定</h2>
-        <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+        <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
           <ReferencePeriodSelector
             value={referencePeriod}
             onChange={onSetReferencePeriod}
-          />
-          <SearchTimeSelector
-            value={searchTimeLimit}
-            onChange={onSetSearchTimeLimit}
           />
         </div>
       </section>

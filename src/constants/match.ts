@@ -51,16 +51,11 @@ export const CONSECUTIVE_MATCH_NOTE = '連続対戦（止むを得ず）';
 /** 枚数差の上限値 */
 export const MAX_CARD_DIFF = 50;
 
-/** デフォルトの探索時間上限（ミリ秒） */
+/**
+ * 組み合わせの探索時間の上限（ミリ秒）．
+ * ふつうは十分に調べ終えた時点で先に終わる．人数がとても多いときや遅い端末で，画面が長く止まらないように残している
+ */
 export const DEFAULT_SEARCH_TIME_LIMIT_MS = 3000;
-
-/** 探索時間の選択肢（ミリ秒） */
-export const SEARCH_TIME_OPTIONS = [
-  { value: 1000, label: '1秒' },
-  { value: 3000, label: '3秒' },
-  { value: 5000, label: '5秒' },
-  { value: 10000, label: '10秒' },
-] as const;
 
 /** 全部の組み合わせを調べる最大の人数（14 人で約 13.5 万通り，16 人で約 200 万通り） */
 export const EXHAUSTIVE_SEARCH_MAX_PLAYERS = 14;

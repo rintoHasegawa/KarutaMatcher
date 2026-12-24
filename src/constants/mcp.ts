@@ -61,7 +61,7 @@ export const MCP_NOTE_MAX_LENGTH = 200;
 
 /**
  * 組み合わせの計算（create_match_draft）の探索時間の上限（ミリ秒）．
- * 画面の既定（3 秒）より短くするのは，選手・履歴の取得と保存を合わせて Netlify の関数の実行時間に余裕をもって収めるため
+ * 画面の上限（DEFAULT_SEARCH_TIME_LIMIT_MS）より短くするのは，選手・履歴の取得と保存を合わせて Netlify の関数の実行時間に余裕をもって収めるため
  */
 export const MCP_DRAFT_SEARCH_TIME_LIMIT_MS = 2_000;
 

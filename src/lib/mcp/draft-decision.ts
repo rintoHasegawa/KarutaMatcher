@@ -78,7 +78,7 @@ export function decidePairs(
     players,
   );
   const decided = dehydrateDraft(
-    computeDecision({ ...state, searchTimeLimit: MCP_DRAFT_SEARCH_TIME_LIMIT_MS }, history.matches, history.rests),
+    computeDecision(state, history.matches, history.rests, MCP_DRAFT_SEARCH_TIME_LIMIT_MS),
     current.attendanceChoiceId,
   );
 

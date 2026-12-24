@@ -25,13 +25,11 @@ const defaultProps = {
   selection: null,
   restPlayer: null,
   referencePeriod: { type: 'all' as const },
-  searchTimeLimit: 3000,
   unmatchedCount: 4,
   reshuffleCount: 4,
   saving: false,
   error: null,
   onSetReferencePeriod: vi.fn(),
-  onSetSearchTimeLimit: vi.fn(),
   onDecide: vi.fn(),
   onSelectPairPlayer: vi.fn(),
   onSwap: vi.fn(),
@@ -50,10 +48,13 @@ const defaultProps = {
 };
 
 describe('DecidedPairsPanel', () => {
-  test('設定セクションが表示される', () => {
+  // 仕様（SPEC_01「探索方式」）: 探索時間の上限は利用者に設定させない（Issue #390）
+  test('設定セクションに参照期間だけがあり，探索時間は無い', () => {
     render(<DecidedPairsPanel {...defaultProps} />);
 
-    expect(screen.getByText('設定')).toBeInTheDocument();
+    const settings = screen.getByRole('heading', { name: '設定' }).closest('section') as HTMLElement;
+    expect(within(settings).getByText(/参照期間/)).toBeInTheDocument();
+    expect(screen.queryByText(/探索時間/)).not.toBeInTheDocument();
   });
 
   test('対戦を決めるボタンが表示される', () => {
