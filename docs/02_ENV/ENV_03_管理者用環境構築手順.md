@@ -183,6 +183,8 @@ CREATE POLICY "Users can view own org"
 
 ※ 詳細なポリシー定義は SPEC_01 を参照する．
 
+### Auth の認証方法の設定 (Auth Settings)
+
 本アプリはパスワード認証を廃止し，**Google OAuth のみ**で認証する（[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md) 参照）．
 
 - Authentication > Providers:
