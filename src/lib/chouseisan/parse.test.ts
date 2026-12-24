@@ -160,6 +160,28 @@ describe('parseChouseisanHtml', () => {
     });
   });
 
+  describe('上限を超える文字列の切り詰め', () => {
+    // DB は対になっていないサロゲートを含む値を保存できず，1 か所でもあると取り込み全体が失敗する
+    test('上限の境目に絵文字があっても，絵文字の途中で切らない', () => {
+      const html = buildSheetHtml({
+        eventName: `${'題'.repeat(199)}😀`,
+        choices: [
+          { num: 1, choice: `${'候'.repeat(199)}😀` },
+          { num: 2, choice: `12/2(水) ${'時'.repeat(99)}😀` },
+        ],
+        members: [{ id: 1, name: `${'名'.repeat(99)}😀`, comment: `${'文'.repeat(999)}😀`, kouho: [1, 1] }],
+      });
+
+      const sheet = parseChouseisanHtml(html, REF);
+
+      expect(sheet.title).toBe('題'.repeat(199));
+      expect(sheet.choices[0].label).toBe('候'.repeat(199));
+      expect(sheet.choices[1].timeLabel).toBe('時'.repeat(99));
+      expect(sheet.respondents[0].name).toBe('名'.repeat(99));
+      expect(sheet.respondents[0].comment).toBe('文'.repeat(999));
+    });
+  });
+
   describe('ページの癖への耐性', () => {
     test('キーの後ろの空白（"choices" :）とトップレベル末尾のカンマがあっても読める', () => {
       const html = buildSheetHtml({

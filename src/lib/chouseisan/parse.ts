@@ -23,6 +23,7 @@ import {
   ATTENDANCE_TITLE_MAX_LENGTH,
   type AttendanceAnswer,
 } from '@/constants/attendance';
+import { truncateText } from '@/utils/truncate-text';
 
 /** 調整さんのページを読み取れなかった（ページの形が想定と違う） */
 export class ChouseisanParseError extends Error {
@@ -267,7 +268,7 @@ export function parseChoiceLabel(
   const day = Number(m[3]);
   const weekday = m[4] ? WEEKDAY_CHARS.indexOf(m[4]) : null;
   const rest = m[5].trim();
-  const timeLabel = rest ? rest.slice(0, ATTENDANCE_TIME_LABEL_MAX_LENGTH) : null;
+  const timeLabel = rest ? truncateText(rest, ATTENDANCE_TIME_LABEL_MAX_LENGTH) : null;
 
   const years = m[1] ? [Number(m[1])] : [anchor.year - 1, anchor.year, anchor.year + 1];
   const candidates = years
@@ -321,7 +322,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
   const event = data.event;
   if (!isRecord(event)) throw new ChouseisanParseError('event not found');
 
-  const title = typeof event.name === 'string' ? event.name.trim().slice(0, ATTENDANCE_TITLE_MAX_LENGTH) : '';
+  const title = typeof event.name === 'string' ? truncateText(event.name.trim(), ATTENDANCE_TITLE_MAX_LENGTH) : '';
   const updatedAt =
     typeof event.upd_datetime === 'string' && !Number.isNaN(Date.parse(event.upd_datetime))
       ? new Date(event.upd_datetime).toISOString()
@@ -330,7 +331,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
   const anchorDate = resolveAnchorDate(title, referenceDate);
   const choices: ChouseisanChoice[] = readChoices(data, event).map((c, position) => {
     if (typeof c.choice !== 'string') throw new ChouseisanParseError('invalid choice label');
-    const label = c.choice.trim().slice(0, ATTENDANCE_CHOICE_LABEL_MAX_LENGTH);
+    const label = truncateText(c.choice.trim(), ATTENDANCE_CHOICE_LABEL_MAX_LENGTH);
     return { position, label, ...parseChoiceLabel(label, anchorDate) };
   });
 
@@ -352,7 +353,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
     if (typeof member.name !== 'string') throw new ChouseisanParseError('invalid member name');
     const comment =
       typeof member.comment === 'string' && member.comment.trim() !== ''
-        ? member.comment.trim().slice(0, ATTENDANCE_COMMENT_MAX_LENGTH)
+        ? truncateText(member.comment.trim(), ATTENDANCE_COMMENT_MAX_LENGTH)
         : null;
 
     const kouho = member.kouho;
@@ -369,7 +370,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
     return {
       sourceMemberId,
       position,
-      name: member.name.trim().slice(0, ATTENDANCE_NAME_MAX_LENGTH),
+      name: truncateText(member.name.trim(), ATTENDANCE_NAME_MAX_LENGTH),
       comment,
       answers,
     };
