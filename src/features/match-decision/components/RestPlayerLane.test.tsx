@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { PAIR_DRAG_TYPE } from '@/constants/team-match';
 
+import type { PlayerSelection } from '../hooks/use-match-decision';
 import type { MatchPlayer } from '../utils/types';
 
 import { RestPlayerLane } from './RestPlayerLane';
@@ -94,5 +95,27 @@ describe('RestPlayerLane から参加者を外す', () => {
     expect(screen.getByRole('button', { name: '参加から外す' })).toBeInTheDocument();
     rerender(<RestPlayerLane {...props} restPlayer={{ ...rest, id: 'r2', name: '休み次郎' }} />);
     expect(screen.queryByRole('button', { name: '参加から外す' })).not.toBeInTheDocument();
+  });
+});
+
+describe('RestPlayerLane の空の休み枠', () => {
+  test.each<[string, PlayerSelection | null, string]>([
+    ['何も選んでいない', null, '休みを選択'],
+    ['休み枠を選択中', { source: 'rest', playerId: '' }, '選手をクリック'],
+    ['未対戦の選手を選択中', { source: 'sidebar', playerId: 'p1' }, 'ここをクリック'],
+    [
+      'ペアの選手を選択中',
+      { source: 'pair', playerId: 'p1', pairIndex: 0, position: 'player1' },
+      'ここをクリック',
+    ],
+  ])('%s：次にする操作の案内を出し，押すと休み枠を選ぶ', async (_, selection, label) => {
+    const { props } = setup({ restPlayer: null, selection });
+
+    // 休みの選手がいないので，欄のボタンは空の休み枠だけ
+    const slot = screen.getByRole('button');
+    expect(slot).toHaveTextContent(new RegExp(`^${label}$`));
+
+    await userEvent.click(slot);
+    expect(props.onSelectRestPlayer).toHaveBeenCalledTimes(1);
   });
 });
