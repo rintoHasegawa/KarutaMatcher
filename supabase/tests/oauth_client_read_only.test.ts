@@ -41,6 +41,63 @@ function oauthClient(accessToken: string): SupabaseClient {
   });
 }
 
+/**
+ * anon・authenticated が実行できる，書き込みうる（VOLATILE の）SECURITY DEFINER 関数の一覧．
+ * RLS を通らないので，AI クライアント（OAuth のトークン）に使わせるかを関数ごとに決め，どちらかに足す
+ * （引数の型まで書く．同じ名前で引数の違う関数を足したときも見つけるため）．
+ *
+ * - 拒否する（ふつうはこちら）: 本体の最初の文で is_oauth_client_request() なら oauth_client_read_only を RAISE する
+ * - 許可する: 設計（TECH_01「読み取り専用の担保」）で AI に許すと決めたものだけ．足すときは，本人の権限・
+ *   所属の確認を関数の中で行っていることを，その関数のテストで OAuth のトークンを使って確かめる
+ */
+const OAUTH_REJECTING_FUNCTIONS = [
+  'restore_audit_changes(uuid,text,uuid,uuid,timestamp with time zone,boolean,bigint,boolean)',
+];
+const OAUTH_ALLOWED_FUNCTIONS = [
+  // MCP の呼び出しの確認と回数の記録（自分の行の回数を増やすだけ．mcp_call_guard.test.ts）
+  'register_mcp_call()',
+];
+
+/**
+ * 上の一覧の対象になる関数を DB から取る．
+ * STABLE・IMMUTABLE の関数は書き込めず，トリガー関数は RPC で呼べないため除く
+ * @param setup - 取る前に同じトランザクションで実行する SQL（最後に取り消す）
+ */
+function fetchWritableDefinerFunctions(setup = ''): { signature: string; source: string }[] {
+  const out = psql(`
+    BEGIN;
+    ${setup}
+    SELECT 'result:' || jsonb_build_object('signature', p.oid::regprocedure::text, 'source', p.prosrc)::text
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prosecdef
+      AND p.provolatile = 'v'
+      AND p.prorettype <> 'trigger'::regtype
+      AND (
+        has_function_privilege('anon', p.oid, 'EXECUTE')
+        OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      );
+    ROLLBACK;
+  `);
+  return out
+    .split('\n')
+    .filter((line) => line.startsWith('result:'))
+    .map((line) => JSON.parse(line.slice('result:'.length)));
+}
+
+/** 関数の本体が，最初の文で OAuth のトークンを拒否しているか（コメントは読み飛ばす） */
+function rejectsOAuthFirst(source: string): boolean {
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/--.*$/gm, ' ')
+    .replace(/\s+/g, ' ');
+  const body = code.slice(code.search(/\bBEGIN\b/));
+  return body.startsWith(
+    "BEGIN IF public.is_oauth_client_request() THEN RAISE EXCEPTION 'oauth_client_read_only' USING ERRCODE = '42501'; END IF;",
+  );
+}
+
 let orgId = '';
 let master: TestUser; // orgId の master．OAuth で AI クライアントに同意する本人
 let oauth: OAuthTokens;
@@ -324,25 +381,46 @@ describe.skipIf(!psqlAvailable)('拒否の足し忘れの検出', () => {
     expect(out).toBe('1');
   });
 
-  it('anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数は，先頭で OAuth のトークンを拒否する', () => {
-    // RLS を通らない関数（SECURITY DEFINER）のうち，書き込みうる VOLATILE のもの．
-    // STABLE・IMMUTABLE の関数は書き込めず，トリガー関数は RPC で呼べない
-    const out = psql(`
-      SELECT p.proname || '|' || (p.prosrc LIKE '%is_oauth_client_request()%')
-      FROM pg_proc p
-      JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'public'
-        AND p.prosecdef
-        AND p.provolatile = 'v'
-        AND p.prorettype <> 'trigger'::regtype
-        AND (
-          has_function_privilege('anon', p.oid, 'EXECUTE')
-          OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
-        )
-      ORDER BY p.proname;
-    `);
-    const rows = out.split('\n').filter(Boolean);
-    expect(rows).toContain('restore_audit_changes|true');
-    expect(rows.filter((row) => !row.endsWith('|true'))).toEqual([]);
+  it('anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数は，拒否する・許可するの一覧と一致する', () => {
+    const functions = fetchWritableDefinerFunctions();
+    expect(functions.map((f) => f.signature).sort()).toEqual(
+      [...OAUTH_REJECTING_FUNCTIONS, ...OAUTH_ALLOWED_FUNCTIONS].sort(),
+    );
+    const notRejecting = functions
+      .filter((f) => !rejectsOAuthFirst(f.source))
+      .map((f) => f.signature);
+    expect(notRejecting.sort()).toEqual([...OAUTH_ALLOWED_FUNCTIONS].sort());
+  });
+
+  it('上の検査は，足された関数と，先頭で拒否していない関数を見つけられる', () => {
+    const reject = "RAISE EXCEPTION 'oauth_client_read_only' USING ERRCODE = '42501'; END IF;";
+    const probes = {
+      probe_rejects: `BEGIN /* 説明 */ IF public.is_oauth_client_request() THEN ${reject} END;`,
+      probe_inverted: `BEGIN IF NOT public.is_oauth_client_request() THEN ${reject} END;`,
+      probe_comment_only: `BEGIN -- IF public.is_oauth_client_request() THEN ${reject}\n NULL; END;`,
+      probe_late: `BEGIN PERFORM 1; IF public.is_oauth_client_request() THEN ${reject} END;`,
+      probe_no_raise: 'BEGIN IF public.is_oauth_client_request() THEN NULL; END IF; END;',
+    };
+    // 共有の DB に残さないよう，同じトランザクションの中で作って読み，取り消す
+    const setup = Object.entries(probes)
+      .map(
+        ([name, body]) => `
+          CREATE FUNCTION public.${name}() RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+            SET search_path = '' AS $probe$ ${body} $probe$;
+          GRANT EXECUTE ON FUNCTION public.${name}() TO authenticated;`,
+      )
+      .join('\n');
+    const found = fetchWritableDefinerFunctions(setup).filter((f) =>
+      f.signature.startsWith('probe_'),
+    );
+    expect(
+      Object.fromEntries(found.map((f) => [f.signature, rejectsOAuthFirst(f.source)])),
+    ).toEqual({
+      'probe_rejects()': true,
+      'probe_inverted()': false,
+      'probe_comment_only()': false,
+      'probe_late()': false,
+      'probe_no_raise()': false,
+    });
   });
 });
