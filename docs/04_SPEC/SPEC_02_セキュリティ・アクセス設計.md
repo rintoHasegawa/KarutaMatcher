@@ -69,6 +69,8 @@
 - 所属の登録に失敗したとき，認証ユーザーを削除するのは**今回の招待で新しく作った場合だけ**とする．前からいる人のアカウントは他のかるた会でも使われるため，削除しない
   - 新しく作った場合でも，既にどこかのかるた会に所属している（ほぼ同時に別の招待を受けた等），または所属の有無を確かめられないときは削除しない
 - 招待メールを送ったときの記録（`invitations`）は，招待した本人（admin / master）だけが追加できる．RLS の INSERT は `invited_by` が本人の ID のときだけ許し，UPDATE・DELETE を許可するポリシーは無い（authenticated からは常に拒否される）
+  - 読めるのは，その会の admin / master だけである（招待先のメールアドレスを含むため．Issue #370）．招待トークン（`token` 列）は列の権限で塞ぎ，admin / master を含め Data API からは誰も読めない（`select=*` は権限エラーになるので，列を指定して読む）．anon には SELECT の権限自体を付けない．service_role は全列を読める
+  - 記録の追加に失敗しても，招待と所属の登録は済んでいるため成功として返し，サーバーのログにエラーの code と message だけを残す（招待先のメールアドレスは書かない）
 - 探した直後に別の操作で登録され，招待がエラーになったときは 409 を返し，もう一度「招待する」を押すよう案内する（次は登録済みの人として追加される）
 
 ### マスターの昇格・降格
@@ -98,7 +100,7 @@
   - 団体戦の作成（`POST /api/team-matches`）と変更（`PUT /api/team-matches/[id]`．チーム名とペアの置き換え）の書き込みは，DB 関数 `create_team_match`・`update_team_match` の 1 回の呼び出し（1 トランザクション）で行い，途中で失敗しても一部だけ変わった状態を残さない（Issue #227）．`SECURITY INVOKER`・`search_path` は空で，API は利用者の JWT（`createApiClient`）で呼ぶため `team_matches`・`matches` の RLS がそのまま効く．関数内の書き込みはすべて引数のかるた会（`org_id`）で絞る．API の検証の後にペアが他の操作で変わった（別の団体戦に入れられた・削除された）ときは，書き込んだ件数の食い違いで気付いて全体を取り消し 409 を返す．EXECUTE は authenticated・service_role だけ（`PUBLIC`・anon からは取り上げる）．1 回の呼び出しの変更は，リクエストの `x-audit-operation` で変更履歴の 1 操作にまとまる
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
-  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
+  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否．`invitations` のように anon の SELECT の権限も外した表は権限エラーになる）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
 
 ### 認証不要な公開エンドポイント
 

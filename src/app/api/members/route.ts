@@ -171,12 +171,20 @@ export async function POST(request: NextRequest) {
 
   // 招待メールを送ったときだけ invitations にも記録する（登録済みの人の追加は変更履歴に残る）
   if (invited) {
-    await supabase.from('invitations').insert({
+    const { error: invitationError } = await supabase.from('invitations').insert({
       org_id: session.orgId,
       email,
       role,
       invited_by: session.userId,
     });
+    // 招待と所属の登録は済んでいるため成功として返す．details には行の値（招待先のメールアドレス）が
+    // 入りうるので，エラーをそのまま出さず code と message だけを残す
+    if (invitationError) {
+      console.error('Failed to record invitation:', {
+        code: invitationError.code,
+        message: invitationError.message,
+      });
+    }
   }
 
   return NextResponse.json({ success: true, invited }, { status: 201 });
