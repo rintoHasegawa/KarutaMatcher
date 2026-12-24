@@ -680,3 +680,29 @@ describe('POST /api/attendance-sheets（アプリの出欠表．Issue #274）', 
     expect(admin.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/attendance-sheets の取り消しの失敗', () => {
+  const DELETE_ERROR = { message: 'delete failed' };
+  const APP_BODY = { source: 'app', title: '練習', choices: [{ date: '2027-01-06' }] };
+
+  test.each([
+    ['調整さん: 候補・回答の保存に失敗', { url: URL_OK }, { message: 'save failed' }, null],
+    ['アプリ: 候補の保存に失敗', APP_BODY, { message: 'save failed' }, null],
+    ['アプリ: 回答用 URL の発行に失敗', APP_BODY, null, { message: 'link failed' }],
+  ])('%sし，作った出欠表も消せなければ，残った出欠表の ID をログに残して 500', async (_label, body, saveError, linkError) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValue(new Response(chouseisanHtml(), { status: 200 }));
+    mockApiClient.current = createAuthedMockClient(MASTER, {
+      tables: {
+        attendance_sheets: [{ data: [] }, { data: { id: SHEET_ID } }, { data: null, error: DELETE_ERROR }],
+        attendance_answer_links: [{ data: null, error: linkError }],
+      },
+    });
+    setAdmin(saveError);
+
+    const res = await POST(postRequest(body));
+
+    expect(res.status).toBe(500);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('rollback'), SHEET_ID, DELETE_ERROR);
+  });
+});

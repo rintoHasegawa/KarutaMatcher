@@ -83,6 +83,15 @@ export async function POST(request: NextRequest) {
   return registerChouseisanSheet(auth, body);
 }
 
+/**
+ * 登録の途中で失敗した出欠表を取り消す（候補・回答・回答用 URL の無い出欠表を残さない．DB 関数の外で作った行のため）．
+ * 取り消しにも失敗したら，残った出欠表をログに残す
+ */
+async function rollbackSheet({ supabase, session }: AuthResult, sheetId: string): Promise<void> {
+  const { error } = await supabase.from('attendance_sheets').delete().eq('id', sheetId).eq('org_id', session.orgId);
+  if (error) console.error('Failed to delete the attendance sheet on rollback:', sheetId, error);
+}
+
 /** 調整さんの出欠表を登録して取り込む */
 async function registerChouseisanSheet(auth: AuthResult, body: { url?: unknown } | null) {
   const { supabase, session, audit } = auth;
@@ -131,8 +140,7 @@ async function registerChouseisanSheet(auth: AuthResult, body: { url?: unknown }
 
   const saveError = await saveAttendanceSnapshot(createAdminClient(audit), session.orgId, sheet.id, loaded.sheet);
   if (saveError) {
-    // 候補・回答の無い出欠表を残さない（DB 関数の外で作った行のため，失敗時に取り消す）
-    await supabase.from('attendance_sheets').delete().eq('id', sheet.id).eq('org_id', session.orgId);
+    await rollbackSheet(auth, sheet.id);
     return serverError(saveError);
   }
 
@@ -171,12 +179,9 @@ async function createAppSheet(auth: AuthResult, body: unknown) {
     .single();
   if (insertError) return serverError(insertError);
 
-  // 候補の無い出欠表・URL の無い出欠表を残さない（DB 関数の外で作った行のため，失敗時に取り消す）
-  const rollback = () => supabase.from('attendance_sheets').delete().eq('id', sheet.id).eq('org_id', session.orgId);
-
   const saveError = await saveAppAttendanceChoices(createAdminClient(audit), session.orgId, sheet.id, title, choices);
   if (saveError) {
-    await rollback();
+    await rollbackSheet(auth, sheet.id);
     return attendanceRpcErrorResponse(saveError);
   }
 
@@ -189,7 +194,7 @@ async function createAppSheet(auth: AuthResult, body: unknown) {
     created_by: session.userId,
   });
   if (linkError) {
-    await rollback();
+    await rollbackSheet(auth, sheet.id);
     return serverError(linkError);
   }
 
