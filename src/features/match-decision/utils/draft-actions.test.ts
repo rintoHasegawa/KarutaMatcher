@@ -62,7 +62,7 @@ describe('他の人が前のペアを削除した後の再適用', () => {
       expected: [PAIR_B, { ...PAIR_C, teamGroupId: G1.id }],
     },
     { label: '削除', action: { type: 'removePair', pair: ref(PAIR_C) }, expected: [PAIR_B] },
-  ])('後ろのペアへの$labelは，正しいペアに当たる', ({ action, expected }) => {
+  ])('後ろのペアへの操作（$label）は，正しいペアに当たる', ({ action, expected }) => {
     expect(apply(afterA, action)?.pairs).toEqual(expected);
   });
 

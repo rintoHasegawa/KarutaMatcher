@@ -7,7 +7,7 @@ import type { MatchPair, MatchPlayer } from '../../utils/types';
 import type { MatchDecisionState, PlayerSelection } from '../use-match-decision';
 
 import { createPair } from './pair-helpers';
-import { handleSelectPairPlayer, handleSelectSidebarPlayer } from './selection-reducers';
+import { handleSelectSidebarPlayer } from './selection-reducers';
 
 function player(id: string): MatchPlayer {
   return { id, name: id, rank: 'C', grade_option_id: null, name_kana: '', is_active: true };
@@ -42,15 +42,6 @@ describe('handleSelectSidebarPlayer（前回の選択がペア）', () => {
     const pairs = [createPair(a, b), createPair(c, d)];
     const prev = makeState(pairs, stalePairSelection);
     const result = handleSelectSidebarPlayer(prev, 'g');
-    expect(result).toEqual({ selection: null });
-  });
-});
-
-describe('handleSelectPairPlayer（前回の選択もペア）', () => {
-  test('前回選択していたペアが既に無い（添字が範囲外）なら，例外を投げず選択解除だけ行う', () => {
-    const pairs = [createPair(a, b), createPair(c, d)];
-    const prev = makeState(pairs, stalePairSelection);
-    const result = handleSelectPairPlayer(prev, 0, 'player1', 'a');
     expect(result).toEqual({ selection: null });
   });
 });

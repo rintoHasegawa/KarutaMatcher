@@ -39,7 +39,7 @@ function toLooseKana(hiragana: string): string {
  *   （ローマ字はひらがなに直す．ひらがな・カタカナは区別しない．長音の表記ゆれは吸収する．
  *   入力途中で末尾が子音だけでも，それまでの部分と続きうるかなで照合する）
  *
- * 多数の選手を絞り込むときは，キーワードの変換を 1 回で済ませるためこちらを使う．
+ * 多数の選手を絞り込むときにキーワードの変換を 1 回で済ませるため，判定の関数を返す形にしている．
  * @param keyword - 検索キーワード（空文字ならすべての選手に一致する）
  * @returns 選手がキーワードに一致するかを返す関数
  */
@@ -61,13 +61,4 @@ export function createPlayerKeywordMatcher(keyword: string): (player: Searchable
       ({ hiragana, loose }) => reading.includes(hiragana) || (loose !== '' && looseReading.includes(loose)),
     );
   };
-}
-
-/**
- * 選手が検索キーワードに名前または読みで一致するか判定する（条件は createPlayerKeywordMatcher を参照）
- * @param player - name / name_kana を持つ選手
- * @param keyword - 検索キーワード（大文字小文字は問わない）
- */
-export function playerMatchesKeyword(player: SearchablePlayer, keyword: string): boolean {
-  return createPlayerKeywordMatcher(keyword)(player);
 }

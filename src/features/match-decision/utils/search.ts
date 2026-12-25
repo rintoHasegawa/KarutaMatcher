@@ -174,15 +174,3 @@ function toExcludedIndexPairs(
   }
   return result;
 }
-
-/** 2つのペアリングが（順序無視で）完全一致するか判定 */
-export function isPairingEqual(
-  a: { player1Id: string; player2Id: string }[],
-  b: { player1Id: string; player2Id: string }[],
-): boolean {
-  if (a.length !== b.length) return false;
-  const normalize = (p: { player1Id: string; player2Id: string }) =>
-    [p.player1Id, p.player2Id].sort().join(':');
-  const setA = new Set(a.map(normalize));
-  return b.every((p) => setA.has(normalize(p)));
-}

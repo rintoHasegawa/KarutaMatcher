@@ -138,7 +138,7 @@ describe('MatchDecisionLayout の試合番号表示', () => {
       change: () => server.writeByOther(draftAfterCommit(DECIDED)),
       message: MATCH_DRAFT_MESSAGES.alreadySaved,
     },
-  ])('保存しようとしたら他の人が先に$labelとき，理由を表示して保存済みにしない', async ({ change, message }) => {
+  ])('保存しようとしたら他の人が先に変更・保存していたとき，理由を表示して保存済みにしない（$label）', async ({ change, message }) => {
     mockApi(() => jsonRes({ matchNo: 3 }));
     renderLayout();
     await screen.findByRole('button', { name: '確定・保存' });

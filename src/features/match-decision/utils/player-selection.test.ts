@@ -218,6 +218,12 @@ describe('clickRest', () => {
       expected: { action: { type: 'assignRest', playerId: P6 } },
     },
     {
+      label: '未対戦で欄が空 → 選んでいた選手を休みにする',
+      state: NO_REST,
+      selection: SIDEBAR_P6,
+      expected: { action: { type: 'assignRest', playerId: P6 } },
+    },
+    {
       label: 'ペア → 選んでいた選手と休みの選手を入れ替える',
       state: STATE,
       selection: PAIR_P1,

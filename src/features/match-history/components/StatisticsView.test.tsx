@@ -251,7 +251,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     { label: '直近7日', dateFrom: '2026-12-08' },
     { label: '直近30日', dateFrom: '2026-11-15' },
     { label: '直近90日', dateFrom: '2026-09-16' },
-  ])('「$label」で開始日 $dateFrom・終了日 今日 が渡る（今日を含めて n 日分）', async ({ label, dateFrom }) => {
+  ])('「$label」で開始日 $dateFrom，終了日 今日 が渡る（今日を含めて n 日分）', async ({ label, dateFrom }) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-14T12:00:00Z'));
     const user = userEvent.setup();

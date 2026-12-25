@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 import { PAIR_DRAG_TYPE } from '@/constants/team-match';
 
-import { acceptPlayerDragOver, getPairDragIndex, isPairDrag } from './pair-drag';
+import { acceptPlayerDragOver, isPairDrag, parsePairIndex } from './pair-drag';
 
 function dragEvent(types: string[]) {
   const dataTransfer = { types, dropEffect: 'none' } as unknown as DataTransfer;
@@ -19,20 +19,18 @@ describe('isPairDrag', () => {
   });
 });
 
-describe('getPairDragIndex', () => {
-  const withData = (raw: string) => ({ getData: (type: string) => (type === PAIR_DRAG_TYPE ? raw : '') }) as unknown as DataTransfer;
-
+describe('parsePairIndex', () => {
   test('0 以上の整数の添字を返す', () => {
-    expect(getPairDragIndex(withData('0'))).toBe(0);
-    expect(getPairDragIndex(withData('3'))).toBe(3);
+    expect(parsePairIndex('0')).toBe(0);
+    expect(parsePairIndex('3')).toBe(3);
   });
 
   test('値が無い・整数でない・負数なら null', () => {
-    expect(getPairDragIndex(withData(''))).toBeNull();
-    expect(getPairDragIndex(withData('1.5'))).toBeNull();
-    expect(getPairDragIndex(withData('-1'))).toBeNull();
-    expect(getPairDragIndex(withData('abc'))).toBeNull();
-    expect(getPairDragIndex(null)).toBeNull();
+    expect(parsePairIndex('')).toBeNull();
+    expect(parsePairIndex('1.5')).toBeNull();
+    expect(parsePairIndex('-1')).toBeNull();
+    expect(parsePairIndex('abc')).toBeNull();
+    expect(parsePairIndex(null)).toBeNull();
   });
 });
 

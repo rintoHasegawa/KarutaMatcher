@@ -1,13 +1,18 @@
 // @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
-import { createPlayerKeywordMatcher, playerMatchesKeyword } from './player-search';
+import { createPlayerKeywordMatcher } from './player-search';
 
 function p(name: string, name_kana: string) {
   return { name, name_kana };
 }
 
-describe('playerMatchesKeyword', () => {
+// 選手 1 人がキーワードに一致するか
+function playerMatchesKeyword(player: ReturnType<typeof p>, keyword: string): boolean {
+  return createPlayerKeywordMatcher(keyword)(player);
+}
+
+describe('createPlayerKeywordMatcher（1 人ずつの判定）', () => {
   const yamada = p('山田太郎', 'やまだたろう');
 
   describe('名前・読みの部分一致', () => {
@@ -138,7 +143,7 @@ describe('playerMatchesKeyword', () => {
   });
 });
 
-describe('createPlayerKeywordMatcher', () => {
+describe('createPlayerKeywordMatcher（使い回し）', () => {
   test('一つの matcher で複数の選手を絞り込める', () => {
     const players = [p('山田太郎', 'やまだたろう'), p('鈴木花子', 'すずきはなこ'), p('山本', 'ヤマモト')];
     const match = createPlayerKeywordMatcher('yama');
@@ -149,12 +154,5 @@ describe('createPlayerKeywordMatcher', () => {
     const match = createPlayerKeywordMatcher('');
     expect(match(p('a', 'あ'))).toBe(true);
     expect(match(p('', ''))).toBe(true);
-  });
-
-  test('playerMatchesKeyword と同じ結果を返す', () => {
-    const player = p('大野', 'おおの');
-    for (const keyword of ['ohno', 'xyz', '大', 'おの', 'suzuki']) {
-      expect(createPlayerKeywordMatcher(keyword)(player)).toBe(playerMatchesKeyword(player, keyword));
-    }
   });
 });
