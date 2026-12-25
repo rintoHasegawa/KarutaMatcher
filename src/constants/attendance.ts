@@ -142,11 +142,18 @@ export function attendanceAnswerPath(token: string): string {
 
 /**
  * 選手登録画面（/players/new）に渡すクエリ．
- * - ATTENDANCE_NAME_PARAM: 一致する選手がいなかった調整さんの名前（名前の欄に最初から入れ，登録の直後にこの名前の回答を照合し直す）
+ * - FROM_ATTENDANCE_PARAM: 出欠の名前から来た印（値は FROM_ATTENDANCE_VALUE）．名前そのものは URL に入れず，sessionStorage で渡す
  * - RETURN_TO_PARAM: 登録・キャンセルの後に戻る画面（かるた会の中のパスだけ受け付ける）
  */
-export const ATTENDANCE_NAME_PARAM = 'attendanceName';
+export const FROM_ATTENDANCE_PARAM = 'fromAttendance';
+export const FROM_ATTENDANCE_VALUE = '1';
 export const RETURN_TO_PARAM = 'returnTo';
+
+/**
+ * 選手登録画面に渡す，一致する選手がいなかった調整さんの名前を保存する sessionStorage のキー
+ * （名前の欄に最初から入れ，登録の直後にこの名前の回答を照合し直す）
+ */
+export const ATTENDANCE_REGISTER_NAME_STORAGE_KEY = 'attendanceRegisterName';
 
 /**
  * 対戦を決める画面から選手登録へ移るときに，選んでいた時間帯で回答が選手に当たっていた選手 ID を保存する sessionStorage のキー．

@@ -261,6 +261,8 @@ await withBrowser({ role: 'master' }, async (page) => {
   await check('「選手として登録」から登録して戻ると，その選手が出欠に当たり参加者に加わる', page, async () => {
     await page.getByRole('link', { name: UNMATCHED, exact: true }).click();
     await page.waitForURL((url) => url.pathname.endsWith('/players/new'), { timeout: TIMEOUT });
+    // 名前は URL に入れない（アクセスログや履歴に残るため．Issue #402）
+    assert(!decodeURIComponent(page.url()).includes(UNMATCHED), `URL に名前が入っている: ${page.url()}`);
     // 名前の欄には調整さんの名前が最初から入っている
     const nameInput = page.getByLabel('名前', { exact: true });
     await nameInput.waitFor({ timeout: TIMEOUT });

@@ -1,9 +1,9 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useState, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import { ATTENDANCE_NAME_MAX_LENGTH, ATTENDANCE_NAME_PARAM, RETURN_TO_PARAM } from '@/constants/attendance';
+import { FROM_ATTENDANCE_PARAM, FROM_ATTENDANCE_VALUE, RETURN_TO_PARAM } from '@/constants/attendance';
 import { AUTH_MESSAGES, PLAYER_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
@@ -13,20 +13,29 @@ import { PlayerForm } from '@/features/player-management/components/PlayerForm';
 import { useGradeOptions } from '@/features/player-management/hooks/use-grade-options';
 import { usePlayerForm } from '@/features/player-management/hooks/use-player-form';
 import { useViewerRedirect } from '@/hooks/use-viewer-redirect';
+import { clearAttendanceRegisterName, readAttendanceRegisterName } from '@/utils/attendance-register-name';
 import { safeOrgReturnPath } from '@/utils/return-path';
+
+const LOADING = <p className="py-8 text-center text-gray-500">読み込み中...</p>;
+
+const subscribeNothing = () => () => {};
+
+type NewPlayerContentProps = {
+  /** 出欠の名前から来たか（保存された名前を使うか） */
+  fromAttendance: boolean;
+};
 
 /**
  * 選手登録フォーム．
- * ?attendanceName= があれば（出欠表で一致する選手がいなかった名前から来たとき），名前の欄に最初から入れ，
+ * 出欠表で一致する選手がいなかった名前から来たときは，保存された名前を名前の欄に最初から入れ，
  * 登録の直後にその名前の出欠の回答を照合し直す（登録した名前・読みが調整さんの名前と一致するときだけ当たる）．?returnTo= があれば登録・キャンセルの後にそこへ戻る
  */
-function NewPlayerContent() {
+function NewPlayerContent({ fromAttendance }: NewPlayerContentProps) {
   const router = useRouter();
   const orgId = useOrgId();
   const searchParams = useSearchParams();
-  const rawAttendanceName = searchParams.get(ATTENDANCE_NAME_PARAM)?.trim() ?? '';
-  const attendanceName =
-    rawAttendanceName && rawAttendanceName.length <= ATTENDANCE_NAME_MAX_LENGTH ? rawAttendanceName : null;
+  // 登録・キャンセルで保存を消した後も，画面が移るまで表示を変えないよう最初の 1 回だけ読む
+  const [attendanceName] = useState(() => (fromAttendance ? readAttendanceRegisterName() : null));
   const backPath = safeOrgReturnPath(searchParams.get(RETURN_TO_PARAM), orgId) ?? orgPath(orgId, '/players');
   const isRedirecting = useViewerRedirect('/players');
   const { gradeOptions } = useGradeOptions();
@@ -43,6 +52,12 @@ function NewPlayerContent() {
     updateField,
     validate,
   } = usePlayerForm(attendanceName ? { name: attendanceName.replace(/\s/g, '') } : undefined);
+
+  /** 渡された名前を消して，元の画面へ戻る */
+  function leave() {
+    if (fromAttendance) clearAttendanceRegisterName();
+    router.push(backPath);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -76,7 +91,7 @@ function NewPlayerContent() {
       }
 
       // 成功時は endSubmit しない（遷移が完了するまでボタンを無効のままにする）
-      router.push(backPath);
+      leave();
     } catch (error) {
       console.error('Failed to create player:', error);
       failSubmit(AUTH_MESSAGES.networkError);
@@ -104,7 +119,7 @@ function NewPlayerContent() {
           submitError={submitError}
           submitLabel="登録"
           onSubmit={handleSubmit}
-          onCancel={() => router.push(backPath)}
+          onCancel={leave}
           onFieldChange={updateField}
         />
       </div>
@@ -112,10 +127,22 @@ function NewPlayerContent() {
   );
 }
 
+/** 出欠から来たときは，サーバーでは読めない sessionStorage を使うため，ブラウザで動き始めてからフォームを出す */
+function NewPlayerEntry() {
+  const fromAttendance = useSearchParams().get(FROM_ATTENDANCE_PARAM) === FROM_ATTENDANCE_VALUE;
+  const isClient = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+  if (fromAttendance && !isClient) return LOADING;
+  return <NewPlayerContent key={String(fromAttendance)} fromAttendance={fromAttendance} />;
+}
+
 export default function NewPlayerPage() {
   return (
-    <Suspense fallback={<p className="py-8 text-center text-gray-500">読み込み中...</p>}>
-      <NewPlayerContent />
+    <Suspense fallback={LOADING}>
+      <NewPlayerEntry />
     </Suspense>
   );
 }

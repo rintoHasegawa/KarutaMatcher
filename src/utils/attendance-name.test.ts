@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, test, expect } from 'vitest';
 
-import { ATTENDANCE_NAME_PARAM, RETURN_TO_PARAM } from '@/constants/attendance';
 
 import {
   createAttendanceNameMatcher,
@@ -125,28 +124,11 @@ describe('createAttendanceNameMatcher', () => {
 describe('newPlayerFromAttendancePath', () => {
   const ORG = '11111111-1111-4111-8111-111111111111';
 
-  test('かるた会の選手登録画面へ，名前と戻り先をクエリで渡す', () => {
-    const path = newPlayerFromAttendancePath(ORG, '札幌花子', `/o/${ORG}/attendance/x`);
-    const url = new URL(path, 'http://example.invalid');
-    expect(url.pathname).toBe(`/o/${ORG}/players/new`);
-    expect(url.searchParams.get(ATTENDANCE_NAME_PARAM)).toBe('札幌花子');
-    expect(url.searchParams.get(RETURN_TO_PARAM)).toBe(`/o/${ORG}/attendance/x`);
-  });
-
-  test('クエリのキーは attendanceName と returnTo', () => {
-    const path = newPlayerFromAttendancePath(ORG, 'a', `/o/${ORG}`);
-    const url = new URL(path, 'http://example.invalid');
-    expect(url.searchParams.has('attendanceName')).toBe(true);
-    expect(url.searchParams.has('returnTo')).toBe(true);
-  });
-
-  test('& や # を含む名前・戻り先も壊れずに渡る', () => {
+  test('かるた会の選手登録画面へ，出欠から来た印と戻り先だけをクエリで渡す（名前は入れない）', () => {
     const returnTo = `/o/${ORG}/matches?a=1&b=2#x`;
-    const path = newPlayerFromAttendancePath(ORG, 'A&B #1', returnTo);
-    const url = new URL(path, 'http://example.invalid');
+    const url = new URL(newPlayerFromAttendancePath(ORG, returnTo), 'http://example.invalid');
     expect(url.pathname).toBe(`/o/${ORG}/players/new`);
     expect(url.hash).toBe('');
-    expect(url.searchParams.get(ATTENDANCE_NAME_PARAM)).toBe('A&B #1');
-    expect(url.searchParams.get(RETURN_TO_PARAM)).toBe(returnTo);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ fromAttendance: '1', returnTo });
   });
 });

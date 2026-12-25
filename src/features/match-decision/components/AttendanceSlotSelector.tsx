@@ -8,6 +8,7 @@ import { orgPath } from '@/constants/org';
 import { useOrgId } from '@/contexts/org-context';
 import type { AttendanceDay, AttendanceDaySlot } from '@/types/attendance';
 import { newPlayerFromAttendancePath } from '@/utils/attendance-name';
+import { saveAttendanceRegisterName } from '@/utils/attendance-register-name';
 import { formatJstDateTime } from '@/utils/jst-time';
 
 import { attendanceDaySource, isAppSheet } from '../utils/attendance-day';
@@ -111,8 +112,11 @@ export function AttendanceSlotSelector({
                     name
                   ) : (
                     <Link
-                      href={newPlayerFromAttendancePath(orgId, name, orgPath(orgId, '/matches'))}
-                      onClick={onBeforeRegisterPlayer}
+                      href={newPlayerFromAttendancePath(orgId, orgPath(orgId, '/matches'))}
+                      onClick={() => {
+                        saveAttendanceRegisterName(name);
+                        onBeforeRegisterPlayer();
+                      }}
                       title={`${name} を選手として登録`}
                       className="underline"
                     >
