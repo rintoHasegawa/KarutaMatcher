@@ -1,6 +1,8 @@
 'use client';
 
+import { Suspense } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
@@ -9,9 +11,16 @@ import { RoleGuard } from '@/components/ui/RoleGuard';
 import { useOrgId } from '@/contexts/org-context';
 import { MatchHistoryFilter } from '@/features/match-history/components/MatchHistoryFilter';
 import { MatchHistoryTable } from '@/features/match-history/components/MatchHistoryTable';
+import { useHistoryFilterUrl } from '@/features/match-history/hooks/use-history-filter-url';
 import { useMatchHistoryPage } from '@/features/match-history/hooks/use-match-history-page';
+import { parseHistoryFilter } from '@/features/match-history/utils/history-filter-query';
+import {
+  buildMatchHistoryCsv,
+  matchHistoryCsvFileName,
+} from '@/features/match-history/utils/match-history-csv';
+import { downloadCsv } from '@/utils/download-csv';
 
-export default function HistoryPage() {
+function HistoryContent() {
   const orgId = useOrgId();
   const {
     matches,
@@ -22,21 +31,32 @@ export default function HistoryPage() {
     teamMatchError,
     filter,
     setFilter,
+    canExport,
     toggleLock,
-  } = useMatchHistoryPage();
+  } = useMatchHistoryPage(parseHistoryFilter(useSearchParams()));
+  const applyFilter = useHistoryFilterUrl(filter, setFilter);
+
+  const handleExport = () => {
+    downloadCsv(matchHistoryCsvFileName(filter), buildMatchHistoryCsv(matches, teamMatchMap));
+  };
 
   return (
     <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-xl font-bold text-gray-900">対戦履歴</h1>
-        <RoleGuard roles={['admin', 'master', 'editor']}>
-          <Link href={orgPath(orgId, '/history/new')}>
-            <Button>追加</Button>
-          </Link>
-        </RoleGuard>
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={!canExport} onClick={handleExport}>
+            CSV 出力
+          </Button>
+          <RoleGuard roles={['admin', 'master', 'editor']}>
+            <Link href={orgPath(orgId, '/history/new')}>
+              <Button>追加</Button>
+            </Link>
+          </RoleGuard>
+        </div>
       </div>
 
-      <MatchHistoryFilter filter={filter} onFilterChange={setFilter} />
+      <MatchHistoryFilter filter={filter} onFilterChange={applyFilter} />
 
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
@@ -62,5 +82,13 @@ export default function HistoryPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function HistoryPage() {
+  return (
+    <Suspense fallback={<p className="py-8 text-center text-gray-500">読み込み中...</p>}>
+      <HistoryContent />
+    </Suspense>
   );
 }

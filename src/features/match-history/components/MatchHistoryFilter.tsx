@@ -5,29 +5,53 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
+import type { DateRange } from '@/utils/month';
+
+import { EMPTY_HISTORY_FILTER, normalizeHistoryFilter } from '../utils/history-filter-query';
 import type { HistoryFilter } from '../utils/types';
+import { MonthNavigator } from './MonthNavigator';
 
 type MatchHistoryFilterProps = {
   filter: HistoryFilter;
   onFilterChange: (filter: HistoryFilter) => void;
 };
 
-/** 対戦履歴のフィルター（日付範囲・選手名） */
+/** 対戦履歴のフィルター（月・日付範囲・選手名） */
 export function MatchHistoryFilter({ filter, onFilterChange }: MatchHistoryFilterProps) {
   const [local, setLocal] = useState<HistoryFilter>(filter);
+  const [prevFilter, setPrevFilter] = useState<HistoryFilter>(filter);
+
+  // URL の変化などでこの欄の外から条件が変わったら，入力欄も合わせる（入力途中の選手名は残す）
+  if (filter !== prevFilter) {
+    setPrevFilter(filter);
+    setLocal({
+      ...filter,
+      playerName: local.playerName === prevFilter.playerName ? filter.playerName : local.playerName,
+    });
+  }
 
   const handleApply = () => {
-    onFilterChange(local);
+    const next = normalizeHistoryFilter(local);
+    setLocal(next);
+    onFilterChange(next);
   };
 
   const handleReset = () => {
-    const empty: HistoryFilter = { dateFrom: '', dateTo: '', playerName: '' };
-    setLocal(empty);
-    onFilterChange(empty);
+    setLocal(EMPTY_HISTORY_FILTER);
+    onFilterChange(EMPTY_HISTORY_FILTER);
+  };
+
+  // 入力途中の選手名は欄に残すだけにして，「検索」を押すまで条件に入れない
+  const handleRangeChange = (range: DateRange) => {
+    setLocal({ ...local, ...range });
+    onFilterChange({ ...filter, ...range });
   };
 
   return (
     <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+      <div className="mb-4">
+        <MonthNavigator range={local} onRangeChange={handleRangeChange} />
+      </div>
       <div className="flex flex-wrap items-end gap-4">
         <Input
           id="date-from"

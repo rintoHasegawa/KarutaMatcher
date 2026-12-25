@@ -11,6 +11,7 @@ import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import type { Player } from '@/types/tables';
 import { createPlayerKeywordMatcher } from '@/utils/player-search';
 
+import { EMPTY_HISTORY_FILTER } from '../utils/history-filter-query';
 import type { MatchWithPlayers, HistoryFilter, TeamMatch, TeamMatchMap } from '../utils/types';
 
 /** 休み情報: date+matchNo → 休みの選手（参加人数に数えるため ID も持つ） */
@@ -26,6 +27,8 @@ type UseMatchHistoryPageReturn = {
   teamMatchError: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
+  /** 今の条件の対戦がそろって表示されているか（読み込み中・0 件・取得エラーでは false．CSV 出力に使う） */
+  canExport: boolean;
   /** 試合の保護を切り替える．失敗は例外にせず error で知らせる */
   toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
   /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
@@ -54,7 +57,13 @@ const LOCK_FAILED_MESSAGE = 'ロック切替に失敗しました';
 
 const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'team_matches', 'players'];
 
-export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
+/**
+ * 対戦履歴の一覧を取得し，絞り込み・保護の切り替え・他の人の変更の反映を扱う
+ * @param initialFilter - 最初に表示するときの条件（URL に残した条件で開くときに渡す）
+ */
+export function useMatchHistoryPage(
+  initialFilter: HistoryFilter = EMPTY_HISTORY_FILTER,
+): UseMatchHistoryPageReturn {
   const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
   const [restPlayerMap, setRestPlayerMap] = useState<RestPlayerMap>(new Map());
   const [teamMatchMap, setTeamMatchMap] = useState<TeamMatchMap>(new Map());
@@ -63,16 +72,14 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   // 取得の失敗と分けて持つ（保護の切り替えに成功しても，取得の失敗の表示は消さないため）
   const [lockError, setLockError] = useState<string | null>(null);
   const [teamMatchError, setTeamMatchError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<HistoryFilter>({
-    dateFrom: '',
-    dateTo: '',
-    playerName: '',
-  });
+  const [filter, setFilter] = useState<HistoryFilter>(initialFilter);
   // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
   const [refreshKey, setRefreshKey] = useState(0);
   const silentRef = useRef(false);
   /** 今の一覧を取得したときの条件（まだ 1 度も表示していなければ null） */
   const shownFilterRef = useRef<HistoryFilter | null>(null);
+  // 取得に失敗して前の条件の一覧が残っている間に出力させないため，描画でも条件を見比べる
+  const [shownFilter, setShownFilter] = useState<HistoryFilter | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,6 +124,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
           setError(REST_FETCH_FAILED_MESSAGE);
         }
         shownFilterRef.current = filter;
+        setShownFilter(filter);
         // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）．
         // 取り直しに失敗して前の一覧を残すときに注意だけ消えないよう，一覧を差し替えるここでだけ変える
         setTeamMatchError(teams ? null : TEAM_MATCH_MESSAGES.fetchFailed);
@@ -223,6 +231,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     teamMatchError: loading ? null : teamMatchError,
     filter,
     setFilter,
+    // 団体戦が取得できていないと団体戦の列が誤って空欄になるため，その間も出力させない．
+    // 保護の切り替えの失敗（lockError）は一覧の内容に関わらないので含めない
+    canExport:
+      !loading && error === null && teamMatchError === null && shownFilter === filter && matches.length > 0,
     toggleLock,
     refresh,
   };

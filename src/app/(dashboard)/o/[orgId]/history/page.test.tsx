@@ -1,10 +1,12 @@
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { renderWithAuth } from '@/test-utils/auth';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここではグローバル fetch へ透過させる
@@ -112,5 +114,121 @@ describe('HistoryPage: 団体戦の取得失敗の注意', () => {
     await screen.findByText('2026-04-01');
     expect(screen.getByText('休みの取得に失敗しました')).toBeInTheDocument();
     expect(screen.getByText(TEAM_NOTICE)).toBeInTheDocument();
+  });
+});
+
+/** 仕様: 条件は URL に残り，URL の条件で開く．CSV 出力は閲覧メンバーも使え，今の条件の一覧がそろっているときだけ押せる */
+describe('HistoryPage: 月の絞り込みと CSV 出力', () => {
+  const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:test');
+  let downloads: string[];
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    downloads = [];
+    createObjectURL.mockClear();
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+  });
+
+  afterEach(async () => {
+    // 保存の後始末（revokeObjectURL）は少し遅れて呼ばれるため，差し替えを外す前に済ませる
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(URL, 'createObjectURL');
+    Reflect.deleteProperty(URL, 'revokeObjectURL');
+    window.history.replaceState(null, '', '/');
+  });
+
+  const csvButton = () => screen.getByRole('button', { name: 'CSV 出力' });
+
+  function matchUrls() {
+    return (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.startsWith('/api/matches?'));
+  }
+
+  function readText(blob: Blob): Promise<string> {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+  }
+
+  test('最初は全期間で，月の指定なし', async () => {
+    setupFetch({});
+    renderWithAuth(<HistoryPage />);
+    await screen.findByText('2026-04-01');
+    expect(screen.getByText('月の指定なし')).toBeInTheDocument();
+    expect(matchUrls()).toEqual(['/api/matches?']);
+  });
+
+  test('URL の条件で開き，月を送ると URL と問い合わせが変わる．ほかのクエリは残る', async () => {
+    window.history.replaceState(null, '', '/o/x/history?tab=y&date_from=2026-04-01&date_to=2026-04-30&player=アカ');
+    setupFetch({});
+    renderWithAuth(<HistoryPage />);
+    await screen.findByText('2026-04-01');
+    expect(screen.getByText('2026年4月')).toBeInTheDocument();
+    expect(screen.getByLabelText('選手名')).toHaveValue('アカ');
+    expect(matchUrls()).toEqual(['/api/matches?date_from=2026-04-01&date_to=2026-04-30']);
+
+    await userEvent.click(screen.getByRole('button', { name: '次の月' }));
+
+    await waitFor(() => expect(matchUrls()).toHaveLength(2));
+    expect(matchUrls()[1]).toBe('/api/matches?date_from=2026-05-01&date_to=2026-05-31');
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+      tab: 'y',
+      date_from: '2026-05-01',
+      date_to: '2026-05-31',
+      player: 'アカ',
+    });
+  });
+
+  test('開いたまま URL の条件が外れたら，全期間の表示に戻る', async () => {
+    window.history.replaceState(null, '', '/o/x/history?date_from=2026-04-01&date_to=2026-04-30');
+    setupFetch({});
+    const { rerender } = renderWithAuth(<HistoryPage />);
+    await screen.findByText('2026年4月');
+
+    act(() => window.history.pushState(null, '', '/o/x/history'));
+    rerender(<HistoryPage />);
+
+    await screen.findByText('月の指定なし');
+    await waitFor(() => expect(matchUrls().at(-1)).toBe('/api/matches?'));
+    expect(screen.getByLabelText('開始日')).toHaveValue('');
+  });
+
+  test('閲覧メンバーも，表示中の条件の一覧を CSV に出力できる', async () => {
+    window.history.replaceState(null, '', '/o/x/history?date_from=2026-04-01&date_to=2026-04-30');
+    setupFetch({});
+    renderWithAuth(<HistoryPage />, { session: { role: 'viewer' } });
+    expect(csvButton()).toBeDisabled();
+    await waitFor(() => expect(csvButton()).toBeEnabled());
+    expect(screen.queryByRole('button', { name: '追加' })).not.toBeInTheDocument();
+
+    await userEvent.click(csvButton());
+
+    expect(downloads).toEqual(['対戦履歴_2026年4月.csv']);
+    const text = await readText(createObjectURL.mock.calls[0][0]);
+    expect(text.replace(/^\uFEFF/, '').split('\r\n')).toEqual([
+      '日付,試合番号,選手1,選手1の級,選手2,選手2の級,勝者,枚数差,団体戦,備考',
+      '2026-04-01,1,アカ,C,イト,C,,,東京 vs 大阪,',
+      '',
+    ]);
+  });
+
+  test.each([
+    ['対戦', { matchesOk: false }, '対戦データの取得に失敗しました'],
+    ['休み', { restsOk: false }, '休みの取得に失敗しました'],
+    ['団体戦', { teamOk: false }, TEAM_NOTICE],
+  ])('%s の取得に失敗したら CSV 出力は押せない', async (_label, opts, message) => {
+    setupFetch(opts);
+    renderWithAuth(<HistoryPage />);
+    await screen.findByText(message);
+    expect(csvButton()).toBeDisabled();
   });
 });
