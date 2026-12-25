@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 
@@ -48,6 +48,47 @@ describe('GradeOptionList', () => {
     await user.click(screen.getByText('追加'));
 
     expect(onAdd).toHaveBeenCalledWith('中学生');
+  });
+
+  test.each([
+    ['一覧があるとき', defaultOptions],
+    ['一覧が空のとき', []],
+  ])('追加に失敗したら入力が残り，そのままもう一度追加でき，成功したら消える（%s）', async (_label, options) => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<GradeOptionList {...defaultProps} options={options} onAdd={onAdd} />);
+    const input = screen.getByPlaceholderText('新しい区分名');
+
+    await user.type(input, '中学生');
+    await user.click(screen.getByRole('button', { name: '追加' }));
+
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('中学生');
+    expect(screen.getByRole('button', { name: '追加' })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: '追加' }));
+
+    expect(onAdd).toHaveBeenCalledTimes(2);
+    expect(onAdd).toHaveBeenLastCalledWith('中学生');
+    expect(input).toHaveValue('');
+  });
+
+  test('追加の送信中に Enter を続けて押しても，二重に送らない', async () => {
+    const user = userEvent.setup();
+    let finish: (ok: boolean) => void = () => {};
+    const onAdd = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(<GradeOptionList {...defaultProps} onAdd={onAdd} />);
+    const input = screen.getByPlaceholderText('新しい区分名');
+
+    await user.type(input, '中学生{Enter}{Enter}');
+    expect(onAdd).toHaveBeenCalledTimes(1);
+
+    // 送信が終わったら，次の区分を Enter で追加できる
+    await act(async () => finish(true));
+    expect(input).toHaveValue('');
+    await user.type(input, '小学生{Enter}');
+    expect(onAdd).toHaveBeenLastCalledWith('小学生');
+    expect(onAdd).toHaveBeenCalledTimes(2);
   });
 
   test('編集ボタンで編集モードに切り替わる', async () => {

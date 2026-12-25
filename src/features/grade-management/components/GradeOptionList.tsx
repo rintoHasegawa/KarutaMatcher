@@ -78,10 +78,11 @@ export function GradeOptionList({ options, onAdd, onUpdate, onDelete, onReorder,
   };
 
   const handleAdd = async () => {
-    if (newLabel.trim() === '') return;
+    // 送信中は「追加」ボタンが無効だが，Enter では押せるため，ここでも止める（二重の追加を防ぐ）
+    if (adding || newLabel.trim() === '') return;
     setAdding(true);
-    await onAdd(newLabel.trim());
-    setNewLabel('');
+    // 追加できなかったときは，入力を残してやり直せるようにする
+    if (await onAdd(newLabel.trim())) setNewLabel('');
     setAdding(false);
   };
 

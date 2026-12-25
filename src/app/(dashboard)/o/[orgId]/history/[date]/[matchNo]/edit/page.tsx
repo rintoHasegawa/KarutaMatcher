@@ -221,7 +221,18 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     }
   };
 
-  const handleSave = editMode === 'result' ? saveResults : savePairing;
+  /** 組み合わせを保存する．ペアを全部削除した団体戦は保存で消えるため，自分が解除したものとして扱う */
+  const savePairingEdits: typeof savePairing = (options) => {
+    const emptiedTeamIds = teamMatchEdit.teamMatches
+      .map((t) => t.id)
+      .filter((id) => {
+        const pairs = matches.filter((m) => m.team_match_id === id);
+        return pairs.length > 0 && pairs.every((m) => deletedIds.has(m.id));
+      });
+    return teamMatchEdit.trackOwnDissolve(emptiedTeamIds, () => savePairing(options), (saved) => saved);
+  };
+
+  const handleSave = editMode === 'result' ? saveResults : savePairingEdits;
 
   if (isRedirecting) return null;
 
@@ -380,6 +391,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
           playerName={playerName}
           busy={teamMatchEdit.busy || saving}
           error={teamMatchEdit.error}
+          onClearError={teamMatchEdit.clearError}
+          ownDissolvedTeamIds={teamMatchEdit.ownDissolvedTeamIds}
           updateConflict={teamMatchEdit.updateConflict}
           // 団体戦の操作は保存後に対戦を読み直すため，未保存の結果・組み合わせの変更があると消えてしまう
           disabledReason={hasChanges() ? TEAM_MATCH_MESSAGES.unsavedChanges : null}
@@ -499,7 +512,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
               confirmLabel="保存"
               confirmVariant="primary"
               cancelLabel="キャンセル"
-              onConfirm={() => { setShowConfirm(false); savePairing(); }}
+              onConfirm={() => { setShowConfirm(false); savePairingEdits(); }}
               onCancel={() => setShowConfirm(false)}
             />
           </div>

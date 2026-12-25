@@ -183,4 +183,105 @@ describe('useTeamMatchEdit', () => {
     expect(result.current.teamMatches[0].team1_name).toBe('奈良');
     expect(result.current.error).toBeNull();
   });
+
+  // 仕様（Issue #391）: 取得の失敗や古い応答を「解除された」と扱わない．保存・解除の 404 は，もう無いものとして一覧から除く
+  describe('団体戦が無くなった', () => {
+    const OTHER = { ...TEAM, id: 't2', team1_name: '京都' };
+    const gone = async () => res({ error: TEAM_MATCH_MESSAGES.notFound }, 404);
+    /** 以後の GET を，呼ばれた順に好きなときに応答できるようにする */
+    function holdReads() {
+      const reads: ((response: Response) => void)[] = [];
+      vi.mocked(fetch).mockImplementation(
+        () => new Promise<Response>((resolve) => reads.push(resolve)),
+      );
+      return reads;
+    }
+    const requestRead = async (reads: unknown[], count: number) => {
+      emitDbChange('team_matches');
+      await waitFor(() => expect(reads).toHaveLength(count));
+    };
+
+    test.each<[string, () => Promise<Response>]>([
+      ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['配列でない応答', async () => res({ success: true })],
+    ])('取り直しの失敗（%s）では，今の一覧を残してエラーを出さない', async (_label, failed) => {
+      const { result } = await open();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(fetch).mockImplementation(failed);
+      emitDbChange('team_matches');
+      await waitFor(() => expect(spy).toHaveBeenCalled());
+      expect(result.current.teamMatches).toEqual([TEAM]);
+      expect(result.current.error).toBeNull();
+    });
+
+    test('最初の取得が配列でない応答なら，取得の失敗として知らせ，clearError で消せる', async () => {
+      vi.mocked(fetch).mockImplementation(async () => res({ success: true }));
+      const { result } = renderHook(() =>
+        useTeamMatchEdit({ date: DATE, matchNo: '1', matches: MATCHES, reloadMatches: async () => {} }),
+      );
+      await waitFor(() => expect(result.current.error).toBe(TEAM_MATCH_MESSAGES.fetchFailed));
+      expect(result.current.teamMatches).toEqual([]);
+      act(() => result.current.clearError());
+      expect(result.current.error).toBeNull();
+    });
+
+    test('新しい一覧の後に届いた古い一覧は捨てる', async () => {
+      const { result } = await open();
+      const reads = holdReads();
+      await requestRead(reads, 1);
+      await requestRead(reads, 2);
+      await act(async () => reads[1](res([TEAM, OTHER])));
+      expect(result.current.teamMatches).toEqual([TEAM, OTHER]);
+      await act(async () => reads[0](res([])));
+      expect(result.current.teamMatches).toEqual([TEAM, OTHER]);
+    });
+
+    test('順番どおりに届いた一覧は，どちらも反映する', async () => {
+      const { result } = await open();
+      const reads = holdReads();
+      await requestRead(reads, 1);
+      await requestRead(reads, 2);
+      await act(async () => reads[0](res([TEAM, OTHER])));
+      expect(result.current.teamMatches).toEqual([TEAM, OTHER]);
+      await act(async () => reads[1](res([OTHER])));
+      expect(result.current.teamMatches).toEqual([OTHER]);
+    });
+
+    test.each<['updateTeamMatch' | 'dissolveTeamMatch', boolean, string | null]>([
+      ['updateTeamMatch', false, TEAM_MATCH_MESSAGES.notFound],
+      ['dissolveTeamMatch', true, null],
+    ])(
+      '%s が 404 なら，取り直しに失敗してもその団体戦だけを一覧から除く（戻り値 %s）',
+      async (operation, ok, error) => {
+        teams = [TEAM, OTHER];
+        const { result } = await open();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        vi.mocked(fetch).mockImplementation(async (_url, init) =>
+          init?.method ? gone() : res({ error: 'x' }, 500),
+        );
+        await act(async () => expect(await result.current[operation]('t1', INPUT)).toBe(ok));
+        expect(result.current.teamMatches).toEqual([OTHER]);
+        expect(result.current.error).toBe(error);
+        expect(result.current.busy).toBe(false);
+      },
+    );
+
+    test('解除を送っている間から自分の解除として覚え，失敗したら取り消す', async () => {
+      const { result } = await open();
+      expect(result.current.ownDissolvedTeamIds).toEqual([]);
+      const { promise, resolve: respond } = Promise.withResolvers<Response>();
+      write = () => promise;
+      let done: Promise<boolean> | undefined;
+      act(() => void (done = result.current.dissolveTeamMatch('t1')));
+      expect(result.current.ownDissolvedTeamIds).toEqual(['t1']);
+
+      await act(async () => {
+        respond(res({ error: '解除できません' }, 500));
+        expect(await done).toBe(false);
+      });
+      expect(result.current.ownDissolvedTeamIds).toEqual([]);
+      expect(result.current.teamMatches).toEqual([TEAM]);
+      expect(result.current.error).toBe('解除できません');
+    });
+  });
 });

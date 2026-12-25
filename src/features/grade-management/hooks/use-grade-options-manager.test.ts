@@ -162,3 +162,181 @@ describe('useGradeOptionsManager（特性化テスト）', () => {
     expect(result.current.error).toBe('並べ替え失敗');
   });
 });
+
+/**
+ * 仕様（Issue #392）: 追加・削除・並べ替えとも，通信エラー・JSON でない応答・サーバーのエラー応答で，
+ * それぞれの失敗のメッセージを表示し，もう一度操作できる．並べ替えは失敗したら保存済みの並びに戻す．
+ */
+describe('useGradeOptionsManager の追加・削除・並べ替えの失敗', () => {
+  const threeOptions = [...sampleOptions, { id: 'o3', template_id: 't1', label: '高校生', sort_order: 3 }];
+
+  type Reply = () => Promise<unknown>;
+  type Manager = ReturnType<typeof useGradeOptionsManager>;
+
+  /** サーバーが返す区分の一覧（GET の応答） */
+  let serverOptions: typeof threeOptions;
+  /** 変更系（POST・DELETE・PUT）の応答．呼び出し順に使う */
+  let replies: Reply[];
+
+  const reply =
+    (value: unknown): Reply =>
+    async () =>
+      value;
+  const networkError: Reply = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  /** JSON でない応答（プロキシのエラー画面の HTML 等） */
+  const htmlError = reply({
+    ok: false,
+    status: 502,
+    json: async () => {
+      throw new SyntaxError('Unexpected token <');
+    },
+  });
+
+  /** テストから好きな時点で応答を返せるようにする */
+  function deferred() {
+    let resolve!: (value: unknown) => void;
+    let reject!: (reason: unknown) => void;
+    const promise = new Promise<unknown>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { reply: () => promise, resolve, reject };
+  }
+
+  beforeEach(() => {
+    serverOptions = threeOptions;
+    replies = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (!init?.method) return Promise.resolve(okRes(serverOptions));
+        const next = replies.shift();
+        if (!next) throw new Error('想定していない変更系の呼び出し');
+        return next();
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function setup() {
+    const { result } = renderHook(() => useGradeOptionsManager());
+    await waitFor(() => expect(result.current.options).toEqual(serverOptions));
+    return result;
+  }
+
+  const ids = (manager: Manager) => manager.options.map((o) => o.id);
+
+  const OPERATIONS: Array<[string, string, (m: Manager) => Promise<boolean>]> = [
+    ['追加', GRADE_OPTION_MESSAGES.addFailed, (m) => m.addOption('中学生')],
+    ['削除', GRADE_OPTION_MESSAGES.deleteFailed, (m) => m.deleteOption('o1')],
+    ['並べ替え', GRADE_OPTION_MESSAGES.reorderFailed, (m) => m.reorderOptions(['o3', 'o1', 'o2'])],
+  ];
+  const FAILURES: Array<[string, Reply, string | null]> = [
+    ['通信エラー', networkError, null],
+    ['JSON でないエラー応答', htmlError, null],
+    ['理由の無いエラー応答', reply(errRes({})), null],
+    ['理由つきのエラー応答', reply(errRes({ error: 'サーバーの理由' })), 'サーバーの理由'],
+  ];
+  const CASES = OPERATIONS.flatMap(([operation, fallback, run]) =>
+    FAILURES.map(([failure, failed, reason]) => ({ operation, failure, run, failed, message: reason ?? fallback })),
+  );
+
+  test.each(CASES)(
+    '$operation: $failure なら失敗のメッセージを出し，一覧は保存済みのままで，もう一度操作すると成功する',
+    async ({ run, failed, message }) => {
+      const result = await setup();
+      replies = [failed, reply(okRes({ success: true }))];
+
+      let ret: boolean | undefined;
+      await act(async () => {
+        ret = await run(result.current);
+      });
+
+      expect(ret).toBe(false);
+      expect(result.current.error).toBe(message);
+      expect(result.current.loading).toBe(false);
+      expect(result.current.options).toEqual(threeOptions);
+
+      await act(async () => {
+        ret = await run(result.current);
+      });
+
+      expect(ret).toBe(true);
+      expect(result.current.error).toBeNull();
+    },
+  );
+
+  describe('続けて並べ替えたとき', () => {
+    const FIRST = ['o2', 'o1', 'o3'];
+    const SECOND = ['o2', 'o3', 'o1'];
+
+    /** 1 回目の応答を待つ間に 2 回目の並べ替えをした状態にする */
+    async function reorderTwice() {
+      const result = await setup();
+      const first = deferred();
+      const second = deferred();
+      replies = [first.reply, second.reply];
+      act(() => void result.current.reorderOptions(FIRST));
+      expect(ids(result.current)).toEqual(FIRST);
+      act(() => void result.current.reorderOptions(SECOND));
+      expect(ids(result.current)).toEqual(SECOND);
+      return { result, first, second };
+    }
+
+    test('両方失敗したら，1 回目の途中の並びではなく保存済みの並びに戻る', async () => {
+      const { result, first, second } = await reorderTwice();
+
+      await act(async () => first.reject(new TypeError('Failed to fetch')));
+      // 2 回目の応答を待つ間は 2 回目の並びのまま
+      expect(ids(result.current)).toEqual(SECOND);
+      await act(async () => second.reject(new TypeError('Failed to fetch')));
+
+      expect(result.current.options).toEqual(threeOptions);
+      expect(result.current.error).toBe(GRADE_OPTION_MESSAGES.reorderFailed);
+    });
+
+    test('1 回目が成功し 2 回目が失敗したら，1 回目の並びに戻る', async () => {
+      const { result, first, second } = await reorderTwice();
+
+      await act(async () => first.resolve(okRes({ success: true })));
+      expect(ids(result.current)).toEqual(SECOND);
+      await act(async () => second.resolve(errRes({})));
+
+      expect(ids(result.current)).toEqual(FIRST);
+      expect(result.current.error).toBe(GRADE_OPTION_MESSAGES.reorderFailed);
+    });
+
+    test('1 回目の成功の後に始めた 2 回目が失敗しても，1 回目の並びに戻る', async () => {
+      const result = await setup();
+      replies = [reply(okRes({ success: true })), networkError];
+
+      await act(async () => void (await result.current.reorderOptions(FIRST)));
+      await act(async () => void (await result.current.reorderOptions(SECOND)));
+
+      expect(ids(result.current)).toEqual(FIRST);
+    });
+  });
+
+  test('並べ替えの応答を待つ間に新しい一覧が届いていたら，失敗しても古い並びで上書きしない', async () => {
+    const result = await setup();
+    const pending = deferred();
+    replies = [pending.reply];
+    act(() => void result.current.reorderOptions(['o3', 'o1', 'o2']));
+
+    // ほかの人が区分を足した一覧が届く
+    const latest = [...threeOptions, { id: 'o4', template_id: 't1', label: '中学生', sort_order: 4 }];
+    serverOptions = latest;
+    await act(async () => result.current.refetch());
+    expect(result.current.options).toEqual(latest);
+
+    await act(async () => pending.reject(new TypeError('Failed to fetch')));
+
+    expect(result.current.options).toEqual(latest);
+    expect(result.current.error).toBe(GRADE_OPTION_MESSAGES.reorderFailed);
+  });
+});
