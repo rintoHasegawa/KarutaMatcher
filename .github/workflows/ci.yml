@@ -249,6 +249,12 @@ jobs:
     # Supabase のコンテナイメージの取得と起動に数分かかるため余裕を持たせる
     timeout-minutes: 30
     steps:
+      # supabase/config.toml のポート（54320〜54329）は、外への通信の送信元ポートに OS が自動で使う範囲に入っている。
+      # イメージの取得などの通信が先に使うと supabase start が「address already in use」で失敗するため、
+      # 通信が始まる前に自動の割り当てから外す（Issue #429。コンテナが明示して開くのは妨げない）
+      - name: Reserve Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       # 版の確認で第 1 親（HEAD^1）と比べるため、親まで含めて 2 コミット分を取得する
       - uses: actions/checkout@v7
         with:
@@ -330,6 +336,10 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
+      # db-test と同じ理由（Issue #429）
+      - name: Reserve Supabase ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

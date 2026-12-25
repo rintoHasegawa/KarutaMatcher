@@ -622,6 +622,40 @@ exit 1
   });
 });
 
+describe('ci.yml: Supabase のポートを OS の自動割り当てから外す（Issue #429）', () => {
+  const RESERVE = 'sudo sysctl -w net.ipv4.ip_local_reserved_ports=';
+
+  // 外への通信が 1 つでも先に始まると，そのポートを使われうる
+  test('supabase start を使うすべてのジョブで，最初のステップにする', () => {
+    const jobs = topLevelBlock(lines, 'jobs')
+      .map((line) => line.match(/^ {2}([\w-]+):$/)?.[1])
+      .filter((job) => job !== undefined);
+    const startingJobs = jobs.filter((job) => jobSteps(jobBlock(lines, job)).some(startsSupabase));
+    expect(startingJobs).toEqual(['db-test', 'smoke']);
+    for (const job of startingJobs) {
+      expect(stepIndex(jobSteps(jobBlock(lines, job)), runStartsWith(RESERVE)), job).toBe(0);
+    }
+  });
+
+  test.each([
+    ['db-test', dbTestSteps],
+    ['smoke', smokeSteps],
+  ] as const)('%s で外す範囲に，config.toml で開く 54321 番台のポートがすべて入る', (_job, steps) => {
+    const range = stepValue(steps[0], 'run')?.replace(RESERVE, '').split('-').map(Number) ?? [];
+    expect(range).toHaveLength(2);
+    const config = readFileSync(path.resolve(__dirname, '../../supabase/config.toml'), 'utf-8');
+    // 自動割り当ての範囲（Linux の既定で 32768〜60999）に入るポートだけが対象
+    const ports = [...config.matchAll(/^(?:shadow_|inspector_)?port = (\d+)/gm)]
+      .map((match) => Number(match[1]))
+      .filter((port) => port >= 32768 && port <= 60999);
+    expect(ports).toEqual(expect.arrayContaining([54321, 54322]));
+    for (const port of ports) {
+      expect(port).toBeGreaterThanOrEqual(range[0]);
+      expect(port).toBeLessThanOrEqual(range[1]);
+    }
+  });
+});
+
 describe('ci.yml: db-test ジョブ', () => {
   test.each(['npm ci', 'npm run test:db'])('%s を実行する', (command) => {
     expect(stepIndex(dbTestSteps, runIs(command))).toBeGreaterThanOrEqual(0);
