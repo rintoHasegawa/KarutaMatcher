@@ -16,6 +16,7 @@ import { useOrgId } from '@/contexts/org-context';
 import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/roles';
 import type { AttendanceResponse } from '@/types/attendance';
 import { newPlayerFromAttendancePath } from '@/utils/attendance-name';
+import { saveAttendanceRegisterName } from '@/utils/attendance-register-name';
 import { formatJstDateTime } from '@/utils/jst-time';
 
 import { useAttendanceSheet } from '../hooks/use-attendance-sheet';
@@ -125,7 +126,8 @@ export function AttendanceSheetView({ sheetId }: { sheetId: string }) {
                 .map((r) => (
                   <li key={r.id}>
                     <Link
-                      href={newPlayerFromAttendancePath(orgId, r.name, orgPath(orgId, `/attendance/${sheetId}`))}
+                      href={newPlayerFromAttendancePath(orgId, orgPath(orgId, `/attendance/${sheetId}`))}
+                      onClick={() => saveAttendanceRegisterName(r.name)}
                       className="inline-block rounded-md border border-amber-300 bg-white px-2 py-1 text-xs text-amber-900 hover:bg-amber-100"
                     >
                       {r.name} を選手として登録

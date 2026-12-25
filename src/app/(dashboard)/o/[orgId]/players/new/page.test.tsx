@@ -8,7 +8,7 @@ import { renderWithAuth } from '@/test-utils/auth';
 const push = vi.fn();
 const replace = vi.fn();
 
-// クエリ（?attendanceName=&returnTo=）はテストごとに差し替える（既定はクエリなし）
+// クエリ（?fromAttendance=1&returnTo=）はテストごとに差し替える（既定はクエリなし）
 const searchParams = vi.hoisted(() => ({ current: new URLSearchParams() }));
 
 vi.mock('next/navigation', () => ({
@@ -538,16 +538,27 @@ describe('NewPlayerPage（選手登録）', () => {
 
   /**
    * 仕様（SPEC_01「出欠 > 選手として登録」/ Issue #208）:
-   * /players/new?attendanceName=<名前>&returnTo=<戻り先> で開くと，名前の欄に調整さんの名前を空白を除いて入れる．
+   * /players/new?fromAttendance=1&returnTo=<戻り先> で開くと，sessionStorage で渡された調整さんの名前を空白を除いて名前の欄に入れる
+   * （名前は URL に入れない．Issue #402）．
    * 「名前を変えると出欠に当たらない．その場合は調整さん側の名前も同じに直す」旨を示す．
    * 登録（POST /api/players）に attendanceName を付けて送る．登録・キャンセルの後は returnTo に戻る．
    * returnTo はアクティブなかるた会の中のパス（/o/<orgId>/…）だけ受け付け，それ以外は選手一覧に戻る
    */
-  describe('出欠表の名前から登録（?attendanceName=&returnTo=）', () => {
+  describe('出欠表の名前から登録（?fromAttendance=1&returnTo=）', () => {
     const RETURN_TO = `/o/${ORG_ID}/attendance/sheet-1`;
 
-    function openWith(params: Record<string, string>) {
-      searchParams.current = new URLSearchParams(params);
+    const NAME_KEY = 'attendanceRegisterName';
+
+    beforeEach(() => sessionStorage.clear());
+    afterEach(() => sessionStorage.clear());
+
+    /** attendanceName を渡すと，出欠の名前から来た状態（保存された名前と URL の印）にする */
+    function openWith({ attendanceName, returnTo }: { attendanceName?: string; returnTo: string }) {
+      if (attendanceName !== undefined) sessionStorage.setItem(NAME_KEY, attendanceName);
+      searchParams.current = new URLSearchParams({
+        ...(attendanceName !== undefined && { fromAttendance: '1' }),
+        returnTo,
+      });
     }
 
     test('クエリが無いときは名前の欄は空で，出欠の説明は出さず，attendanceName も送らない', async () => {
@@ -692,6 +703,66 @@ describe('NewPlayerPage（選手登録）', () => {
       await user.click(submitButton());
       await waitFor(() => expect(push).toHaveBeenCalledWith(RETURN_TO));
       expect(postBody()).not.toHaveProperty('attendanceName');
+    });
+
+    test('印の無い「選手登録」では，前に渡された名前が残っていても使わない', async () => {
+      setupFetch(okRes({ id: 'new-player' }));
+      sessionStorage.setItem(NAME_KEY, '山田太郎');
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(screen.getByLabelText('名前')).toHaveValue('');
+      expect(screen.queryByText(/名前を変えると出欠に当たりません/)).not.toBeInTheDocument();
+      await fillForm(user);
+      await user.click(submitButton());
+      await waitFor(() => expect(postCount()).toBe(1));
+      expect(postBody()).not.toHaveProperty('attendanceName');
+    });
+
+    test('印があっても名前が渡っていなければ（別のタブで開いた等），空の登録フォームを出す', () => {
+      setupFetch();
+      searchParams.current = new URLSearchParams({ fromAttendance: '1', returnTo: RETURN_TO });
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(screen.getByLabelText('名前')).toHaveValue('');
+      expect(screen.queryByText(/名前を変えると出欠に当たりません/)).not.toBeInTheDocument();
+    });
+
+    test('以前の形の URL（?attendanceName=）の名前は使わない', () => {
+      setupFetch();
+      searchParams.current = new URLSearchParams({ attendanceName: '山田太郎', returnTo: RETURN_TO });
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(screen.getByLabelText('名前')).toHaveValue('');
+    });
+
+    test('開き直しても（再読み込み）名前が入り，キャンセルすると消える', async () => {
+      setupFetch();
+      openWith({ attendanceName: '山田太郎', returnTo: RETURN_TO });
+      renderWithAuth(<NewPlayerPage />).unmount();
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+
+      expect(screen.getByLabelText('名前')).toHaveValue('山田太郎');
+      await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+      expect(sessionStorage.getItem(NAME_KEY)).toBeNull();
+    });
+
+    test('登録に失敗したら名前を残し，成功したら消す', async () => {
+      setupFetch(ngRes());
+      openWith({ attendanceName: '山田太郎', returnTo: RETURN_TO });
+      const user = userEvent.setup();
+      renderWithAuth(<NewPlayerPage />);
+      await user.type(kanaInput(), 'やまだたろう');
+      await user.click(submitButton());
+      await waitFor(() => expect(postCount()).toBe(1));
+      await waitFor(() => expect(submitButton()).toBeEnabled());
+      expect(sessionStorage.getItem(NAME_KEY)).toBe('山田太郎');
+
+      setupFetch(okRes({ id: 'new-player' }));
+      await user.click(submitButton());
+      await waitFor(() => expect(push).toHaveBeenCalledWith(RETURN_TO));
+      expect(sessionStorage.getItem(NAME_KEY)).toBeNull();
     });
 
     test('viewer ロールではクエリがあっても登録フォームを出さず選手一覧へリダイレクトする', async () => {

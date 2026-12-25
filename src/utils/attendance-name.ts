@@ -1,4 +1,4 @@
-import { ATTENDANCE_NAME_MAX_LENGTH, ATTENDANCE_NAME_PARAM, RETURN_TO_PARAM } from '@/constants/attendance';
+import { ATTENDANCE_NAME_MAX_LENGTH, FROM_ATTENDANCE_PARAM, FROM_ATTENDANCE_VALUE, RETURN_TO_PARAM } from '@/constants/attendance';
 import { orgPath } from '@/constants/org';
 import { toHiragana } from '@/utils/kana';
 
@@ -66,12 +66,12 @@ export function createAttendanceNameMatcher(players: AttendanceMatchPlayer[]): A
 }
 
 /**
- * 調整さんの名前で選手を登録する画面（選手登録）へのパスを作る
+ * 調整さんの名前で選手を登録する画面（選手登録）へのパスを作る．
+ * 名前は URL に入れない（移る直前に saveAttendanceRegisterName で渡す）
  * @param orgId - アクティブなかるた会 ID
- * @param name - 一致する選手がいなかった調整さんの名前
  * @param returnTo - 登録・キャンセルの後に戻る画面（かるた会の中のパス）
  */
-export function newPlayerFromAttendancePath(orgId: string, name: string, returnTo: string): string {
-  const query = new URLSearchParams({ [ATTENDANCE_NAME_PARAM]: name, [RETURN_TO_PARAM]: returnTo });
+export function newPlayerFromAttendancePath(orgId: string, returnTo: string): string {
+  const query = new URLSearchParams({ [FROM_ATTENDANCE_PARAM]: FROM_ATTENDANCE_VALUE, [RETURN_TO_PARAM]: returnTo });
   return orgPath(orgId, `/players/new?${query.toString()}`);
 }

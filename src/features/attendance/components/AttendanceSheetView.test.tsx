@@ -16,7 +16,7 @@ import { AttendanceSheetView } from './AttendanceSheetView';
  *   - 一致する選手がいない: 「選手として登録」の導線（editor 以上に表示）と，調整さん側の名前をアプリの選手名と同じに直す案内
  *   - 同じ名前の選手が複数いる: 「同じ名前の選手が複数います」と警告し，区別できる名前に直すよう案内する（「選手として登録」は出さない）
  *   - 手で選手を選ぶ機能は作らない．選手でない人も警告に出続ける（警告を消す設定は持たない）
- * - 選手として登録: /o/[orgId]/players/new?attendanceName=<名前>&returnTo=<戻り先>
+ * - 選手として登録: /o/[orgId]/players/new?fromAttendance=1&returnTo=<戻り先>（名前は押したときに sessionStorage で渡す）
  * - 最新を取り込む（取り込み直し）は editor 以上．閲覧は全メンバー
  * - 「日付不明」の候補は日付を読み取れなかった候補
  */
@@ -175,8 +175,15 @@ describe('AttendanceSheetView', () => {
         const link = screen.getByRole('link', { name: '田中 一郎 を選手として登録' });
         const href = new URL(link.getAttribute('href') ?? '', 'http://localhost');
         expect(href.pathname).toBe(`/o/${ORG_ID}/players/new`);
-        expect(href.searchParams.get('attendanceName')).toBe('田中 一郎');
-        expect(href.searchParams.get('returnTo')).toBe(`/o/${ORG_ID}/attendance/${SHEET_ID}`);
+        // 名前は URL に入れず，押したときに sessionStorage で渡す（Issue #402）
+        expect(Object.fromEntries(href.searchParams)).toEqual({
+          fromAttendance: '1',
+          returnTo: `/o/${ORG_ID}/attendance/${SHEET_ID}`,
+        });
+        sessionStorage.clear();
+        await userEvent.setup().click(link);
+        expect(sessionStorage.getItem('attendanceRegisterName')).toBe('田中 一郎');
+        sessionStorage.clear();
         // 登録の導線は一致しない名前の分だけ（同姓同名・照合済みの名前には出さない）
         expect(registerLinks()).toHaveLength(1);
       },

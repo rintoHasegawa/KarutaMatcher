@@ -12,7 +12,7 @@ import { AttendanceSlotSelector } from './AttendanceSlotSelector';
  * - 今日の候補（時間帯）を選ぶ欄．「使わない」を選べる．「最新を取り込む」で取り込み直す
  * - 調整さんにつながらない出欠表は前回の取り込み内容と取得日時を使い，理由を表示する
  * - 選手に当たらなかった名前は「一致する選手がいない」と「同じ名前の選手が複数いる」に分けて表示する
- *   - 一致する選手がいない名前は，押すと選手登録（/o/<orgId>/players/new?attendanceName=&returnTo=）へ移る．移る前に状態を保存する
+ *   - 一致する選手がいない名前は，押すと選手登録（/o/<orgId>/players/new?fromAttendance=1&returnTo=）へ移る．移る前に名前と状態を保存する
  *   - 同じ名前の選手が複数いる名前は登録の導線を出さず，名前を区別できるように直すよう案内する
  * - 手で選手を選ぶ（対応づける）機能は作らない
  */
@@ -169,15 +169,14 @@ describe('AttendanceSlotSelector', () => {
   });
 
   describe('一致する選手がいない名前', () => {
-    test('名前ごとに選手登録へのリンクを出す（名前と戻り先を渡す）', () => {
+    test('名前ごとに選手登録へのリンクを出す（URL には戻り先だけを渡し，名前は入れない）', () => {
       renderSelector({ day: day({ sheets: [sheet({ unmatchedNames: ['田中 一郎', '見学者'] })] }) });
 
       expect(screen.getByText(/一致する選手がいない名前/)).toBeInTheDocument();
       const link = screen.getByRole('link', { name: '田中 一郎' });
       const href = new URL(link.getAttribute('href') ?? '', 'http://localhost');
       expect(href.pathname).toBe(`/o/${ORG_ID}/players/new`);
-      expect(href.searchParams.get('attendanceName')).toBe('田中 一郎');
-      expect(href.searchParams.get('returnTo')).toBe(`/o/${ORG_ID}/matches`);
+      expect(Object.fromEntries(href.searchParams)).toEqual({ fromAttendance: '1', returnTo: `/o/${ORG_ID}/matches` });
       expect(screen.getByRole('link', { name: '見学者' })).toBeInTheDocument();
     });
 
@@ -188,7 +187,8 @@ describe('AttendanceSlotSelector', () => {
       expect(screen.getByRole('link', { name: '出欠表で確認' })).toHaveAttribute('href', `/o/${ORG_ID}/attendance/s1`);
     });
 
-    test('名前を押すと移る前に onBeforeRegisterPlayer を呼ぶ（参加者の選択・時間帯を保存する）', async () => {
+    test('名前を押すと移る前に名前を sessionStorage に保存し，onBeforeRegisterPlayer を呼ぶ', async () => {
+      sessionStorage.clear();
       const user = userEvent.setup();
       const { onBeforeRegisterPlayer } = renderSelector({
         day: day({ sheets: [sheet({ unmatchedNames: ['田中一郎'] })] }),
@@ -197,6 +197,8 @@ describe('AttendanceSlotSelector', () => {
       await user.click(screen.getByRole('link', { name: '田中一郎' }));
 
       expect(onBeforeRegisterPlayer).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem('attendanceRegisterName')).toBe('田中一郎');
+      sessionStorage.clear();
     });
 
     test('名前が無ければ警告を出さない', () => {
