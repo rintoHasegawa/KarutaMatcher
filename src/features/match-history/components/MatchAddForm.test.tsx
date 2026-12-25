@@ -1,5 +1,5 @@
 import { describe, test, expect, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ComponentProps } from 'react';
 
@@ -26,6 +26,8 @@ function renderForm(overrides: Partial<ComponentProps<typeof MatchAddForm>> = {}
     onMatchNoChange: vi.fn(),
     maxMatchNo: 3,
     matchNoError: null,
+    matchNoRetrying: false,
+    onRetryMatchNo: vi.fn(),
     pairs: [PAIR],
     players: PLAYERS,
     usedPlayerIds: new Set(['p1', 'p2']),
@@ -90,6 +92,44 @@ describe('MatchAddForm 試合番号', () => {
     expect(props.onMatchNoChange).not.toHaveBeenCalled();
   });
 
+  // 仕様（Issue #414）: 取得失敗のエラーに「再試行」を付け，取り直している間は「再試行中...」と出して押せなくする
+  describe('「再試行」ボタン', () => {
+    const FAILED = { matchNo: null, maxMatchNo: null, matchNoError: MATCH_NO_MESSAGES.fetchFailed };
+    const retryButton = () => screen.queryByRole('button', { name: /再試行/ });
+
+    test('エラーが無ければ，取得済みでも取得中でも出さない', () => {
+      renderForm();
+      expect(retryButton()).not.toBeInTheDocument();
+      cleanup();
+      renderForm({ matchNo: null, maxMatchNo: null });
+      expect(retryButton()).not.toBeInTheDocument();
+    });
+
+    test('エラーの横に出て，押すと onRetryMatchNo を 1 回呼び，保存はしない', async () => {
+      const user = userEvent.setup();
+      const props = renderForm(FAILED);
+      const button = within(screen.getByRole('alert')).getByRole('button', { name: '再試行' });
+
+      await user.click(button);
+
+      expect(props.onRetryMatchNo).toHaveBeenCalledTimes(1);
+      expect(props.onSave).not.toHaveBeenCalled();
+    });
+
+    test('取り直している間は「再試行中...」と出して押せず，エラーは出したままで保存もできない', async () => {
+      const user = userEvent.setup();
+      const props = renderForm({ ...FAILED, matchNoRetrying: true });
+
+      expect(retryButton()).toHaveTextContent('再試行中...');
+      expect(retryButton()).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent(MATCH_NO_MESSAGES.fetchFailed);
+      expect(saveButton()).toBeDisabled();
+
+      await user.click(retryButton()!);
+      expect(props.onRetryMatchNo).not.toHaveBeenCalled();
+    });
+  });
+
   test('未取得の間は途中挿入（繰り下げ）の注意を表示しない', () => {
     renderForm({ matchNo: null, maxMatchNo: null, matchNoError: MATCH_NO_MESSAGES.fetchFailed });
 
@@ -149,6 +189,8 @@ function StatefulForm({ initialPairs }: { initialPairs: AddPairEntry[] }) {
       onMatchNoChange={() => {}}
       maxMatchNo={1}
       matchNoError={null}
+      matchNoRetrying={false}
+      onRetryMatchNo={() => {}}
       pairs={pairs}
       players={FOUR_PLAYERS}
       usedPlayerIds={new Set(pairs.flatMap((p) => [p.player1Id, p.player2Id]))}

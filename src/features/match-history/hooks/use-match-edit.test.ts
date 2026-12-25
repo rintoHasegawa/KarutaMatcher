@@ -326,7 +326,7 @@ describe('useMatchEdit', () => {
     });
 
     await act(async () => {
-      await result.current.deleteMatch();
+      await result.current.deleteMatch(['m1', 'm2']);
     });
 
     const deletes = restCalls(fetchMock).filter((init) => init?.method === 'DELETE');
@@ -807,8 +807,8 @@ describe('useMatchEdit: 二重送信の防止', () => {
       let first!: Promise<boolean>;
       let second!: Promise<boolean>;
       act(() => {
-        first = result.current.deleteMatch();
-        second = result.current.deleteMatch();
+        first = result.current.deleteMatch(['m1']);
+        second = result.current.deleteMatch(['m1']);
       });
 
       expect(await second).toBe(false);
@@ -825,7 +825,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
 
       let ok: boolean | undefined;
       await act(async () => {
-        ok = await result.current.deleteMatch();
+        ok = await result.current.deleteMatch(['m1']);
       });
 
       expect(ok).toBe(true);
@@ -837,7 +837,7 @@ describe('useMatchEdit: 二重送信の防止', () => {
       override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.resolve(ngRes('削除できません')));
 
       await act(async () => {
-        await expect(result.current.deleteMatch()).resolves.toBe(false);
+        await expect(result.current.deleteMatch(['m1'])).resolves.toBe(false);
       });
 
       expect(result.current.saving).toBe(false);
@@ -849,14 +849,14 @@ describe('useMatchEdit: 二重送信の防止', () => {
       override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.reject(new Error('network down')));
 
       await act(async () => {
-        await expect(result.current.deleteMatch()).resolves.toBe(false);
+        await expect(result.current.deleteMatch(['m1'])).resolves.toBe(false);
       });
       expect(result.current.saving).toBe(false);
 
       override(fetchMock, '/api/matches/m1', 'DELETE', () => Promise.resolve(okRes({ success: true })));
       let ok: boolean | undefined;
       await act(async () => {
-        ok = await result.current.deleteMatch();
+        ok = await result.current.deleteMatch(['m1']);
       });
       expect(ok).toBe(true);
       expect(callsTo(fetchMock, '/api/matches/m1', 'DELETE')).toHaveLength(2);

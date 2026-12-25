@@ -889,3 +889,323 @@ describe('組み合わせの保存', () => {
     }
   });
 });
+
+/**
+ * 仕様（SPEC_01「試合単位の削除」/ Issue #414）: 「削除」を押したら，書き込みの前に最新の内容を取り直し，
+ * 確認を開いた時点の対戦（ID の一覧）と照らし合わせる．違っていれば何も削除しない
+ */
+describe('試合の削除の前の照合', () => {
+  const CONFIRMED = ['m1', 'm2'];
+
+  /** 書き込みのリクエスト（送った順の [メソッド, URL, ボディ]） */
+  const writes = () =>
+    vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => init?.method && init.method !== 'GET')
+      .map(([url, init]) => [
+        init!.method,
+        String(url),
+        init!.body ? JSON.parse(init!.body as string) : null,
+      ]);
+  const WRITES_OF_WHOLE_MATCH = [
+    ['DELETE', '/api/matches/m1', null],
+    ['DELETE', '/api/matches/m2', null],
+    ['DELETE', '/api/match-rests', { date: DATE, matchNo: 1 }],
+    ['PUT', '/api/matches/shift', { date: DATE }],
+  ];
+
+  async function remove(hook: Awaited<ReturnType<typeof open>>, ids = CONFIRMED) {
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await hook.current.deleteMatch(ids);
+    });
+    return ok;
+  }
+
+  /** GET の応答を差し替える（null を返したものは元の応答のまま） */
+  function overrideGet(respondTo: (path: string) => Promise<Response> | null) {
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) =>
+      (init?.method ? null : respondTo(String(url))) ?? base(url, init),
+    );
+    return () => vi.mocked(fetch).mockImplementation(base);
+  }
+
+  test('対戦が変わっていなければ，対戦 → 休み → 番号詰めの順に送り，true を返す', async () => {
+    const a = await open();
+    expect(await remove(a)).toBe(true);
+    expect(writes()).toEqual(WRITES_OF_WHOLE_MATCH);
+    expect(a.current.error).toBeNull();
+    expect(a.current.matchReplaced).toBe(false);
+  });
+
+  test.each<[string, () => void]>([
+    ['休みだけが変わった', () => (server.rest = 'p5')],
+    ['対戦の並び順だけが変わった', () => server.matches.reverse()],
+    ['別の番号の試合だけが増えた', () => server.matches.push(row('m9', 'p5', 'p6', { match_no: 2 }))],
+  ])('%sときは削除する', async (_case, change) => {
+    const a = await open();
+    change();
+    expect(await remove(a)).toBe(true);
+    expect(writes()).toHaveLength(4);
+    expect(writes()).toEqual(expect.arrayContaining(WRITES_OF_WHOLE_MATCH));
+  });
+
+  // 変更の知らせは流さない（画面には確認した対戦が出たままで，取り直しで初めて分かる）
+  describe('変更の知らせがまだ画面に届いていない', () => {
+    const others = () => [row('m8', 'p5', 'p6'), row('m9', 'p7', 'p8')];
+    const moved = () => server.matches.map((m) => ({ ...m, match_no: 2 }));
+
+    test.each<[string, () => Row[]]>([
+      ['すべて別の対戦に替わった', others],
+      ['番号がずれて別の試合に替わった', () => [...others(), ...moved()]],
+      ['すべて削除されて空になった', () => []],
+    ])('%s: 何も書き込まず，削除用の知らせを出して編集を止める', async (_case, next) => {
+      const a = await open();
+      server.matches = next();
+
+      expect(await remove(a)).toBe(false);
+
+      expect(writes()).toEqual([]);
+      expect(a.current.matchReplaced).toBe(true);
+      expect(a.current.matchReplacedMessage).toBe(EDIT_CONFLICT_MESSAGES.matchReplacedOnDelete);
+      expect(a.current.saving).toBe(false);
+      // 替わった後の試合の ID を渡しても，この画面からは削除できない
+      expect(await remove(a, server.matches.map((m) => m.id))).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+
+    test('入力途中の内容があるときに別の試合に替わっても，削除用の知らせにする', async () => {
+      const a = await open();
+      act(() => a.current.updateEdit('m1', 'note', 'メモ'));
+      server.matches = others();
+
+      expect(await remove(a)).toBe(false);
+
+      expect(writes()).toEqual([]);
+      expect(a.current.matchReplaced).toBe(true);
+      expect(a.current.matchReplacedMessage).toBe(EDIT_CONFLICT_MESSAGES.matchReplacedOnDelete);
+    });
+
+    test.each<[string, () => Row[]]>([
+      ['一部が別の対戦に替わった', () => [row('m1', 'p1', 'p2'), row('m9', 'p5', 'p6')]],
+      ['対戦が増えた', () => [...server.matches, row('m9', 'p5', 'p6')]],
+      ['対戦が減った', () => [row('m1', 'p1', 'p2')]],
+    ])('%s: 何も書き込まず，最新の内容を出し，確かめ直せば削除できる', async (_case, next) => {
+      const a = await open();
+      server.matches = next();
+      const ids = server.matches.map((m) => m.id);
+
+      expect(await remove(a)).toBe(false);
+
+      expect(writes()).toEqual([]);
+      expect(a.current.error).toBe(EDIT_CONFLICT_MESSAGES.matchChangedOnDelete);
+      expect(a.current.matchReplaced).toBe(false);
+      expect(a.current.matches.map((m) => m.id)).toEqual(ids);
+
+      expect(await remove(a, ids)).toBe(true);
+      expect(writes().map(([, url]) => url)).toEqual([
+        ...ids.map((id) => `/api/matches/${id}`),
+        '/api/match-rests',
+        '/api/matches/shift',
+      ]);
+      expect(a.current.error).toBeNull();
+    });
+  });
+
+  describe('最新の内容を取り直せない', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    const targets = [
+      ['対戦', '/api/matches?'],
+      ['選手', '/api/players'],
+      ['休み', '/api/match-rests?'],
+    ];
+    const failures: [string, () => Promise<Response>][] = [
+      ['通信断', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['500', () => Promise.resolve(res({ error: 'NG' }, 500))],
+    ];
+
+    describe.each(targets)('%s', (_target, prefix) => {
+      test.each(failures)('%s: 何も書き込まずに知らせ，直ればもう一度削除できる', async (_label, fail) => {
+        const a = await open();
+        const restore = overrideGet((path) => (path.startsWith(prefix) ? fail() : null));
+
+        expect(await remove(a)).toBe(false);
+
+        expect(writes()).toEqual([]);
+        expect(a.current.error).toBe(EDIT_CONFLICT_MESSAGES.deleteCheckFailed);
+        expect(a.current.matchReplaced).toBe(false);
+        expect(a.current.saving).toBe(false);
+
+        restore();
+        expect(await remove(a)).toBe(true);
+        expect(writes()).toEqual(WRITES_OF_WHOLE_MATCH);
+        expect(a.current.error).toBeNull();
+      });
+    });
+
+    test('先に始まっていた取り直しが間に届いても，削除のための取り直しに失敗したら削除しない', async () => {
+      const a = await open();
+      const waiting: { resolve: (r: Response) => void; reject: (e: Error) => void }[] = [];
+      overrideGet((path) =>
+        path.startsWith('/api/matches?')
+          ? new Promise((resolve, reject) => waiting.push({ resolve, reject }))
+          : null,
+      );
+      act(() => void a.current.reload(true));
+      let deleting!: Promise<boolean>;
+      act(() => {
+        deleting = a.current.deleteMatch(CONFIRMED);
+      });
+      await waitFor(() => expect(waiting).toHaveLength(2));
+
+      await act(async () => {
+        waiting[0].resolve(res(server.matches));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        waiting[1].reject(new Error('network down'));
+        expect(await deleting).toBe(false);
+      });
+
+      expect(writes()).toEqual([]);
+      expect(a.current.error).toBe(EDIT_CONFLICT_MESSAGES.deleteCheckFailed);
+    });
+  });
+
+  // 確認した対戦の一覧は，1 回目と同じもの（自分が消した対戦を含む）を渡す
+  describe('自分の削除が途中で失敗した後のやり直し', () => {
+    const ALL = ['m1', 'm2', 'm3'];
+    const CLEANUP = WRITES_OF_WHOLE_MATCH.slice(2);
+    const deleteOf = (id: string) => ['DELETE', `/api/matches/${id}`, null];
+    const serverError = () => res({ error: 'NG' }, 500);
+    const disconnected = (): Response => {
+      throw new TypeError('Failed to fetch');
+    };
+    const removeRow = (id: string) => {
+      server.matches = server.matches.filter((m) => m.id !== id);
+    };
+
+    beforeEach(() => {
+      server.matches = [row('m1', 'p1', 'p2'), row('m2', 'p3', 'p4'), row('m3', 'p5', 'p6')];
+      for (const id of ALL) succeed(id);
+    });
+
+    /** 対戦の削除を成功させる（サーバーの内容からも消す） */
+    function succeed(id: string) {
+      respond[`/api/matches/${id}`] = () => {
+        removeRow(id);
+        return res({ success: true });
+      };
+    }
+
+    /** 1 回目の削除を url への書き込みで失敗させ，応答を元に戻す．ここまでの書き込みは記録から消す */
+    async function failFirst(url: string, response: () => Response, message: string) {
+      const a = await open();
+      const original = respond[url];
+      respond[url] = response;
+
+      expect(await remove(a, ALL)).toBe(false);
+
+      expect(writes().at(-1)?.[1]).toBe(url);
+      expect(a.current.error).toBe(message);
+      expect(a.current.matchReplaced).toBe(false);
+      expect(a.current.saving).toBe(false);
+      if (original) respond[url] = original;
+      else delete respond[url];
+      vi.mocked(fetch).mockClear();
+      return a;
+    }
+
+    /** m1 は消え，m2 の削除がサーバーのエラーで失敗し，m3 は送っていない状態にする */
+    const failAtSecond = () => failFirst('/api/matches/m2', serverError, 'NG');
+
+    async function expectCompleted(a: Awaited<ReturnType<typeof open>>, expected: unknown[]) {
+      expect(await remove(a, ALL)).toBe(true);
+      expect(writes()).toEqual(expected);
+      expect(a.current.error).toBeNull();
+      expect(a.current.matchReplaced).toBe(false);
+    }
+
+    test('対戦の削除が途中で失敗しても，残りの対戦・休み・番号詰めを続ける', async () => {
+      const a = await failAtSecond();
+      await expectCompleted(a, [deleteOf('m2'), deleteOf('m3'), ...CLEANUP]);
+    });
+
+    test('やり直しがまた途中で失敗しても，次のやり直しで続けられる', async () => {
+      const a = await failAtSecond();
+      respond['/api/matches/m3'] = serverError;
+      expect(await remove(a, ALL)).toBe(false);
+      expect(a.current.error).toBe('NG');
+
+      succeed('m3');
+      vi.mocked(fetch).mockClear();
+      await expectCompleted(a, [deleteOf('m3'), ...CLEANUP]);
+    });
+
+    test.each<[string, string, () => Response, string]>([
+      ['休みの削除がエラー', '/api/match-rests', serverError, 'NG'],
+      ['休みの削除で通信断', '/api/match-rests', disconnected, 'Failed to fetch'],
+      ['番号詰めで通信断', '/api/matches/shift', disconnected, 'Failed to fetch'],
+    ])('対戦を消し終えた後の%s: 休みの削除と番号詰めだけを送る', async (_case, url, response, message) => {
+      const a = await failFirst(url, response, message);
+      expect(server.matches).toEqual([]);
+      await expectCompleted(a, CLEANUP);
+    });
+
+    test.each<[string, string, string[]]>([
+      ['途中の対戦', 'm2', ['m3']],
+      ['最後の対戦', 'm3', []],
+    ])('%sの削除が，サーバーでは成功して応答だけ通信断になっても続けられる', async (_case, id, rest) => {
+      const deletedButDisconnected = () => {
+        removeRow(id);
+        return disconnected();
+      };
+      const a = await failFirst(`/api/matches/${id}`, deletedButDisconnected, 'Failed to fetch');
+      await expectCompleted(a, [...rest.map(deleteOf), ...CLEANUP]);
+    });
+
+    test.each<[string, () => void]>([
+      ['ペアを足した', () => server.matches.push(row('m9', 'p7', 'p8'))],
+      ['残りの一部を消した', () => removeRow('m3')],
+    ])('その間にほかの人が%sときは，何も書き込まずに確かめ直してもらう', async (_case, change) => {
+      const a = await failAtSecond();
+      change();
+
+      expect(await remove(a, ALL)).toBe(false);
+
+      expect(writes()).toEqual([]);
+      expect(a.current.error).toBe(EDIT_CONFLICT_MESSAGES.matchChangedOnDelete);
+      expect(a.current.matchReplaced).toBe(false);
+    });
+
+    const others = () => [row('m8', 'p5', 'p6'), row('m9', 'p7', 'p8')];
+    const failAtRest = () => failFirst('/api/match-rests', serverError, 'NG');
+
+    test.each<[string, () => ReturnType<typeof open>, () => Row[]]>([
+      ['対戦の途中で失敗した後に，残りがすべて消された', failAtSecond, () => []],
+      ['対戦の途中で失敗した後に，別の試合に替わった', failAtSecond, others],
+      ['対戦を消し終えた後に，別の試合に替わった', failAtRest, others],
+    ])('%sときは，何も書き込まずに編集を止める', async (_case, fail, next) => {
+      const a = await fail();
+      server.matches = next();
+
+      expect(await remove(a, ALL)).toBe(false);
+
+      expect(writes()).toEqual([]);
+      expect(a.current.matchReplaced).toBe(true);
+      expect(a.current.matchReplacedMessage).toBe(EDIT_CONFLICT_MESSAGES.matchReplacedOnDelete);
+    });
+
+    // サーバーがエラーを返した対戦は，自分では消していない
+    test('最後の対戦の削除がエラーになった後に，その対戦をほかの人が消したときも，何も書き込まない', async () => {
+      const a = await failFirst('/api/matches/m3', serverError, 'NG');
+      removeRow('m3');
+
+      expect(await remove(a, ALL)).toBe(false);
+
+      expect(writes()).toEqual([]);
+    });
+  });
+});
