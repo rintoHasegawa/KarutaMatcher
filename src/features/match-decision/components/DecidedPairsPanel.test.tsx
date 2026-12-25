@@ -742,3 +742,77 @@ describe('DecidedPairsPanel の「組み合わせをコピー」', () => {
     expect(await navigator.clipboard.readText()).toBe('山田太郎 - 鈴木花子\n佐藤一郎 - 高橋美咲');
   });
 });
+
+describe('DecidedPairsPanel の大きな表示', () => {
+  const openButton = () => screen.getByRole('button', { name: '大きく表示' });
+
+  test('ペアが無ければ「大きく表示」を出さず，1 組でもあれば未対戦が残っていても出す', () => {
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} />);
+    expect(screen.queryByRole('button', { name: '大きく表示' })).not.toBeInTheDocument();
+
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs.slice(0, 1)} unmatchedCount={2} />);
+    expect(openButton()).toBeEnabled();
+  });
+
+  test('開いて閉じても，下書きの操作も保存も呼ばない', async () => {
+    const user = userEvent.setup();
+    const handlers = Object.fromEntries(
+      Object.keys(defaultProps)
+        .filter((name) => name.startsWith('on'))
+        .map((name) => [name, vi.fn()]),
+    );
+    render(<DecidedPairsPanel {...defaultProps} {...handlers} decidedPairs={pairs} />);
+
+    await user.click(openButton());
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '閉じる' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(Object.keys(handlers)).toContain('onSave');
+    for (const handler of Object.values(handlers)) expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('日付・試合番号・休み・未対戦を出し，希望・級差・固定・備考は出さない', async () => {
+    const user = userEvent.setup();
+    render(
+      <DecidedPairsPanel
+        {...defaultProps}
+        decidedPairs={[{ ...pairs[0], rankDiff: 4, note: '内緒の備考' }]}
+        lockedIndices={new Set([0])}
+        preferences={new Map([['p1', 'stronger']])}
+        onSetPreference={vi.fn()}
+        restPlayer={p3}
+        unmatchedPlayers={[p4]}
+        today="2026-12-25"
+        nextMatchNo={2}
+      />,
+    );
+
+    await user.click(openButton());
+
+    const dialog = screen.getByRole('dialog', { name: '2026年12月25日(金) 第2試合' });
+    const content = [...dialog.querySelectorAll('h2, h3, li, p')].map((el) => el.textContent);
+    expect(content).toEqual(['2026年12月25日(金) 第2試合', '山田太郎-鈴木花子', '休み: 佐藤一郎', '未対戦: 高橋美咲']);
+    // 見出し・ペア・休みの行とボタンのほかに，何も出していない
+    const buttons = within(dialog).getAllByRole('button').map((el) => el.textContent);
+    expect(dialog.textContent).toBe([content[0], ...buttons, ...content.slice(1)].join(''));
+  });
+
+  test('開いている間に組み合わせが変わると表示も変わり，ペアが無くなると閉じ，戻っても勝手に開かない', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} />);
+    await user.click(openButton());
+    const items = () => within(screen.getByRole('dialog')).getAllByRole('listitem').map((el) => el.textContent);
+    expect(items()).toEqual(['山田太郎-鈴木花子', '佐藤一郎-高橋美咲']);
+
+    const swapped: MatchPair[] = [{ player1: p1, player2: p3, rankDiff: 2, note: '' }];
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={swapped} />);
+    expect(items()).toEqual(['山田太郎-佐藤一郎']);
+
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={[]} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} />);
+    expect(openButton()).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

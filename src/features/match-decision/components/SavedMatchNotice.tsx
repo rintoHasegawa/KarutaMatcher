@@ -1,6 +1,5 @@
 import type { CommittedMatch } from '../hooks/match-draft-sync';
-import { buildPairingText } from '../utils/pairing-text';
-import { CopyPairingButton } from './CopyPairingButton';
+import { PairingShareButtons } from './PairingShareButtons';
 
 /** 対戦を保存した直後の表示．読み上げに伝わるよう，枠（role="status"）は保存の前から置いておく */
 export function SavedMatchNotice({ match }: { match: CommittedMatch | null }) {
@@ -21,7 +20,7 @@ export function SavedMatchNotice({ match }: { match: CommittedMatch | null }) {
         )}
       </div>
       {match?.pairing && (
-        <CopyPairingButton text={buildPairingText({ date: match.date, matchNo: match.matchNo, ...match.pairing })} />
+        <PairingShareButtons pairing={{ date: match.date, matchNo: match.matchNo, ...match.pairing }} />
       )}
     </div>
   );

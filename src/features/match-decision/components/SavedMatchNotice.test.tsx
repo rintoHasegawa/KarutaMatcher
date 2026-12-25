@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 
@@ -51,4 +51,26 @@ test('保存した組み合わせを確かめられなかったときは，コ�
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
   rerender(<SavedMatchNotice match={{ date: '2026-12-25', matchNo: 3 }} />);
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+test('保存した組み合わせがあれば，日付・試合番号を付けて大きく表示でき，保存の表示が消えると閉じる', async () => {
+  const user = userEvent.setup();
+  const [p1, p2, p3] = [1, 2, 3].map((n) => toMatchPlayer(draftPlayer(n)));
+  const pairing = {
+    pairs: [{ player1: p1, player2: p2, rankDiff: 0, note: '' }],
+    teamGroups: [],
+    restPlayer: p3,
+  };
+  const { rerender } = render(<SavedMatchNotice match={{ date: '2026-12-25', matchNo: 3, pairing }} />);
+
+  await user.click(screen.getByRole('button', { name: '大きく表示' }));
+
+  const dialog = screen.getByRole('dialog', { name: '2026年12月25日(金) 第3試合' });
+  expect(within(dialog).getByRole('listitem')).toHaveTextContent('選手1-選手2');
+  expect(within(dialog).getByText('休み: 選手3')).toBeInTheDocument();
+  // 保存の表示の読み上げに，大きな表示の中身を混ぜない
+  expect(screen.getByRole('status')).toHaveTextContent(/^対戦データを保存しました（2026-12-25 第3試合）$/);
+
+  rerender(<SavedMatchNotice match={null} />);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

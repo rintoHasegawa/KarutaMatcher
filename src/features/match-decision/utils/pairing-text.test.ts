@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { buildPairingText } from './pairing-text';
+import { buildPairingSheet, buildPairingText } from './pairing-text';
 import type { MatchPair, MatchPlayer, TeamGroup } from './types';
 
 const player = (name: string): MatchPlayer => ({
@@ -104,5 +104,38 @@ describe('buildPairingText', () => {
   test('級差・備考・級・区分・よみは入れない', () => {
     const text = buildPairingText({ ...base, pairs: [pair('山田', '鈴木', { rankDiff: 4, note: '内緒の備考' })] });
     expect(text).toBe('2026年12月25日(金) 第3試合\n\n山田 - 鈴木');
+  });
+});
+
+describe('buildPairingSheet', () => {
+  test('文章と同じ順（団体戦ごと，個人戦，休み，未対戦）で，名前だけを取り出す', () => {
+    const sheet = buildPairingSheet({
+      ...base,
+      pairs: [
+        pair('個人1', '個人2', { rankDiff: 4, note: '内緒の備考' }),
+        pair('南1', '北1', { teamGroupId: 'g2' }),
+        pair('東1', '西1', { teamGroupId: 'g1' }),
+      ],
+      teamGroups: [GROUP, GROUP2],
+      restPlayer: player('休人'),
+      unmatchedPlayers: [player('未1'), player('未2')],
+    });
+
+    expect(sheet).toEqual({
+      heading: '2026年12月25日(金) 第3試合',
+      blocks: [
+        { key: 'g1', title: '【団体戦】東高校 vs 西高校', pairs: [{ key: 'id-東1-id-西1', name1: '東1', name2: '西1' }] },
+        { key: 'g2', title: '【団体戦】南高校 vs 北高校', pairs: [{ key: 'id-南1-id-北1', name1: '南1', name2: '北1' }] },
+        { key: 'individual', title: '【個人戦】', pairs: [{ key: 'id-個人1-id-個人2', name1: '個人1', name2: '個人2' }] },
+      ],
+      others: ['休み: 休人', '未対戦: 未1、未2'],
+    });
+  });
+
+  test('日付も試合番号も分からなければ見出しは空で，団体戦が無ければ個人戦の見出しは無い', () => {
+    const sheet = buildPairingSheet({ ...base, date: null, matchNo: null });
+    expect(sheet.heading).toBe('');
+    expect(sheet.blocks.map((b) => b.title)).toEqual([null]);
+    expect(sheet.others).toEqual([]);
   });
 });
