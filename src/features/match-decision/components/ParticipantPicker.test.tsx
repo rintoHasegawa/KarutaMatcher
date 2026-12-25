@@ -36,3 +36,20 @@ test('「一覧から選ぶ」で一覧を開き，選んで閉じられる', as
   await userEvent.click(within(dialog).getByRole('button', { name: '閉じる' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
+
+test('前回の参加者のうち，まだ参加していない人をまとめて足す', async () => {
+  const onAddParticipants = vi.fn();
+  render(
+    <ParticipantPicker
+      players={players}
+      selectedIds={new Set(['p1'])}
+      onSetParticipant={vi.fn()}
+      onAddParticipants={onAddParticipants}
+      onClearParticipants={vi.fn()}
+      previousParticipants={{ date: '2026-12-18', playerIds: ['p1', 'p2'] }}
+      today="2026-12-25"
+    />,
+  );
+  await userEvent.click(screen.getByRole('button', { name: '前回（12/18）の参加者 1 名を追加' }));
+  expect(onAddParticipants.mock.calls).toEqual([[['p2']]]);
+});
