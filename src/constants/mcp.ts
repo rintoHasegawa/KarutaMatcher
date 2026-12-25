@@ -127,6 +127,8 @@ export const MCP_MESSAGES = {
   unexpectedError: '予期しないエラーが発生しました。時間をおいて再度お試しください',
   /** 連携の状態・呼び出し回数を確かめられなかった（ツールは実行していない） */
   callCheckFailed: '接続の状態を確認できませんでした。時間をおいて再度お試しください',
+  /** 複数の呼び出しを 1 つの配列にまとめて送ってきた（JSON-RPC のバッチ．ツールは実行していない） */
+  batchNotSupported: '複数の呼び出しをまとめて送ることはできません。1 件ずつ送ってください',
 } as const;
 
 /** 結果を記録できない理由（DB 関数 mcp_record_match_results の reason）の説明 */
@@ -211,6 +213,9 @@ export const MCP_UNDO_NOTICE =
 
 /** 呼び出しを断るとき（429・503）の JSON-RPC のエラーコード（サーバー定義の範囲．SDK の 405 等と同じ値） */
 export const MCP_REJECTION_ERROR_CODE = -32000;
+
+/** まとめて送られた呼び出しを断るとき（400）の JSON-RPC のエラーコード（Invalid Request） */
+export const MCP_INVALID_REQUEST_ERROR_CODE = -32600;
 
 /**
  * 呼び出し回数の上限に達したときのメッセージ（AI が読み，待つか利用者に伝えるかを判断できるようにする）。

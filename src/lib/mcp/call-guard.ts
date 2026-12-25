@@ -1,7 +1,12 @@
 import { bearerAuthChallengeResponse, OAuthError, OAuthErrorCode, type AuthInfo } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
-import { MCP_MESSAGES, MCP_REJECTION_ERROR_CODE, mcpRateLimitMessage } from '@/constants/mcp';
+import {
+  MCP_INVALID_REQUEST_ERROR_CODE,
+  MCP_MESSAGES,
+  MCP_REJECTION_ERROR_CODE,
+  mcpRateLimitMessage,
+} from '@/constants/mcp';
 
 import { createMcpSupabaseClient } from './supabase';
 import type { McpAuthExtra } from './verify-token';
@@ -19,17 +24,39 @@ const callResultSchema = z.discriminatedUnion('status', [
 ]);
 
 /** ツールを実行せずに返す応答（JSON-RPC のエラー．特定のリクエストに対応しないため id は null） */
-function rejection(status: number, message: string, headers: Record<string, string> = {}): Response {
-  return Response.json(
-    { jsonrpc: '2.0', error: { code: MCP_REJECTION_ERROR_CODE, message }, id: null },
-    { status, headers },
-  );
+function rejection(
+  status: number,
+  message: string,
+  { headers = {}, code = MCP_REJECTION_ERROR_CODE }: { headers?: Record<string, string>; code?: number } = {},
+): Response {
+  return Response.json({ jsonrpc: '2.0', error: { code, message }, id: null }, { status, headers });
 }
 
 /** 断った理由を残す（トークンは出さない．TECH_01「ログ」） */
 function logRejection(auth: AuthInfo, reason: string): void {
   const userId = (auth.extra as McpAuthExtra | undefined)?.userId ?? null;
   console.info(JSON.stringify({ event: 'mcp_request_rejected', reason, user_id: userId }));
+}
+
+/**
+ * 複数の呼び出しを 1 つの配列にまとめたリクエスト（JSON-RPC のバッチ）を断る（400）。
+ * 回数は HTTP リクエストごとに数えるため，通すと 1 回分で多数のツールを実行できてしまう。
+ * 要素が 1 件・0 件の配列も断る。JSON として読めない本文は断らず，後の処理（SDK）の応答に任せる。
+ *
+ * @param request - 本文をまだ読んでいないリクエスト（複製して読むので，後の処理もそのまま読める）
+ * @param auth - verifyMcpAccessToken で検証済みのトークン情報
+ * @returns 配列でなければ null，配列ならそのまま返す応答
+ */
+export async function rejectMcpBatch(request: Request, auth: AuthInfo): Promise<Response | null> {
+  if (request.method !== 'POST') return null;
+  const body: unknown = await request
+    .clone()
+    .json()
+    .catch(() => null);
+  if (!Array.isArray(body)) return null;
+
+  logRejection(auth, 'batch');
+  return rejection(400, MCP_MESSAGES.batchNotSupported, { code: MCP_INVALID_REQUEST_ERROR_CODE });
 }
 
 /**
@@ -63,7 +90,7 @@ export async function rejectMcpCall(auth: AuthInfo, resourceMetadataUrl: string)
     case 'rate_limited':
       logRejection(auth, `${result.status}_${result.scope}`);
       return rejection(429, mcpRateLimitMessage(result.scope, result.limit, result.retry_after), {
-        'Retry-After': String(result.retry_after),
+        headers: { 'Retry-After': String(result.retry_after) },
       });
   }
 }

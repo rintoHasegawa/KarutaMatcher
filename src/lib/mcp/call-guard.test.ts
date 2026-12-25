@@ -2,10 +2,12 @@
 import type { AuthInfo } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { rejectMcpCall } from './call-guard';
+import { MCP_MESSAGES } from '@/constants/mcp';
+
+import { rejectMcpBatch, rejectMcpCall } from './call-guard';
 
 /**
- * 仕様: TECH_01「呼び出しごとの確認（回数の制限と，解除した連携の停止）」（Issue #297）。
+ * 仕様: TECH_01「呼び出しごとの確認（回数の制限と，解除した連携の停止）」（Issue #297・#410）。
  *
  * Supabase クライアントは本物を使い，外部への通信（fetch）だけを差し替える
  * （利用者本人のトークンで呼ぶこと・通信の失敗も確かめるため）。DB 関数の判定そのものは DB テストで確かめる。
@@ -151,5 +153,62 @@ describe('rejectMcpCall: 確かめられなかった（通さない側に倒す�
     expect(JSON.parse(text)).toMatchObject({ jsonrpc: '2.0', id: null, error: { message: expect.any(String) } });
     expect(text).not.toMatch(/secret_table|mcp_call_forbidden|fetch failed/);
     expect(logs.length).toBeGreaterThan(0);
+  });
+});
+
+describe('rejectMcpBatch: 複数の呼び出しをまとめた配列', () => {
+  const CALL = {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'create_player', arguments: { name: 'ひみつの選手' } },
+  };
+
+  function post(body: string): Request {
+    return new Request('https://app.example.com/api/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body,
+    });
+  }
+
+  test.each([
+    ['2 件', JSON.stringify([CALL, { ...CALL, id: 2 }])],
+    ['1 件', JSON.stringify([CALL])],
+    ['0 件', '[]'],
+    ['前後に空白のある配列', ' \n[ ]\n'],
+    ['JSON-RPC でない要素の配列', '[1, null, "a"]'],
+  ])('%s: 400（-32600）を返し，DB に触れず，理由とユーザー ID だけを 1 行残す', async (_label, body) => {
+    const res = await rejectMcpBatch(post(body), auth);
+
+    expect(res?.status).toBe(400);
+    expect(await res!.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: MCP_MESSAGES.batchNotSupported },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rejectionLogs()).toEqual([{ event: 'mcp_request_rejected', reason: 'batch', user_id: USER_ID }]);
+    expect(logs).toHaveLength(1);
+  });
+
+  test.each([
+    ['1 件の呼び出し', JSON.stringify(CALL)],
+    ['配列を中に含むオブジェクト', JSON.stringify({ ...CALL, params: [CALL, CALL] })],
+    ['null', 'null'],
+    ['配列の形をした文字列', '"[]"'],
+    ['JSON として読めない本文', '[{ broken'],
+    ['空の本文', ''],
+  ])('%s: null を返して記録を残さず，後の処理が本文を読める', async (_label, body) => {
+    const request = post(body);
+
+    expect(await rejectMcpBatch(request, auth)).toBeNull();
+    expect(logs).toEqual([]);
+    expect(await request.text()).toBe(body);
+  });
+
+  test.each(['GET', 'DELETE'])('%s（本文なし）: null を返す', async (method) => {
+    expect(await rejectMcpBatch(new Request('https://app.example.com/api/mcp', { method }), auth)).toBeNull();
+    expect(logs).toEqual([]);
   });
 });
