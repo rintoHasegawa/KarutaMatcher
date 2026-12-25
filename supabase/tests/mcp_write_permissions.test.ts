@@ -340,7 +340,8 @@ describe('書き込み関数の認可（3 つとも）', () => {
       await client.from('matches').update({ note: '直接' }).eq('id', matchId).select('id'),
       await client.from('matches').delete().eq('id', matchId).select('id'),
     ];
-    expect(writes.map((w) => w.data)).toEqual([[], [], [], []]);
+    // 選手の物理削除は利用者に権限が無いので権限エラー，ほかは RESTRICTIVE ポリシーで 0 行になる
+    expect(writes.map((w) => w.error?.code ?? w.data)).toEqual([[], '42501', [], []]);
     expect(await countLogs(orgId)).toBe(before);
     // 読み取りは今までどおりできる（0 行なのは見えないからではない）
     const { data } = await client.from('matches').select('id').eq('id', matchId);

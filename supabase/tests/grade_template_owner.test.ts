@@ -33,6 +33,8 @@ const NOT_SELECTABLE = {
   message: 'organization_grade_template_not_selectable',
 };
 const ORG_IMMUTABLE = { code: '23514', message: 'grade_template_org_immutable' };
+/** 利用者には grade_templates の UPDATE の権限が無い（トリガーより前に拒否される） */
+const NO_PRIVILEGE = { code: '42501', message: 'permission denied for table grade_templates' };
 
 const OWN_LABELS = ['自会一年', '自会二年'];
 const OTHER_LABELS = ['他会甲', '他会乙'];
@@ -313,39 +315,46 @@ describe('テンプレートの会（org_id）の付け替え', () => {
     return data!;
   }
 
-  it.each<[string, () => SupabaseClient, () => string | null, () => string | null]>([
-    ['会 → 別の会（service role）', () => admin, () => orgA, () => orgB],
-    ['会 → 別の会（両方の会の master）', () => userClient(dualMaster), () => orgA, () => orgB],
-    ['共有 → 会', () => admin, () => null, () => orgA],
-    ['会 → 共有', () => admin, () => orgA, () => null],
-  ])('%s は拒否され，テンプレートも区分も元のまま', async (_l, client, from, to) => {
+  it.each<
+    [string, () => SupabaseClient, () => string | null, () => string | null, Partial<PostgrestError>]
+  >([
+    ['会 → 別の会（service role）', () => admin, () => orgA, () => orgB, ORG_IMMUTABLE],
+    [
+      '会 → 別の会（両方の会の master）',
+      () => userClient(dualMaster),
+      () => orgA,
+      () => orgB,
+      NO_PRIVILEGE,
+    ],
+    ['共有 → 会', () => admin, () => null, () => orgA, ORG_IMMUTABLE],
+    ['会 → 共有', () => admin, () => orgA, () => null, ORG_IMMUTABLE],
+  ])('%s は拒否され，テンプレートも区分も元のまま', async (_l, client, from, to, expected) => {
     const id = await addTemplate(from(), ['付け替え']);
     const before = await templateRow(id);
 
     // 名前も同時に変える更新は，名前も変わらない
     for (const change of [{ org_id: to() }, { org_id: to(), name: '付け替え後' }]) {
       const { error } = await client().from('grade_templates').update(change).eq('id', id);
-      expect(error).toMatchObject(ORG_IMMUTABLE);
+      expect(error).toMatchObject(expected);
     }
 
     expect(before.org_id).toBe(from());
     expect(await templateRow(id)).toEqual(before);
   });
 
-  it('名前の変更と，同じ org_id を含む更新は通る', async () => {
+  it('名前の変更と，同じ org_id を含む更新は通る（service role）', async () => {
     const own = await addTemplate(orgA, ['改名']);
     const shared = await addTemplate(null, ['改名']);
-    const cases: [SupabaseClient, string, string | null][] = [
-      [userClient(master), own, orgA],
-      [admin, own, orgA],
-      [admin, shared, null],
+    const cases: [string, string | null][] = [
+      [own, orgA],
+      [shared, null],
     ];
-    for (const [client, id, orgId] of cases) {
+    for (const [id, orgId] of cases) {
       for (const change of [
         { name: `gto-${crypto.randomUUID().slice(0, 8)}` },
         { name: `gto-${crypto.randomUUID().slice(0, 8)}`, org_id: orgId },
       ]) {
-        const { data, error } = await client
+        const { data, error } = await admin
           .from('grade_templates')
           .update(change)
           .eq('id', id)

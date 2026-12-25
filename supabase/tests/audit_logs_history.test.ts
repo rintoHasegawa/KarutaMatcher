@@ -95,7 +95,14 @@ describe('監査トリガーの記録', () => {
       .update({ rank: 'A' })
       .eq('id', id);
     expect(upErr).toBeNull();
-    const { error: delErr } = await opClient(editor, op3).from('players').delete().eq('id', id);
+    // 選手の物理削除の権限は利用者に無いので，サーバーの処理（操作者のヘッダー付き）として消す
+    const { error: delErr } = await serviceClient({
+      'x-audit-actor': editor.id,
+      'x-audit-operation': op3,
+    })
+      .from('players')
+      .delete()
+      .eq('id', id);
     expect(delErr).toBeNull();
 
     const logs = await logsOf(orgA, { recordId: id });
@@ -174,7 +181,12 @@ describe('監査トリガーの記録', () => {
       .single();
     expect(oErr).toBeNull();
     expect((await client.from('grade_options').update({ label: '社会人' }).eq('id', o!.id)).error).toBeNull();
-    expect((await client.from('grade_templates').update({ name: '改名テンプレート' }).eq('id', t!.id)).error).toBeNull();
+    // テンプレートの改名は利用者に権限が無い（使う機能が無い）ので，サーバーの処理として行う
+    const renamed = await serviceClient({ 'x-audit-actor': master.id })
+      .from('grade_templates')
+      .update({ name: '改名テンプレート' })
+      .eq('id', t!.id);
+    expect(renamed.error).toBeNull();
     // テンプレートを消すと区分は CASCADE で消える（AFTER トリガーの時点で親は無い）
     expect((await client.from('grade_templates').delete().eq('id', t!.id)).error).toBeNull();
 
@@ -445,7 +457,7 @@ describe('audit_logs の書き込み保護', () => {
   });
 
   it.skipIf(!psqlAvailable)(
-    'anon / authenticated は audit_logs への INSERT・UPDATE・DELETE・TRUNCATE 権限を持たない（SELECT のみ）',
+    'audit_logs の権限は authenticated の SELECT だけで，anon は SELECT も持たない',
     () => {
       const out = psql(`
         SELECT r || ':' || p || ':' || has_table_privilege(r, 'public.audit_logs', p)
@@ -455,7 +467,7 @@ describe('audit_logs の書き込み保護', () => {
       `);
       const lines = out.split('\n');
       for (const role of ['anon', 'authenticated']) {
-        expect(lines).toContain(`${role}:SELECT:true`);
+        expect(lines).toContain(`${role}:SELECT:${role === 'authenticated'}`);
         for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
           expect(lines).toContain(`${role}:${p}:false`);
         }
