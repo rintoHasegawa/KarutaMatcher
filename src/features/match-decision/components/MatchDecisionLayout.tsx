@@ -3,6 +3,7 @@
 import type { AttendanceAnswer } from '@/constants/attendance';
 
 import type { MatchRecord } from '../utils/types';
+import { sortPlayers } from '../utils/player-order';
 import type { RestRecord } from '../utils/rest-scoring';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import { useMatchDecision } from '../hooks/use-match-decision';
@@ -125,6 +126,7 @@ export function MatchDecisionLayout({
           isOdd={isOdd}
           referencePeriod={referencePeriod}
           unmatchedCount={unmatchedPlayers.length}
+          unmatchedPlayers={sortPlayers(unmatchedPlayers, sortOrder?.[0] ?? 'name')}
           reshuffleCount={reshuffleCount}
           saving={saving}
           deciding={deciding}

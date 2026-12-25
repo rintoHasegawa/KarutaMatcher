@@ -181,6 +181,41 @@ describe('MatchDecisionLayout の保存の表示', () => {
   });
 });
 
+describe('MatchDecisionLayout の「組み合わせをコピー」', () => {
+  const TEXT = '選手1 - 選手2\n選手3 - 選手4';
+
+  test('コピーしても下書きは書き換わらず，保存もされない．未対戦の人も書き添える', async () => {
+    const user = userEvent.setup();
+    mockApi(() => jsonRes({ matchNo: 3 }), { ...DECIDED, pairs: [draftPair(pid(1), pid(2))] });
+    renderLayout();
+    await screen.findByText('第3試合');
+
+    await user.click(screen.getByRole('button', { name: '組み合わせをコピー' }));
+
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toMatch(/ 第3試合\n\n選手1 - 選手2\n\n未対戦: 選手3、選手4$/);
+    expect(server.puts).toEqual([]);
+    expect(server.commits).toEqual([]);
+  });
+
+  test('保存した直後の表示から，保存した組み合わせをコピーでき，保存の表示は消えない', async () => {
+    const user = userEvent.setup();
+    mockApi(() => jsonRes({ matchNo: 1 + server.commits.length }));
+    renderLayout();
+    await saveViaDialog();
+    expect(await screen.findByText(SAVED)).toBeInTheDocument();
+
+    // 保存で次の下書きは空になるため，残るボタンは保存の表示のものだけ
+    await user.click(screen.getByRole('button', { name: '組み合わせをコピー' }));
+
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    const copied = await navigator.clipboard.readText();
+    expect(copied.split('\n')[0]).toMatch(/ 第1試合$/);
+    expect(copied.endsWith(`\n\n${TEXT}`)).toBe(true);
+    expect(screen.getByText(SAVED)).toBeInTheDocument();
+  });
+});
+
 describe('MatchDecisionLayout の参加者の操作', () => {
   const nextNo = () => jsonRes({ matchNo: 1 });
   const listDialog = () => screen.queryByRole('dialog', { name: '参加者を一覧から選ぶ' });

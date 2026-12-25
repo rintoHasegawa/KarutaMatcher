@@ -673,3 +673,72 @@ describe('DecidedPairsPanel の「決定中...」', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 });
+
+describe('DecidedPairsPanel の「組み合わせをコピー」', () => {
+  const copyButton = () => screen.queryByRole('button', { name: '組み合わせをコピー' });
+
+  test('ペアが 1 組も無ければ出さず，1 組でもあれば出す', () => {
+    const { rerender } = render(<DecidedPairsPanel {...defaultProps} />);
+    expect(copyButton()).not.toBeInTheDocument();
+
+    rerender(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs.slice(0, 1)} />);
+    expect(copyButton()).toBeInTheDocument();
+  });
+
+  test('画面の内容を文章にしてコピーし，下書きの操作・保存は呼ばない．希望・級差・固定・備考は入れない', async () => {
+    const user = userEvent.setup();
+    const handlers = Object.fromEntries(
+      Object.entries(defaultProps).flatMap(([key, value]) => (typeof value === 'function' ? [[key, vi.fn()]] : [])),
+    );
+    const onOpenSaveConfirm = vi.fn();
+    const rest: MatchPlayer = { ...p1, id: 'p5', name: '休人' };
+    const unmatched: MatchPlayer[] = ['未1', '未2'].map((name) => ({ ...p1, id: name, name }));
+    render(
+      <DecidedPairsPanel
+        {...defaultProps}
+        {...handlers}
+        onOpenSaveConfirm={onOpenSaveConfirm}
+        decidedPairs={[
+          { player1: p1, player2: p2, rankDiff: 1, note: '内緒の備考' },
+          { player1: p3, player2: p4, rankDiff: 1, note: '', teamGroupId: 'g1' },
+        ]}
+        lockedIndices={new Set([0])}
+        preferences={new Map([['p1', 'stronger']])}
+        teamGroups={[{ id: 'g1', team1Name: '東', team2Name: '西' }]}
+        restPlayer={rest}
+        isOdd
+        unmatchedCount={2}
+        unmatchedPlayers={unmatched}
+        today="2026-12-25"
+        nextMatchNo={3}
+      />,
+    );
+
+    await user.click(copyButton()!);
+
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(
+      [
+        '2026年12月25日(金) 第3試合',
+        '',
+        '【団体戦】東 vs 西',
+        '佐藤一郎 - 高橋美咲',
+        '',
+        '【個人戦】',
+        '山田太郎 - 鈴木花子',
+        '',
+        '休み: 休人',
+        '未対戦: 未1、未2',
+      ].join('\n'),
+    );
+    for (const handler of [...Object.values(handlers), onOpenSaveConfirm]) expect(handler).not.toHaveBeenCalled();
+  });
+
+  test('日付・試合番号がまだ無くても，組み合わせだけをコピーできる', async () => {
+    const user = userEvent.setup();
+    render(<DecidedPairsPanel {...defaultProps} decidedPairs={pairs} today={null} nextMatchNo={null} />);
+    await user.click(copyButton()!);
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('山田太郎 - 鈴木花子\n佐藤一郎 - 高橋美咲');
+  });
+});

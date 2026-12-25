@@ -10,10 +10,12 @@ import { MATCH_NO_MESSAGES } from '@/constants/messages';
 
 import type { MatchPair, MatchPlayer, MatchPreference, PreferenceMap, ReferencePeriod, TeamGroup } from '../utils/types';
 import { findPairIndex, pairRef, type PairRef } from '../utils/draft-actions';
+import { buildPairingText } from '../utils/pairing-text';
 import { individualPairIndices } from '../utils/team-pair-indices';
 import { canDecideMatches } from '../hooks/match-decision-compute';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import type { PlayerSelection } from '../hooks/use-match-decision';
+import { CopyPairingButton } from './CopyPairingButton';
 import { ReferencePeriodSelector } from './ReferencePeriodSelector';
 import { HistoryLoadNotice } from './HistoryLoadNotice';
 import { MatchProposalView } from './MatchProposalView';
@@ -30,6 +32,8 @@ type DecidedPairsPanelProps = {
   isOdd: boolean;
   referencePeriod: ReferencePeriod;
   unmatchedCount: number;
+  /** 未対戦の選手（表示する順．コピーする文章に書き添える） */
+  unmatchedPlayers?: MatchPlayer[];
   reshuffleCount: number;
   saving: boolean;
   /** 「対戦を決める」の結果を待っているか（待つ間は決め直しも保存もさせない） */
@@ -89,6 +93,7 @@ export function DecidedPairsPanel({
   isOdd,
   referencePeriod,
   unmatchedCount,
+  unmatchedPlayers,
   reshuffleCount,
   saving,
   deciding = false,
@@ -303,13 +308,24 @@ export function DecidedPairsPanel({
             </div>
           )}
 
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <Button onClick={openSaveConfirm} disabled={saving || saveBlocked}>
               {saving ? '保存中...' : '確定・保存'}
             </Button>
             <Button variant="danger" onClick={() => setShowClearConfirm(true)} disabled={saving}>
               全ペア解除
             </Button>
+            {/* 結果の文字が出入りしてもほかのボタンの位置が動かないよう，ボタンの最後に置く（押し間違いを防ぐ） */}
+            <CopyPairingButton
+              text={buildPairingText({
+                date: today ?? null,
+                matchNo: nextMatchNo ?? null,
+                pairs: decidedPairs,
+                teamGroups,
+                restPlayer,
+                unmatchedPlayers,
+              })}
+            />
             <ConfirmDialog
               open={showConfirm}
               title="確認"
