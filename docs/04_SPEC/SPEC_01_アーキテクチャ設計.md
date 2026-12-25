@@ -106,7 +106,7 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | カラム | 型 | 説明 |
 | --- | --- | --- |
 | `id` | UUID (PK) | 選択肢 ID |
-| `template_id` | UUID (FK) | 所属するテンプレートの ID |
+| `template_id` | UUID (FK) | 所属するテンプレートの ID（後から変えられない） |
 | `label` | TEXT | 表示名（例: 高3，社会人） |
 | `sort_order` | INTEGER | 表示順 |
 | `org_id` | UUID (FK, NULL) | テンプレートのかるた会 ID（非正規化．共有テンプレートの区分は NULL） |
@@ -138,7 +138,7 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | `org_id` | UUID (FK) | 管理元かるた会の ID（ゲストの場合は招待先） |
 | `name` | TEXT | 選手名（表示用） |
 | `name_kana` | TEXT | 選手名のよみ（ひらがな，並べ替え・検索用．列名は旧仕様のカタカナ時代のまま） |
-| `grade_option_id` | UUID (FK, NULL) | 区分（`grade_options` の ID，未設定時は NULL） |
+| `grade_option_id` | UUID (FK, NULL) | 区分（`grade_options` の ID，未設定時は NULL．共有のものか自分の会のものだけを設定できる．SPEC_02「マルチテナント」） |
 | `rank` | TEXT | 級（A〜F，A が最上位） |
 | `is_guest` | BOOLEAN | ゲスト選手かどうか（デフォルト: false） |
 | `is_active` | BOOLEAN | アクティブかどうか（デフォルト: true，非アクティブは対戦決定に表示されない） |
