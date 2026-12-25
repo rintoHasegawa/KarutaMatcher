@@ -91,7 +91,7 @@ API Routes ──（出欠表の取り込み時のみ．取得するだけで送
 | --- | --- | --- |
 | `id` | UUID (PK) | かるた会 ID |
 | `name` | TEXT | かるた会名 |
-| `grade_template_id` | UUID (FK) | 使用する区分テンプレートの ID |
+| `grade_template_id` | UUID (FK) | 使用する区分テンプレートの ID（NULL は未設定．共有のものか自分の会のものだけを設定できる．SPEC_02「マルチテナント」） |
 
 ### grade_templates
 
