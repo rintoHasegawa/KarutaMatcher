@@ -1016,10 +1016,8 @@ describe('package.json: CI から呼ぶスクリプト', () => {
       (match) => match[1],
     );
     // これ以外を除外すると，CI のどこでも動かないテストができる
-    expect([...excludes].sort()).toEqual(['.claude/**', 'scripts/setup-hooks/**', 'supabase/tests/**']);
-    expect(scripts['test:hooks']).toMatch(
-      /^vitest run --dir[ =]['"]?scripts\/setup-hooks\/?['"]?( --exclude[ =]['"]?\.claude\/\*\*['"]?)?$/,
-    );
+    expect([...excludes].sort()).toEqual(['scripts/setup-hooks/**', 'supabase/tests/**']);
+    expect(scripts['test:hooks']).toMatch(/^vitest run --dir[ =]['"]?scripts\/setup-hooks\/?['"]?$/);
   });
 
   test('scripts/setup-hooks にテストファイルがある（test:hooks が空振りしない）', () => {

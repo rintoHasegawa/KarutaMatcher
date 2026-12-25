@@ -8,6 +8,13 @@ import { configDefaults, defineConfig } from 'vitest/config';
  */
 export const TOKYO_TZ_TESTS = ['**/*.tokyo.test.{ts,tsx}'];
 
+/**
+ * どの設定でも対象にしないファイル．
+ * 元の作業ディレクトリで流したときに，並行作業のワークツリー（.claude/worktrees/）のテストを拾わない（Issue #403）．
+ * 設定ファイルのあるディレクトリからの相対で比べるため，ワークツリーの中で流すときは，そのワークツリーのテストを実行する
+ */
+export const COMMON_EXCLUDE = [...configDefaults.exclude, '.claude/**'];
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -24,6 +31,6 @@ export default defineConfig({
     // DB テストの psql（20 秒）より長くし，何を待っていたかが分かるそちらのエラーが先に出るようにする
     testTimeout: 30000,
     hookTimeout: 30000,
-    exclude: [...configDefaults.exclude, ...TOKYO_TZ_TESTS],
+    exclude: [...COMMON_EXCLUDE, ...TOKYO_TZ_TESTS],
   },
 });
