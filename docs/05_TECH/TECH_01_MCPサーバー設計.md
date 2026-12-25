@@ -375,7 +375,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | 期限 | 認可コード 10 分・1 回限り（PKCE 必須），アクセストークン既定 1 時間，リフレッシュトークンはローテーションあり |
 | 署名鍵 | 既定は HS256．`openid` スコープの ID トークンは非対称鍵でないと生成できない |
 | ローカル CLI | 必要なのは 2.54.11 以上（固定している 2.117.0 で可）．`config.toml` の `[auth.oauth_server]` で有効化する（ローカル Supabase の再起動が必要） |
-| MCP の SDK | `mcp-handler`（2.x．Next.js 13 以上）と `@modelcontextprotocol/server`（2.x）を使う．2026-12-17 に Next.js 16.5 の開発サーバーと `npm run build` → `next start` で，`initialize`・`tools/list`・`tools/call` がステートレスに動くことを確かめた（2025-06-18 版のプロトコル．応答は SSE 形式）．peer の `@vercel/otel` は任意のため入れていない（`@opentelemetry/api` は `@modelcontextprotocol/server` の依存として入る）．Netlify での動作はデプロイしないと確かめられない |
+| MCP の SDK | `mcp-handler`（2.x．Next.js 13 以上）と `@modelcontextprotocol/server`（2.x）を使う．2026-12-17 に Next.js 16.5 の開発サーバーと `npm run build` → `next start` で，`initialize`・`tools/list`・`tools/call` がステートレスに動くことを確かめた（2025-06-18 版のプロトコル．応答は SSE 形式）．peer の `@vercel/otel` は任意のため入れていない（`@opentelemetry/api` は `@modelcontextprotocol/server` の依存として入る）．Netlify での動作はデプロイ後に確かめた（「環境と公開範囲」） |
 | 本物の OAuth フロー（ローカル） | 2026-12-18 にローカル（CLI 2.117.0・`MCP_ENABLED=true` の開発サーバー）で通しで確かめた．保護リソースのメタデータ → 認可サーバーのメタデータ → 動的クライアント登録（201．`client_type: public`・`token_endpoint_auth_method: none`）→ 認可（PKCE・S256．302 で同意画面へ）→ 同意画面（クライアント名・戻り先・メールアドレスが出る）で「許可する」→ 303 で戻り先へ（`state` も戻る）→ トークン交換（200）→ `/api/mcp` の `initialize`・`tools/list`（5 ツール．すべて `readOnlyHint: true`）・5 ツールの `tools/call` がすべて成功．同じ認可コードの再利用は 400．通常のログインのトークンでの `/api/mcp` は 401 |
 | OAuth のトークンのクレーム | アクセストークンは ES256（`kid` 付き）．`iss` = `<SUPABASE_URL>/auth/v1`・`aud` = `authenticated`・`role` = `authenticated`・`sub`（本人）・`client_id`（OAuth クライアントの ID）・`scope`（要求したスコープ）・`session_id`・`amr` = `oauth_provider/authorization_code` 等．`exp - iat` = 3600 秒（`expires_in: 3600`）．`openid` を要求すると ID トークンも返り，その `aud` は `client_id` |
 | OAuth のトークンでの書き込み | REST API で INSERT は 42501（`oauth_client_no_insert`），UPDATE・DELETE は 0 行，`restore_audit_changes` は 42501（`oauth_client_read_only`）．SELECT は今までどおり．通常のログインのトークンでは今までどおり書き込める（DB テストで確認） |
@@ -389,8 +389,11 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 
 実装中に確かめ，本書に反映する．
 
-- `mcp-handler` が Netlify の関数でステートレスに動くか（Next.js 16.5 の Route Handler では確かめた．Netlify では応答のストリーミング（SSE 形式）が途中で切れないか・関数の実行時間の上限に掛からないか・JWKS の取得が関数の起動ごとに起きることの影響をデプロイして確かめる）
+- ~~`mcp-handler` が Netlify の関数でステートレスに動くか~~ → staging（2026-12-18）・本番（2026-12-19）で claude.ai から接続し，ツールが動いた（「環境と公開範囲」）
+- Netlify で，応答のストリーミング（SSE 形式）が途中で切れないか・関数の実行時間の上限に掛からないか・JWKS の取得が関数の起動ごとに起きることの影響
 - ~~連携を解除した後のアクセストークンをすぐに止めるか~~ → `/api/mcp` では呼び出しごとにセッションを確かめて止める（「呼び出しごとの確認」）．`GET /auth/v1/user` を呼ぶ案は，Supabase Auth への往復が別に増えるため採らず，回数の記録と同じ DB 関数で確かめる
-- staging・本番でフック（Custom Access Token Hook）を有効にした後，Google ログイン（`authentication_method` は `oauth`）が通ること（ローカルでは Google ログインを試していない）
+- ~~staging・本番でフック（Custom Access Token Hook）を有効にした後，Google ログイン（`authentication_method` は `oauth`）が通ること~~ → staging（2026-12-18）・本番（2026-12-19）で，フックを含む Config Push の後に Google ログインが通ることを確かめた（「外部サービスの設定（人が行う）」）
 - ~~本番の Next.js（Netlify）で `request.nextUrl.origin` が実際のホスト名になるか~~ → staging（Netlify）で確かめた（2026-12-18）: メタデータの `resource` が実際のホスト名になり，同意画面の「許可する」（同一オリジンの確認）も通った．開発サーバーでは常に `localhost` になる点は変わらない
-- Claude・ChatGPT が要求するスコープ（`openid` を要求するか）と，対応するプラン
+- ~~Claude が要求するスコープ（`openid` を要求するか）~~ → staging で確かめた（2026-12-18）: `openid`・`profile`・`email`・`phone`・`offline_access` を要求する（「環境と公開範囲」）
+- ChatGPT が要求するスコープ（`openid` を要求するか）
+- Claude・ChatGPT の対応するプラン

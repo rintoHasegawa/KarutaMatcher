@@ -164,7 +164,7 @@ supabase --version
   - `supabase-prod`（本番 `fbgoamakfiijmcjhozzu`）: 読み取り専用（`read_only=true`．SQL は読み取り専用の Postgres ユーザーで実行される）．調査用の参照だけに使う
   - どちらも `features` で使うツールを `database`・`debugging`・`docs`（staging は `development` も）に絞り，ブランチ・Edge Functions・Storage 等のツールは出さない
   - 権限設定（`.claude/settings.json` の `permissions`）: staging の参照系と `execute_sql` は許可，`apply_migration` は毎回確認．本番の参照系は許可，`execute_sql` は毎回確認（個人情報を読むため），`apply_migration` は拒否
-- ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` を `staging`・`main` に push）であり，MCP の直接書き込みは原則使わない
+- ただし**リモートのスキーマ変更の正規手段は GitHub Actions マイグレーション**（`supabase/migrations/` の変更を `main` に push すると staging へ，リリースタグ `vX.Y.Z` で本番へ適用される．上記「テーブルの作成」）であり，MCP の直接書き込みは原則使わない
   - マイグレーションファイルを介さない直接変更は，履歴・レビュー・他環境への再現性が失われるため
 - MCP の直接書き込みは，staging での調査・確認や，緊急時の対応に限定する．緊急対応で直接変更した場合は，後追いで対応するマイグレーションファイルを必ず作成する
 
@@ -176,10 +176,17 @@ supabase --version
 -- 例: organizations テーブル
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Users can view own org"
-    ON organizations FOR SELECT
-    USING (id = (SELECT org_id FROM users WHERE id = auth.uid()));
+CREATE POLICY "org_select" ON organizations
+    FOR SELECT USING (public.is_org_member(id));
+
+-- 例: players テーブル（会のデータを持つテーブルは org_id で所属を確かめる）
+ALTER TABLE players ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "players_select" ON players
+    FOR SELECT USING (public.is_org_member(org_id));
 ```
+
+※ `public.is_org_member(<かるた会 ID>)` は，ログイン中のユーザーがそのかるた会に所属しているか（`memberships` に行があるか）を返すヘルパー関数．ロールで絞るときは `public.current_user_role_in(<かるた会 ID>)` を使う．
 
 ※ 詳細なポリシー定義は SPEC_01 を参照する．
 
@@ -193,7 +200,7 @@ CREATE POLICY "Users can view own org"
     - OAuth 同意画面を設定する（公開前はテストユーザーに自分のアカウントを追加する）
     - 承認済みリダイレクト URI に production・staging 両プロジェクトの `https://<project-ref>.supabase.co/auth/v1/callback` を登録する（1 つのクライアントを両環境で共用する）
     - 取得した Client ID / Client Secret を Supabase の Google プロバイダに設定する
-  - **Email**: ログインには使わない．将来マジックリンクやメンバー招待を導入する場合のみ有効化する
+  - **Email**: ログインには使わないが，メンバーの招待メールに必要なため有効のままにする（パスワードのログインはフックで拒否する．[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md)「現在の方式」）
 - Authentication > URL Configuration:
   - Site URL: `https://karuta-matcher.netlify.app`（本番）
     - staging プロジェクトは staging の固定 URL（`https://staging--karuta-matcher.netlify.app`）を設定する
@@ -206,9 +213,11 @@ CREATE POLICY "Users can view own org"
 
 ### メール送信について
 
-現在はログインが **Google OAuth のみ**のため，**認証にメール送信は使わない**（本番の SMTP 設定も不要）．
+ログインは **Google OAuth のみ**のため，**ログインにメール送信は使わない**．メールを送るのは**メンバーの招待**だけである．
 
-- 将来マジックリンクやメンバー招待（メール招待）を導入する場合は，カスタム SMTP（Brevo 等）の設定が必要になる．
+- 招待メール（実装済み）: `POST /api/members` が，未登録の人・招待済みでまだログインしていない人に，Supabase Auth の `inviteUserByEmail` で送る（[SPEC_02](../04_SPEC/SPEC_02_セキュリティ・アクセス設計.md)「メンバーの招待」）．
+- 本番・staging のカスタム SMTP の設定の要否は**未確認**（ダッシュボードの現在の設定も未確認）．`supabase/config.toml` の `[auth.email.smtp]` はコメントアウトしている．
+- 将来マジックリンクを導入する場合は，カスタム SMTP（Brevo 等）の設定が必要になる．
 - ローカルでメールを伴う機能を検証する場合は，送信メールを Mailpit（`http://127.0.0.1:54324`）で確認できる（実送信はされない）．
 
 ### 認証設定のコード管理（config push）
@@ -292,7 +301,7 @@ SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
 - staging 保護用の変数（`STAGING_BASIC_AUTH_PASSWORD` / `STAGING_BYPASS_SECRET`）は Deploy Previews と Branch deploys にだけ置く（後述「staging の保護」）．**Production には絶対に置かない**．
 - MCP サーバー（AI 連携）を有効にする `MCP_ENABLED`（`true` のときだけ有効．既定は無効）は，対象の環境に書き込み拒否とパスワードのログインを拒否するフックのマイグレーションが当たり，Config Push（フックを含む）が済むまで置かない（[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「読み取り専用の担保」，本書「OAuth サーバーの有効化（AI 連携）」）．staging で試すときは **Deploy Previews と Branch deploys** を `true` にし，**Production（Netlify の新しい画面では Live app）・Agent runs・Local development は `false`** にする（新しい画面「Keys and secrets」ではコンテキストの値を空にしにくいため．アプリは値がちょうど `true` のときだけ MCP を有効にするので `false` は無効と同じ）．本番は Config Push の後に Live app を `true` に変えて再デプロイする．staging で `MCP_ENABLED=true` にすると，`/api/mcp` と `/.well-known/oauth-protected-resource` だけが staging の Basic 認証から外れる（AI クライアントが資格情報を送れないため．下記「staging の保護」）．
 
-※ `SUPABASE_SERVICE_ROLE_KEY` はサインアップ・メンバー招待で必要．絶対にフロントエンドに公開しない．
+※ `SUPABASE_SERVICE_ROLE_KEY` は，RLS を通さずに読み書きするサーバー側の処理（`src/lib/supabase/admin.ts`）で必要．メンバーの一覧・招待・権限変更・削除，出欠表の登録・取り込み・回答用ページ，選手の登録・編集・削除に伴う出欠の回答の照合，選手と結びついていないメンバーの表示名の取得に使う．絶対にフロントエンドに公開しない．
 
 ### staging の保護
 
@@ -366,22 +375,18 @@ staging はアプリ側の Basic 認証（`src/proxy.ts` → `src/lib/auth/stagi
 
 ### .env.example の作成
 
-- リポジトリルートに `.env.example` を作成し，コミットする:
+- リポジトリルートに `.env.example` を作成し，コミットする．内容は実ファイル [.env.example](../../.env.example) を正とし，本書には転載しない（変数を足したときは `.env.example` と下の表を更新する）．
 
-```text
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-
-# Google OAuth（ローカルの `supabase start` で Google ログインを試す場合のみ．
-# 本番は Supabase Dashboard の Google プロバイダに設定するため不要）
-SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=
-SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=
-```
+| 変数 | 用途 |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | 接続先の Supabase プロジェクトの URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | フロントエンドから使う公開キー |
+| `SUPABASE_SERVICE_ROLE_KEY` | サーバー側だけで使う秘密キー（用途は上記「環境変数の設定」） |
+| `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID`・`SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` | ローカルの `supabase start` で Google ログインを使うための OAuth クライアント．staging・本番では Supabase の Google プロバイダに設定するため，アプリの環境変数には不要（上記「認証設定のコード管理（config push）」） |
+| `MCP_ENABLED` | MCP サーバー（AI 連携）を有効にする．`true` のときだけ有効．staging・本番で設定する条件は上記「環境変数の設定」 |
 
 - 実際の値は `.env.local` に記載し，`.gitignore` で除外する．
-- ローカルの Google ログイン検証には Google Cloud の OAuth クライアントが必要で，承認済みリダイレクト URI に `http://127.0.0.1:54321/auth/v1/callback` を登録する．マジックリンクのみの検証なら Google の設定は不要（メールは Mailpit `http://127.0.0.1:54324` で確認できる）．
+- ローカルの Google ログイン検証には Google Cloud の OAuth クライアントが必要で，承認済みリダイレクト URI に `http://127.0.0.1:54321/auth/v1/callback` を登録する．ローカルで送られる招待メールは Mailpit（`http://127.0.0.1:54324`）で確認できる．
 
 ### 環境変数の共有
 
@@ -393,13 +398,15 @@ SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=
 
 ### テスト用データ
 
-- 開発・動作確認用のシードデータを投入する:
+- ローカル DB に開発・動作確認用のシードデータを投入する（DB を作り直し，マイグレーションの適用後にシードが入る．ローカルのデータとログイン済みユーザーは消える）:
 
 ```bash
-supabase db seed
+npm run db:sync
 ```
 
-※ シードファイルは `supabase/seed.sql` に定義する．
+※ 中身は `supabase db reset` で，実行前に消えるデータを表示して確認する（[ENV_04](ENV_04_開発コマンド.md)「ローカル Supabase」）．
+※ 投入するシードファイルは `supabase/config.toml` の `[db.seed]` の `sql_paths` で指定する（`supabase/seed.sql` と，ローカル専用の `supabase/seeds/dev_autojoin.sql`）．
+※ staging へのデモデータの投入は `npm run staging:seed` を使う（[ENV_04](ENV_04_開発コマンド.md)「staging のデモデータ」）．
 
 ## 完了チェックリスト (Checklist)
 

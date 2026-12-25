@@ -274,7 +274,7 @@ staging の DB には seed も `dev_autojoin` トリガーも無く，Google ロ
 複数の Claude Code セッションで並行して作業するときは，`.claude/worktrees/` にワークツリーを作る（作り方・片付けは `.claude/rules/git-conventions.md`「ワークツリー」）．ワークツリーでアプリを動かすときは次の点に注意する．
 
 - `.env.local`・`node_modules/` はワークツリーに含まれない．`.env.local` は元のディレクトリからコピーし，`npm ci` を実行する
-- 開発サーバーのポート: 3000 を別のワークツリーが使っているときに別のポートで起動する手順は Issue #218 で追記する
+- 開発サーバーのポート: ワークツリーでは 3001〜3005 を使う（3000 は元の作業ディレクトリ用）．起動手順は上記「ワークツリーでの開発サーバー」
 - **ローカル Supabase（DB・認証）は全ワークツリーで 1 つを共有している**．あるワークツリーでマイグレーションを当てる・`db reset` すると，他のワークツリーから見た DB も変わる（`supabase migration up` では戻せないことがある）．pre-push フックは，手元 DB が push するブランチと食い違うと `seed.sql` を書き出さない（[ENV_02](ENV_02_環境構築手順.md)「pre-push フックについて」）
 
 マイグレーションを含むブランチの DB テストには，共有の DB に触れない `npm run test:db:isolated` を使う（上記「独立した DB での DB テスト」）．
