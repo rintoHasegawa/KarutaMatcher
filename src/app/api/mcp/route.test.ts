@@ -316,10 +316,28 @@ describe('/api/mcp: 呼び出しごとの確認', () => {
     ['通知', (token) => POST(rpcRequest({ jsonrpc: '2.0', method: 'notifications/initialized' }, token))],
     ['tools/list', (token) => POST(rpcRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, token))],
     ['tools/call', (token) => POST(rpcRequest(LIST_ORGS, token))],
-    ['2 件のバッチ', (token) => POST(rpcRequest([LIST_ORGS, { ...LIST_ORGS, id: 2 }], token))],
     ['GET', (token) => GET(bodyless('GET', token))],
     ['DELETE', (token) => DELETE(bodyless('DELETE', token))],
   ];
+
+  // 複数の呼び出しをまとめた配列（JSON-RPC のバッチ）は受け付けない（Issue #410）
+  const batches: [string, unknown[]][] = [
+    ['2 件の配列', [LIST_ORGS, { ...LIST_ORGS, id: 2 }]],
+    ['1 件の配列', [LIST_ORGS]],
+    ['0 件の配列', []],
+    ['initialize を含む配列', [INITIALIZE, { ...LIST_ORGS, id: 2 }]],
+    ['initialize だけの配列', [INITIALIZE]],
+    ['通知だけの配列', [{ jsonrpc: '2.0', method: 'notifications/initialized' }]],
+  ];
+  const batchRequests = batches.map(
+    ([label, body]): (typeof requests)[number] => [label, (token) => POST(rpcRequest(body, token))],
+  );
+
+  /** 本文を JSON にせず，そのまま送る */
+  function rawRequest(body: string): NextRequest {
+    const { headers } = rpcRequest({});
+    return new NextRequest(new URL('/api/mcp', ORIGIN), { method: 'POST', headers, body });
+  }
 
   test.each(requests)('%s: 1 リクエストを 1 回と数える', async (_label, send) => {
     const res = await send();
@@ -341,13 +359,68 @@ describe('/api/mcp: 呼び出しごとの確認', () => {
     expect(mock().rpc).toHaveBeenCalledTimes(2);
   });
 
-  test.each(requests)('%s: 検証に失敗したトークン・トークン無しでは数えない', async (_label, send) => {
+  test.each([...requests, ...batchRequests])('%s: 検証に失敗したトークン・トークン無しでは数えない', async (_label, send) => {
     for (const token of ['forged-token', null]) {
       expect((await send(token)).status).toBe(401);
     }
 
     expect(mock().rpc).not.toHaveBeenCalled();
     expect(state.createdWithToken).toEqual([]);
+  });
+
+  test.each(batchRequests)('%s: 400（-32600）で断り，ツールを実行せず，回数にも数えない', async (_label, send) => {
+    const lines = captureLogs();
+
+    const res = await send();
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: MCP_MESSAGES.batchNotSupported },
+    });
+    expect(state.createdWithToken).toEqual([]);
+    expect(mock().rpc).not.toHaveBeenCalled();
+    expect(mock().from).not.toHaveBeenCalled();
+    expect(logsOf(lines, 'mcp_tool_call')).toEqual([]);
+    expect(logsOf(lines, 'mcp_request_rejected')).toEqual([
+      { event: 'mcp_request_rejected', reason: 'batch', user_id: USER_ID },
+    ]);
+  });
+
+  test('配列を断ったとき，トークンも本文もログ・応答に出さない', async () => {
+    const lines = captureLogs();
+    const call = {
+      ...LIST_ORGS,
+      params: { name: 'create_player', arguments: { org_id: ORG_ID, name: 'ひみつの選手' } },
+    };
+
+    const res = await POST(rpcRequest([call]));
+
+    const all = [...lines, await res.text()].join('\n');
+    for (const secret of [VALID_TOKEN, 'ひみつの選手', 'create_player', ORG_ID]) {
+      expect(all).not.toContain(secret);
+    }
+  });
+
+  test('ツールの引数に配列を含むだけの 1 件の呼び出しは断らない', async () => {
+    const res = await POST(
+      rpcRequest({ ...LIST_ORGS, params: { name: 'list_organizations', arguments: { ids: [LIST_ORGS, LIST_ORGS] } } }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mock().rpc.mock.calls).toEqual([['register_mcp_call']]);
+  });
+
+  test.each(['{ broken', '[{ broken', ''])('JSON として読めない本文 %j: SDK の応答（-32700）を返し，1 回と数える', async (body) => {
+    const lines = captureLogs();
+
+    const res = await POST(rawRequest(body));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe(-32700);
+    expect(mock().rpc.mock.calls).toEqual([['register_mcp_call']]);
+    expect(logsOf(lines, 'mcp_request_rejected')).toEqual([]);
   });
 
   test('連携が解除されていれば，不正なトークンと同じ 401 を返し，ツールを実行しない', async () => {
