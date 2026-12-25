@@ -129,6 +129,19 @@ describe('summarizeOperation: 名前と件数', () => {
     expect(summarizeOperation(op, NAMES)).toBe('対戦を 50 件作成');
   });
 
+  // 一覧に届く変更は 1 操作 200 件まで（Issue #426）
+  const player = (deletedAt: string | null) => ({ name: '山田', deleted_at: deletedAt });
+  const DELETED_AT = '2026-12-16T05:20:00Z';
+  test.each<[string, Partial<AuditChange>]>([
+    ['選手 220 人を登録', { newData: player(null) }],
+    ['選手 220 人を削除', { action: 'UPDATE', oldData: player(null), newData: player(DELETED_AT) }],
+    ['選手 220 人の削除を取り消し', { action: 'UPDATE', oldData: player(DELETED_AT), newData: player(null) }],
+    ['選手 220 人を完全に削除', { action: 'DELETE', oldData: player(DELETED_AT) }],
+  ])('届いた選手の変更が 200 人分だけでも「%s」と全体の人数で書く', (expected, overrides) => {
+    const changes = Array.from({ length: 200 }, () => change({ tableName: 'players', ...overrides }));
+    expect(summarizeOperation(operation(changes, { changeCount: 220 }), NAMES)).toBe(expected);
+  });
+
   test('種類は多い順に 2 つまで書き，残りは「ほか」', () => {
     const op = operation([
       playerInsert('山田'),
