@@ -9,6 +9,13 @@ export type HeadToHead = {
   losses: number;
 };
 
+/** 相手ごとの未記録の対戦数 */
+export type UnrecordedOpponent = {
+  opponentId: string;
+  /** 1 以上 */
+  matches: number;
+};
+
 /** 級別の勝率統計 */
 export type GradeStat = {
   rank: string;
@@ -44,7 +51,10 @@ export type PlayerStatistics = {
   losses: number;
   unrecorded: number;
   winRate: number;
+  /** 記録済みの対戦だけを数える（未記録は unrecordedOpponents） */
   headToHead: HeadToHead[];
+  /** 未記録の対戦がある相手．未記録の対戦が無い選手では項目ごと省く */
+  unrecordedOpponents?: UnrecordedOpponent[];
   gradeStats: GradeStat[];
   /** 対戦のある月だけ．新しい月が先 */
   monthlyStats: MonthlyStat[];

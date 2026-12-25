@@ -691,3 +691,42 @@ describe('StatisticsView: CSV 出力', () => {
     expect(names).toEqual(shownNames());
   });
 });
+
+describe('StatisticsView: 成績と対戦表の切り替え', () => {
+  const props = { statistics: THREE, filter: defaultFilter, onFilterChange: vi.fn() };
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  test('既定は成績で，押したボタンの表示を親に伝える', async () => {
+    const onViewModeChange = vi.fn();
+    const { rerender } = render(<StatisticsView {...props} onViewModeChange={onViewModeChange} />);
+    expect(button('成績')).toHaveAttribute('aria-pressed', 'true');
+    expect(button('対戦表')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('region', { name: '対戦表' })).not.toBeInTheDocument();
+    await userEvent.click(button('対戦表'));
+
+    rerender(<StatisticsView {...props} viewMode="cross" onViewModeChange={onViewModeChange} />);
+    expect(button('対戦表')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: '対戦表' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: '勝率' })).not.toBeInTheDocument();
+    await userEvent.click(button('成績'));
+    expect(onViewModeChange.mock.calls).toEqual([['cross'], ['players']]);
+  });
+
+  test('成績で選んだ並び順は，対戦表の行と列にも効く', async () => {
+    const { rerender } = render(<StatisticsView {...props} />);
+    await pressHeader('対戦数');
+    const order = shownNames();
+    rerender(<StatisticsView {...props} viewMode="cross" />);
+    expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(order);
+    expect(screen.getAllByRole('columnheader').slice(1).map((h) => h.textContent)).toEqual(order);
+  });
+
+  test('対戦表でも，0 件・読み込み中は表を出さず，canExport でなければ CSV は押せない', () => {
+    const { rerender } = render(<StatisticsView {...props} viewMode="cross" statistics={[]} />);
+    expect(screen.getByText('統計データがありません')).toBeInTheDocument();
+    rerender(<StatisticsView {...props} viewMode="cross" loading />);
+    expect(screen.getByText('読み込み中...')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(button('CSV 出力')).toBeDisabled();
+  });
+});

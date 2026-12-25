@@ -188,4 +188,71 @@ describe('StatisticsPage', () => {
     await waitFor(() => expect(csvButton()).toBeEnabled());
     expect(screen.queryByText('統計データの取得に失敗しました')).not.toBeInTheDocument();
   });
+
+  describe('対戦表', () => {
+    const versus = (opponentId: string, wins: number, losses: number) => ({
+      opponentId, opponentName: opponentId, opponentDeleted: false, matches: wins + losses, wins, losses,
+    });
+    const crossTable = () => screen.findByRole('region', { name: '対戦表' });
+
+    beforeEach(() => {
+      respond = () =>
+        okRes([{ ...STATS[0], headToHead: [versus('i', 1, 2)] }, { ...STATS[1], headToHead: [versus('a', 2, 1)] }]);
+    });
+
+    test('表示を変えてもほかの条件は消えず，条件を変えても表示は消えない．表示の切り替えでは取り直さない', async () => {
+      open('?date_from=2026-12-01&date_to=2026-12-31&active=all');
+      await screen.findByRole('table');
+      await press('対戦表');
+      await crossTable();
+      const december = { date_from: '2026-12-01', date_to: '2026-12-31', active: 'all' };
+      expect(urlQuery()).toEqual({ ...december, view: 'cross' });
+      expect(statisticsQueries()).toEqual([december]);
+
+      await press('次の月');
+      await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+      await userEvent.selectOptions(statusSelect(), 'アクティブ');
+      await waitFor(() => expect(statisticsQueries()).toHaveLength(3));
+      expect(statisticsQueries()[2]).toEqual({ date_from: '2027-01-01', date_to: '2027-01-31', active: 'active' });
+      expect(urlQuery()).toEqual({ date_from: '2027-01-01', date_to: '2027-01-31', view: 'cross' });
+      await crossTable();
+
+      await press('成績');
+      await screen.findByRole('columnheader', { name: '勝率' });
+      expect(urlQuery()).toEqual({ date_from: '2027-01-01', date_to: '2027-01-31' });
+    });
+
+    test('URL の view=cross で対戦表を開き，不正な値は成績を開く', async () => {
+      const { unmount } = open('?view=cross');
+      await crossTable();
+      unmount();
+      open('?view=xyz');
+      await screen.findByRole('columnheader', { name: '勝率' });
+      expect(screen.queryByRole('region', { name: '対戦表' })).not.toBeInTheDocument();
+    });
+
+    test('成績で選んだ並び順のまま，対戦表と CSV を出す', async () => {
+      open('?date_from=2026-12-01&date_to=2026-12-31');
+      await screen.findByRole('table');
+      await press('勝率');
+      await press('対戦表');
+      await crossTable();
+      expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['イト', 'アカ']);
+      await press('CSV 出力');
+      expect(downloadCsv.mock.calls).toEqual([
+        ['対戦表_2026年12月.csv', '\uFEFF選手名,イト,アカ\r\nイト,―,2勝1敗\r\nアカ,1勝2敗,―\r\n'],
+      ]);
+    });
+
+    test('0 件・取得の失敗のときは CSV を押せない', async () => {
+      respond = () => okRes([]);
+      open('?view=cross');
+      await screen.findByText('統計データがありません');
+      expect(csvButton()).toBeDisabled();
+      respond = errRes;
+      await press('前の月');
+      await screen.findByText('統計データの取得に失敗しました');
+      expect(csvButton()).toBeDisabled();
+    });
+  });
 });

@@ -222,4 +222,34 @@ describe('calculateStatistics', () => {
       }
     });
   });
+
+  describe('未記録の相手（unrecordedOpponents）', () => {
+    const played = (player1_id: string, player2_id: string, winner_id: string | null) =>
+      createMatch({ player1_id, player2_id, winner_id });
+
+    test('未記録は相手ごとに数え，直接対決には記録済みの対戦だけを数える', () => {
+      const result = calculateStatistics(
+        [played('p1', 'p2', 'p1'), played('p1', 'p2', null), played('p2', 'p1', null), played('p3', 'p1', null)],
+        [player1, player2, player3],
+      );
+      const [s1, s2, s3] = ['p1', 'p2', 'p3'].map((id) => result.find((s) => s.playerId === id)!);
+
+      expect(s1.unrecordedOpponents).toHaveLength(2);
+      expect(s1.unrecordedOpponents).toEqual(
+        expect.arrayContaining([{ opponentId: 'p2', matches: 2 }, { opponentId: 'p3', matches: 1 }]),
+      );
+      expect(s1.headToHead).toEqual([
+        { opponentId: 'p2', opponentName: '鈴木花子', opponentDeleted: false, matches: 1, wins: 1, losses: 0 },
+      ]);
+      expect(s2.unrecordedOpponents).toEqual([{ opponentId: 'p1', matches: 2 }]);
+      expect(s3.unrecordedOpponents).toEqual([{ opponentId: 'p1', matches: 1 }]);
+      expect(s3.headToHead).toEqual([]);
+    });
+
+    test('未記録の対戦が無い選手では，項目自体を省く', () => {
+      const result = calculateStatistics([played('p1', 'p2', 'p1')], [player1, player2]);
+      expect(result).toHaveLength(2);
+      for (const s of result) expect(s).not.toHaveProperty('unrecordedOpponents');
+    });
+  });
 });

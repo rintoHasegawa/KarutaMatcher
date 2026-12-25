@@ -5,14 +5,18 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
-import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
 import type { PlayerStatistics } from '@/types/statistics';
 import { downloadCsv } from '@/utils/download-csv';
 import { localDaysAgo, localToday } from '@/utils/local-date';
 import { formatMonth } from '@/utils/month';
 
-import { buildStatisticsCsv, statisticsCsvFileName } from '../utils/statistics-csv';
+import {
+  buildCrossTableCsv,
+  buildStatisticsCsv,
+  crossTableCsvFileName,
+  statisticsCsvFileName,
+} from '../utils/statistics-csv';
 import {
   hasWinRate,
   nextStatisticsSort,
@@ -23,8 +27,15 @@ import {
   type StatisticsSort,
   type StatisticsSortColumn,
 } from '../utils/statistics-sort';
+import {
+  DEFAULT_STATISTICS_VIEW_MODE,
+  STATISTICS_VIEW_MODES,
+  type StatisticsViewMode,
+} from '../utils/statistics-view-query';
 import type { StatisticsFilter } from '../utils/types';
 import { MonthNavigator } from './MonthNavigator';
+import { StatisticsCrossTable } from './StatisticsCrossTable';
+import { StatPlayerName } from './StatPlayerName';
 
 type StatisticsViewProps = {
   statistics: PlayerStatistics[];
@@ -36,6 +47,9 @@ type StatisticsViewProps = {
   /** 今の条件の統計がそろっていて，CSV を出力できるか */
   canExport?: boolean;
   onFilterChange: (filter: StatisticsFilter) => void;
+  /** 選手ごとの成績と対戦表のどちらを出すか */
+  viewMode?: StatisticsViewMode;
+  onViewModeChange?: (viewMode: StatisticsViewMode) => void;
 };
 
 /** 期間プリセットボタン */
@@ -63,6 +77,8 @@ export function StatisticsView({
   loading = false,
   canExport = false,
   onFilterChange,
+  viewMode = DEFAULT_STATISTICS_VIEW_MODE,
+  onViewModeChange,
 }: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
   // 利用者が並べ替えるまでは，後から取得できた設定のソート順にも追従する
@@ -83,6 +99,10 @@ export function StatisticsView({
   };
 
   const handleExport = () => {
+    if (viewMode === 'cross') {
+      downloadCsv(crossTableCsvFileName(filter), buildCrossTableCsv(sortedStatistics));
+      return;
+    }
     downloadCsv(statisticsCsvFileName(filter), buildStatisticsCsv(sortedStatistics));
   };
 
@@ -128,6 +148,21 @@ export function StatisticsView({
         </div>
       </div>
 
+      {/* 表示切替（見た目は対戦履歴の「試合ごと」「日ごと」と同じにする） */}
+      <div className="mb-3 flex gap-1">
+        {STATISTICS_VIEW_MODES.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={viewMode === value}
+            onClick={() => onViewModeChange?.(value)}
+            className={`rounded px-3 py-1 text-xs font-medium transition-colors ${viewMode === value ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {/* 並べ替え・出力 */}
       <div className="mb-4 flex items-center gap-2">
         <span className="text-sm text-gray-600">並べ替え:</span>
@@ -155,6 +190,8 @@ export function StatisticsView({
         <p className="py-8 text-center text-gray-500">読み込み中...</p>
       ) : sortedStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
+      ) : viewMode === 'cross' ? (
+        <StatisticsCrossTable statistics={sortedStatistics} />
       ) : (
         // 狭い画面では表の中だけを横スクロールさせ，選手名列を左端に固定して行の対応を見失わないようにする．
         // @container は詳細行の幅をスクロール領域の幅に合わせるため（PlayerStatRow 参照）
@@ -232,14 +269,6 @@ function SortableHeader({
       </button>
     </th>
   );
-}
-
-/** 選手名を表示する（削除済みの場合は対戦履歴の一覧と同じく表記を付けてグレーにする） */
-function StatPlayerName({ name, deleted }: { name: string; deleted: boolean }) {
-  if (deleted) {
-    return <span className="text-gray-400">{name}{DELETED_PLAYER_LABEL}</span>;
-  }
-  return <>{name}</>;
 }
 
 /** 勝率の表記（記録済みの対戦が無いときは，全敗の 0% と区別できるよう「-」にする） */

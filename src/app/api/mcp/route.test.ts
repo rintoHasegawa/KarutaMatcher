@@ -1110,6 +1110,28 @@ describe('get_statistics', () => {
     expect(textOf(result)).not.toMatch(/month/i);
   });
 
+  test('未記録だけの相手は直接対決に出さず，画面だけで使う未記録の相手の一覧も含めない', async () => {
+    const unrecorded = { ...matches[0], id: 'm2', match_no: 2, player2_id: 'p-c', winner_id: null };
+    state.client = createClient({
+      tables: {
+        memberships: [memberOf('viewer')],
+        players: [{ data: { id: PLAYER_ID } }, { data: [...players, { ...players[1], id: 'p-c', name: 'C' }] }],
+        matches: [{ data: [...matches, unrecorded] }],
+      },
+    });
+
+    const result = await callTool('get_statistics', { org_id: ORG_ID, player_id: PLAYER_ID });
+
+    const { player } = dataOf<{ player: Record<string, unknown> }>(result);
+    expect(player).toEqual({
+      player_id: PLAYER_ID, name: 'A', name_kana: 'えー', deleted: false, rank: 'A', grade: null,
+      matches_played: 2, wins: 1, losses: 0, unrecorded: 1, win_rate_percent: 100,
+      head_to_head: [{ opponent_id: 'p-b', opponent_name: 'B', opponent_deleted: false, matches: 1, wins: 1, losses: 0 }],
+      head_to_head_total: 1,
+      by_opponent_rank: [{ rank: 'B', matches: 1, wins: 1, win_rate_percent: 100 }],
+    });
+  });
+
   test('日付が不正・期間が逆なら定型文', async () => {
     state.client = createClient({ tables: { memberships: [memberOf('viewer')] } });
     expect(textOf(await callTool('get_statistics', { org_id: ORG_ID, date_to: '2026-02-31' }))).toBe(MCP_MESSAGES.invalidDate);

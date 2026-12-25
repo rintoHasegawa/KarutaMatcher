@@ -1,5 +1,11 @@
 import { RANK_VALUES } from '@/constants/match';
-import type { GradeStat, HeadToHead, MonthlyStat, PlayerStatistics } from '@/types/statistics';
+import type {
+  GradeStat,
+  HeadToHead,
+  MonthlyStat,
+  PlayerStatistics,
+  UnrecordedOpponent,
+} from '@/types/statistics';
 import type { Match, Player } from '@/types/tables';
 import { mapById } from '@/utils/collection';
 import { monthOfDate } from '@/utils/month';
@@ -63,6 +69,7 @@ export function calculateStatistics(
     const winRate = toWinRate(wins, playerRecordedMatches.length);
 
     const headToHead = calculateHeadToHead(playerId, playerRecordedMatches, playerMap);
+    const unrecordedOpponents = countUnrecordedOpponents(playerId, playerMatches);
     const gradeStats = calculateGradeStats(playerId, playerRecordedMatches);
     const monthlyStats = calculateMonthlyStats(playerId, playerMatches);
 
@@ -80,6 +87,7 @@ export function calculateStatistics(
       unrecorded,
       winRate,
       headToHead,
+      ...(unrecordedOpponents.length > 0 && { unrecordedOpponents }),
       gradeStats,
       monthlyStats,
     });
@@ -125,6 +133,17 @@ function calculateHeadToHead(
   // 対戦数の降順でソート
   result.sort((a, b) => b.matches - a.matches);
   return result;
+}
+
+/** 未記録の対戦を相手ごとに数える */
+function countUnrecordedOpponents(playerId: string, playerMatches: Match[]): UnrecordedOpponent[] {
+  const counts = new Map<string, number>();
+  for (const m of playerMatches) {
+    if (m.winner_id !== null) continue;
+    const opponentId = m.player1_id === playerId ? m.player2_id : m.player1_id;
+    counts.set(opponentId, (counts.get(opponentId) ?? 0) + 1);
+  }
+  return [...counts].map(([opponentId, matches]) => ({ opponentId, matches }));
 }
 
 /** 級別勝率を計算する（対戦時点の級を使用） */

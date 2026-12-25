@@ -3,7 +3,12 @@ import { describe, expect, test } from 'vitest';
 import { createPlayerStatistics } from '@/test-utils/fixtures/statistics';
 import type { PlayerStatistics } from '@/types/statistics';
 
-import { buildStatisticsCsv, statisticsCsvFileName } from './statistics-csv';
+import {
+  buildCrossTableCsv,
+  buildStatisticsCsv,
+  crossTableCsvFileName,
+  statisticsCsvFileName,
+} from './statistics-csv';
 
 /** BOM と見出しを確かめ，データの行を返す */
 function dataLines(statistics: PlayerStatistics[]): string[] {
@@ -48,5 +53,52 @@ describe('statisticsCsvFileName', () => {
     ['2026-12-01', '', '統計_2026-12-01以降.csv'],
   ])('「%s」〜「%s」は %s', (dateFrom, dateTo, expected) => {
     expect(statisticsCsvFileName({ dateFrom, dateTo })).toBe(expected);
+  });
+});
+
+/** 仕様: 1 列目が選手名，以降の列が相手．当たっていない組は空欄，自分自身は「―」 */
+describe('buildCrossTableCsv', () => {
+  const versus = (opponentId: string, wins: number, losses: number) => ({
+    opponentId, opponentName: opponentId, opponentDeleted: false, matches: wins + losses, wins, losses,
+  });
+
+  test('受け取った順のまま，行の選手から見た勝敗を出す', () => {
+    const csv = buildCrossTableCsv([
+      createPlayerStatistics({
+        playerId: 'i', playerName: 'イト', headToHead: [versus('a', 1, 2)], unrecordedOpponents: [{ opponentId: 'a', matches: 1 }],
+      }),
+      createPlayerStatistics({
+        playerId: 'a', playerName: 'アカ', headToHead: [versus('i', 2, 1), versus('u', 2, 1)],
+        unrecordedOpponents: [{ opponentId: 'i', matches: 1 }],
+      }),
+      createPlayerStatistics({ playerId: 'u', playerName: 'ウエ', isDeleted: true, headToHead: [versus('a', 1, 2)] }),
+    ]);
+    expect(csv).toBe(
+      [
+        '\uFEFF選手名,イト,アカ,ウエ(削除済み)',
+        'イト,―,1勝2敗(未記録1),',
+        'アカ,2勝1敗(未記録1),―,2勝1敗',
+        'ウエ(削除済み),,1勝2敗,―',
+        '',
+      ].join('\r\n'),
+    );
+  });
+
+  test('数式になる名前は，見出しの行でも 1 列目でも無害化する', () => {
+    const csv = buildCrossTableCsv([
+      createPlayerStatistics({ playerId: 'a', playerName: '=1+1' }),
+      createPlayerStatistics({ playerId: 'b', playerName: '-一,二"' }),
+    ]);
+    expect(csv).toBe(`\uFEFF選手名,'=1+1,"'-一,二"""\r\n'=1+1,―,\r\n"'-一,二""",,―\r\n`);
+  });
+});
+
+describe('crossTableCsvFileName', () => {
+  test.each([
+    ['2026-12-01', '2026-12-31', '対戦表_2026年12月.csv'],
+    ['', '', '対戦表_全期間.csv'],
+    ['2026-12-01', '2026-12-15', '対戦表_2026-12-01〜2026-12-15.csv'],
+  ])('「%s」〜「%s」は %s', (dateFrom, dateTo, expected) => {
+    expect(crossTableCsvFileName({ dateFrom, dateTo })).toBe(expected);
   });
 });

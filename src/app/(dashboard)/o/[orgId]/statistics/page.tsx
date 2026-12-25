@@ -8,18 +8,22 @@ import { ActiveFilterSelect } from '@/components/ui/ActiveFilterSelect';
 import { StatisticsView } from '@/features/match-history/components/StatisticsView';
 import { useStatistics } from '@/features/match-history/hooks/use-statistics';
 import { useStatisticsFilterUrl } from '@/features/match-history/hooks/use-statistics-filter-url';
+import { useStatisticsViewUrl } from '@/features/match-history/hooks/use-statistics-view-url';
 import { STATISTICS_FILTER_QUERY } from '@/features/match-history/utils/statistics-filter-query';
+import { STATISTICS_VIEW_QUERY } from '@/features/match-history/utils/statistics-view-query';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
 
 function StatisticsContent() {
+  const searchParams = useSearchParams();
   const { statistics, loading, error, filter, setFilter, activeFilter, setActiveFilter, canExport } =
-    useStatistics(STATISTICS_FILTER_QUERY.parse(useSearchParams()));
+    useStatistics(STATISTICS_FILTER_QUERY.parse(searchParams));
   const { applyFilter, applyActiveFilter } = useStatisticsFilterUrl({
     filter,
     activeFilter,
     setFilter,
     setActiveFilter,
   });
+  const { viewMode, applyViewMode } = useStatisticsViewUrl(STATISTICS_VIEW_QUERY.parse(searchParams));
   const { sortOrder } = useSortSettings();
 
   return (
@@ -44,6 +48,8 @@ function StatisticsContent() {
         loading={loading}
         canExport={canExport}
         onFilterChange={applyFilter}
+        viewMode={viewMode}
+        onViewModeChange={applyViewMode}
       />
     </div>
   );
