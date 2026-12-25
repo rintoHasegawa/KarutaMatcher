@@ -12,8 +12,10 @@ import {
 } from '@/constants/mcp';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { guardStagingAccess } from '@/lib/auth/staging-protection';
 import { isMcpEnabled } from '@/lib/mcp/config';
+import type { Database } from '@/types/database';
 
 /** 保護リソースのメタデータ（配下のパスを含む）か */
 function isProtectedResourceMetadataPath(pathname: string): boolean {
@@ -45,7 +47,7 @@ export async function proxy(request: NextRequest) {
 
   let supabaseResponse = NextResponse.next({ request });
 
-  const supabase = createServerClient(
+  const supabase = createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -64,9 +66,7 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   const { pathname } = request.nextUrl;
 

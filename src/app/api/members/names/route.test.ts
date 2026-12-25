@@ -41,6 +41,7 @@ describe('GET /api/members/names', () => {
 
     expect((await GET()).status).toBe(401);
     expect(client.from).toHaveBeenCalledTimes(1);
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
   test.each(['viewer', 'editor', 'master', 'admin'])(
@@ -48,16 +49,13 @@ describe('GET /api/members/names', () => {
     async (role) => {
       const user = createAuthUser({ role });
       const client = createAuthedMockClient(user, {
-        tables: {
-          memberships: [
-            { data: [{ user_id: 'u1' }, { user_id: 'u2' }] },
-            {
-              data: [
-                { user_id: 'u1', players: { name: '山田' } },
-                { user_id: 'u2', players: null },
-              ],
-            },
-          ],
+        rpcs: {
+          list_member_player_names: {
+            data: [
+              { user_id: 'u1', player_name: '山田' },
+              { user_id: 'u2', player_name: null },
+            ],
+          },
         },
       });
       mockApiClient.current = client;
@@ -66,17 +64,19 @@ describe('GET /api/members/names', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ u1: '山田', u2: 'hanako' });
-      // ロールの解決・メンバーの一覧・選手名のどれもこの会に絞る
-      expect(client.calls.memberships.eq.filter(([column]) => column === 'org_id')).toEqual(
-        Array(3).fill(['org_id', user.orgId]),
-      );
+      // memberships はほかの人の分を読めないため，自分のロールの解決にだけ使う．名前はこの会に絞って引く
+      expect(client.calls.memberships.eq).toEqual([
+        ['user_id', user.id],
+        ['org_id', user.orgId],
+      ]);
+      expect(client.rpc.mock.calls).toEqual([['list_member_player_names', { p_org_id: user.orgId }]]);
     },
   );
 
   test('メンバーを読めなければ 500', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     mockApiClient.current = createAuthedMockClient(createAuthUser(), {
-      tables: { memberships: [{ data: null, error: { message: 'boom' } }] },
+      rpcs: { list_member_player_names: { data: null, error: { message: 'boom' } } },
     });
     expect((await GET()).status).toBe(500);
     spy.mockRestore();

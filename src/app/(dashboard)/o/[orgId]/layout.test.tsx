@@ -3,6 +3,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 
 import { AuthProvider } from '@/contexts/auth-context';
 import { RealtimeProvider } from '@/contexts/realtime-context';
+import { createSessionResult } from '@/test-utils/supabase-mock';
 
 // redirect は本番では内部で throw して以降の描画を止める。
 // テストでも同様に throw させ、遷移先を検出できるようにする。
@@ -27,6 +28,7 @@ function serverClientFor(
 ) {
   return {
     auth: {
+      getSession: vi.fn().mockResolvedValue(createSessionResult()),
       getUser: vi.fn().mockResolvedValue({ data: { user } }),
     },
     from: vi.fn(() => ({

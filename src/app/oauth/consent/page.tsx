@@ -10,6 +10,7 @@ import {
   OAUTH_CONSENT_MESSAGES,
   OAUTH_CONSENT_PATH,
 } from '@/constants/mcp';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import { isSafeRedirectUrl, isValidAuthorizationId } from '@/lib/mcp/oauth-consent';
 import { createClient } from '@/lib/supabase/server';
@@ -36,9 +37,7 @@ export default async function OAuthConsentPage({ searchParams }: PageProps<'/oau
   const authorizationId = typeof raw === 'string' ? raw : null;
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   if (!user) {
     const back = authorizationId

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { serverError } from '@/lib/api/response';
 import { authenticate } from '@/lib/auth/authenticate';
-import { resolveMemberNames } from '@/lib/supabase/member';
+import { fetchMemberNames } from '@/lib/supabase/member';
 
 /**
  * かるた会のメンバーの名前（{ [利用者 ID]: 名前 }）を返す（全メンバー）。
@@ -14,19 +14,10 @@ export async function GET() {
   if (auth instanceof NextResponse) return auth;
   const { supabase, session } = auth;
 
-  const { data, error } = await supabase
-    .from('memberships')
-    .select('user_id')
-    .eq('org_id', session.orgId);
-
+  const { names, error } = await fetchMemberNames(supabase, session.orgId);
   if (error) {
     return serverError(error);
   }
 
-  const names = await resolveMemberNames(
-    supabase,
-    session.orgId,
-    data.map((m) => m.user_id),
-  );
   return NextResponse.json(names);
 }

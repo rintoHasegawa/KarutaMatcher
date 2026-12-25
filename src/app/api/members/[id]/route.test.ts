@@ -5,9 +5,11 @@ import { MEMBER_MESSAGES } from '@/constants/messages';
 import { makeRequest } from '@/test-utils/request';
 
 import {
+  createAccessToken,
   createAuthUser,
   createAuthedMockClient,
   createMockSupabaseClient,
+  createSessionResult,
   type QueryResult,
 } from '@/test-utils/supabase-mock';
 
@@ -68,6 +70,25 @@ describe('PATCH /api/members/[id]', () => {
     mockApiClient.current = createMockSupabaseClient();
     const res = await PATCH(buildRequest(MEMBER_ID, { method: 'PATCH', body: '{}' }), makeParams(MEMBER_ID));
     expect(res.status).toBe(401);
+  });
+
+  // service role で書くため DB の「OAuth は書き込み不可」が効かず，API で止めないと読み取り専用の制限を抜けられる
+  test('AI クライアント（OAuth）のトークンなら，master でも 401 で何も書き込まない', async () => {
+    const client = createAuthedMockClient(USER);
+    client.auth.getSession.mockResolvedValue(createSessionResult(createAccessToken({ client_id: 'x' })));
+    mockApiClient.current = client;
+    const admin = roleAdmin();
+    mockAdminClient.current = admin;
+
+    const res = await PATCH(
+      buildRequest(MEMBER_ID, { method: 'PATCH', body: JSON.stringify({ role: 'viewer' }) }),
+      makeParams(MEMBER_ID),
+    );
+
+    expect(res.status).toBe(401);
+    expect(createAdminClient).not.toHaveBeenCalled();
+    expect(admin.rpc).not.toHaveBeenCalled();
+    expect(client.calls).toEqual({});
   });
 
   test('editor は 403', async () => {
