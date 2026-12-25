@@ -60,9 +60,12 @@ function matchLabel(data: DataRecord | null, names: AuditNames): string {
   return `${matchSlot(data)} ${playerName(names, data.player1_id)} vs ${playerName(names, data.player2_id)}`;
 }
 
-/** 名前の一覧を「山田さん・佐藤さん」または「選手 5 人」の形にする */
-function namedOrCount(labels: string[], counter: string): string {
-  return labels.length <= MAX_NAMED ? labels.join('・') : `${counter.replace('{n}', String(labels.length))}`;
+/**
+ * 名前の一覧を「山田さん・佐藤さん」または「選手 5 人」の形にする
+ * @param count - 全体の件数（labels が一部だけのときに渡す）
+ */
+function namedOrCount(labels: string[], counter: string, count = labels.length): string {
+  return count <= MAX_NAMED ? labels.join('・') : counter.replace('{n}', String(count));
 }
 
 /** テンプレート参照（organizations.grade_template_id）の変更 */
@@ -195,15 +198,15 @@ function describeGroup(key: string, changes: AuditChange[], n: number, names: Au
   const people = changes.map((c) => personName(c.newData ?? c.oldData));
   switch (key) {
     case 'players:INSERT':
-      return `${namedOrCount(people, '選手 {n} 人')}を登録`;
+      return `${namedOrCount(people, '選手 {n} 人', n)}を登録`;
     case 'players:delete':
-      return `${namedOrCount(people, '選手 {n} 人')}を削除`;
+      return `${namedOrCount(people, '選手 {n} 人', n)}を削除`;
     case 'players:undelete':
-      return `${namedOrCount(people, '選手 {n} 人')}の削除を取り消し`;
+      return `${namedOrCount(people, '選手 {n} 人', n)}の削除を取り消し`;
     case 'players:edit':
       return n === 1 ? describePlayerEdit(first, names) : `選手 ${n} 人の情報を変更`;
     case 'players:DELETE':
-      return `${namedOrCount(people, '選手 {n} 人')}を完全に削除`;
+      return `${namedOrCount(people, '選手 {n} 人', n)}を完全に削除`;
     case 'matches:INSERT':
       return n === 1 ? `${matchLabel(data, names)} を作成` : `対戦を ${n} 件作成`;
     case 'matches:record':
