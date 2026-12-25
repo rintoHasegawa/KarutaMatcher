@@ -704,7 +704,7 @@ describe('grade_options.org_id の非正規化', () => {
     expect(o!.org_id).toBeNull();
   });
 
-  it('テンプレートの org_id を変えると区分の org_id も追従する', async () => {
+  it('テンプレートの org_id の付け替えは拒否され，テンプレートも区分も元の会のまま', async () => {
     const orgX = await createOrg('history-move-x');
     const orgY = await createOrg('history-move-y');
     extraOrgs.push(orgX, orgY);
@@ -721,12 +721,14 @@ describe('grade_options.org_id の非正規化', () => {
     expect(o!.org_id).toBe(orgX);
 
     const { error } = await admin.from('grade_templates').update({ org_id: orgY }).eq('id', t!.id);
-    expect(error).toBeNull();
+    expect(error).toMatchObject({ code: '23514', message: 'grade_template_org_immutable' });
+    const { data: template } = await admin.from('grade_templates').select('org_id').eq('id', t!.id).single();
+    expect(template!.org_id).toBe(orgX);
     const { data: after } = await admin.from('grade_options').select('org_id').eq('id', o!.id).single();
-    expect(after!.org_id).toBe(orgY);
+    expect(after!.org_id).toBe(orgX);
 
-    // org_id を書き換える更新は移動元・移動先の両方に記録される
-    expect((await logsOf(orgX, { recordId: t!.id })).map((l) => l.action)).toEqual(['INSERT', 'UPDATE']);
-    expect((await logsOf(orgY, { recordId: t!.id })).map((l) => l.action)).toEqual(['UPDATE']);
+    // 拒否された付け替えは，どちらの会の変更履歴にも残らない
+    expect((await logsOf(orgX, { recordId: t!.id })).map((l) => l.action)).toEqual(['INSERT']);
+    expect(await logsOf(orgY, { recordId: t!.id })).toEqual([]);
   });
 });
