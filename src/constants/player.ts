@@ -10,6 +10,9 @@ export const PLAYER_NAME_KANA_MAX_LENGTH = 20;
  */
 export const PLAYER_SEARCH_PLACEHOLDER = '名前・よみ・ローマ字';
 
+/** 選手の候補をボタンで並べるときに出す最大の人数（超えた分は検索で絞り込んで探す） */
+export const PLAYER_CANDIDATE_DISPLAY_LIMIT = 20;
+
 /** 削除済みの選手の名前の横に付ける表記（括弧は半角に揃える） */
 export const DELETED_PLAYER_LABEL = '(削除済み)';
 

@@ -174,6 +174,25 @@ export function createMockSupabaseClient(
   };
 }
 
+/** rpc 付きのモック Supabase クライアント（service role で DB 関数を呼ぶ処理のテスト用） */
+export type MockRpcClient = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
+
+/**
+ * rpc 付きのモック Supabase クライアントを生成する。
+ *
+ * @param rpcResult - rpc が毎回返す結果（省略した項目は null）
+ */
+export function createMockRpcClient(
+  options: CreateMockOptions = {},
+  rpcResult: QueryResult = {},
+): MockRpcClient {
+  const rpc = vi.fn().mockResolvedValue({
+    data: rpcResult.data ?? null,
+    error: rpcResult.error ?? null,
+  });
+  return Object.assign(createMockSupabaseClient(options), { rpc });
+}
+
 export type AuthUser = { id: string; orgId: string; role: string };
 
 /**

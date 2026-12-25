@@ -1163,3 +1163,167 @@ describe('出欠表の候補の要約（取り込み元の書き分け）', () =
     expect(text).toContain(ADDED);
   });
 });
+
+describe('summarizeRestore: 種類ごとの文と行の順序（特性化テスト）', () => {
+  const TEAM = { date: '2026-12-16', team1_name: '東京', team2_name: '大阪' };
+  const REST = { date: '2026-12-16', match_no: 3, player_id: P1 };
+  const twice = (overrides: Partial<RestoreItem>) => [item(overrides), item(overrides)];
+  const templateChange = (target: string | null) =>
+    item({ tableName: 'organizations', current: { grade_template_id: T0 }, target: { grade_template_id: target } });
+  const texts = (items: RestoreItem[], force = false) =>
+    summarizeRestore(items, NAMES, force).lines.map((l) => l.text);
+
+  test('すべての種類が混ざったとき，区分→選手→対戦・休み→戻せないものの順に並ぶ', () => {
+    const player = (name: string, deletedAt: string | null = null) => ({ name, rank: 'A', deleted_at: deletedAt });
+    const DELETED = '2026-12-16T00:00:00Z';
+    // 並び順が入力の順ではなく種類で決まることを確かめるため，表示と逆の順に渡す
+    const items = [
+      item({ status: 'forbidden' }),
+      item({ status: 'noop' }),
+      item({ tableName: 'organizations', status: 'excluded', reason: 'org_settings_not_restorable' }),
+      item({ tableName: 'attendance_sheets', status: 'excluded' }),
+      item({ tableName: 'memberships', status: 'excluded' }),
+      item({ status: 'error', reason: 'unique_violation' }),
+      item({ status: 'conflict' }),
+      item({ tableName: 'match_rests', kind: 'update', target: REST }),
+      item({ tableName: 'match_rests', kind: 'delete', current: REST }),
+      item({ tableName: 'match_rests', kind: 'insert', target: REST }),
+      item({ tableName: 'team_matches', kind: 'update', target: TEAM }),
+      item({ tableName: 'team_matches', kind: 'delete', current: TEAM }),
+      item({ tableName: 'team_matches', kind: 'insert', target: TEAM }),
+      item({ kind: 'update', target: matchData() }),
+      item({ kind: 'delete', current: matchData() }),
+      item({ kind: 'insert', target: matchData() }),
+      item({ tableName: 'players', current: player('編集'), target: { ...player('編集'), rank: 'B' } }),
+      item({ tableName: 'players', current: player('再削除'), target: player('再削除', DELETED) }),
+      item({ tableName: 'players', current: player('復活', DELETED), target: player('復活') }),
+      item({ tableName: 'players', kind: 'delete', current: player('削除') }),
+      item({ tableName: 'players', kind: 'insert', target: player('追加') }),
+      item({ tableName: 'grade_options', kind: 'update' }),
+      item({ tableName: 'grade_options', kind: 'delete' }),
+      item({ tableName: 'grade_options', kind: 'insert' }),
+      item({ tableName: 'grade_templates', kind: 'insert' }),
+      templateChange(T1),
+    ];
+
+    const s = summarizeRestore(items, NAMES, false);
+
+    expect(s.lines.map((l) => `${l.tone}: ${l.text}`)).toMatchInlineSnapshot(`
+      [
+        "change: 区分テンプレートが『かるた会用』に戻ります（区分 1 件を作り直し、区分 1 件を削除）",
+        "change: 区分 1 件の名前・並びが戻ります",
+        "change: 追加さんが戻ります",
+        "change: 削除さんが消えます",
+        "change: 復活さんの削除が取り消されます",
+        "change: 再削除さんが削除済みに戻ります",
+        "change: 編集さんの級が A級→B級 に戻ります",
+        "change: 2026/12/16 第3試合 山田 vs 佐藤 が戻ります",
+        "change: 2026/12/16 第3試合 山田 vs 佐藤 が消えます",
+        "change: 2026/12/16 第3試合 山田 vs 佐藤 の結果などが元に戻ります",
+        "change: 2026/12/16 団体戦 東京 vs 大阪 が戻ります",
+        "change: 2026/12/16 団体戦 東京 vs 大阪 が解除されます",
+        "change: 2026/12/16 団体戦 東京 vs 大阪 のチーム名が戻ります",
+        "change: 2026/12/16 第3試合 の休みが戻ります",
+        "change: 2026/12/16 第3試合 の休みが解除されます",
+        "change: 2026/12/16 第3試合 の休みの選手が戻ります",
+        "warn: 1 件は後から変更されているため戻しません",
+        "warn: 1 件は同じ枠に別のデータがあるため戻せません",
+        "muted: メンバーの変更 1 件は戻せません",
+        "muted: 出欠の変更 1 件は戻せません（調整さんの出欠表は取り込み直し、アプリの出欠表は出欠表の画面で直してください）",
+        "muted: 並び順などのかるた会の設定は今のまま残ります",
+        "muted: 1 件はすでに元の状態です",
+        "muted: 1 件は対象外です",
+      ]
+    `);
+    expect(s).toMatchObject({ conflictCount: 1, errorCount: 1, applicableCount: 19 });
+  });
+
+  test('対戦・団体戦・休みが複数件なら件数で書く', () => {
+    const kinds = ['insert', 'delete', 'update'] as const;
+    const items = ['matches', 'team_matches', 'match_rests'].flatMap((tableName) =>
+      kinds.flatMap((kind) => twice({ tableName, kind })),
+    );
+    expect(texts(items)).toMatchInlineSnapshot(`
+      [
+        "対戦が 2 件戻ります",
+        "対戦が 2 件消えます",
+        "対戦 2 件の結果などが元に戻ります",
+        "団体戦が 2 件戻ります",
+        "団体戦が 2 件解除されます",
+        "団体戦 2 件のチーム名が戻ります",
+        "休みの設定が 2 件戻ります",
+        "休みの設定が 2 件消えます",
+        "休みの設定が 2 件変わります",
+      ]
+    `);
+  });
+
+  test('テンプレートを外した状態に戻るときは「なし」と書き，区分の変更が無ければ括弧を付けない', () => {
+    expect(texts([templateChange(null)])).toEqual(['区分テンプレートが「なし」に戻ります']);
+  });
+
+  test('会の参照が変わらず区分だけ増減するときは，区分を主語にする', () => {
+    const inserts = twice({ tableName: 'grade_options', kind: 'insert' });
+    const deleted = item({ tableName: 'grade_options', kind: 'delete' });
+    expect(texts([...inserts, deleted])).toEqual(['区分 2 件を作り直し、区分 1 件を削除します']);
+    expect(texts([deleted])).toEqual(['区分 1 件を削除します']);
+  });
+
+  describe('grade_templates の行', () => {
+    const templates = twice({ tableName: 'grade_templates', kind: 'insert' });
+
+    test('ほかに戻るものが無いときだけ出す', () => {
+      expect(texts(templates)).toEqual(['区分テンプレート 2 件が戻ります']);
+      expect(texts([...templates, item({ kind: 'delete', current: matchData() })])).toEqual([
+        '2026/12/16 第3試合 山田 vs 佐藤 が消えます',
+      ]);
+    });
+
+    test('戻せないものがあっても出し，その前に並べる', () => {
+      expect(texts([item({ status: 'noop' }), item({ status: 'conflict' }), ...templates])).toEqual([
+        '区分テンプレート 2 件が戻ります',
+        '1 件は後から変更されているため戻しません',
+        '1 件はすでに元の状態です',
+      ]);
+    });
+
+    test('戻さない競合なら出さない．上書きするなら出す', () => {
+      const conflict = [item({ tableName: 'grade_templates', kind: 'insert', status: 'conflict' })];
+      expect(texts(conflict)).toEqual(['1 件は後から変更されているため戻しません']);
+      expect(texts(conflict, true)).toEqual(['区分テンプレート 1 件が戻ります']);
+    });
+  });
+
+  test('選手の編集は 3 人まで 1 人ずつ，4 人以上なら件数で書く', () => {
+    const edits = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        item({
+          tableName: 'players',
+          current: { name: `選手${i + 1}`, rank: 'A', furigana: 'あ' },
+          target: { name: `選手${i + 1}`, rank: 'B', furigana: i === 0 ? 'い' : 'あ' },
+        }),
+      );
+    expect(texts(edits(3))).toEqual([
+      '選手1さんの情報（級・furigana）が戻ります',
+      '選手2さんの級が A級→B級 に戻ります',
+      '選手3さんの級が A級→B級 に戻ります',
+    ]);
+    expect(texts(edits(4))).toEqual(['選手 4 人の情報（級・区分など）が戻ります']);
+  });
+
+  test('戻せない行は理由ごとに，最初に出た順で数える', () => {
+    const errors = ['foreign_key_violation', null, 'unique_violation', 'foreign_key_violation', 'failed'];
+    expect(texts(errors.map((reason) => item({ status: 'error', reason })))).toEqual([
+      '2 件は参照している選手・区分が無い、または他のデータから使われているため戻せません',
+      '2 件は戻せません',
+      '1 件は同じ枠に別のデータがあるため戻せません',
+    ]);
+  });
+
+  test('テンプレートだけを戻し，ほかの設定を残すときは両方の行を出す', () => {
+    expect(texts([{ ...templateChange(T1), reason: 'org_other_settings_kept' }])).toEqual([
+      '区分テンプレートが『かるた会用』に戻ります',
+      '並び順などのかるた会の設定は今のまま残ります',
+    ]);
+  });
+});

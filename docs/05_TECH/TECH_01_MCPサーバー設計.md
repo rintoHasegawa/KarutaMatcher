@@ -285,7 +285,7 @@ Supabase の管理画面での作業は人が行う（CLAUDE.md「手動確認�
 
 ## 実装の構成 (Implementation)
 
-段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面），第 2 弾（AI 連携の管理画面・プライバシーポリシーへの追記），第 3 弾（書き込みを拒否する RLS・`[auth.oauth_server]` の有効化．「読み取り専用の担保」）の構成．
+段階 2 の第 1 弾（MCP サーバー本体・トークンの検証・保護リソースのメタデータ・同意画面），第 2 弾（AI 連携の管理画面・プライバシーポリシーへの追記），第 3 弾（書き込みを拒否する RLS・`[auth.oauth_server]` の有効化．「読み取り専用の担保」）の構成．下の「ファイル配置」には，段階 3 の書き込み系のツールと組み合わせの下書きのファイルも含む．
 
 ### 環境変数
 
@@ -301,6 +301,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | --- | --- |
 | `src/app/api/mcp/route.ts` | MCP サーバー本体（`GET`・`POST`・`DELETE`）．`createMcpHandler` でツールを登録し，`withMcpAuth` で Bearer トークンを必須にする．401 の `WWW-Authenticate` の `resource_metadata` は `/.well-known/oauth-protected-resource/api/mcp` |
 | `src/app/.well-known/oauth-protected-resource/route.ts`・`.../api/mcp/route.ts` | 保護リソースのメタデータ（RFC 9728）．どちらも `resource` は `<オリジン>/api/mcp`，`authorization_servers` は `<SUPABASE_URL>/auth/v1`．CORS を許可する．本体は `src/lib/mcp/protected-resource.ts` |
+| `src/lib/mcp/config.ts` | MCP の設定値．有効・無効の判定（`isMcpEnabled`），認可サーバーの issuer（`supabaseAuthIssuer`．`<SUPABASE_URL>/auth/v1`），MCP サーバーの URL（`mcpResourceUrl`．`<オリジン>/api/mcp`） |
 | `src/lib/mcp/verify-token.ts` | アクセストークンの検証（jose の `createRemoteJWKSet` で `<SUPABASE_URL>/auth/v1/.well-known/jwks.json` を取得・キャッシュし，`jwtVerify` で署名・`iss`・`exp`・`aud` を確かめ，`role`・`client_id`・`sub` を確かめる）．受け付けるのは ES256・RS256 だけ |
 | `src/lib/mcp/call-guard.ts` | 呼び出しごとの確認．DB 関数 `register_mcp_call` を呼び，断るときの応答（401・429・503）を作る |
 | `src/lib/mcp/supabase.ts` | 検証済みトークンを `Authorization` ヘッダーに付けた Supabase クライアント（anon キー＋本人のトークン．service role キーは使わない） |

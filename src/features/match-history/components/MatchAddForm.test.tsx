@@ -443,3 +443,40 @@ describe('MatchAddForm ペア追加の検索欄', () => {
     expect(screen.getByText('該当する選手がいません')).toBeInTheDocument();
   });
 });
+
+/** 特性化テスト: ペア追加の候補のボタンの一覧（0 件の文言・上限・選択中の表示）の現状を固定する */
+describe('MatchAddForm ペア追加の候補の一覧', () => {
+  const CANDIDATES: EditPlayer[] = Array.from({ length: 21 }, (_, i) => ({
+    id: `c${i + 1}`,
+    name: `候補${i + 1}`,
+    name_kana: '',
+    rank: 'C',
+    deleted_at: null,
+  }));
+  const BASE = 'rounded-md border px-3 py-1.5 text-sm transition-colors';
+  const NORMAL = `${BASE} border-gray-300 bg-white text-gray-700 hover:bg-gray-50`;
+  const SELECTED = `${BASE} border-blue-500 bg-blue-100 font-bold text-blue-700`;
+
+  test('先頭の 20 人を順に出し，選択中だけを強調して，2 人目の選択でペアを追加する', async () => {
+    const user = userEvent.setup();
+    const { onAddPair } = renderForm({ players: CANDIDATES, usedPlayerIds: new Set(), pairs: [] });
+    const buttons = screen.getAllByRole('button', { name: /^候補/ });
+    expect(buttons.map((b) => b.textContent)).toEqual(CANDIDATES.slice(0, 20).map((p) => p.name));
+    expect(buttons[0].parentElement).toHaveAttribute('class', 'flex flex-wrap gap-1.5');
+
+    await user.click(buttons[1]);
+    expect(buttons[0]).toHaveAttribute('class', NORMAL);
+    expect(buttons[1]).toHaveAttribute('class', SELECTED);
+
+    await user.click(buttons[0]);
+    expect(onAddPair).toHaveBeenCalledTimes(1);
+    expect(onAddPair).toHaveBeenCalledWith('c2', 'c1');
+    expect(buttons[1]).toHaveAttribute('class', NORMAL);
+  });
+
+  test('追加できる選手がいなければ「追加可能な選手がいません」を出す', () => {
+    renderForm();
+
+    expect(screen.getByText('追加可能な選手がいません')).toHaveAttribute('class', 'text-xs text-gray-500');
+  });
+});

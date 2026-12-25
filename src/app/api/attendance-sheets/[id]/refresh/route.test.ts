@@ -15,8 +15,9 @@ import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
   createAuthedMockClient,
+  createMockRpcClient,
   createMockSupabaseClient,
-  type MockSupabaseClient,
+  type MockRpcClient,
 } from '@/test-utils/supabase-mock';
 
 const mockApiClient = vi.hoisted(() => ({ current: null as unknown }));
@@ -47,11 +48,8 @@ function chouseisanHtml(): string {
   return `<html><script>window.Chouseisan = ${JSON.stringify(data)};</script></html>`;
 }
 
-type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
-
-function setAdmin(rpcError: { message: string } | null = null): AdminMock {
-  const admin = createMockSupabaseClient({ tables: { players: [{ data: [] }] } }) as AdminMock;
-  admin.rpc = vi.fn().mockResolvedValue({ data: null, error: rpcError });
+function setAdmin(rpcError: { message: string } | null = null): MockRpcClient {
+  const admin = createMockRpcClient({ tables: { players: [{ data: [] }] } }, { error: rpcError });
   mockAdminClient.current = admin;
   return admin;
 }

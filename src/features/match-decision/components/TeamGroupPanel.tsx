@@ -7,8 +7,9 @@ import { TeamPairActions } from '@/components/team-match/TeamPairActions';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { DEFAULT_TEAM_NAMES, TEAM_MATCH_MESSAGES, TEAM_NAME_MAX_LENGTH } from '@/constants/team-match';
-import { isIndividualPair, normalizeTeamName } from '@/utils/team-match';
+import { normalizeTeamName } from '@/utils/team-match';
 
+import { individualPairIndices, teamGroupPairIndices } from '../utils/team-pair-indices';
 import type { MatchPair, TeamGroup } from '../utils/types';
 import { PairDropZone } from './PairDropZone';
 
@@ -65,10 +66,7 @@ export function TeamGroupPanel({
   const [error, setError] = useState<string | null>(null);
 
   const teamGroupIds = new Set(teamGroups.map((g) => g.id));
-  const individualIndices = pairs
-    .map((pair, i) => ({ pair, i }))
-    .filter(({ pair }) => isIndividualPair(pair.teamGroupId, teamGroupIds))
-    .map(({ i }) => i);
+  const individualIndices = individualPairIndices(pairs, teamGroupIds);
 
   const resetForms = () => {
     setCreating(false);
@@ -159,10 +157,7 @@ export function TeamGroupPanel({
       <h3 className="mb-2 text-sm font-semibold text-gray-800">団体戦</h3>
       <div className="space-y-2">
         {teamGroups.map((group) => {
-          const memberIndices = pairs
-            .map((pair, i) => ({ pair, i }))
-            .filter(({ pair }) => pair.teamGroupId === group.id)
-            .map(({ i }) => i);
+          const memberIndices = teamGroupPairIndices(pairs, group.id);
           const isAdding = addingTo === group.id;
           // 個人戦のペア・別の団体戦のペアを落とすとこの団体戦に入る（別の団体戦からは移る）
           const canDropHere =

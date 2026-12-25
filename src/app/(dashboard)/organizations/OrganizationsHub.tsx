@@ -9,19 +9,13 @@ import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
 import { ORGANIZATION_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { PRIVACY_CONTACT_EMAIL } from '@/constants/privacy';
+import { ROLE_LABELS } from '@/constants/role';
 import { createClient } from '@/lib/supabase/client';
 
 type Membership = {
   id: string;
   name: string;
   role: string;
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: '管理者',
-  master: 'マスター',
-  editor: '編集メンバー',
-  viewer: '閲覧メンバー',
 };
 
 /**

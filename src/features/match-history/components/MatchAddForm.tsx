@@ -11,6 +11,7 @@ import { createPlayerKeywordMatcher } from '@/utils/player-search';
 import { CARD_TABLE_BODY_CLASS, CARD_TABLE_ROW_CLASS } from '../utils/card-table';
 import type { EditPlayer } from '../utils/types';
 import type { AddPairEntry } from '../hooks/use-match-add';
+import { PlayerCandidateList } from './PlayerCandidateList';
 
 type MatchAddFormProps = {
   date: string;
@@ -146,28 +147,12 @@ export function MatchAddForm({
               選手を2名選択{selection.length > 0 && `（${selection.length}/2）`}
             </span>
           </div>
-          {searchResults.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {search ? '該当する選手がいません' : '追加可能な選手がいません'}
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {searchResults.slice(0, 20).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handleSelectPlayer(p.id)}
-                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                    selection.includes(p.id)
-                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+          <PlayerCandidateList
+            candidates={searchResults}
+            emptyMessage={search ? '該当する選手がいません' : '追加可能な選手がいません'}
+            isSelected={(id) => selection.includes(id)}
+            onSelect={handleSelectPlayer}
+          />
         </div>
       </section>
 

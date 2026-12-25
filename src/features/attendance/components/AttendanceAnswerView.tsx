@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { ATTENDANCE_ANSWER, ATTENDANCE_ANSWER_MARKS, type AttendanceAnswer } from '@/constants/attendance';
 import type { PublicAttendanceSheet } from '@/types/attendance';
 import { answersByChoiceId, type AnswerInput } from '@/utils/attendance-choice';
@@ -77,11 +78,7 @@ export function AttendanceAnswerView({ token, initialSheet }: AttendanceAnswerVi
               {done}
             </p>
           )}
-          {error && (
-            <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </p>
-          )}
+          {error && <ErrorAlert className="mb-3">{error}</ErrorAlert>}
           <AttendanceAnswerForm
             key={editing.key}
             choices={sheet.choices}

@@ -23,9 +23,15 @@ function ngRes() {
   return { ok: false, json: async () => ({ error: '失敗しました' }) } as Response;
 }
 
+type PendingRequest = {
+  url: string;
+  resolve: (res: Response) => void;
+  reject: (e: unknown) => void;
+};
+
 /** 応答を保留にし，resolvers[i] で i 番目の要求に応答できるようにする */
 function deferFetch() {
-  const resolvers: { url: string; resolve: (res: Response) => void; reject: (e: unknown) => void }[] = [];
+  const resolvers: PendingRequest[] = [];
   (fetch as ReturnType<typeof vi.fn>).mockImplementation(
     (url: string) =>
       new Promise<Response>((resolve, reject) => {
@@ -33,6 +39,23 @@ function deferFetch() {
       }),
   );
   return resolvers;
+}
+
+/** 保留中の要求に応答する */
+async function respond(request: PendingRequest, res: Response) {
+  await act(async () => {
+    request.resolve(res);
+  });
+}
+
+/** 応答を保留にして DATE_A で描画し，1 件目の要求が出るまで待つ（応答はしない） */
+async function renderUntilFirstRequest() {
+  const resolvers = deferFetch();
+  const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
+    initialProps: { date: DATE_A },
+  });
+  await waitFor(() => expect(resolvers).toHaveLength(1));
+  return { resolvers, result, rerender };
 }
 
 // 仕様（SPEC_01 対戦履歴の手入力追加）: 試合番号は日付選択時に自動採番される．
@@ -68,9 +91,7 @@ describe('useNextMatchNo', () => {
     expect(result.current.error).toBeNull();
 
     await waitFor(() => expect(resolvers).toHaveLength(1));
-    await act(async () => {
-      resolvers[0].resolve(okRes({ matchNo: 2 }));
-    });
+    await respond(resolvers[0], okRes({ matchNo: 2 }));
     expect(result.current.nextMatchNo).toBe(2);
     expect(result.current.loading).toBe(false);
   });
@@ -151,14 +172,8 @@ describe('useNextMatchNo', () => {
 
   describe('日付の切り替え', () => {
     test('日付を切り替えた直後のレンダーから前の日付の番号を返さない', async () => {
-      const resolvers = deferFetch();
-      const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
-        initialProps: { date: DATE_A },
-      });
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 4 }));
-      });
+      const { resolvers, result, rerender } = await renderUntilFirstRequest();
+      await respond(resolvers[0], okRes({ matchNo: 4 }));
       expect(result.current.nextMatchNo).toBe(4);
 
       rerender({ date: DATE_B });
@@ -169,14 +184,8 @@ describe('useNextMatchNo', () => {
     });
 
     test('前の日付の取得失敗エラーは日付を切り替えると消える', async () => {
-      const resolvers = deferFetch();
-      const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
-        initialProps: { date: DATE_A },
-      });
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(ngRes());
-      });
+      const { resolvers, result, rerender } = await renderUntilFirstRequest();
+      await respond(resolvers[0], ngRes());
       expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
 
       rerender({ date: DATE_B });
@@ -185,69 +194,45 @@ describe('useNextMatchNo', () => {
 
       await waitFor(() => expect(resolvers).toHaveLength(2));
       expect(resolvers[1].url).toBe(`/api/matches/next-match-no?date=${DATE_B}`);
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 8 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 8 }));
       expect(result.current.nextMatchNo).toBe(8);
       expect(result.current.error).toBeNull();
     });
 
     test('切り替え前の日付の古い応答が後から届いても破棄する', async () => {
-      const resolvers = deferFetch();
-      const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
-        initialProps: { date: DATE_A },
-      });
-      await waitFor(() => expect(resolvers).toHaveLength(1));
+      const { resolvers, result, rerender } = await renderUntilFirstRequest();
 
       rerender({ date: DATE_B });
       await waitFor(() => expect(resolvers).toHaveLength(2));
 
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 7 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 7 }));
       expect(result.current.nextMatchNo).toBe(7);
 
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 2 }));
-      });
+      await respond(resolvers[0], okRes({ matchNo: 2 }));
       expect(result.current.nextMatchNo).toBe(7);
       expect(result.current.error).toBeNull();
     });
 
     test('古い応答が新しい日付の応答より前に届いても採用しない', async () => {
-      const resolvers = deferFetch();
-      const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
-        initialProps: { date: DATE_A },
-      });
-      await waitFor(() => expect(resolvers).toHaveLength(1));
+      const { resolvers, result, rerender } = await renderUntilFirstRequest();
 
       rerender({ date: DATE_B });
       await waitFor(() => expect(resolvers).toHaveLength(2));
 
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 2 }));
-      });
+      await respond(resolvers[0], okRes({ matchNo: 2 }));
       expect(result.current.nextMatchNo).toBeNull();
       expect(result.current.loading).toBe(true);
       expect(result.current.error).toBeNull();
     });
 
     test('切り替え前の日付の古い失敗応答が後から届いてもエラーにしない', async () => {
-      const resolvers = deferFetch();
-      const { result, rerender } = renderHook(({ date }) => useNextMatchNo(date), {
-        initialProps: { date: DATE_A },
-      });
-      await waitFor(() => expect(resolvers).toHaveLength(1));
+      const { resolvers, result, rerender } = await renderUntilFirstRequest();
 
       rerender({ date: DATE_B });
       await waitFor(() => expect(resolvers).toHaveLength(2));
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 7 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 7 }));
 
-      await act(async () => {
-        resolvers[0].resolve(ngRes());
-      });
+      await respond(resolvers[0], ngRes());
       expect(result.current.nextMatchNo).toBe(7);
       expect(result.current.error).toBeNull();
     });
@@ -255,12 +240,8 @@ describe('useNextMatchNo', () => {
   // Issue #192: 保存で番号が進んだ後，同じ日付のまま次の番号を取り直す
   describe('refresh（同じ日付での取り直し）', () => {
     test('refresh を呼ぶと同じ日付で API を取り直し，新しい番号を返す', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 3 }));
-      });
+      const { resolvers, result } = await renderUntilFirstRequest();
+      await respond(resolvers[0], okRes({ matchNo: 3 }));
       expect(result.current.nextMatchNo).toBe(3);
 
       act(() => {
@@ -269,21 +250,15 @@ describe('useNextMatchNo', () => {
 
       await waitFor(() => expect(resolvers).toHaveLength(2));
       expect(resolvers[1].url).toBe(`/api/matches/next-match-no?date=${DATE_A}`);
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 4 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 4 }));
       expect(result.current.nextMatchNo).toBe(4);
       expect(result.current.loading).toBe(false);
       expect(result.current.error).toBeNull();
     });
 
     test('取り直し中は前の番号を返さず null・loading になる', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 3 }));
-      });
+      const { resolvers, result } = await renderUntilFirstRequest();
+      await respond(resolvers[0], okRes({ matchNo: 3 }));
 
       act(() => {
         result.current.refresh();
@@ -295,12 +270,8 @@ describe('useNextMatchNo', () => {
     });
 
     test('前回の取得失敗エラーは取り直し中に消え，成功すれば番号を返す', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(ngRes());
-      });
+      const { resolvers, result } = await renderUntilFirstRequest();
+      await respond(resolvers[0], ngRes());
       expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
 
       act(() => {
@@ -310,28 +281,20 @@ describe('useNextMatchNo', () => {
       expect(result.current.loading).toBe(true);
 
       await waitFor(() => expect(resolvers).toHaveLength(2));
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 6 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 6 }));
       expect(result.current.nextMatchNo).toBe(6);
       expect(result.current.error).toBeNull();
     });
 
     test('取り直しが失敗したら番号は null で fetchFailed エラーになる', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 3 }));
-      });
+      const { resolvers, result } = await renderUntilFirstRequest();
+      await respond(resolvers[0], okRes({ matchNo: 3 }));
 
       act(() => {
         result.current.refresh();
       });
       await waitFor(() => expect(resolvers).toHaveLength(2));
-      await act(async () => {
-        resolvers[1].resolve(ngRes());
-      });
+      await respond(resolvers[1], ngRes());
 
       expect(result.current.nextMatchNo).toBeNull();
       expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
@@ -339,9 +302,7 @@ describe('useNextMatchNo', () => {
     });
 
     test('取り直し前の古い応答が後から届いても破棄する', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
+      const { resolvers, result } = await renderUntilFirstRequest();
 
       // 最初の取得が終わる前に取り直す
       act(() => {
@@ -349,30 +310,22 @@ describe('useNextMatchNo', () => {
       });
       await waitFor(() => expect(resolvers).toHaveLength(2));
 
-      await act(async () => {
-        resolvers[1].resolve(okRes({ matchNo: 5 }));
-      });
+      await respond(resolvers[1], okRes({ matchNo: 5 }));
       expect(result.current.nextMatchNo).toBe(5);
 
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 4 }));
-      });
+      await respond(resolvers[0], okRes({ matchNo: 4 }));
       expect(result.current.nextMatchNo).toBe(5);
     });
 
     test('古い応答が取り直しの応答より先に届いても採用しない', async () => {
-      const resolvers = deferFetch();
-      const { result } = renderHook(() => useNextMatchNo(DATE_A));
-      await waitFor(() => expect(resolvers).toHaveLength(1));
+      const { resolvers, result } = await renderUntilFirstRequest();
 
       act(() => {
         result.current.refresh();
       });
       await waitFor(() => expect(resolvers).toHaveLength(2));
 
-      await act(async () => {
-        resolvers[0].resolve(okRes({ matchNo: 4 }));
-      });
+      await respond(resolvers[0], okRes({ matchNo: 4 }));
       expect(result.current.nextMatchNo).toBeNull();
       expect(result.current.loading).toBe(true);
     });

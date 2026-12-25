@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { authenticate } from '@/lib/auth/authenticate';
 import { memberPlayerDbErrorResponse, validateMemberPlayer } from '@/lib/api/member-player';
 import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
-import { serverError } from '@/lib/api/response';
+import { errorResponse, serverError } from '@/lib/api/response';
 import { MANAGE_ROLES } from '@/lib/auth/session';
 import type { UserRole } from '@/lib/auth/roles';
 import { isUuid } from '@/utils/uuid';
@@ -34,8 +34,14 @@ const ROLE_CHANGE_ERRORS: Record<string, { status: number; message: string }> = 
   member_role_last_master: { status: 409, message: MEMBER_MESSAGES.lastMaster },
 };
 
-function errorResponse(status: number, message: string): NextResponse {
-  return NextResponse.json({ error: message }, { status });
+/** 対象メンバーの，このかるた会での今のロールを読む（所属していなければ data は null） */
+async function fetchMemberRole(adminClient: ReturnType<typeof createAdminClient>, userId: string, orgId: string) {
+  return adminClient
+    .from('memberships')
+    .select('role')
+    .eq('user_id', userId)
+    .eq('org_id', orgId)
+    .maybeSingle();
 }
 
 /**
@@ -50,12 +56,7 @@ async function checkCurrentRole(
   orgId: string,
   currentRole: UserRole,
 ): Promise<NextResponse | null> {
-  const { data, error } = await adminClient
-    .from('memberships')
-    .select('role')
-    .eq('user_id', userId)
-    .eq('org_id', orgId)
-    .maybeSingle();
+  const { data, error } = await fetchMemberRole(adminClient, userId, orgId);
 
   if (error) return serverError(error);
   if (!data || data.role === 'admin' || data.role === currentRole) return null;
@@ -77,12 +78,7 @@ async function checkTarget(
   masterMessage: string,
   adminMessage: string,
 ): Promise<TargetCheck> {
-  const { data, error } = await adminClient
-    .from('memberships')
-    .select('role')
-    .eq('user_id', userId)
-    .eq('org_id', orgId)
-    .maybeSingle();
+  const { data, error } = await fetchMemberRole(adminClient, userId, orgId);
 
   if (error) {
     return { ok: false, response: serverError(error) };

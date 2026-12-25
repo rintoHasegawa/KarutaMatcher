@@ -6,6 +6,7 @@ import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 
 import type { EditPlayer } from '../utils/types';
 import { PairingPairTable, type PairingPairTableProps } from './PairingPairTable';
+import { PlayerCandidateList } from './PlayerCandidateList';
 
 type PairingEditTableProps = Omit<PairingPairTableProps, 'renderPairActions'> & {
   addingPair: boolean;
@@ -82,28 +83,12 @@ export function PairingEditTable({
               キャンセル
             </button>
           </div>
-          {addPairSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {addPairSearch ? '該当する選手がいません' : '追加可能な選手がいません'}
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {addPairSearchResults.slice(0, 20).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectAddPairPlayer(p.id)}
-                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                    addPairSelection.includes(p.id)
-                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+          <PlayerCandidateList
+            candidates={addPairSearchResults}
+            emptyMessage={addPairSearch ? '該当する選手がいません' : '追加可能な選手がいません'}
+            isSelected={(id) => addPairSelection.includes(id)}
+            onSelect={onSelectAddPairPlayer}
+          />
         </div>
       ) : (
         <div className="mt-3">
@@ -129,28 +114,12 @@ export function PairingEditTable({
               キャンセル
             </button>
           </div>
-          {restSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {restSearch ? '該当する選手がいません' : '休みにできる選手がいません'}
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {restSearchResults.slice(0, 20).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectRestPlayer(p.id)}
-                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                    restPlayerId === p.id
-                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+          <PlayerCandidateList
+            candidates={restSearchResults}
+            emptyMessage={restSearch ? '該当する選手がいません' : '休みにできる選手がいません'}
+            isSelected={(id) => restPlayerId === id}
+            onSelect={onSelectRestPlayer}
+          />
         </div>
       ) : (
         <div className="mt-3 flex items-center gap-2 text-sm text-gray-600">

@@ -6,6 +6,7 @@ import {
 } from '@/constants/audit';
 import { ATTENDANCE_ANSWER_MARKS, type AttendanceAnswer } from '@/constants/attendance';
 import { RANK_LABELS, type Rank } from '@/constants/rank';
+import { ROLE_LABELS } from '@/constants/role';
 
 import { formatJstDateTime } from '@/utils/jst-time';
 import type { AuditChange, AuditNames, AuditOperation, RestoreItem } from './types';
@@ -58,13 +59,6 @@ const FIELD_LABELS: Record<string, Record<string, string>> = {
     source_member_id: '調整さんの回答者',
     sheet_id: '出欠表',
   },
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: '管理者',
-  master: 'マスター',
-  editor: '編集メンバー',
-  viewer: '閲覧メンバー',
 };
 
 const SORT_FIELD_LABELS: Record<string, string> = { name: '名前', rank: '級', grade: '区分' };

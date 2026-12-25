@@ -6,6 +6,7 @@ import type { OAuthGrant } from '@supabase/supabase-js';
 
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { PRIVACY_POLICY_PATH } from '@/constants/privacy';
 import { describeScopes } from '@/lib/mcp/oauth-consent';
@@ -75,17 +76,9 @@ export function AiConnectionsView() {
         </p>
       </div>
 
-      {actionError && (
-        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {actionError}
-        </p>
-      )}
+      {actionError && <ErrorAlert>{actionError}</ErrorAlert>}
 
-      {writePermissions.actionError && (
-        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {writePermissions.actionError}
-        </p>
-      )}
+      {writePermissions.actionError && <ErrorAlert>{writePermissions.actionError}</ErrorAlert>}
 
       {writePermissions.error && !error && grants.length > 0 && (
         <p role="alert" className="rounded bg-red-50 px-3 py-2 text-sm text-red-700">

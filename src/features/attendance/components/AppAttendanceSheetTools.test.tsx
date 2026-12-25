@@ -61,6 +61,24 @@ function renderTools(props: Partial<Parameters<typeof AppAttendanceSheetTools>[0
   return handlers;
 }
 
+/** 出力の並びの確認・props を変えた再描画に使う */
+function renderWithContainer(props: Partial<Parameters<typeof AppAttendanceSheetTools>[0]> = {}) {
+  const element = (overrides: typeof props) => (
+    <AppAttendanceSheetTools
+      sheet={detail()}
+      busy={false}
+      canManage
+      update={vi.fn()}
+      regenerateLink={vi.fn()}
+      saveResponse={vi.fn()}
+      deleteResponse={vi.fn()}
+      {...overrides}
+    />
+  );
+  const { container, rerender } = render(element(props));
+  return { container, rerenderTools: (overrides: typeof props = {}) => rerender(element(overrides)) };
+}
+
 const fetchMock = vi.fn();
 
 function playersRes(...names: string[]) {
@@ -73,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -250,6 +269,126 @@ describe('AppAttendanceSheetTools', () => {
       expect(screen.getByRole('button', { name: 'URL を作り直す' })).toBeDisabled();
       expect(screen.getByRole('button', { name: '出欠表を編集' })).toBeDisabled();
       for (const b of screen.getAllByRole('button', { name: '直す' })) expect(b).toBeDisabled();
+    });
+  });
+
+  describe('部品の並びと状態', () => {
+    /** 直下の子を「要素名: 見出し（無ければ文章）」で並べる（余白が子の並びで決まるため，並びを固定する） */
+    function outline(container: HTMLElement): string[] {
+      const root = container.firstElementChild;
+      expect(root).toHaveClass('space-y-4', { exact: true });
+      return [...(root?.children ?? [])].map(
+        (el) => `${el.tagName.toLowerCase()}: ${el.querySelector('h2, p')?.textContent}`,
+      );
+    }
+
+    const EDIT = 'section: 名前・候補（日付と時間帯）を変えられます。';
+    const DIALOGS = ['dialog: 回答用 URL を作り直す', 'dialog: 回答を削除'];
+
+    test.each([
+      ['master', {}, ['section: 回答用 URL', EDIT, 'section: 回答の修正・削除', ...DIALOGS]],
+      ['editor', { canManage: false }, ['section: 回答用 URL', ...DIALOGS]],
+      [
+        'URL も回答も無い master',
+        { sheet: detail({ answerPath: null, responses: [] }) },
+        ['section: 回答用 URL がまだありません。', EDIT, ...DIALOGS],
+      ],
+      ['URL を受け取れない viewer', { canManage: false, sheet: detail({ answerPath: null }) }, DIALOGS],
+    ])('%s では欄の後ろに確認ダイアログを並べる', (_label, props, expected) => {
+      const { container } = renderWithContainer(props);
+      expect(outline(container)).toEqual(expected);
+    });
+
+    test('「コピーしました」は，作り直しのキャンセルでは残り，確定すると（失敗しても）「コピー」に戻る', async () => {
+      const user = userEvent.setup();
+      renderTools({ regenerateLink: vi.fn().mockResolvedValue(false) });
+      await user.click(screen.getByRole('button', { name: 'コピー' }));
+
+      await user.click(screen.getByRole('button', { name: 'URL を作り直す' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'キャンセル' }));
+      expect(screen.getByRole('button', { name: 'コピーしました' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'URL を作り直す' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '作り直す' }));
+      expect(screen.getByRole('button', { name: 'コピー' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    test('ほかの操作で URL が変わっただけでは「コピーしました」を戻さない', async () => {
+      const user = userEvent.setup();
+      const { rerenderTools } = renderWithContainer();
+      await user.click(screen.getByRole('button', { name: 'コピー' }));
+
+      rerenderTools({ sheet: detail({ answerPath: '/a/other' }) });
+
+      expect(screen.getByRole('button', { name: 'コピーしました' })).toBeInTheDocument();
+    });
+
+    test('クリップボードが使えなければ「コピー」のままにする', async () => {
+      const user = userEvent.setup();
+      renderTools();
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+
+      await user.click(screen.getByRole('button', { name: 'コピー' }));
+
+      expect(screen.getByRole('button', { name: 'コピー' })).toBeInTheDocument();
+    });
+
+    test('出欠表の編集と回答の修正は同時に開け，それぞれキャンセルで閉じる', async () => {
+      const user = userEvent.setup();
+      renderTools();
+      await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
+      await user.click(screen.getAllByRole('button', { name: '直す' })[0]);
+      expect(screen.getByLabelText('出欠表の名前')).toBeInTheDocument();
+      expect(screen.getByText('山田太郎 さんの回答を直す')).toBeInTheDocument();
+
+      await user.click(screen.getAllByRole('button', { name: 'キャンセル' })[0]);
+      expect(screen.queryByLabelText('出欠表の名前')).not.toBeInTheDocument();
+      expect(screen.getByText('山田太郎 さんの回答を直す')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+      expect(screen.queryByText('山田太郎 さんの回答を直す')).not.toBeInTheDocument();
+    });
+
+    test.each([
+      [true, false],
+      [false, true],
+    ])('回答の保存の結果が %s なら，フォームを残すかは %s', async (saved, remains) => {
+      const user = userEvent.setup();
+      const saveResponse = vi.fn().mockResolvedValue(saved);
+      renderTools({ saveResponse });
+      await user.click(screen.getAllByRole('button', { name: '直す' })[0]);
+
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      await waitFor(() => expect(saveResponse).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText('山田太郎 さんの回答を直す') !== null).toBe(remains);
+    });
+
+    test('回答の削除をキャンセルすると削除せず，確認を閉じる', async () => {
+      const user = userEvent.setup();
+      const { deleteResponse } = renderTools();
+      await user.click(screen.getAllByRole('button', { name: '削除' })[0]);
+
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'キャンセル' }));
+
+      expect(deleteResponse).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    test('編集中に権限・回答の有無が変わって欄が消えても，戻れば編集の続きを出す', async () => {
+      const user = userEvent.setup();
+      const { rerenderTools } = renderWithContainer();
+      await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
+      await user.click(screen.getAllByRole('button', { name: '直す' })[0]);
+
+      rerenderTools({ canManage: false });
+      expect(screen.queryByLabelText('出欠表の名前')).not.toBeInTheDocument();
+      expect(screen.queryByText('山田太郎 さんの回答を直す')).not.toBeInTheDocument();
+
+      rerenderTools();
+      expect(screen.getByLabelText('出欠表の名前')).toBeInTheDocument();
+      expect(screen.getByText('山田太郎 さんの回答を直す')).toBeInTheDocument();
     });
   });
 

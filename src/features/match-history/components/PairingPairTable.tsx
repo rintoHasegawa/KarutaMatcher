@@ -3,15 +3,14 @@
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/Button';
-import { DeletedBadge } from '@/components/ui/DeletedBadge';
 import { Input } from '@/components/ui/Input';
 import { PLAYER_SEARCH_PLACEHOLDER } from '@/constants/player';
 import { CloseIcon } from '@/components/icons/CloseIcon';
 import { EditIcon } from '@/components/icons/EditIcon';
 
 import type { MatchEditData, PairingEdit, PairingSelection, EditPlayer } from '../utils/types';
-
-type PairingDragData = { matchId: string; position: 'player1' | 'player2' };
+import { PairingPlayerButton } from './PairingPlayerButton';
+import { PlayerCandidateList } from './PlayerCandidateList';
 
 export type PairingPairTableProps = {
   /** この表に出す保存済みのペア（個人戦だけ・1 つの団体戦だけ等，試合の一部でもよい） */
@@ -73,48 +72,12 @@ export function PairingPairTable({
   onSelectReplacePosition,
   renderPairActions,
 }: PairingPairTableProps) {
-  const handleDragStart = (e: React.DragEvent, matchId: string, position: 'player1' | 'player2') => {
-    const data: PairingDragData = { matchId, position };
-    e.dataTransfer.setData('text/plain', JSON.stringify(data));
-    e.dataTransfer.effectAllowed = 'move';
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-  };
-
-  const handleDrop = (e: React.DragEvent, matchId: string, position: 'player1' | 'player2') => {
-    e.preventDefault();
-    try {
-      const raw: PairingDragData = JSON.parse(e.dataTransfer.getData('text/plain'));
-      if (!raw.matchId || !raw.position) return;
-      if (raw.matchId === matchId && raw.position === position) return;
-      onDragSwap(raw.matchId, raw.position, matchId, position);
-    } catch {
-      // invalid drag data
-    }
-  };
-
-  type ButtonState = {
-    isPickingPosition: boolean;
-    isReplacingTarget: boolean;
-    isSelected: boolean;
-    isSwapTarget: boolean;
-    defaultBorder?: string;
-  };
-
-  const playerButtonClass = ({ isPickingPosition, isReplacingTarget, isSelected, isSwapTarget, defaultBorder = 'border-gray-300' }: ButtonState) => {
-    if (isPickingPosition) {
-      return 'block w-full truncate rounded-md border border-amber-400 bg-amber-50 px-3 py-1.5 text-center text-sm font-bold text-amber-700 transition-colors hover:bg-amber-100 cursor-pointer';
-    }
-    if (isReplacingTarget) {
-      return 'block w-full truncate rounded-md border border-amber-500 bg-amber-100 px-3 py-1.5 text-center text-sm font-bold text-amber-700';
-    }
-    const base = 'block w-full cursor-grab truncate rounded-md border px-3 py-1.5 text-center text-sm transition-colors';
-    if (isSelected) return `${base} border-blue-500 bg-blue-100 font-bold text-blue-700`;
-    if (isSwapTarget) return `${base} border-blue-300 bg-white text-gray-700 hover:bg-blue-50`;
-    return `${base} ${defaultBorder} bg-white text-gray-700 hover:bg-gray-50`;
+  const playerButtonProps = {
+    pairingSelection,
+    replacingPlayer,
+    onSelectPlayer,
+    onDragSwap,
+    onSelectReplacePosition,
   };
 
   const renderReplaceRow = (key: string, targetName: string) => (
@@ -141,28 +104,12 @@ export function PairingPairTable({
               キャンセル
             </button>
           </div>
-          {replaceSearchResults.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {replaceSearch ? '該当する選手がいません' : '候補がありません'}
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {replaceSearchResults.slice(0, 20).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onSelectCandidate(p.id)}
-                  className={`rounded-md border px-3 py-1.5 text-sm transition-colors ${
-                    replaceCandidate === p.id
-                      ? 'border-blue-500 bg-blue-100 font-bold text-blue-700'
-                      : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
+          <PlayerCandidateList
+            candidates={replaceSearchResults}
+            emptyMessage={replaceSearch ? '該当する選手がいません' : '候補がありません'}
+            isSelected={(id) => replaceCandidate === id}
+            onSelect={onSelectCandidate}
+          />
         </div>
       </td>
     </tr>
@@ -199,57 +146,26 @@ export function PairingPairTable({
           )];
         }
 
-        const isP1Selected = pairingSelection?.matchId === match.id && pairingSelection?.position === 'player1';
-        const isP2Selected = pairingSelection?.matchId === match.id && pairingSelection?.position === 'player2';
-        const isSwapTarget = pairingSelection !== null && !isP1Selected && !isP2Selected;
-
-        // 選手変更モード: position 未選択（カード選択待ち）
-        const isReplacing = replacingPlayer?.matchId === match.id;
-        const isPickingPosition = isReplacing && !replacingPlayer?.position;
-        const isP1ReplacingTarget = replacingPlayer?.matchId === match.id && replacingPlayer?.position === 'player1';
-        const isP2ReplacingTarget = replacingPlayer?.matchId === match.id && replacingPlayer?.position === 'player2';
-
-        const handleP1Click = isPickingPosition
-          ? () => onSelectReplacePosition(match.id, 'player1')
-          : () => onSelectPlayer(match.id, 'player1');
-
-        const handleP2Click = isPickingPosition
-          ? () => onSelectReplacePosition(match.id, 'player2')
-          : () => onSelectPlayer(match.id, 'player2');
-
-        const p1Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP1ReplacingTarget, isSelected: isP1Selected, isSwapTarget });
-        const p2Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP2ReplacingTarget, isSelected: isP2Selected, isSwapTarget });
-
         const rows: React.JSX.Element[] = [
           <tr key={match.id} className={renderPairActions ? 'border-b-0' : undefined}>
             <td className="overflow-hidden px-3 py-2">
-              <button
-                type="button"
-                draggable={!isPickingPosition}
-                onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, match.id, 'player1')}
-                onDragOver={isPickingPosition ? undefined : handleDragOver}
-                onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, match.id, 'player1')}
-                className={p1Class}
-                onClick={handleP1Click}
-              >
-                {playerName(pairing.player1Id)}
-                {isDeletedPlayer(pairing.player1Id) && <DeletedBadge />}
-              </button>
+              <PairingPlayerButton
+                {...playerButtonProps}
+                matchId={match.id}
+                position="player1"
+                name={playerName(pairing.player1Id)}
+                showDeletedBadge={isDeletedPlayer(pairing.player1Id)}
+              />
             </td>
             <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
             <td className="overflow-hidden px-3 py-2">
-              <button
-                type="button"
-                draggable={!isPickingPosition}
-                onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, match.id, 'player2')}
-                onDragOver={isPickingPosition ? undefined : handleDragOver}
-                onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, match.id, 'player2')}
-                className={p2Class}
-                onClick={handleP2Click}
-              >
-                {playerName(pairing.player2Id)}
-                {isDeletedPlayer(pairing.player2Id) && <DeletedBadge />}
-              </button>
+              <PairingPlayerButton
+                {...playerButtonProps}
+                matchId={match.id}
+                position="player2"
+                name={playerName(pairing.player2Id)}
+                showDeletedBadge={isDeletedPlayer(pairing.player2Id)}
+              />
             </td>
             <td className="px-3 py-2">
               <div className="flex items-center justify-end gap-1">
@@ -294,54 +210,26 @@ export function PairingPairTable({
 
       {newPairs.flatMap((pair, i) => {
         const newMatchId = `new-${i}`;
-        const isReplacing = replacingPlayer?.matchId === newMatchId;
-        const isPickingPosition = isReplacing && !replacingPlayer?.position;
-        const isP1Target = replacingPlayer?.matchId === newMatchId && replacingPlayer?.position === 'player1';
-        const isP2Target = replacingPlayer?.matchId === newMatchId && replacingPlayer?.position === 'player2';
-
-        const isNewP1Selected = pairingSelection?.matchId === newMatchId && pairingSelection?.position === 'player1';
-        const isNewP2Selected = pairingSelection?.matchId === newMatchId && pairingSelection?.position === 'player2';
-        const isNewSwapTarget = pairingSelection !== null && !isNewP1Selected && !isNewP2Selected;
-
-        const newP1Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP1Target, isSelected: isNewP1Selected, isSwapTarget: isNewSwapTarget, defaultBorder: 'border-green-300' });
-        const newP2Class = playerButtonClass({ isPickingPosition, isReplacingTarget: isP2Target, isSelected: isNewP2Selected, isSwapTarget: isNewSwapTarget, defaultBorder: 'border-green-300' });
-
-        const handleNewP1Click = isPickingPosition
-          ? () => onSelectReplacePosition(newMatchId, 'player1')
-          : () => onSelectPlayer(newMatchId, 'player1');
-
-        const handleNewP2Click = isPickingPosition
-          ? () => onSelectReplacePosition(newMatchId, 'player2')
-          : () => onSelectPlayer(newMatchId, 'player2');
-
         const rows: React.JSX.Element[] = [
           <tr key={`new-${i}`} className="bg-green-50">
             <td className="overflow-hidden px-3 py-2">
-              <button
-                type="button"
-                draggable={!isPickingPosition}
-                onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, newMatchId, 'player1')}
-                onDragOver={isPickingPosition ? undefined : handleDragOver}
-                onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, newMatchId, 'player1')}
-                className={newP1Class}
-                onClick={handleNewP1Click}
-              >
-                {playerName(pair.player1Id)}
-              </button>
+              <PairingPlayerButton
+                {...playerButtonProps}
+                matchId={newMatchId}
+                position="player1"
+                name={playerName(pair.player1Id)}
+                isNewPair
+              />
             </td>
             <td className="px-1 py-2 text-center text-xs text-gray-400">vs</td>
             <td className="overflow-hidden px-3 py-2">
-              <button
-                type="button"
-                draggable={!isPickingPosition}
-                onDragStart={isPickingPosition ? undefined : (e) => handleDragStart(e, newMatchId, 'player2')}
-                onDragOver={isPickingPosition ? undefined : handleDragOver}
-                onDrop={isPickingPosition ? undefined : (e) => handleDrop(e, newMatchId, 'player2')}
-                className={newP2Class}
-                onClick={handleNewP2Click}
-              >
-                {playerName(pair.player2Id)}
-              </button>
+              <PairingPlayerButton
+                {...playerButtonProps}
+                matchId={newMatchId}
+                position="player2"
+                name={playerName(pair.player2Id)}
+                isNewPair
+              />
             </td>
             <td className="px-3 py-2">
               <div className="flex items-center justify-end gap-1">
@@ -367,7 +255,7 @@ export function PairingPairTable({
           </tr>,
         ];
 
-        if (isReplacing && replacingPlayer.position) {
+        if (replacingPlayer?.matchId === newMatchId && replacingPlayer.position) {
           const targetId = pair[replacingPlayer.position === 'player1' ? 'player1Id' : 'player2Id'];
           rows.push(renderReplaceRow(`replace-new-${i}`, playerName(targetId)));
         }

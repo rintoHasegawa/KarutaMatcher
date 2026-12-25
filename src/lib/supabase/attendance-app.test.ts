@@ -9,10 +9,10 @@
  */
 import { createHash } from 'node:crypto';
 
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 
 import { ATTENDANCE_MAX_RESPONDENTS } from '@/constants/attendance';
-import { createMockSupabaseClient, type MockSupabaseClient, type QueryResult } from '@/test-utils/supabase-mock';
+import { createMockRpcClient, type MockRpcClient, type QueryResult } from '@/test-utils/supabase-mock';
 
 import {
   findAnswerLinkTarget,
@@ -20,8 +20,6 @@ import {
   saveAppAttendanceChoices,
   saveAttendanceAnswer,
 } from './attendance-app';
-
-type AdminMock = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
 
 const ORG = 'org-A';
 const SHEET = '00000000-0000-4000-8000-0000000000a1';
@@ -33,15 +31,13 @@ function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function makeAdmin(tables: Record<string, QueryResult[]> = {}, rpcResult: { data?: unknown; error?: unknown } = {}): AdminMock {
-  const admin = createMockSupabaseClient({ tables }) as AdminMock;
-  admin.rpc = vi.fn().mockResolvedValue({ data: rpcResult.data ?? null, error: rpcResult.error ?? null });
-  return admin;
+function makeAdmin(tables: Record<string, QueryResult[]> = {}, rpcResult: QueryResult = {}): MockRpcClient {
+  return createMockRpcClient({ tables }, rpcResult);
 }
 
 // テストでは Supabase の型付きクライアントの代わりにモックを渡す
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const asClient = (m: AdminMock) => m as any;
+const asClient = (m: MockRpcClient) => m as any;
 
 describe('saveAppAttendanceChoices', () => {
   test('候補を日付 → 時間帯の順に並べ，日付と時間帯から作った表示名を付けて DB 関数に渡す', async () => {

@@ -171,6 +171,8 @@ NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
 ```
 
+- `.env.example` にある `SUPABASE_SERVICE_ROLE_KEY` も使う．RLS を通さずに読み書きするサーバー側の処理（`src/lib/supabase/admin.ts`．メンバーの一覧・招待・権限変更，出欠表の取り込みと回答用ページ `/a/<トークン>` 等）に要り，未設定だとこれらが動かない．ローカルの Supabase を使う場合は，`supabase start` が「Secret」として表示する値（`supabase status -o env` の `SERVICE_ROLE_KEY` でもよい）を入れる．全データを読み書きできるキーのため，フロントエンドに公開しない（`NEXT_PUBLIC_` を付けない）
+
 ※ `.env.local` は `.gitignore` に含まれており，リポジトリにはコミットしない．
 
 - MCP サーバー（AI 連携．`/api/mcp`・`/.well-known/oauth-protected-resource`・`/oauth/consent`）をローカルで試すときだけ，`.env.local` に次を足す（未設定・`true` 以外では各ルートが 404 を返す）:

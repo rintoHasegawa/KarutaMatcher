@@ -1,14 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 
 import { MEMBER_MESSAGES } from '@/constants/messages';
-import { serverError } from '@/lib/api/response';
+import { errorResponse, serverError } from '@/lib/api/response';
 import type { Database } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
-
-function errorResponse(status: number, message: string): NextResponse {
-  return NextResponse.json({ error: message }, { status });
-}
 
 /**
  * メンバーに結びつける選手の指定を検証する（この会の，ゲストでも削除済みでもなく，
