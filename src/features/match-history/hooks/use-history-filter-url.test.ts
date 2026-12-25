@@ -93,4 +93,29 @@ describe('useHistoryFilterUrl', () => {
     rerender();
     expect(result.current.filter).toEqual({ ...EMPTY_HISTORY_FILTER, playerName: 'b' });
   });
+
+  test('未記録だけの条件を URL に残し，外すと URL からも消す', () => {
+    const { result } = setup('?date_from=2026-12-01');
+
+    act(() => result.current.apply({ ...result.current.filter, unrecordedOnly: true }));
+    expect(window.location.search).toBe('?date_from=2026-12-01&unrecorded=1');
+    expect(result.current.filter.unrecordedOnly).toBe(true);
+
+    act(() => result.current.apply({ ...result.current.filter, unrecordedOnly: false }));
+    expect(window.location.search).toBe('?date_from=2026-12-01');
+    expect(result.current.filter.unrecordedOnly).toBeFalsy();
+  });
+
+  test('URL から unrecorded だけが外れた・戻ったときも条件を合わせる', () => {
+    const { result, rerender } = setup('?unrecorded=1');
+    expect(result.current.filter.unrecordedOnly).toBe(true);
+
+    window.history.pushState(null, '', PATH);
+    rerender();
+    expect(result.current.filter.unrecordedOnly).toBeFalsy();
+
+    window.history.pushState(null, '', `${PATH}?unrecorded=1`);
+    rerender();
+    expect(result.current.filter.unrecordedOnly).toBe(true);
+  });
 });

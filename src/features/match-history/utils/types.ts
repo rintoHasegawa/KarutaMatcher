@@ -31,6 +31,8 @@ export type HistoryFilter = {
   dateFrom: string;
   dateTo: string;
   playerName: string;
+  /** 結果（勝者）が未記録の対戦だけにするか（省略は絞り込みなし） */
+  unrecordedOnly?: boolean;
 };
 
 // ── 試合編集ページ用 ──

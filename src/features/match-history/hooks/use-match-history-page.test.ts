@@ -690,3 +690,69 @@ describe('useMatchHistoryPage: 最初の条件と canExport', () => {
     expect(result.current.canExport).toBe(true);
   });
 });
+
+/** 仕様: 勝者が未記録の対戦だけを出す（枚数差だけの未記録は対象外）．期間・選手名と組み合わせられ，記録されると一覧から消える */
+describe('useMatchHistoryPage: 結果が未記録の対戦だけ', () => {
+  const UNRECORDED = { dateFrom: '', dateTo: '', playerName: '', unrecordedOnly: true };
+  const players = [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウメ'), player('p4', 'エダ')];
+  const rows = [
+    matchRow({ id: 'none' }),
+    matchRow({ id: 'none-other', player1_id: 'p3', player2_id: 'p4' }),
+    matchRow({ id: 'no-diff', winner_id: 'p1' }),
+    matchRow({ id: 'recorded', winner_id: 'p1', card_diff: 5 }),
+    matchRow({ id: 'diff-only', card_diff: 5 }),
+  ];
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    setupFetch({ players, matches: rows, rests: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded(filter: Parameters<typeof useMatchHistoryPage>[0]) {
+    const view = renderHook(() => useMatchHistoryPage(filter));
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return view;
+  }
+  const ids = (list: { id: string }[]) => list.map((m) => m.id);
+
+  test('勝者が未記録の対戦だけを出し，allMatches には全部を残す', async () => {
+    const { result } = await renderLoaded(UNRECORDED);
+    expect(ids(result.current.matches)).toEqual(['none', 'none-other', 'diff-only']);
+    expect(ids(result.current.allMatches)).toEqual(ids(rows));
+    expect(result.current.canExport).toBe(true);
+  });
+
+  test('選手名・期間と組み合わせられる', async () => {
+    const { result } = await renderLoaded({ dateFrom: '2026-04-01', dateTo: '2026-04-30', playerName: 'ウメ', unrecordedOnly: true });
+    expect(ids(result.current.matches)).toEqual(['none-other']);
+    const urls = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
+    expect(urls).toContain('/api/matches?date_from=2026-04-01&date_to=2026-04-30');
+  });
+
+  test('外すと全部の対戦に戻る', async () => {
+    const { result } = await renderLoaded(UNRECORDED);
+    act(() => result.current.setFilter({ dateFrom: '', dateTo: '', playerName: '' }));
+    await waitFor(() => expect(ids(result.current.matches)).toEqual(ids(rows)));
+  });
+
+  test('結果が記録されると，取り直しで一覧から消える．0 件になったら CSV は出力できない', async () => {
+    setupFetch({ players, matches: [matchRow({ id: 'a' }), matchRow({ id: 'b' })], rests: [] });
+    const { result } = await renderLoaded(UNRECORDED);
+    expect(ids(result.current.matches)).toEqual(['a', 'b']);
+
+    const won = { winner_id: 'p1', card_diff: 3 };
+    setupFetch({ players, matches: [matchRow({ id: 'a', ...won }), matchRow({ id: 'b' })], rests: [] });
+    emitDbChange('matches');
+    await waitFor(() => expect(ids(result.current.matches)).toEqual(['b']));
+    expect(result.current.canExport).toBe(true);
+
+    setupFetch({ players, matches: [matchRow({ id: 'a', ...won }), matchRow({ id: 'b', ...won })], rests: [] });
+    emitDbChange('matches');
+    await waitFor(() => expect(result.current.matches).toEqual([]));
+    expect(result.current.canExport).toBe(false);
+  });
+});

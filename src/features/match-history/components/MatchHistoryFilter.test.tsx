@@ -166,3 +166,94 @@ describe('MatchHistoryFilter 月の操作', () => {
     expectInputs('2025-01-01', '', '山田');
   });
 });
+
+/** 仕様: 「結果が未記録の対戦だけ」は押した時点で反映する．入力途中の日付・選手名は欄に残し，条件には入れない */
+describe('MatchHistoryFilter 結果が未記録の対戦だけ', () => {
+  const MAY: HistoryFilter = { dateFrom: '2026-05-01', dateTo: '2026-05-31', playerName: '山田' };
+
+  function setup(initial: HistoryFilter) {
+    const onFilterChange = vi.fn<(filter: HistoryFilter) => void>();
+    function Parent() {
+      const [filter, setFilter] = useState(initial);
+      return (
+        <>
+          <MatchHistoryFilter
+            filter={filter}
+            onFilterChange={(next) => {
+              onFilterChange(next);
+              setFilter(next);
+            }}
+          />
+          <button onClick={() => setFilter(defaultFilter)}>外から解除</button>
+        </>
+      );
+    }
+    render(<Parent />);
+    return { onFilterChange, user: userEvent.setup() };
+  }
+
+  const checkbox = () => screen.getByRole('checkbox', { name: '結果が未記録の対戦だけ' });
+
+  test('最初は付いておらず，押すとすぐに今の期間・選手名と組み合わせて反映する．もう一度押すと外れる', async () => {
+    const { onFilterChange, user } = setup(MAY);
+    expect(checkbox()).not.toBeChecked();
+
+    await user.click(checkbox());
+    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange).toHaveBeenLastCalledWith({ ...MAY, unrecordedOnly: true });
+    expect(checkbox()).toBeChecked();
+
+    await user.click(checkbox());
+    expect(onFilterChange).toHaveBeenCalledTimes(2);
+    expect(onFilterChange.mock.lastCall?.[0]).toMatchObject(MAY);
+    expect(onFilterChange.mock.lastCall?.[0].unrecordedOnly).toBeFalsy();
+    expect(checkbox()).not.toBeChecked();
+  });
+
+  test('切り替えても入力途中の日付・選手名は消えず，「検索」を押すまで条件に入らない', async () => {
+    const { onFilterChange, user } = setup(defaultFilter);
+    fireEvent.change(screen.getByLabelText('開始日'), { target: { value: '2026-04-10' } });
+    fireEvent.change(screen.getByLabelText('終了日'), { target: { value: '2026-04-20' } });
+    await user.type(screen.getByLabelText('選手名'), '佐藤');
+
+    for (const checked of [true, false, true]) {
+      await user.click(checkbox());
+      const applied = onFilterChange.mock.lastCall![0];
+      expect(applied).toMatchObject(defaultFilter);
+      expect(Boolean(applied.unrecordedOnly)).toBe(checked);
+      expect(screen.getByLabelText('開始日')).toHaveValue('2026-04-10');
+      expect(screen.getByLabelText('終了日')).toHaveValue('2026-04-20');
+      expect(screen.getByLabelText('選手名')).toHaveValue('佐藤');
+    }
+
+    await user.click(screen.getByText('検索'));
+    expect(onFilterChange).toHaveBeenLastCalledWith({
+      dateFrom: '2026-04-10',
+      dateTo: '2026-04-20',
+      playerName: '佐藤',
+      unrecordedOnly: true,
+    });
+  });
+
+  test.each(['前の月', '次の月', '今月', '全期間'])('月の操作「%s」では外れない', async (name) => {
+    const { onFilterChange, user } = setup({ ...MAY, unrecordedOnly: true });
+    await user.click(screen.getByRole('button', { name }));
+    expect(onFilterChange).toHaveBeenCalledTimes(1);
+    expect(onFilterChange.mock.lastCall?.[0].unrecordedOnly).toBe(true);
+    expect(checkbox()).toBeChecked();
+  });
+
+  test('「リセット」で外れる', async () => {
+    const { onFilterChange, user } = setup({ ...MAY, unrecordedOnly: true });
+    await user.click(screen.getByText('リセット'));
+    expect(onFilterChange.mock.lastCall?.[0]).toMatchObject(defaultFilter);
+    expect(onFilterChange.mock.lastCall?.[0].unrecordedOnly).toBeFalsy();
+    expect(checkbox()).not.toBeChecked();
+  });
+
+  test('外から条件が外れたらチェックも外れる', async () => {
+    const { user } = setup({ ...MAY, unrecordedOnly: true });
+    await user.click(screen.getByText('外から解除'));
+    expect(checkbox()).not.toBeChecked();
+  });
+});

@@ -16,16 +16,21 @@ type MatchHistoryFilterProps = {
   onFilterChange: (filter: HistoryFilter) => void;
 };
 
-/** 対戦履歴のフィルター（月・日付範囲・選手名） */
+/** 対戦履歴のフィルター（月・日付範囲・選手名・未記録のみ） */
 export function MatchHistoryFilter({ filter, onFilterChange }: MatchHistoryFilterProps) {
   const [local, setLocal] = useState<HistoryFilter>(filter);
   const [prevFilter, setPrevFilter] = useState<HistoryFilter>(filter);
 
-  // URL の変化などでこの欄の外から条件が変わったら，入力欄も合わせる（入力途中の選手名は残す）
+  // URL の変化などでこの欄の外から条件が変わったら，入力欄も合わせる（入力途中の選手名は残す）．
+  // 期間が変わっていなければ入力途中の日付も残す（未記録のチェックを切り替えただけで消さないため）
   if (filter !== prevFilter) {
+    const isRangeChanged = filter.dateFrom !== prevFilter.dateFrom || filter.dateTo !== prevFilter.dateTo;
+    const range = isRangeChanged ? filter : local;
     setPrevFilter(filter);
     setLocal({
       ...filter,
+      dateFrom: range.dateFrom,
+      dateTo: range.dateTo,
       playerName: local.playerName === prevFilter.playerName ? filter.playerName : local.playerName,
     });
   }
@@ -45,6 +50,12 @@ export function MatchHistoryFilter({ filter, onFilterChange }: MatchHistoryFilte
   const handleRangeChange = (range: DateRange) => {
     setLocal({ ...local, ...range });
     onFilterChange({ ...filter, ...range });
+  };
+
+  // 月の操作と同じく押した時点で反映する．入力途中の日付・選手名は「検索」を押すまで条件に入れない
+  const handleUnrecordedOnlyChange = (unrecordedOnly: boolean) => {
+    setLocal({ ...local, unrecordedOnly });
+    onFilterChange(normalizeHistoryFilter({ ...filter, unrecordedOnly }));
   };
 
   return (
@@ -80,6 +91,18 @@ export function MatchHistoryFilter({ filter, onFilterChange }: MatchHistoryFilte
             リセット
           </Button>
         </div>
+      </div>
+      <div className="mt-4 flex items-center gap-2">
+        <input
+          id="unrecorded-only"
+          type="checkbox"
+          checked={local.unrecordedOnly ?? false}
+          onChange={(e) => handleUnrecordedOnlyChange(e.target.checked)}
+          className="h-4 w-4 rounded border-gray-300"
+        />
+        <label htmlFor="unrecorded-only" className="text-sm font-medium text-gray-700">
+          結果が未記録の対戦だけ
+        </label>
       </div>
     </div>
   );
