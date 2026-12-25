@@ -1084,6 +1084,8 @@ describe('get_statistics', () => {
     expect(data.next_offset).toBeNull();
     const a = data.items.find((i) => i.player_id === PLAYER_ID)!;
     expect(a).toMatchObject({ matches_played: 1, wins: 1, losses: 0 });
+    // 画面だけで使う月別の集計は含めない
+    expect(textOf(result)).not.toMatch(/month/i);
     expect(mock().calls.matches.eq).toContainEqual(['org_id', ORG_ID]);
     expect(mock().calls.players.eq).toContainEqual(['org_id', ORG_ID]);
   });
@@ -1105,6 +1107,7 @@ describe('get_statistics', () => {
       expect.objectContaining({ opponent_id: 'p-b', matches: 1, wins: 1, losses: 0 }),
     ]);
     expect(Array.isArray(data.player.by_opponent_rank)).toBe(true);
+    expect(textOf(result)).not.toMatch(/month/i);
   });
 
   test('日付が不正・期間が逆なら定型文', async () => {

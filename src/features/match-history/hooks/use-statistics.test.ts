@@ -29,6 +29,7 @@ function stat(overrides: Partial<PlayerStatistics> & { playerId: string }): Play
     winRate: 66.7,
     headToHead: [],
     gradeStats: [],
+    monthlyStats: [],
     ...overrides,
   };
 }
@@ -276,5 +277,80 @@ describe('useStatistics: 古い応答', () => {
     await act(async () => releaseOld(ngRes()));
     expect(result.current.error).toBeNull();
     expect(result.current.statistics.map((s) => s.playerId)).toEqual(['new']);
+  });
+});
+
+/** 仕様: URL の条件で開く．CSV は，今の条件の表がそろっているときだけ出力できる */
+describe('useStatistics: 最初の条件と canExport', () => {
+  const DECEMBER = { dateFrom: '2026-12-01', dateTo: '2026-12-31' };
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okRes([stat({ playerId: 'p1' })])));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('渡した条件で最初の取得をし，後から渡す値が変わっても取り直さない', async () => {
+    const { result, rerender } = renderHook(() => useStatistics({ ...DECEMBER, activeFilter: 'inactive' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    rerender();
+    expect(statisticsQueries()).toEqual([{ date_from: '2026-12-01', date_to: '2026-12-31', active: 'inactive' }]);
+    expect(result.current.filter).toEqual(DECEMBER);
+    expect(result.current.activeFilter).toBe('inactive');
+  });
+
+  test('最初の読み込み中は false，そろったら true', async () => {
+    const { result } = renderHook(() => useStatistics());
+    expect(result.current.canExport).toBe(false);
+    await waitFor(() => expect(result.current.canExport).toBe(true));
+  });
+
+  test('0 件なら false', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(okRes([]));
+    const { result } = await renderLoaded();
+    expect(result.current.canExport).toBe(false);
+  });
+
+  test.each([
+    ['期間', (r: ReturnType<typeof useStatistics>) => r.setFilter(DECEMBER)],
+    ['状態', (r: ReturnType<typeof useStatistics>) => r.setActiveFilter('all')],
+  ])('%s を変えてから新しい表が届くまでは，一度も true にならない', async (_label, change) => {
+    const seen: { canExport: boolean; id?: string }[] = [];
+    const { result } = renderHook(() => {
+      const value = useStatistics();
+      seen.push({ canExport: value.canExport, id: value.statistics[0]?.playerId });
+      return value;
+    });
+    await waitFor(() => expect(result.current.canExport).toBe(true));
+
+    const release = holdNextFetch();
+    seen.length = 0;
+    act(() => change(result.current));
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(2));
+    expect(result.current.canExport).toBe(false);
+
+    await act(async () => release(okRes([stat({ playerId: 'new' })])));
+    await waitFor(() => expect(result.current.canExport).toBe(true));
+    expect(seen.filter((s) => s.canExport && s.id !== 'new')).toEqual([]);
+  });
+
+  test('条件を変えた取得が失敗し，前の条件の表が残っている間は false．その後の取り直しの間も false で，成功したら true', async () => {
+    const { result } = await renderLoaded();
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(ngRes());
+    act(() => result.current.setFilter(DECEMBER));
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.statistics).toHaveLength(1);
+    expect(result.current.canExport).toBe(false);
+
+    // 他の人の変更による取り直しは「読み込み中」を出さず，エラーも消えるが，表はまだ前の条件のもの
+    const release = holdNextFetch();
+    emitDbChange('matches');
+    await waitFor(() => expect(statisticsQueries()).toHaveLength(3));
+    expect(result.current.canExport).toBe(false);
+
+    await act(async () => release(okRes([stat({ playerId: 'p2' })])));
+    await waitFor(() => expect(result.current.canExport).toBe(true));
   });
 });

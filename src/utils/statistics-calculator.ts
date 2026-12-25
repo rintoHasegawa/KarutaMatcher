@@ -1,7 +1,8 @@
 import { RANK_VALUES } from '@/constants/match';
-import type { GradeStat, HeadToHead, PlayerStatistics } from '@/types/statistics';
+import type { GradeStat, HeadToHead, MonthlyStat, PlayerStatistics } from '@/types/statistics';
 import type { Match, Player } from '@/types/tables';
 import { mapById } from '@/utils/collection';
+import { monthOfDate } from '@/utils/month';
 
 type PlayerWithGradeOrder = Player & {
   grade_options?: { label: string; sort_order: number } | null;
@@ -63,6 +64,7 @@ export function calculateStatistics(
 
     const headToHead = calculateHeadToHead(playerId, playerRecordedMatches, playerMap);
     const gradeStats = calculateGradeStats(playerId, playerRecordedMatches);
+    const monthlyStats = calculateMonthlyStats(playerId, playerMatches);
 
     stats.push({
       playerId,
@@ -79,6 +81,7 @@ export function calculateStatistics(
       winRate,
       headToHead,
       gradeStats,
+      monthlyStats,
     });
   }
 
@@ -156,4 +159,25 @@ function calculateGradeStats(
   // 級の昇順でソート
   result.sort((a, b) => (RANK_VALUES[a.rank] ?? 99) - (RANK_VALUES[b.rank] ?? 99));
   return result;
+}
+
+/**
+ * 月別の統計を計算する（新しい月が先）
+ * @param playerMatches - この選手の全対戦（対戦数の数え方を選手の合計とそろえるため，未記録も含めて渡す）
+ */
+function calculateMonthlyStats(playerId: string, playerMatches: Match[]): MonthlyStat[] {
+  const monthMap = new Map<string, { matchesPlayed: number; wins: number; losses: number }>();
+
+  for (const m of playerMatches) {
+    const month = monthOfDate(m.date);
+    const current = monthMap.get(month) ?? { matchesPlayed: 0, wins: 0, losses: 0 };
+    current.matchesPlayed += 1;
+    if (m.winner_id === playerId) current.wins += 1;
+    else if (m.winner_id !== null) current.losses += 1;
+    monthMap.set(month, current);
+  }
+
+  return [...monthMap]
+    .map(([month, data]) => ({ month, ...data, winRate: toWinRate(data.wins, data.wins + data.losses) }))
+    .sort((a, b) => b.month.localeCompare(a.month));
 }

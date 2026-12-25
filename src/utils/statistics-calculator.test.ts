@@ -184,4 +184,42 @@ describe('calculateStatistics', () => {
       expect(h2h.find((h) => h.opponentId === 'p-unknown')).toMatchObject({ opponentName: '不明', opponentDeleted: false });
     });
   });
+
+  // 仕様（SPEC_01「統計画面」）: 月ごとの対戦数・勝敗・勝率．対戦数は未記録を含み，勝率は記録済みだけで計算．新しい月が上
+  describe('月別（monthlyStats）', () => {
+    const played = (date: string, winner_id: string | null, opponent = 'p2') =>
+      createMatch({ date, player1_id: 'p1', player2_id: opponent, winner_id });
+
+    test('月ごとに集計し，対戦数は未記録を含み，勝率は記録済みだけで計算する．新しい月が先', () => {
+      const matches = [
+        played('2026-02-28', 'p2'),
+        played('2027-01-01', null),
+        played('2026-12-01', 'p1'),
+        played('2026-12-15', null),
+        played('2026-12-31', 'p1'),
+        played('2026-12-31', 'p3', 'p3'),
+        played('2025-12-31', 'p1'),
+      ];
+      const result = calculateStatistics(matches, [player1, player2, player3]);
+
+      expect(result.find((s) => s.playerId === 'p1')!.monthlyStats).toEqual([
+        { month: '2027-01', matchesPlayed: 1, wins: 0, losses: 0, winRate: 0 },
+        { month: '2026-12', matchesPlayed: 4, wins: 2, losses: 1, winRate: 66.7 },
+        { month: '2026-02', matchesPlayed: 1, wins: 0, losses: 1, winRate: 0 },
+        { month: '2025-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100 },
+      ]);
+      // 相手側（p3）からは勝敗が逆になり，自分の出ていない対戦は数えない
+      expect(result.find((s) => s.playerId === 'p3')!.monthlyStats).toEqual([
+        { month: '2026-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100 },
+      ]);
+    });
+
+    test('月別の合計は，選手の合計と一致する', () => {
+      const matches = [played('2026-11-30', 'p1'), played('2026-12-01', 'p2'), played('2026-12-02', null)];
+      for (const s of calculateStatistics(matches, [player1, player2])) {
+        const sum = (key: 'matchesPlayed' | 'wins' | 'losses') => s.monthlyStats.reduce((n, m) => n + m[key], 0);
+        expect([sum('matchesPlayed'), sum('wins'), sum('losses')]).toEqual([s.matchesPlayed, s.wins, s.losses]);
+      }
+    });
+  });
 });

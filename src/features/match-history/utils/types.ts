@@ -1,3 +1,4 @@
+import type { ActiveFilter } from '@/constants/player';
 import type { Database } from '@/types/database';
 import type { Match, Player } from '@/types/tables';
 
@@ -21,6 +22,9 @@ export type StatisticsFilter = {
   dateFrom: string;
   dateTo: string;
 };
+
+/** URL に残す統計の絞り込みの条件（期間・選手の状態） */
+export type StatisticsCondition = StatisticsFilter & { activeFilter: ActiveFilter };
 
 /** 履歴フィルター */
 export type HistoryFilter = {

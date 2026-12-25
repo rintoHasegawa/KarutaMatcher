@@ -5,17 +5,36 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { SortFieldSelect } from '@/components/ui/SortFieldSelect';
-import { RANK_VALUES } from '@/constants/match';
 import { DELETED_PLAYER_LABEL } from '@/constants/player';
 import type { SortField } from '@/constants/sort';
 import type { PlayerStatistics } from '@/types/statistics';
+import { downloadCsv } from '@/utils/download-csv';
 import { localDaysAgo, localToday } from '@/utils/local-date';
+import { formatMonth } from '@/utils/month';
+
+import { buildStatisticsCsv, statisticsCsvFileName } from '../utils/statistics-csv';
+import {
+  hasWinRate,
+  nextStatisticsSort,
+  sortStatistics,
+  statisticsSortLabel,
+  toSortField,
+  STATISTICS_COLUMNS,
+  type StatisticsSort,
+  type StatisticsSortColumn,
+} from '../utils/statistics-sort';
 import type { StatisticsFilter } from '../utils/types';
+import { MonthNavigator } from './MonthNavigator';
 
 type StatisticsViewProps = {
   statistics: PlayerStatistics[];
   filter: StatisticsFilter;
+  /** 設定のソート順（先頭の項目を，利用者が並べ替えるまでの並び順に使う） */
   sortOrder?: SortField[];
+  /** 読み込み中か（並び順と開いている詳細を保つため，読み込み中もこのコンポーネントは外さない） */
+  loading?: boolean;
+  /** 今の条件の統計がそろっていて，CSV を出力できるか */
+  canExport?: boolean;
   onFilterChange: (filter: StatisticsFilter) => void;
 };
 
@@ -36,44 +55,35 @@ function presetDateRange(days: number): { dateFrom: string; dateTo: string } {
   };
 }
 
-/** 統計をソートする */
-function sortStatistics(statistics: PlayerStatistics[], sortField: SortField): PlayerStatistics[] {
-  return [...statistics].sort((a, b) => {
-    switch (sortField) {
-      case 'rank':
-        return (RANK_VALUES[a.rank] ?? 0) - (RANK_VALUES[b.rank] ?? 0);
-      case 'grade':
-        return (a.gradeSortOrder ?? Infinity) - (b.gradeSortOrder ?? Infinity);
-      default:
-        return a.playerNameKana.localeCompare(b.playerNameKana);
-    }
-  });
-}
-
 /** 統計表示メインコンポーネント */
-export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }: StatisticsViewProps) {
+export function StatisticsView({
+  statistics,
+  filter,
+  sortOrder,
+  loading = false,
+  canExport = false,
+  onFilterChange,
+}: StatisticsViewProps) {
   const [expandedPlayerId, setExpandedPlayerId] = useState<string | null>(null);
-  const [sortField, setSortField] = useState<SortField>(sortOrder?.[0] ?? 'name');
-
-  // sortOrder プロップの先頭が変わったら sortField を追従させる（レンダー中の調整）
-  const desiredSortField = sortOrder?.[0];
-  const [prevSortField, setPrevSortField] = useState(desiredSortField);
-  if (desiredSortField !== prevSortField) {
-    setPrevSortField(desiredSortField);
-    if (desiredSortField) setSortField(desiredSortField);
-  }
+  // 利用者が並べ替えるまでは，後から取得できた設定のソート順にも追従する
+  const [selectedSort, setSelectedSort] = useState<StatisticsSort | null>(null);
+  const sort = useMemo<StatisticsSort>(
+    () => selectedSort ?? { column: sortOrder?.[0] ?? 'name', direction: 'asc' },
+    [selectedSort, sortOrder],
+  );
+  const sortField = toSortField(sort);
 
   const sortedStatistics = useMemo(
-    () => sortStatistics(statistics, sortField),
-    [statistics, sortField],
+    () => sortStatistics(statistics, sort),
+    [statistics, sort],
   );
 
   const handlePreset = (days: number) => {
     onFilterChange(presetDateRange(days));
   };
 
-  const handleResetFilter = () => {
-    onFilterChange({ dateFrom: '', dateTo: '' });
+  const handleExport = () => {
+    downloadCsv(statisticsCsvFileName(filter), buildStatisticsCsv(sortedStatistics));
   };
 
   const toggleExpand = (playerId: string) => {
@@ -84,6 +94,9 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
     <div>
       {/* フィルター */}
       <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
+        <div className="mb-4">
+          <MonthNavigator range={filter} onRangeChange={onFilterChange} />
+        </div>
         <div className="flex flex-wrap items-end gap-4">
           <Input
             id="stat-date-from"
@@ -111,23 +124,36 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
                 {preset.label}
               </Button>
             ))}
-            <Button variant="ghost" className="whitespace-nowrap" onClick={handleResetFilter}>
-              全期間
-            </Button>
           </div>
         </div>
       </div>
 
-      {/* 並べ替え */}
+      {/* 並べ替え・出力 */}
       <div className="mb-4 flex items-center gap-2">
         <span className="text-sm text-gray-600">並べ替え:</span>
         <div className="w-36">
-          <SortFieldSelect value={sortField} onChange={setSortField} order={sortOrder} />
+          {/* 見出しで選んだ並び順がプルダウンの項目に無いときは，その並び順の名前を出す */}
+          <SortFieldSelect
+            value={sortField ?? ''}
+            onChange={(field) => setSelectedSort({ column: field, direction: 'asc' })}
+            order={sortOrder}
+            placeholder={sortField ? undefined : statisticsSortLabel(sort)}
+          />
         </div>
+        <Button
+          variant="secondary"
+          className="ml-auto whitespace-nowrap"
+          disabled={!canExport}
+          onClick={handleExport}
+        >
+          CSV 出力
+        </Button>
       </div>
 
       {/* 統計テーブル */}
-      {sortedStatistics.length === 0 ? (
+      {loading ? (
+        <p className="py-8 text-center text-gray-500">読み込み中...</p>
+      ) : sortedStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
       ) : (
         // 狭い画面では表の中だけを横スクロールさせ，選手名列を左端に固定して行の対応を見失わないようにする．
@@ -137,14 +163,18 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
           <table className="w-full border-collapse whitespace-nowrap bg-white text-sm">
             <thead>
               <tr className="border-b border-gray-200 bg-gray-50 text-left text-gray-600">
-                <th className={`${STICKY_NAME_CELL} bg-gray-50`}>選手名</th>
-                <th className="px-3 py-2">級</th>
-                <th className="px-3 py-2">区分</th>
-                <th className="px-3 py-2 text-right">対戦数</th>
-                <th className="px-3 py-2 text-right">勝</th>
-                <th className="px-3 py-2 text-right">負</th>
-                <th className="px-3 py-2 text-right">未記録</th>
-                <th className="px-3 py-2 text-right">勝率</th>
+                {STATISTICS_COLUMNS.map(({ column, label, numeric }) => (
+                  <SortableHeader
+                    key={column}
+                    label={label}
+                    column={column}
+                    sort={sort}
+                    className={
+                      column === 'name' ? `${STICKY_NAME_CELL} bg-gray-50` : `px-3 py-2 ${numeric ? 'text-right' : ''}`
+                    }
+                    onSort={() => setSelectedSort(nextStatisticsSort(sort, column))}
+                  />
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -171,12 +201,50 @@ export function StatisticsView({ statistics, filter, sortOrder, onFilterChange }
  */
 const STICKY_NAME_CELL = 'sticky left-0 z-10 px-3 py-2 shadow-[1px_0_0_0_var(--color-gray-200)]';
 
+const SORT_MARKS = { ascending: '▲', descending: '▼', none: '↕' } as const;
+
+/** 押すと並べ替わる見出し（見た目と aria-sort は選手一覧の表と同じにする） */
+function SortableHeader({
+  label,
+  column,
+  sort,
+  className,
+  onSort,
+}: {
+  label: string;
+  column: StatisticsSortColumn;
+  sort: StatisticsSort;
+  className: string;
+  onSort: () => void;
+}) {
+  const sorted = sort.column !== column ? 'none' : sort.direction === 'asc' ? 'ascending' : 'descending';
+  return (
+    <th aria-label={label} aria-sort={sorted} className={className}>
+      <button
+        type="button"
+        onClick={onSort}
+        className="inline-flex items-center gap-1 rounded py-1 hover:text-blue-600"
+      >
+        {label}
+        <span aria-hidden="true" className={`text-xs ${sorted === 'none' ? 'text-gray-500' : 'text-blue-600'}`}>
+          {SORT_MARKS[sorted]}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 /** 選手名を表示する（削除済みの場合は対戦履歴の一覧と同じく表記を付けてグレーにする） */
 function StatPlayerName({ name, deleted }: { name: string; deleted: boolean }) {
   if (deleted) {
     return <span className="text-gray-400">{name}{DELETED_PLAYER_LABEL}</span>;
   }
   return <>{name}</>;
+}
+
+/** 勝率の表記（記録済みの対戦が無いときは，全敗の 0% と区別できるよう「-」にする） */
+function winRateText(stat: { wins: number; losses: number; winRate: number }): string {
+  return hasWinRate(stat) ? `${stat.winRate}%` : '-';
 }
 
 /** 選手統計行 */
@@ -211,12 +279,12 @@ function PlayerStatRow({
         <td className="px-3 py-2 text-right">{stat.losses}</td>
         <td className="px-3 py-2 text-right">{stat.unrecorded}</td>
         <td className="px-3 py-2 text-right font-medium">
-          {stat.matchesPlayed > 0 ? `${stat.winRate}%` : '-'}
+          {winRateText(stat)}
         </td>
       </tr>
       {isExpanded && (
         <tr>
-          <td colSpan={8} className="bg-gray-50 p-0">
+          <td colSpan={STATISTICS_COLUMNS.length} className="bg-gray-50 p-0">
             {/* 表が横スクロールしても詳細はスクロール領域の左端に留め，幅も見えている範囲に収める */}
             <div className="sticky left-0 w-[100cqw] px-4 py-3 whitespace-normal">
               <PlayerDetail stat={stat} />
@@ -228,11 +296,11 @@ function PlayerStatRow({
   );
 }
 
-/** 選手詳細ビュー（直接対決・級別勝率） */
+/** 選手詳細ビュー（直接対決・級別勝率・月別） */
 function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
   return (
-    // 横に並べたとき 2 つの表の罫線がつながって見えないよう，それぞれを枠で囲んで離す
-    <div className="grid items-start gap-4 md:grid-cols-2 md:gap-8">
+    // 横に並べたとき表の罫線がつながって見えないよう，それぞれを枠で囲んで離す
+    <div className="grid items-start gap-4 md:grid-cols-2 md:gap-8 xl:grid-cols-3">
       {/* 直接対決 */}
       <div className="rounded-lg border border-gray-200 bg-white p-3">
         <h4 className="mb-2 text-sm font-bold text-gray-700">直接対決</h4>
@@ -291,6 +359,33 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
             </tbody>
           </table>
         )}
+      </div>
+
+      {/* 月別（対戦のある選手だけが表に出るので，0 件にはならない） */}
+      <div className="rounded-lg border border-gray-200 bg-white p-3">
+        <h4 className="mb-2 text-sm font-bold text-gray-700">月別</h4>
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-gray-200 text-left text-gray-500">
+              <th className="px-2 py-1">月</th>
+              <th className="px-2 py-1 text-right">対戦</th>
+              <th className="px-2 py-1 text-right">勝</th>
+              <th className="px-2 py-1 text-right">負</th>
+              <th className="px-2 py-1 text-right">勝率</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stat.monthlyStats.map((ms) => (
+              <tr key={ms.month} className="border-b border-gray-200">
+                <td className="px-2 py-1">{formatMonth(ms.month)}</td>
+                <td className="px-2 py-1 text-right">{ms.matchesPlayed}</td>
+                <td className="px-2 py-1 text-right">{ms.wins}</td>
+                <td className="px-2 py-1 text-right">{ms.losses}</td>
+                <td className="px-2 py-1 text-right">{winRateText(ms)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
