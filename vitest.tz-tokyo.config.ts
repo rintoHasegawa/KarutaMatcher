@@ -1,6 +1,6 @@
-import { configDefaults, defineConfig, mergeConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
 
-import baseConfig, { TOKYO_TZ_TESTS } from './vitest.config';
+import baseConfig, { COMMON_EXCLUDE, TOKYO_TZ_TESTS } from './vitest.config';
 
 /**
  * 日本時間（Asia/Tokyo）に固定して実行するテスト（*.tokyo.test.ts(x)．Issue #196 の日付の境界）
@@ -18,11 +18,10 @@ const merged = mergeConfig(
 );
 
 // mergeConfig は配列を連結するため，include・exclude は置き換える
-// （ワークツリー .claude/worktrees/ のテストは拾わない）
 merged.test = {
   ...merged.test,
   include: TOKYO_TZ_TESTS,
-  exclude: [...configDefaults.exclude, '.claude/**'],
+  exclude: COMMON_EXCLUDE,
 };
 
 export default merged;

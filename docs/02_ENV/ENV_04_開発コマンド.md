@@ -91,7 +91,7 @@ supabase start
 | `npm run test:db` | `supabase/tests/` の RLS テストだけを実行する（ローカル Supabase の起動が必要．CI の `db-test` ジョブと同じ）．変更履歴のテストの一部（TRUNCATE・関数の権限・purge・pg_cron）は `docker exec <DB コンテナ> psql` で検証し，docker が使えないときはその分だけスキップする．コンテナ名の既定は `supabase_db_KarutaMatcher`（環境変数 `SUPABASE_TEST_DB_CONTAINER` で変更可）．パスワードのログインはフックで拒否されるため，テスト用ユーザーはマジックリンクでログインさせる（`supabase/tests/audit-test-helpers.ts` の `signInWithMagicLink`） |
 | `npm run test:db:isolated` | 専用の Supabase を一時的に起動し，`supabase/tests/` のテストを実行して片付ける．共有のローカル DB には触れない．**マイグレーションを含むブランチの DB テストではこちらを使う**（下の「独立した DB での DB テスト」．#371） |
 | `npm run test:watch` | テストをウォッチモードで実行する |
-| `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする（`*.tokyo.test.ts(x)` は `npx vitest run -c vitest.tz-tokyo.config.ts <パス>`）．`npm run test:unit -- <パス>` は引数が最後の `test:tz` にしか渡らないので使わない．手元に `.claude/worktrees/` があるとパス指定でもその中のテストまで拾うことがあるので，`--exclude '.claude/**'` を付ける |
+| `npx vitest run <パス>` | 特定のファイル・ディレクトリのみテストする（`*.tokyo.test.ts(x)` は `npx vitest run -c vitest.tz-tokyo.config.ts <パス>`）．`npm run test:unit -- <パス>` は引数が最後の `test:tz` にしか渡らないので使わない |
 | `npm run mutation` | ミューテーションテストを実行する（Stryker．設定は `stryker.conf.json`） |
 
 ### 独立した DB での DB テスト (DB Tests on an Isolated DB)
@@ -194,7 +194,7 @@ PR と `main` への push で `.github/workflows/ci.yml`（GitHub Actions の「
 ※ GitHub Actions の Supabase CLI の版（`ci.yml`・`supabase-migrate.yml`・`supabase-config.yml`・`release.yml` の `setup-cli` の `version`）は `.devcontainer/post-create.sh` の `SUPABASE_VERSION` と揃えている（`ci.test.ts` が一致を検査する）．`latest` にしない（CLI の更新で `config.toml` の書き方が使えなくなり，マイグレーションとリリースが止まったことがある）．devcontainer の版を上げるときは，これらのワークフローの `version`（`ci.yml` は `db-test` と `smoke` の 2 箇所）も同時に上げる．
 ※ テストの既定の環境は jsdom で，ファイルごとの起動に時間がかかる．DOM を使わないテスト（API Routes・`src/lib/`・`src/utils/` 等）は，ファイルの先頭に `// @vitest-environment node` を書く（#315）．`isolate: false` はテスト間でモックや状態が混ざるおそれがあるため使わない．CI で `vitest --changed` も使わない（import をたどって選ぶため，`ci.yml` や SQL をファイルとして読むテストが漏れる）．
 ※ 日付・時刻の境界（日本時間 0:00〜8:59 等）を確かめるテストは，ファイル名を `*.tokyo.test.ts(x)` にする．vitest のワーカーの中で `process.env.TZ` を変えても反映されないため，`vitest.tz-tokyo.config.ts` が子プロセス（`pool: 'forks'`）に `TZ=Asia/Tokyo` を渡して動かす．時刻は `vi.useFakeTimers()` と `vi.setSystemTime()` で固定する（#196）．
-※ 手元に `.claude/worktrees/` のワークツリーが残っていると，`npm run test` がその中のテストまで拾って失敗する（CI では起きない）．その場合は `npm run test:unit` と `npm run test:db` を使う．
+※ 並行作業のワークツリー（`.claude/worktrees/`）のテストは，どのコマンドでも拾わない（`vitest.config.ts` の `COMMON_EXCLUDE`．#403）．ワークツリーのテストは，そのワークツリーの中で実行する．
 
 ## 依存関係の更新 (Dependency Updates)
 
