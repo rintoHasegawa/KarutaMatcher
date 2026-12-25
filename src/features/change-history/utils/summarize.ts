@@ -159,8 +159,11 @@ function summarizeRestoreOperation(
 
 /** テンプレートの付け替えを含む操作は，区分の作り直し等をまとめて 1 文にする（含まなければ null） */
 function summarizeTemplateChange(operation: AuditOperation, names: AuditNames): string | null {
-  const template = operation.changes.map(templateChange).find((t) => t !== null);
+  // 別のプリセットの適用は参照を「一度 NULL にする → 新しい ID にする」の 2 回変えるため，最後の変更を使う
+  const template = operation.changes.map(templateChange).filter((t) => t !== null).at(-1);
   if (!template) return null;
+  // 変更は古い順に件数の上限まで届く．途中で切れていると，NULL の後の付け替えが届いていないことがある
+  if (!template.after && operation.changes.length < operation.changeCount) return '区分テンプレートを変更';
   const after = formatValue('organizations', 'grade_template_id', template.after, names);
   return template.after ? `区分テンプレートを『${after}』に変更` : '区分テンプレートを「なし」に変更';
 }

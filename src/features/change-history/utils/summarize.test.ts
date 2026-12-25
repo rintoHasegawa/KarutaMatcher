@@ -262,6 +262,61 @@ describe('summarizeOperation: 元に戻す操作', () => {
   });
 });
 
+describe('summarizeOperation: 設定済みのテンプレートを別のプリセットに変える（Issue #420）', () => {
+  const templateRef = (before: string | null, after: string | null) =>
+    change({
+      tableName: 'organizations',
+      action: 'UPDATE',
+      oldData: { name: '会', grade_template_id: before },
+      newData: { name: '会', grade_template_id: after },
+    });
+  const playerGrade = () =>
+    change({
+      tableName: 'players',
+      action: 'UPDATE',
+      oldData: { id: P1, name: '山田', grade_option_id: 'g0' },
+      newData: { id: P1, name: '山田', grade_option_id: null },
+    });
+  // 参照を一度 NULL にし，古い区分を消してから，新しいテンプレートを指す
+  const switched = () => [
+    templateRef(T0, null),
+    playerGrade(),
+    change({ tableName: 'grade_templates', action: 'DELETE', oldData: { id: T0, name: '標準' } }),
+    change({ tableName: 'grade_templates', newData: { id: T1, name: 'かるた会用' } }),
+    change({ tableName: 'grade_options', newData: { label: '一般', template_id: T1 } }),
+    templateRef(null, T1),
+  ];
+
+  test('途中で NULL になっても，最後に設定したテンプレートの名前で書く', () => {
+    expect(summarizeOperation(operation(switched()), NAMES)).toBe('区分テンプレートを『かるた会用』に変更');
+  });
+
+  test('その操作を元に戻したときの要約にも，設定したテンプレートの名前が出る', () => {
+    const op = operation([templateRef(T1, null), templateRef(null, T0)], {
+      restoreOf: { mode: 'operation', operation_id: OP, user_id: U1 },
+      restoredOperation: operation(switched()),
+    });
+    expect(summarizeOperation(op, NAMES)).toMatch(
+      /^山田太郎さんの[「『]区分テンプレートを『かるた会用』に変更[」』]を元に戻しました$/,
+    );
+  });
+
+  test('外したときは，選手の区分の変更を伴っても「なし」と書く', () => {
+    const op = operation([templateRef(T0, null), playerGrade()]);
+    expect(summarizeOperation(op, NAMES)).toBe('区分テンプレートを「なし」に変更');
+  });
+
+  test('変更が途中で切れていて，届いた最後の参照が NULL なら，変更後を断定しない', () => {
+    const op = operation([templateRef(T0, null), playerGrade()], { changeCount: 230 });
+    expect(summarizeOperation(op, NAMES)).toBe('区分テンプレートを変更');
+  });
+
+  test('変更が途中で切れていても，設定したテンプレートが届いていれば名前で書く', () => {
+    const op = operation(switched(), { changeCount: 230 });
+    expect(summarizeOperation(op, NAMES)).toBe('区分テンプレートを『かるた会用』に変更');
+  });
+});
+
 describe('operationCategory', () => {
   test('元に戻す操作は restore（他のテーブルより優先）', () => {
     expect(operationCategory(operation(matchInserts(1), { restoreOf: { mode: 'since', since: 'x' } }))).toBe(
