@@ -160,7 +160,7 @@ describe('MatchesPage: 組み合わせに使う履歴', () => {
   });
 
   test.each([{ kind: 'matches' as const, label: '対戦' }, { kind: 'rests' as const, label: '休み' }])(
-    '最初の取得で$labelの履歴だけ失敗しても，警告を出して「対戦を決める」を押せなくし，再試行で取れたら決められる',
+    '最初の取得で片方の履歴だけ失敗しても，警告を出して「対戦を決める」を押せなくし，再試行で取れたら決められる（$label）',
     async ({ kind }) => {
       const user = userEvent.setup();
       setup([1, 2, 3, 4]);

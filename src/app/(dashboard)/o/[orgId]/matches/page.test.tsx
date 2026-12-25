@@ -177,7 +177,7 @@ describe('MatchesPage（対戦を決める画面）', () => {
       { label: '下書きがまだ無い', ids: undefined, count: 0 },
       { label: '参加者が 1 人だけ', ids: [pid(1)], count: 1 },
       { label: '2 人のうち 1 人が選手から削除された', ids: [pid(1), pid(9)], count: 1 },
-    ])('$label場合も画面を開き，案内を出して「対戦を決める」を押せなくする', async ({ ids, count }) => {
+    ])('画面を開き，案内を出して「対戦を決める」を押せなくする（$label）', async ({ ids, count }) => {
       setupServer({ draft: ids && draftOf({ participantIds: ids }) });
 
       renderPage();

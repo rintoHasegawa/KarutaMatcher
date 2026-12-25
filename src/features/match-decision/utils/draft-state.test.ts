@@ -90,7 +90,7 @@ describe('normalizeDraft', () => {
     { label: '参加者でない', participantIds: [P1, P2, P3], restPlayerId: P4 },
     { label: 'ペアに入っている', participantIds: [P1, P2, P3], restPlayerId: P1 },
     { label: '参加者が偶数', participantIds: [P1, P2, P3, P4], restPlayerId: P3 },
-  ])('休みの選手が$labelなら休みも固定も外す', ({ participantIds, restPlayerId }) => {
+  ])('休みにできない選手なら休みも固定も外す（$label）', ({ participantIds, restPlayerId }) => {
     const result = normalizeDraft(
       draftOf({ participantIds, pairs: [draftPair(P1, P2)], restPlayerId, restLocked: true }),
       ALL,

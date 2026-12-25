@@ -5,7 +5,7 @@
 
 import type { DragEvent } from 'react';
 
-import { getPairDragKey, isPairDrag } from '@/utils/pair-drag';
+import { isPairDrag } from '@/utils/pair-drag';
 
 export { isPairDrag };
 
@@ -19,11 +19,6 @@ export function acceptPlayerDragOver(e: Pick<DragEvent, 'dataTransfer' | 'preven
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
   return true;
-}
-
-/** ドロップされたペアの添字を返す（ペアのドラッグでなければ null） */
-export function getPairDragIndex(dataTransfer: DataTransfer | null | undefined): number | null {
-  return parsePairIndex(getPairDragKey(dataTransfer));
 }
 
 /** ペアのドラッグのキーを添字に直す（0 以上の整数でなければ null） */

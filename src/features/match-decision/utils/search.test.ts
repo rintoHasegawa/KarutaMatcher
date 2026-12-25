@@ -6,8 +6,16 @@ import { createMatch } from '@/test-utils/fixtures/match';
 import { createSeededRandom } from '@/test-utils/seeded-random';
 
 import { calculateTotalScore } from './scoring';
-import { generateAllPairings, searchBestMatches, isPairingEqual } from './search';
+import { generateAllPairings, searchBestMatches } from './search';
 import type { FixedPair, MatchPlayer, MatchPreference, MatchProposal, MatchRecord, PreferenceMap } from './types';
+
+// 2 つの組み合わせが，ペアの並び順・ペア内の向きを無視して同じか（探索結果の比較用）
+function isPairingEqual(a: FixedPair[], b: FixedPair[]): boolean {
+  if (a.length !== b.length) return false;
+  const normalize = (p: FixedPair) => [p.player1Id, p.player2Id].sort().join(':');
+  const setA = new Set(a.map(normalize));
+  return b.every((p) => setA.has(normalize(p)));
+}
 
 describe('generateAllPairings', () => {
   test('空のリストでは空の組み合わせを 1 つ返す', () => {
@@ -163,7 +171,8 @@ describe('searchBestMatches', () => {
   });
 });
 
-describe('isPairingEqual', () => {
+// 探索のテストが頼る補助関数の正しさを守る
+describe('isPairingEqual（テスト用の補助関数）', () => {
   test('同じペアリングは true', () => {
     const a = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
     const b = [{ player1Id: 'p1', player2Id: 'p2' }, { player1Id: 'p3', player2Id: 'p4' }];
