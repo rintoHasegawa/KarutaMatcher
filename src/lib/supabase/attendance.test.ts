@@ -457,6 +457,65 @@ describe('rematchAttendanceResponses', () => {
 
     expect(error).toEqual({ message: 'update failed' });
   });
+
+  /** 選手のまとめて登録: 名前が 30 件・更新が 10 件を超えても全件を照合し，途中のエラーを返す */
+  describe('名前・回答が多いとき', () => {
+    const PLAYERS = Array.from({ length: 65 }, (_, i) => ({ id: `p${i}`, name: `選手${i}`, name_kana: 'せんしゅ' }));
+    const NAMES = PLAYERS.map((p) => p.name);
+    const responsesOf = (from: number, to: number) =>
+      PLAYERS.slice(from, to).map((p, i) => ({ id: `r${from + i}`, name: p.name, player_id: null }));
+    const FAILED = { data: null, error: { message: 'chunk failed' } };
+
+    test('65 件の名前を分けて探し，見つかった全員分の回答を当てる', async () => {
+      const admin = createAdmin({
+        players: [{ data: PLAYERS }],
+        attendance_responses: [
+          { data: responsesOf(0, 30) },
+          { data: responsesOf(30, 60) },
+          { data: responsesOf(60, 65) },
+          { data: null },
+        ],
+      });
+
+      const error = await rematchAttendanceResponses(asClient(admin), ORG_ID, NAMES);
+
+      expect(error).toBeNull();
+      const chunks = admin.calls.attendance_responses.in.map(([, keys]) => keys as string[]);
+      expect(chunks.flat().sort()).toEqual([...NAMES].sort());
+      expect(Math.max(...chunks.map((keys) => keys.length))).toBeLessThanOrEqual(30);
+      expect(updates(admin)).toEqual(PLAYERS.map((p) => [{ player_id: p.id }]));
+      const updatedIds = admin.calls.attendance_responses.eq.filter(([column]) => column === 'id').map(([, id]) => id);
+      expect(updatedIds).toEqual(PLAYERS.map((_, i) => `r${i}`));
+      // 読み取り 3 回と書き換え 65 回の，すべてを会で絞る
+      expect(admin.calls.attendance_responses.eq.filter(([column]) => column === 'org_id')).toEqual(
+        Array.from({ length: 3 + 65 }, () => ['org_id', ORG_ID]),
+      );
+    });
+
+    test('2 回目以降の読み取りに失敗したら，エラーを返して何も書かない', async () => {
+      const admin = createAdmin({
+        players: [{ data: PLAYERS }],
+        attendance_responses: [{ data: responsesOf(0, 30) }, FAILED, { data: [] }],
+      });
+
+      const error = await rematchAttendanceResponses(asClient(admin), ORG_ID, NAMES);
+
+      expect(error).toEqual(FAILED.error);
+      expect(updates(admin)).toEqual([]);
+    });
+
+    test.each([1, 10, 11, 25])('25 件の書き換えの %i 件目に失敗したら，エラーを返す', async (failedAt) => {
+      const results = Array.from({ length: 25 }, (_, i) => (i + 1 === failedAt ? FAILED : { data: null }));
+      const admin = createAdmin({
+        players: [{ data: PLAYERS }],
+        attendance_responses: [{ data: responsesOf(0, 25) }, ...results],
+      });
+
+      const error = await rematchAttendanceResponses(asClient(admin), ORG_ID, NAMES.slice(0, 25));
+
+      expect(error).toEqual(FAILED.error);
+    });
+  });
 });
 
 describe('attendanceResponseStatus', () => {

@@ -5,7 +5,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
-import { fetchUserOrganizations, isOrgGradeOption, updateOrganization } from './organization';
+import { fetchOrgGradeOptionIds, fetchUserOrganizations, isOrgGradeOption, updateOrganization } from './organization';
 
 /**
  * 仕様（SPEC_02「マルチテナント」）: 選手の区分 ID は，対象かるた会のテンプレートの template_id で確かめる
@@ -87,6 +87,54 @@ describe('isOrgGradeOption', () => {
 
     expect(result.owned).toBe(false);
     expect(result.error).toEqual({ message: 'grade fail' });
+  });
+});
+
+describe('fetchOrgGradeOptionIds', () => {
+  test('この会のテンプレートで絞った区分の ID を返す', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        organizations: [{ data: { grade_template_id: 't1' } }],
+        grade_options: [{ data: [{ id: 'g1' }, { id: 'g2' }] }],
+      },
+    });
+
+    const result = await fetchOrgGradeOptionIds(asClient(mock), 'org-A');
+
+    expect(result).toEqual({ gradeOptionIds: new Set(['g1', 'g2']), error: null });
+    expect(mock.calls.organizations.eq).toContainEqual(['id', 'org-A']);
+    expect(mock.calls.grade_options.eq).toEqual([['template_id', 't1']]);
+  });
+
+  test('テンプレート未設定の会では区分を問い合わせず，空を返す', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        organizations: [{ data: { grade_template_id: null } }],
+        grade_options: [{ data: [{ id: 'g1' }] }],
+      },
+    });
+
+    const result = await fetchOrgGradeOptionIds(asClient(mock), 'org-A');
+
+    expect(result).toEqual({ gradeOptionIds: new Set(), error: null });
+    expect(mock.calls.grade_options).toBeUndefined();
+  });
+
+  test.each([
+    ['かるた会', { organizations: [{ data: null, error: { message: 'fail' } }] }],
+    [
+      '区分',
+      {
+        organizations: [{ data: { grade_template_id: 't1' } }],
+        grade_options: [{ data: null, error: { message: 'fail' } }],
+      },
+    ],
+  ])('%s の取得に失敗したら，空と error を返す', async (_label, tables) => {
+    const mock = createMockSupabaseClient({ tables });
+
+    const result = await fetchOrgGradeOptionIds(asClient(mock), 'org-A');
+
+    expect(result).toEqual({ gradeOptionIds: new Set(), error: { message: 'fail' } });
   });
 });
 
