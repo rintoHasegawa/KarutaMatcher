@@ -2,7 +2,7 @@ import { RANK_VALUES } from '@/constants/match';
 import { SORT_FIELDS, type SortField } from '@/constants/sort';
 import type { PlayerStatistics } from '@/types/statistics';
 
-type NumericColumn = 'matchesPlayed' | 'wins' | 'losses' | 'unrecorded' | 'winRate';
+type NumericColumn = 'matchesPlayed' | 'wins' | 'losses' | 'unrecorded' | 'winRate' | 'attendanceDays' | 'rests';
 
 /** 見出しで並べ替えられる列（SortField をすべて含むため，設定のソート順をそのまま初期値にできる） */
 export type StatisticsSortColumn = SortField | NumericColumn;
@@ -25,6 +25,8 @@ export const STATISTICS_COLUMNS: readonly {
   { column: 'losses', label: '負', numeric: true },
   { column: 'unrecorded', label: '未記録', numeric: true },
   { column: 'winRate', label: '勝率', numeric: true },
+  { column: 'attendanceDays', label: '参加日数', numeric: true },
+  { column: 'rests', label: '休み', numeric: true },
 ];
 
 const DIRECTION_LABELS = { asc: '昇順', desc: '降順' } as const;

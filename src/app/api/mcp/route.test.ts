@@ -1132,6 +1132,28 @@ describe('get_statistics', () => {
     });
   });
 
+  test('画面だけで使う参加日数・休みは含めず，休みを読まず，休みだけの選手も出さない', async () => {
+    state.client = createClient({
+      tables: {
+        memberships: [memberOf('viewer')],
+        matches: [{ data: matches }],
+        players: [{ data: [...players, { ...players[1], id: 'p-rest', name: 'R' }] }],
+        match_rests: [{ data: [{ id: 'r1', player_id: 'p-rest', date: '2026-04-01', match_no: 1 }] }],
+      },
+    });
+
+    const result = await callTool('get_statistics', { org_id: ORG_ID });
+
+    const { total, items } = dataOf<{ total: number; items: Record<string, unknown>[] }>(result);
+    expect(total).toBe(2);
+    expect(items).toContainEqual({
+      player_id: PLAYER_ID, name: 'A', name_kana: 'えー', deleted: false, rank: 'A', grade: null,
+      matches_played: 1, wins: 1, losses: 0, unrecorded: 0, win_rate_percent: 100,
+    });
+    expect(items.map((i) => i.player_id)).not.toContain('p-rest');
+    expect(mock().calls.match_rests).toBeUndefined();
+  });
+
   test('日付が不正・期間が逆なら定型文', async () => {
     state.client = createClient({ tables: { memberships: [memberOf('viewer')] } });
     expect(textOf(await callTool('get_statistics', { org_id: ORG_ID, date_to: '2026-02-31' }))).toBe(MCP_MESSAGES.invalidDate);

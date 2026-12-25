@@ -25,8 +25,14 @@ type UseStatisticsReturn = {
   refresh: () => void;
 };
 
-// 統計は選手ごとの対戦成績に区分の名前を添えて出す
-const STATISTICS_TABLES: readonly RealtimeTable[] = ['matches', 'players', 'grade_options', 'grade_templates'];
+// 統計は選手ごとの対戦成績・参加日数・休みに区分の名前を添えて出す
+const STATISTICS_TABLES: readonly RealtimeTable[] = [
+  'matches',
+  'match_rests',
+  'players',
+  'grade_options',
+  'grade_templates',
+];
 
 /**
  * 選手ごとの統計を取得し，絞り込みと他の人の変更の反映を扱う

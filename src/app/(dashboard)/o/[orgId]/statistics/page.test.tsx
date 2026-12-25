@@ -25,11 +25,13 @@ const PATH = '/o/x/statistics';
 const STATS = [
   createPlayerStatistics({
     playerId: 'a', playerName: 'アカ', playerNameKana: 'あか', rank: 'B', matchesPlayed: 4, wins: 1, losses: 3, winRate: 25,
-    monthlyStats: [{ month: '2026-12', matchesPlayed: 4, wins: 1, losses: 3, winRate: 25 }],
+    attendanceDays: 2, rests: 1,
+    monthlyStats: [{ month: '2026-12', matchesPlayed: 4, wins: 1, losses: 3, winRate: 25, attendanceDays: 2, rests: 1 }],
   }),
   createPlayerStatistics({
     playerId: 'i', playerName: 'イト', playerNameKana: 'いと', rank: 'A', matchesPlayed: 2, wins: 2, winRate: 100,
-    monthlyStats: [{ month: '2026-12', matchesPlayed: 2, wins: 2, losses: 0, winRate: 100 }],
+    attendanceDays: 1, rests: 0,
+    monthlyStats: [{ month: '2026-12', matchesPlayed: 2, wins: 2, losses: 0, winRate: 100, attendanceDays: 1, rests: 0 }],
   }),
 ];
 
@@ -163,7 +165,7 @@ describe('StatisticsPage', () => {
     expect(downloadCsv.mock.calls).toEqual([
       [
         '統計_2026年12月.csv',
-        '\uFEFF選手名,級,区分,対戦数,勝,負,未記録,勝率(%)\r\nイト,A,,2,2,0,0,100\r\nアカ,B,,4,1,3,0,25\r\n',
+        '\uFEFF選手名,級,区分,対戦数,勝,負,未記録,勝率(%),参加日数,休み\r\nイト,A,,2,2,0,0,100,1,0\r\nアカ,B,,4,1,3,0,25,2,1\r\n',
       ],
     ]);
   });
@@ -242,6 +244,21 @@ describe('StatisticsPage', () => {
       expect(downloadCsv.mock.calls).toEqual([
         ['対戦表_2026年12月.csv', '\uFEFF選手名,イト,アカ\r\nイト,―,2勝1敗\r\nアカ,1勝2敗,―\r\n'],
       ]);
+    });
+
+    test('休みだけの選手しかいなければ，成績では CSV を押せ，対戦表では「統計データがありません」で押せない', async () => {
+      respond = () => okRes([createPlayerStatistics({ playerId: 'r', playerName: 'ヤス', attendanceDays: 1, rests: 1 })]);
+      open();
+      await screen.findByRole('button', { name: 'ヤス' });
+      await waitFor(() => expect(csvButton()).toBeEnabled());
+
+      await press('対戦表');
+      await screen.findByText('統計データがありません');
+      expect(csvButton()).toBeDisabled();
+
+      await press('成績');
+      await screen.findByRole('button', { name: 'ヤス' });
+      expect(csvButton()).toBeEnabled();
     });
 
     test('0 件・取得の失敗のときは CSV を押せない', async () => {

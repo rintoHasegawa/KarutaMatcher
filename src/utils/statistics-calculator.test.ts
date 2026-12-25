@@ -203,14 +203,14 @@ describe('calculateStatistics', () => {
       const result = calculateStatistics(matches, [player1, player2, player3]);
 
       expect(result.find((s) => s.playerId === 'p1')!.monthlyStats).toEqual([
-        { month: '2027-01', matchesPlayed: 1, wins: 0, losses: 0, winRate: 0 },
-        { month: '2026-12', matchesPlayed: 4, wins: 2, losses: 1, winRate: 66.7 },
-        { month: '2026-02', matchesPlayed: 1, wins: 0, losses: 1, winRate: 0 },
-        { month: '2025-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100 },
+        { month: '2027-01', matchesPlayed: 1, wins: 0, losses: 0, winRate: 0, attendanceDays: 1, rests: 0 },
+        { month: '2026-12', matchesPlayed: 4, wins: 2, losses: 1, winRate: 66.7, attendanceDays: 3, rests: 0 },
+        { month: '2026-02', matchesPlayed: 1, wins: 0, losses: 1, winRate: 0, attendanceDays: 1, rests: 0 },
+        { month: '2025-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100, attendanceDays: 1, rests: 0 },
       ]);
       // 相手側（p3）からは勝敗が逆になり，自分の出ていない対戦は数えない
       expect(result.find((s) => s.playerId === 'p3')!.monthlyStats).toEqual([
-        { month: '2026-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100 },
+        { month: '2026-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100, attendanceDays: 1, rests: 0 },
       ]);
     });
 
@@ -220,6 +220,70 @@ describe('calculateStatistics', () => {
         const sum = (key: 'matchesPlayed' | 'wins' | 'losses') => s.monthlyStats.reduce((n, m) => n + m[key], 0);
         expect([sum('matchesPlayed'), sum('wins'), sum('losses')]).toEqual([s.matchesPlayed, s.wins, s.losses]);
       }
+    });
+  });
+
+  // 仕様（SPEC_01「統計画面」）: 参加日数は対戦か休みの記録がある日の数，休みは休みの記録の回数
+  describe('参加日数と休み（attendanceDays / rests）', () => {
+    const played = (date: string, winner_id: string | null = 'p1') =>
+      createMatch({ date, player1_id: 'p1', player2_id: 'p2', winner_id });
+    const rest = (date: string, player_id = 'p1') => ({ player_id, date });
+    const everyone = () => true;
+    const calculate = (matches: ReturnType<typeof played>[], rests: ReturnType<typeof rest>[]) =>
+      calculateStatistics(matches, [player1, player2, player3], everyone, rests);
+
+    test('同じ日の複数の対戦・休みは 1 日と数え，休みは回数で数える', () => {
+      const result = calculate(
+        [played('2026-12-01'), played('2026-12-01', null), played('2026-12-05', 'p2')],
+        [rest('2026-12-01'), rest('2026-12-01'), rest('2026-12-10'), rest('2026-12-20', 'p2')],
+      );
+
+      // p1: 1 日（対戦 2・休み 2），5 日（対戦），10 日（休み）
+      expect(result.find((s) => s.playerId === 'p1')).toMatchObject({ matchesPlayed: 3, attendanceDays: 3, rests: 3 });
+      expect(result.find((s) => s.playerId === 'p2')).toMatchObject({ matchesPlayed: 3, attendanceDays: 3, rests: 1 });
+    });
+
+    test('休みだけの選手も，対戦数 0 の成績として最後に出す', () => {
+      const result = calculate([played('2026-12-01')], [rest('2026-12-01', 'p3'), rest('2026-12-02', 'p3')]);
+
+      expect(result.map((s) => s.playerId)).toEqual(['p1', 'p2', 'p3']);
+      expect(result[2]).toMatchObject({
+        matchesPlayed: 0, wins: 0, losses: 0, unrecorded: 0, winRate: 0, attendanceDays: 2, rests: 2,
+        headToHead: [], gradeStats: [],
+      });
+    });
+
+    test('月別にも月ごとの参加日数・休みを出し，休みだけの月も新しい順に並べる', () => {
+      const result = calculate(
+        [played('2026-12-31'), played('2026-10-01')],
+        [rest('2026-12-31'), rest('2027-01-01'), rest('2026-11-30'), rest('2026-11-30')],
+      );
+
+      expect(result.find((s) => s.playerId === 'p1')!.monthlyStats).toEqual([
+        { month: '2027-01', matchesPlayed: 0, wins: 0, losses: 0, winRate: 0, attendanceDays: 1, rests: 1 },
+        { month: '2026-12', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100, attendanceDays: 1, rests: 1 },
+        { month: '2026-11', matchesPlayed: 0, wins: 0, losses: 0, winRate: 0, attendanceDays: 1, rests: 2 },
+        { month: '2026-10', matchesPlayed: 1, wins: 1, losses: 0, winRate: 100, attendanceDays: 1, rests: 0 },
+      ]);
+    });
+
+    test('月別の参加日数・休みの合計は，選手の合計と一致する', () => {
+      const result = calculate(
+        [played('2026-11-30'), played('2026-12-01'), played('2026-12-01')],
+        [rest('2026-11-30'), rest('2026-12-02'), rest('2026-12-02', 'p2'), rest('2027-01-01', 'p3')],
+      );
+      expect(result).toHaveLength(3);
+      for (const s of result) {
+        const sum = (key: 'attendanceDays' | 'rests') => s.monthlyStats.reduce((n, m) => n + m[key], 0);
+        expect([sum('attendanceDays'), sum('rests')]).toEqual([s.attendanceDays, s.rests]);
+      }
+    });
+
+    test('表示の対象でない選手・選手マスタに無い選手は，休みがあっても出さない', () => {
+      const result = calculateStatistics([], [player1, player2], (p) => p.id !== 'p2', [
+        rest('2026-12-01'), rest('2026-12-01', 'p2'), rest('2026-12-01', 'unknown-id'),
+      ]);
+      expect(result.map((s) => s.playerId)).toEqual(['p1']);
     });
   });
 

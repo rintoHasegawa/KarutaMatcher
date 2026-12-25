@@ -15,7 +15,7 @@ function sortedIds(statistics: PlayerStatistics[], column: StatisticsSortColumn,
 
 /** 仕様: 数値の同順位は読みの順．区分の無い選手・勝率の無い選手は，どちらの向きでも最後 */
 describe('sortStatistics', () => {
-  test.each(['matchesPlayed', 'wins', 'losses', 'unrecorded'] as const)(
+  test.each(['matchesPlayed', 'wins', 'losses', 'unrecorded', 'attendanceDays', 'rests'] as const)(
     '%s は数の大小で並べ，同順位はどちらの向きでも読みの順',
     (column) => {
       const stats = [
@@ -77,6 +77,8 @@ describe('nextStatisticsSort', () => {
     ['losses', 'desc'],
     ['unrecorded', 'desc'],
     ['winRate', 'desc'],
+    ['attendanceDays', 'desc'],
+    ['rests', 'desc'],
   ] as const)('%s に移ると，前の列の向きによらず %s から始まり，続けて押すと反転する', (column, first) => {
     const other = column === 'wins' ? 'losses' : 'wins';
     for (const direction of ['asc', 'desc'] as const) {

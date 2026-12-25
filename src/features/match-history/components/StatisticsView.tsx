@@ -93,6 +93,12 @@ export function StatisticsView({
     () => sortStatistics(statistics, sort),
     [statistics, sort],
   );
+  // 休みの記録しか無い選手は，対戦表では行も列も空になるだけなので出さない
+  const crossTableStatistics = useMemo(
+    () => sortedStatistics.filter((stat) => stat.matchesPlayed > 0),
+    [sortedStatistics],
+  );
+  const shownStatistics = viewMode === 'cross' ? crossTableStatistics : sortedStatistics;
 
   const handlePreset = (days: number) => {
     onFilterChange(presetDateRange(days));
@@ -100,10 +106,10 @@ export function StatisticsView({
 
   const handleExport = () => {
     if (viewMode === 'cross') {
-      downloadCsv(crossTableCsvFileName(filter), buildCrossTableCsv(sortedStatistics));
+      downloadCsv(crossTableCsvFileName(filter), buildCrossTableCsv(shownStatistics));
       return;
     }
-    downloadCsv(statisticsCsvFileName(filter), buildStatisticsCsv(sortedStatistics));
+    downloadCsv(statisticsCsvFileName(filter), buildStatisticsCsv(shownStatistics));
   };
 
   const toggleExpand = (playerId: string) => {
@@ -178,7 +184,7 @@ export function StatisticsView({
         <Button
           variant="secondary"
           className="ml-auto whitespace-nowrap"
-          disabled={!canExport}
+          disabled={!canExport || shownStatistics.length === 0}
           onClick={handleExport}
         >
           CSV 出力
@@ -188,10 +194,10 @@ export function StatisticsView({
       {/* 統計テーブル */}
       {loading ? (
         <p className="py-8 text-center text-gray-500">読み込み中...</p>
-      ) : sortedStatistics.length === 0 ? (
+      ) : shownStatistics.length === 0 ? (
         <p className="py-8 text-center text-gray-500">統計データがありません</p>
       ) : viewMode === 'cross' ? (
-        <StatisticsCrossTable statistics={sortedStatistics} />
+        <StatisticsCrossTable statistics={shownStatistics} />
       ) : (
         // 狭い画面では表の中だけを横スクロールさせ，選手名列を左端に固定して行の対応を見失わないようにする．
         // @container は詳細行の幅をスクロール領域の幅に合わせるため（PlayerStatRow 参照）
@@ -215,7 +221,7 @@ export function StatisticsView({
               </tr>
             </thead>
             <tbody>
-              {sortedStatistics.map((stat) => (
+              {shownStatistics.map((stat) => (
                 <PlayerStatRow
                   key={stat.playerId}
                   stat={stat}
@@ -310,6 +316,8 @@ function PlayerStatRow({
         <td className="px-3 py-2 text-right font-medium">
           {winRateText(stat)}
         </td>
+        <td className="px-3 py-2 text-right">{stat.attendanceDays}</td>
+        <td className="px-3 py-2 text-right">{stat.rests}</td>
       </tr>
       {isExpanded && (
         <tr>
@@ -390,10 +398,11 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
         )}
       </div>
 
-      {/* 月別（対戦のある選手だけが表に出るので，0 件にはならない） */}
-      <div className="rounded-lg border border-gray-200 bg-white p-3">
+      {/* 月別（対戦か休みのある選手だけが表に出るので，0 件にはならない） */}
+      <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white p-3">
         <h4 className="mb-2 text-sm font-bold text-gray-700">月別</h4>
-        <table className="w-full border-collapse text-xs">
+        {/* 列が多いので，狭い幅では見出しを 1 文字ずつ折り返さず，枠の中で横スクロールさせる */}
+        <table className="w-full border-collapse text-xs whitespace-nowrap">
           <thead>
             <tr className="border-b border-gray-200 text-left text-gray-500">
               <th className="px-2 py-1">月</th>
@@ -401,6 +410,8 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
               <th className="px-2 py-1 text-right">勝</th>
               <th className="px-2 py-1 text-right">負</th>
               <th className="px-2 py-1 text-right">勝率</th>
+              <th className="px-2 py-1 text-right">参加日数</th>
+              <th className="px-2 py-1 text-right">休み</th>
             </tr>
           </thead>
           <tbody>
@@ -411,6 +422,8 @@ function PlayerDetail({ stat }: { stat: PlayerStatistics }) {
                 <td className="px-2 py-1 text-right">{ms.wins}</td>
                 <td className="px-2 py-1 text-right">{ms.losses}</td>
                 <td className="px-2 py-1 text-right">{winRateText(ms)}</td>
+                <td className="px-2 py-1 text-right">{ms.attendanceDays}</td>
+                <td className="px-2 py-1 text-right">{ms.rests}</td>
               </tr>
             ))}
           </tbody>

@@ -27,6 +27,8 @@ function stat(overrides: Partial<PlayerStatistics> & { playerId: string }): Play
     losses: 1,
     unrecorded: 0,
     winRate: 66.7,
+    attendanceDays: 2,
+    rests: 0,
     headToHead: [],
     gradeStats: [],
     monthlyStats: [],
@@ -170,7 +172,7 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
     vi.restoreAllMocks();
   });
 
-  test.each([['matches'], ['players'], ['grade_options'], ['grade_templates']] as const)(
+  test.each([['matches'], ['match_rests'], ['players'], ['grade_options'], ['grade_templates']] as const)(
     '%s が変わると今の条件のまま取り直す',
     async (table) => {
       const { result } = await renderLoaded();
@@ -197,10 +199,9 @@ describe('useStatistics: 他の人の変更の反映（リアルタイム）', (
     expect(result.current.loading).toBe(false);
   });
 
-  test('統計に関係しないテーブル（休み・団体戦・メンバー）の変更では取り直さない', async () => {
+  test('統計に関係しないテーブル（団体戦・メンバー）の変更では取り直さない', async () => {
     await renderLoaded();
 
-    emitDbChange('match_rests');
     emitDbChange('team_matches');
     emitDbChange('memberships');
     await new Promise((r) => setTimeout(r, REALTIME_REFRESH_DEBOUNCE_MS + 100));

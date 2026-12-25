@@ -13,7 +13,7 @@ import {
 /** BOM と見出しを確かめ，データの行を返す */
 function dataLines(statistics: PlayerStatistics[]): string[] {
   const lines = buildStatisticsCsv(statistics).split('\r\n');
-  expect(lines[0]).toBe('\uFEFF選手名,級,区分,対戦数,勝,負,未記録,勝率(%)');
+  expect(lines[0]).toBe('\uFEFF選手名,級,区分,対戦数,勝,負,未記録,勝率(%),参加日数,休み');
   expect(lines.at(-1)).toBe('');
   return lines.slice(1, -1);
 }
@@ -21,18 +21,23 @@ function dataLines(statistics: PlayerStatistics[]): string[] {
 describe('buildStatisticsCsv', () => {
   test('決まった列の順に，受け取った順のまま出す', () => {
     const b = createPlayerStatistics({
-      playerName: 'イト', rank: 'B', gradeLabel: '一年', matchesPlayed: 5, wins: 2, losses: 1, unrecorded: 2, winRate: 66.7,
+      playerName: 'イト', rank: 'B', gradeLabel: '一年', matchesPlayed: 5, wins: 2, losses: 1, unrecorded: 2, winRate: 66.7, attendanceDays: 3, rests: 4,
     });
     const a = createPlayerStatistics({
-      playerName: 'アカ', rank: 'A', gradeLabel: '二年', matchesPlayed: 1, wins: 1, losses: 0, unrecorded: 0, winRate: 100,
+      playerName: 'アカ', rank: 'A', gradeLabel: '二年', matchesPlayed: 1, wins: 1, losses: 0, unrecorded: 0, winRate: 100, attendanceDays: 1, rests: 0,
     });
-    expect(dataLines([b, a])).toEqual(['イト,B,一年,5,2,1,2,66.7', 'アカ,A,二年,1,1,0,0,100']);
+    expect(dataLines([b, a])).toEqual(['イト,B,一年,5,2,1,2,66.7,3,4', 'アカ,A,二年,1,1,0,0,100,1,0']);
   });
 
   test('勝率の無い選手の勝率と，区分の無い選手の区分は空欄．全敗の勝率は 0', () => {
-    const noRecord = createPlayerStatistics({ playerName: 'アカ', matchesPlayed: 2, unrecorded: 2 });
-    const allLost = createPlayerStatistics({ playerName: 'イト', matchesPlayed: 2, losses: 2 });
-    expect(dataLines([noRecord, allLost])).toEqual(['アカ,C,,2,0,0,2,', 'イト,C,,2,0,2,0,0']);
+    const noRecord = createPlayerStatistics({ playerName: 'アカ', matchesPlayed: 2, unrecorded: 2, attendanceDays: 1 });
+    const allLost = createPlayerStatistics({ playerName: 'イト', matchesPlayed: 2, losses: 2, attendanceDays: 2 });
+    expect(dataLines([noRecord, allLost])).toEqual(['アカ,C,,2,0,0,2,,1,0', 'イト,C,,2,0,2,0,0,2,0']);
+  });
+
+  test('休みだけの選手は，対戦数 0・勝率は空欄で，参加日数と休みを出す', () => {
+    const restOnly = createPlayerStatistics({ playerName: 'アカ', attendanceDays: 2, rests: 3 });
+    expect(dataLines([restOnly])).toEqual(['アカ,C,,0,0,0,0,,2,3']);
   });
 
   test('削除済みの選手は画面と同じ「(削除済み)」を付ける', () => {
@@ -41,7 +46,7 @@ describe('buildStatisticsCsv', () => {
 
   test('選手名・区分の数式と区切り文字を無害化する', () => {
     const stat = createPlayerStatistics({ playerName: '=1+1', gradeLabel: '-一,二"' });
-    expect(dataLines([stat])).toEqual([`'=1+1,C,"'-一,二""",0,0,0,0,`]);
+    expect(dataLines([stat])).toEqual([`'=1+1,C,"'-一,二""",0,0,0,0,,0,0`]);
   });
 });
 

@@ -25,6 +25,8 @@ function createPlayerStat(overrides?: Partial<PlayerStatistics>): PlayerStatisti
     losses: 3,
     unrecorded: 0,
     winRate: 70,
+    attendanceDays: 6,
+    rests: 1,
     headToHead: [
       { opponentId: 'p2', opponentName: '鈴木花子', opponentDeleted: false, matches: 5, wins: 3, losses: 2 },
     ],
@@ -32,12 +34,12 @@ function createPlayerStat(overrides?: Partial<PlayerStatistics>): PlayerStatisti
       { rank: 'B', matches: 5, wins: 3, winRate: 60 },
       { rank: 'C', matches: 3, wins: 2, winRate: 66.7 },
     ],
-    monthlyStats: [{ month: '2026-12', matchesPlayed: 10, wins: 7, losses: 3, winRate: 70 }],
+    monthlyStats: [{ month: '2026-12', matchesPlayed: 10, wins: 7, losses: 3, winRate: 70, attendanceDays: 6, rests: 1 }],
     ...overrides,
   };
 }
 
-const HEADER_LABELS = ['選手名', '級', '区分', '対戦数', '勝', '負', '未記録', '勝率'];
+const HEADER_LABELS = ['選手名', '級', '区分', '対戦数', '勝', '負', '未記録', '勝率', '参加日数', '休み'];
 
 describe('StatisticsView', () => {
   test('統計データがない場合メッセージを表示する', () => {
@@ -147,7 +149,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     expect(headers).toEqual(HEADER_LABELS);
   });
 
-  test('各行に選手名・級・区分・対戦数・勝・負・未記録・勝率のセルが揃う', () => {
+  test('各行に選手名・級・区分・対戦数・勝・負・未記録・勝率・参加日数・休みのセルが揃う', () => {
     render(
       <StatisticsView
         statistics={[createPlayerStat({ gradeLabel: '一般', unrecorded: 2 })]}
@@ -158,7 +160,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
 
     const row = getPlayerRow('山田太郎');
     const cells = within(row).getAllByRole('cell').map((td) => td.textContent);
-    expect(cells).toEqual(['山田太郎▼', 'A', '一般', '10', '7', '3', '2', '70%']);
+    expect(cells).toEqual(['山田太郎▼', 'A', '一般', '10', '7', '3', '2', '70%', '6', '1']);
   });
 
   test('区分が無い選手は区分セルに「-」を表示する', () => {
@@ -209,7 +211,7 @@ describe('StatisticsView（Issue #155: 狭い幅での表示の振る舞い）',
     expect(within(detailRow).getByRole('heading', { name: '直接対決' })).toBeInTheDocument();
     expect(within(detailRow).getByRole('heading', { name: '級別勝率' })).toBeInTheDocument();
     // 展開行は全列にまたがる
-    expect(detailRow.querySelector('td')).toHaveAttribute('colspan', '8');
+    expect(detailRow.querySelector('td')).toHaveAttribute('colspan', String(HEADER_LABELS.length));
   });
 
   test('別の選手の選手名を押すとその選手の詳細に切り替わる', async () => {
@@ -411,7 +413,7 @@ describe('StatisticsView: 選手名での詳細の開閉', () => {
       <StatisticsView statistics={[createPlayerStat()]} filter={defaultFilter} onFilterChange={vi.fn()} />,
     );
 
-    // 並べ替えのプルダウン → 見出し 8 列 → 選手名の順にフォーカスが当たる
+    // 並べ替えのプルダウン → 見出し 10 列 → 選手名の順にフォーカスが当たる
     screen.getByRole('combobox').focus();
     for (const label of HEADER_LABELS) {
       await user.tab();
@@ -474,15 +476,15 @@ function shownSortOption(): string | undefined {
 // 読み・級・区分・勝率のどれで並べても順が変わる 3 人（読みの順: あ → い → う）
 const AO = createPlayerStat({
   playerId: 'a', playerName: '青', playerNameKana: 'あお', rank: 'C', gradeLabel: '二年', gradeSortOrder: 2,
-  matchesPlayed: 4, wins: 1, losses: 3, unrecorded: 0, winRate: 25,
+  matchesPlayed: 4, wins: 1, losses: 3, unrecorded: 0, winRate: 25, attendanceDays: 3, rests: 0,
 });
 const ITO = createPlayerStat({
   playerId: 'i', playerName: '伊藤', playerNameKana: 'いとう', rank: 'A', gradeLabel: undefined, gradeSortOrder: undefined,
-  matchesPlayed: 9, wins: 0, losses: 0, unrecorded: 9, winRate: 0,
+  matchesPlayed: 9, wins: 0, losses: 0, unrecorded: 9, winRate: 0, attendanceDays: 2, rests: 4,
 });
 const UEDA = createPlayerStat({
   playerId: 'u', playerName: '上田', playerNameKana: 'うえだ', rank: 'B', gradeLabel: '一年', gradeSortOrder: 1,
-  matchesPlayed: 2, wins: 2, losses: 0, unrecorded: 0, winRate: 100,
+  matchesPlayed: 2, wins: 2, losses: 0, unrecorded: 0, winRate: 100, attendanceDays: 5, rests: 1,
 });
 const THREE = [UEDA, AO, ITO];
 
@@ -498,6 +500,8 @@ describe('StatisticsView: 見出しでの並べ替え', () => {
     { label: '負', first: 'descending', once: ['青', '伊藤', '上田'], twice: ['伊藤', '上田', '青'] },
     { label: '未記録', first: 'descending', once: ['伊藤', '青', '上田'], twice: ['青', '上田', '伊藤'] },
     { label: '勝率', first: 'descending', once: ['上田', '青', '伊藤'], twice: ['青', '上田', '伊藤'] },
+    { label: '参加日数', first: 'descending', once: ['上田', '青', '伊藤'], twice: ['伊藤', '青', '上田'] },
+    { label: '休み', first: 'descending', once: ['伊藤', '上田', '青'], twice: ['青', '上田', '伊藤'] },
   ])('「$label」は最初 $first で，押すたびに反転する', async ({ label, first, once, twice }) => {
     const second = first === 'ascending' ? 'descending' : 'ascending';
     renderView();
@@ -515,10 +519,10 @@ describe('StatisticsView: 見出しでの並べ替え', () => {
     expect(sortedHeaders()).toEqual([[label, first]]);
   });
 
-  test('8 列すべての見出しに aria-sort が付き，並べ替えていない列は none', () => {
+  test('10 列すべての見出しに aria-sort が付き，並べ替えていない列は none', () => {
     renderView();
     const values = HEADER_LABELS.map((label) => header(label).getAttribute('aria-sort'));
-    expect(values).toEqual(['ascending', ...Array(7).fill('none')]);
+    expect(values).toEqual(['ascending', ...Array(9).fill('none')]);
   });
 
   test('「選手名」は，別の列から移ると昇順，もう一度押すと降順', async () => {
@@ -621,12 +625,13 @@ describe('StatisticsView: 勝率と月別の表示', () => {
     expect(within(getPlayerRow('全敗')).getAllByRole('cell')[7].textContent).toBe('0%');
   });
 
-  test('月別に，月・対戦・勝・負・勝率を新しい月から出す．記録済みの対戦が無い月の勝率は「-」', async () => {
+  test('月別に，月・対戦・勝・負・勝率・参加日数・休みを新しい月から出す．記録済みの対戦が無い月・休みだけの月の勝率は「-」', async () => {
     const stat = createPlayerStat({
       monthlyStats: [
-        { month: '2027-01', matchesPlayed: 2, wins: 0, losses: 0, winRate: 0 },
-        { month: '2026-12', matchesPlayed: 4, wins: 2, losses: 1, winRate: 66.7 },
-        { month: '2026-02', matchesPlayed: 1, wins: 0, losses: 1, winRate: 0 },
+        { month: '2027-01', matchesPlayed: 2, wins: 0, losses: 0, winRate: 0, attendanceDays: 1, rests: 0 },
+        { month: '2026-12', matchesPlayed: 4, wins: 2, losses: 1, winRate: 66.7, attendanceDays: 3, rests: 5 },
+        { month: '2026-11', matchesPlayed: 0, wins: 0, losses: 0, winRate: 0, attendanceDays: 2, rests: 3 },
+        { month: '2026-02', matchesPlayed: 1, wins: 0, losses: 1, winRate: 0, attendanceDays: 1, rests: 0 },
       ],
     });
     render(<StatisticsView statistics={[stat]} filter={defaultFilter} onFilterChange={vi.fn()} />);
@@ -637,10 +642,11 @@ describe('StatisticsView: 勝率と月別の表示', () => {
       .getAllByRole('row')
       .map((row) => [...row.children].map((cell) => cell.textContent));
     expect(rows).toEqual([
-      ['月', '対戦', '勝', '負', '勝率'],
-      ['2027年1月', '2', '0', '0', '-'],
-      ['2026年12月', '4', '2', '1', '66.7%'],
-      ['2026年2月', '1', '0', '1', '0%'],
+      ['月', '対戦', '勝', '負', '勝率', '参加日数', '休み'],
+      ['2027年1月', '2', '0', '0', '-', '1', '0'],
+      ['2026年12月', '4', '2', '1', '66.7%', '3', '5'],
+      ['2026年11月', '0', '0', '0', '-', '2', '3'],
+      ['2026年2月', '1', '0', '1', '0%', '1', '0'],
     ]);
   });
 });
@@ -728,5 +734,50 @@ describe('StatisticsView: 成績と対戦表の切り替え', () => {
     expect(screen.getByText('読み込み中...')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(button('CSV 出力')).toBeDisabled();
+  });
+});
+
+/** 仕様: 休みだけの選手は成績に出す（対戦数 0・勝率「-」）が，対戦表とその CSV には出さない */
+describe('StatisticsView: 休みだけの選手', () => {
+  const YASU = createPlayerStat({
+    playerId: 'r', playerName: '安田', playerNameKana: 'いす', rank: 'D', matchesPlayed: 0, wins: 0, losses: 0, unrecorded: 0,
+    winRate: 0, attendanceDays: 2, rests: 3, headToHead: [], gradeStats: [], monthlyStats: [],
+  });
+  const props = { filter: defaultFilter, canExport: true, onFilterChange: vi.fn() };
+  const csvButton = () => screen.getByRole('button', { name: 'CSV 出力' });
+  const exportedCsv = async () => {
+    downloadCsv.mockClear();
+    await userEvent.click(csvButton());
+    expect(downloadCsv).toHaveBeenCalledTimes(1);
+    return downloadCsv.mock.calls[0][1];
+  };
+
+  test('成績の表と CSV には，対戦数 0・勝率なしで出す', async () => {
+    render(<StatisticsView {...props} statistics={[...THREE, YASU]} />);
+    const cells = within(getPlayerRow('安田')).getAllByRole('cell').map((td) => td.textContent);
+    expect(cells).toEqual(['安田▼', 'D', '-', '0', '0', '0', '0', '-', '2', '3']);
+    expect(await exportedCsv()).toContain('\r\n安田,D,,0,0,0,0,,2,3\r\n');
+  });
+
+  test('対戦表の行・列と CSV には出さない．未記録の対戦しか無い選手は出す', async () => {
+    render(<StatisticsView {...props} viewMode="cross" statistics={[...THREE, YASU]} />);
+    const expected = ['青', '伊藤', '上田'];
+    expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(expected);
+    expect(screen.getAllByRole('columnheader').slice(1).map((h) => h.textContent)).toEqual(expected);
+
+    const csv = await exportedCsv();
+    expect(csv.split('\r\n')[0]).toBe('\uFEFF選手名,青,伊藤,上田');
+    expect(csv).not.toContain('安田');
+  });
+
+  test('休みだけの選手しかいなければ，対戦表は「統計データがありません」で CSV を押せず，成績は表を出して押せる', () => {
+    const { rerender } = render(<StatisticsView {...props} viewMode="cross" statistics={[YASU]} />);
+    expect(screen.getByText('統計データがありません')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(csvButton()).toBeDisabled();
+
+    rerender(<StatisticsView {...props} viewMode="players" statistics={[YASU]} />);
+    expect(getPlayerRow('安田')).toBeInTheDocument();
+    expect(csvButton()).toBeEnabled();
   });
 });

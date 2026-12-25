@@ -21,6 +21,8 @@ const COLUMNS: readonly { header: string; value: (stat: PlayerStatistics) => Csv
   { header: '負', value: (s) => s.losses },
   { header: '未記録', value: (s) => s.unrecorded },
   { header: '勝率(%)', value: (s) => (hasWinRate(s) ? s.winRate : null) },
+  { header: '参加日数', value: (s) => s.attendanceDays },
+  { header: '休み', value: (s) => s.rests },
 ];
 
 /** 選手ごとの統計の CSV を，受け取った順（画面の並び順）のまま組み立てる */

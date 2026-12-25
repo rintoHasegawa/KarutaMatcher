@@ -327,7 +327,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | --- | --- | --- |
 | `fetchUserOrganizations`（`organization.ts`） | `GET /api/organizations` | `list_organizations` |
 | `fetchOrgPlayerList`（`player.ts`） | `GET /api/players` | `list_players` |
-| `fetchOrgStatistics`（`statistics.ts`．計算は `calculateStatistics`） | `GET /api/statistics` | `get_statistics` |
+| `fetchOrgStatistics`（`statistics.ts`．計算は `calculateStatistics`．休みを集計するのは `includeRests` を指定する `GET /api/statistics` だけで，MCP の応答には含めない） | `GET /api/statistics` | `get_statistics` |
 | `fetchNextMatchNo`（`match.ts`） | `GET /api/matches/next-match-no` | `get_next_match_number` |
 | `fetchOrgMatches`・`fetchOrgRests`（`match.ts`） | `GET /api/matches`・`GET /api/match-rests` | `create_match_draft`（計算に使う履歴） |
 

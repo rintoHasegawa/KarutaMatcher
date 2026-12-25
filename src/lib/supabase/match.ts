@@ -35,7 +35,7 @@ export async function fetchOrgMatches(
 export async function fetchOrgRests(
   supabase: SupabaseClient<Database>,
   orgId: string,
-  { dateFrom = null }: Pick<DateRangeOptions, 'dateFrom'> = {},
+  { dateFrom = null, dateTo = null }: DateRangeOptions = {},
 ) {
   const { data, error } = await fetchAllRows(() =>
     applyDateRange(
@@ -44,6 +44,7 @@ export async function fetchOrgRests(
         .select('id, player_id, date, match_no', { count: 'exact' })
         .eq('org_id', orgId),
       dateFrom,
+      dateTo,
     ),
   );
   if (error) return { rests: null, error };

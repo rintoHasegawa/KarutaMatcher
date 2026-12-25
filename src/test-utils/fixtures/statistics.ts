@@ -13,6 +13,8 @@ export function createPlayerStatistics(overrides?: Partial<PlayerStatistics>): P
     losses: 0,
     unrecorded: 0,
     winRate: 0,
+    attendanceDays: 0,
+    rests: 0,
     headToHead: [],
     gradeStats: [],
     monthlyStats: [],
