@@ -47,6 +47,12 @@ describe('normalizeAttendanceName', () => {
   });
 });
 
+describe('normalizeAttendanceName（上限を超える名前の切り詰め）', () => {
+  test('上限の境目に絵文字があっても，絵文字の途中で切らない', () => {
+    expect(normalizeAttendanceName(`${'名'.repeat(99)}😀`)).toBe('名'.repeat(99));
+  });
+});
+
 describe('createAttendanceNameMatcher', () => {
   const p = (id: string, name: string, name_kana: string): AttendanceMatchPlayer => ({ id, name, name_kana });
 

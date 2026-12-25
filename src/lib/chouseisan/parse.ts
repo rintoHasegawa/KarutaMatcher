@@ -23,6 +23,7 @@ import {
   ATTENDANCE_TITLE_MAX_LENGTH,
   type AttendanceAnswer,
 } from '@/constants/attendance';
+import { truncateText } from '@/utils/truncate-text';
 
 /** 調整さんのページを読み取れなかった（ページの形が想定と違う） */
 export class ChouseisanParseError extends Error {
@@ -79,10 +80,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const CHOICE_DATE_PATTERN =
   /^\s*(?:(\d{4})\s*[/年.-]\s*)?(\d{1,2})\s*[/月.-]\s*(\d{1,2})\s*日?\s*(?:[(（]\s*([日月火水木金土])(?:曜日?)?\s*[)）])?\s*([\s\S]*)$/;
 
-/** イベント名の年（例: 「2026年12月」） */
-const TITLE_YEAR_PATTERN = /(\d{4})\s*年/;
+/** イベント名の年（例: 「2026年12月」．「2026年度」は含めない） */
+const TITLE_YEAR_PATTERN = /(\d{4})\s*年(?!\s*度)/;
+/** イベント名の年度（例: 「2026年度 1月練習」．4 月始まり） */
+const TITLE_FISCAL_YEAR_PATTERN = /(\d{4})\s*年\s*度/;
 /** イベント名の月（例: 「12月練習日程」） */
 const TITLE_MONTH_PATTERN = /(\d{1,2})\s*月/;
+/** イベント名の月の範囲（例: 「4月〜3月」「4~3月」「4月1日から翌年3月31日」） */
+const TITLE_MONTH_RANGE_PATTERN =
+  /(?<!\d)(\d{1,2})\s*(?:月\s*(?:\d{1,2}\s*日\s*)?)?(?:[〜~\-‐–—―−ー]|から)\s*(?:翌年?\s*)?(\d{1,2})\s*月/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -160,7 +166,12 @@ export function extractChouseisanData(html: string): Record<string, unknown> {
     if (html[i] === '}') return result;
 
     const keyEnd = scanString(html, i);
-    const key: unknown = JSON.parse(html.slice(i, keyEnd));
+    let key: unknown;
+    try {
+      key = JSON.parse(html.slice(i, keyEnd));
+    } catch {
+      throw new ChouseisanParseError('invalid key');
+    }
     i = skipWhitespace(html, keyEnd);
     if (html[i] !== ':') throw new ChouseisanParseError('colon expected');
     const valueStart = skipWhitespace(html, i + 1);
@@ -199,9 +210,30 @@ function toDateKey(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** 年度（4 月始まり）の中の月の 1 日の時刻（ミリ秒）．monthIndex は 4 月を 0 とし，12 なら翌年度の 4 月 */
+function fiscalMonthStartMs(fiscalYear: number, monthIndex: number): number {
+  return Date.UTC(fiscalYear, 3 + monthIndex, 1);
+}
+
+/**
+ * 年度の書かれたイベント名の月の範囲を，4 月を 0 とした月の番号で返す．
+ * 年度の中で前後が逆の範囲（「1月〜4月」等）・ほかの月が先に書かれた名前は，どの年の月か決められないため null
+ */
+function fiscalMonthRange(normalizedTitle: string): { start: number; end: number } | null {
+  const range = TITLE_MONTH_RANGE_PATTERN.exec(normalizedTitle);
+  const firstMonth = TITLE_MONTH_PATTERN.exec(normalizedTitle);
+  if (!range || !firstMonth || firstMonth.index < range.index) return null;
+  const months = [Number(range[1]), Number(range[2])];
+  if (months.some((m) => m < 1 || m > 12)) return null;
+  const [start, end] = months.map((m) => (m + 8) % 12);
+  return start <= end ? { start, end } : null;
+}
+
 /**
  * 年の書かれていない候補の年を決める基準日を求める．
  * イベント名に「2026年」「12月」があればそれを優先する（登録した日と練習月が離れていても合うように）．
+ * 「2026年度」は 4 月始まりとし，1〜3 月は翌年にする（年と年度の両方があれば年を使う）．
+ * 「2026年度 4月〜3月」のような月の範囲は，範囲のまん中を基準にする．
  * @param title - イベント名
  * @param referenceDate - 基準にする日付（YYYY-MM-DD．出欠表を登録した日）
  * @returns 基準日（YYYY-MM-DD）
@@ -214,10 +246,22 @@ export function resolveAnchorDate(title: string, referenceDate: string): string 
   const monthMatch = TITLE_MONTH_PATTERN.exec(normalized.replace(TITLE_YEAR_PATTERN, ''));
   const titleMonth = monthMatch ? Number(monthMatch[1]) : null;
   const month = titleMonth !== null && titleMonth >= 1 && titleMonth <= 12 ? titleMonth : null;
+  const fiscalYearMatch = yearMatch ? null : TITLE_FISCAL_YEAR_PATTERN.exec(normalized);
 
   if (yearMatch) {
     // 年だけのときは年の中ほどを基準にする（年またぎの候補でも近い年を選べる）
     return toDateKey(Date.UTC(Number(yearMatch[1]), (month ?? 7) - 1, 15));
+  }
+  if (fiscalYearMatch) {
+    const fiscalYear = Number(fiscalYearMatch[1]);
+    const range = fiscalMonthRange(normalized);
+    if (month === null || range) {
+      const { start, end } = range ?? { start: 0, end: 11 };
+      // 年度だけのときは年度全体（4/1 と翌年 4/1 の中間．9/30，うるう日を含む年度は 10/1），範囲があればその中間を基準にする．
+      // 年度全体では 1 日でもずれると，曜日の無い 4/1 か 3/31 が年度の外の年になる
+      return toDateKey((fiscalMonthStartMs(fiscalYear, start) + fiscalMonthStartMs(fiscalYear, end + 1)) / 2);
+    }
+    return toDateKey(Date.UTC(month <= 3 ? fiscalYear + 1 : fiscalYear, month - 1, 15));
   }
   if (month !== null) {
     // 月だけのときは，登録した日に最も近いその月にする（12 月に登録した「1月」は翌年）
@@ -249,7 +293,7 @@ export function parseChoiceLabel(
   const day = Number(m[3]);
   const weekday = m[4] ? WEEKDAY_CHARS.indexOf(m[4]) : null;
   const rest = m[5].trim();
-  const timeLabel = rest ? rest.slice(0, ATTENDANCE_TIME_LABEL_MAX_LENGTH) : null;
+  const timeLabel = rest ? truncateText(rest, ATTENDANCE_TIME_LABEL_MAX_LENGTH) : null;
 
   const years = m[1] ? [Number(m[1])] : [anchor.year - 1, anchor.year, anchor.year + 1];
   const candidates = years
@@ -303,7 +347,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
   const event = data.event;
   if (!isRecord(event)) throw new ChouseisanParseError('event not found');
 
-  const title = typeof event.name === 'string' ? event.name.trim().slice(0, ATTENDANCE_TITLE_MAX_LENGTH) : '';
+  const title = typeof event.name === 'string' ? truncateText(event.name.trim(), ATTENDANCE_TITLE_MAX_LENGTH) : '';
   const updatedAt =
     typeof event.upd_datetime === 'string' && !Number.isNaN(Date.parse(event.upd_datetime))
       ? new Date(event.upd_datetime).toISOString()
@@ -312,7 +356,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
   const anchorDate = resolveAnchorDate(title, referenceDate);
   const choices: ChouseisanChoice[] = readChoices(data, event).map((c, position) => {
     if (typeof c.choice !== 'string') throw new ChouseisanParseError('invalid choice label');
-    const label = c.choice.trim().slice(0, ATTENDANCE_CHOICE_LABEL_MAX_LENGTH);
+    const label = truncateText(c.choice.trim(), ATTENDANCE_CHOICE_LABEL_MAX_LENGTH);
     return { position, label, ...parseChoiceLabel(label, anchorDate) };
   });
 
@@ -334,7 +378,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
     if (typeof member.name !== 'string') throw new ChouseisanParseError('invalid member name');
     const comment =
       typeof member.comment === 'string' && member.comment.trim() !== ''
-        ? member.comment.trim().slice(0, ATTENDANCE_COMMENT_MAX_LENGTH)
+        ? truncateText(member.comment.trim(), ATTENDANCE_COMMENT_MAX_LENGTH)
         : null;
 
     const kouho = member.kouho;
@@ -351,7 +395,7 @@ export function parseChouseisanHtml(html: string, referenceDate: string): Chouse
     return {
       sourceMemberId,
       position,
-      name: member.name.trim().slice(0, ATTENDANCE_NAME_MAX_LENGTH),
+      name: truncateText(member.name.trim(), ATTENDANCE_NAME_MAX_LENGTH),
       comment,
       answers,
     };

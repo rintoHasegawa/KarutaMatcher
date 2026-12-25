@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate, type AuthResult } from '@/lib/auth/authenticate';
+import { MAX_MATCHES_PER_SAVE } from '@/lib/api/match-save';
 import {
   INVALID_CARD_DIFF_MESSAGE,
   isValidCardDiff,
   parseMatchSlot,
 } from '@/lib/api/match-validation';
+import { INVALID_DATE_MESSAGE, isDateFilter } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgMatches } from '@/lib/supabase/match';
 import { fetchOrgPlayerRefs } from '@/lib/supabase/player';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { MATCH_REST_CONFLICT_TARGET } from '@/constants/match';
+import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { RANKS } from '@/constants/rank';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { normalizeTeamName } from '@/utils/team-match';
@@ -77,22 +80,50 @@ function hasValidWinner(pair: PairInput): boolean {
   return winnerId === undefined || winnerId === null || winnerId === pair.player1Id || winnerId === pair.player2Id;
 }
 
+/** 同じ選手が 2 か所以上（ペアの左右・別のペア・休み）に入っているか（UUID は大文字・小文字を区別しない） */
+function hasDuplicatePlayer(playerIds: string[]): boolean {
+  return new Set(playerIds.map((id) => id.toLowerCase())).size !== playerIds.length;
+}
+
 /** 対戦時の級は未指定（未指定・null はサーバーで選手の今の級を補う）か RANKS のいずれか */
 function isOptionalRank(rank: unknown): boolean {
   return rank === undefined || rank === null || (RANKS as readonly unknown[]).includes(rank);
 }
 
+/** 備考は未指定（未指定・null は空にする）か文字列 */
+function isOptionalNote(note: unknown): boolean {
+  return note === undefined || note === null || typeof note === 'string';
+}
+
+/** 未指定（undefined・null）か真偽値か（'false' のような文字列は真と扱われてしまうため受け付けない） */
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'boolean';
+}
+
 /**
  * 指定された試合番号以降の既存レコードを +1 ずらす（途中挿入対応）
- * 指定 matchNo の試合が存在する場合のみ実行し、matches と match_rests を連動させる
+ * 指定 matchNo の試合が存在する場合のみずらし、matches と match_rests を連動させる。
+ * 対戦の無い試合番号に残った休みは、別の試合の休みになるか、ずらす途中で UNIQUE 制約に衝突するため、先に消す。
+ * DB のエラーが起きたらその時点で止めて返す（呼び出し側は対戦を作成しない。無視して作成すると、
+ * 新しいペアが既存の試合と同じ番号に混ざるため）
  */
 async function shiftMatchNumbers(
   supabase: AuthResult['supabase'],
   orgId: string,
   date: string,
   matchNo: number,
-): Promise<void> {
-  const { data: existing } = await supabase
+): Promise<{ message: string } | null> {
+  // 対戦より先に取得する（後に取得すると、間に保存された試合の休みを「対戦が無い」と誤って消すため）
+  const { data: rests, error: restsError } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', orgId)
+    .eq('date', date)
+    .gte('match_no', matchNo);
+
+  if (restsError) return restsError;
+
+  const { data: existing, error: existingError } = await supabase
     .from('matches')
     .select('match_no')
     .eq('org_id', orgId)
@@ -100,9 +131,21 @@ async function shiftMatchNumbers(
     .eq('match_no', matchNo)
     .limit(1);
 
-  if (!existing || existing.length === 0) return;
+  if (existingError) return existingError;
+  if (!existing || existing.length === 0) {
+    // ずらす試合が無くても、この番号に残った休みがあると新しい試合の休みになってしまう
+    const leftoverIds = (rests ?? []).filter((r) => r.match_no === matchNo).map((r) => r.id);
+    if (leftoverIds.length === 0) return null;
+    // 読んだ後に別の番号へ動いた休みは消さないよう、番号も条件にする
+    const { error } = await supabase
+      .from('match_rests')
+      .delete()
+      .in('id', leftoverIds)
+      .eq('match_no', matchNo);
+    return error;
+  }
 
-  const { data: toShift } = await supabase
+  const { data: toShift, error: toShiftError } = await supabase
     .from('matches')
     .select('id, match_no')
     .eq('org_id', orgId)
@@ -110,27 +153,43 @@ async function shiftMatchNumbers(
     .gte('match_no', matchNo)
     .order('match_no', { ascending: false });
 
-  if (!toShift) return;
+  if (toShiftError) return toShiftError;
+  if (!toShift) return null;
 
   // 大きい番号から順に +1 する（ユニーク制約違反を防ぐ）
   const affectedNos = [...new Set(toShift.map((r) => r.match_no))].sort((a, b) => b - a);
 
+  const orphans = (rests ?? []).filter((r) => !affectedNos.includes(r.match_no));
+  if (orphans.length > 0) {
+    // 読んだ後に別の番号へ動いた休みは消さないよう、番号も条件にする
+    const { error } = await supabase
+      .from('match_rests')
+      .delete()
+      .in('id', orphans.map((r) => r.id))
+      .in('match_no', orphans.map((r) => r.match_no));
+    if (error) return error;
+  }
+
   for (const row of toShift) {
-    await supabase
+    const { error } = await supabase
       .from('matches')
       .update({ match_no: row.match_no + 1 })
       .eq('id', row.id);
+    if (error) return error;
   }
 
   // match_rests も連動して +1 ずらす
   for (const oldNo of affectedNos) {
-    await supabase
+    const { error } = await supabase
       .from('match_rests')
       .update({ match_no: oldNo + 1 })
       .eq('org_id', orgId)
       .eq('date', date)
       .eq('match_no', oldNo);
+    if (error) return error;
   }
+
+  return null;
 }
 
 /**
@@ -146,6 +205,9 @@ export async function GET(request: NextRequest) {
 
   const dateFrom = searchParams.get('date_from');
   const dateTo = searchParams.get('date_to');
+  if (!isDateFilter(dateFrom) || !isDateFilter(dateTo)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
+  }
 
   const { matches, error } = await fetchOrgMatches(supabase, session.orgId, { dateFrom, dateTo });
 
@@ -189,6 +251,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'ペアデータは必須です' }, { status: 400 });
   }
 
+  if (pairs.length > MAX_MATCHES_PER_SAVE || !isOptionalBoolean(shiftExisting)) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
+
   if (!pairs.every(hasPlayerIds)) {
     return NextResponse.json({ error: INVALID_PLAYER_MESSAGE }, { status: 400 });
   }
@@ -207,6 +273,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: INVALID_RANK_MESSAGE }, { status: 400 });
   }
 
+  if (!pairs.every((pair) => isOptionalNote(pair.note))) {
+    return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+  }
+
   const teamInputs = parseTeams(teams, pairs);
   if (typeof teamInputs === 'string') {
     return NextResponse.json({ error: teamInputs }, { status: 400 });
@@ -221,13 +291,18 @@ export async function POST(request: NextRequest) {
 
   const restId = hasRest ? (restPlayerId as string) : null;
 
+  const referencedIds = pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]);
+  if (restId) referencedIds.push(restId);
+
+  // 同じ選手が 2 か所以上に入ったまま保存すると，統計や参加人数が壊れる
+  if (hasDuplicatePlayer(referencedIds)) {
+    return NextResponse.json({ error: EDIT_CONFLICT_MESSAGES.duplicatePlayers }, { status: 400 });
+  }
+
   // 参照する選手（ペア・休み）が全てこの会の削除されていない選手かを、書き込み
   // （繰り下げ・一括作成）より前に確かめる。RLS は所属するどの会の選手も通すため、
   // 別の会の選手 ID を送ると別の会の選手を参照する対戦が作られてしまう。
   // 同じ問い合わせで、ペイロードに無い級の補完も兼ねる
-  const referencedIds = pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]);
-  if (restId) referencedIds.push(restId);
-
   const { players, error: playersError } = await fetchOrgPlayerRefs(
     supabase,
     session.orgId,
@@ -244,7 +319,10 @@ export async function POST(request: NextRequest) {
 
   // 明示的に要求された場合のみ、途中挿入のため既存レコードの試合番号をずらす
   if (shiftExisting) {
-    await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
+    const shiftError = await shiftMatchNumbers(supabase, session.orgId, date, matchNo);
+    if (shiftError) {
+      return serverError(shiftError);
+    }
   }
 
   // 団体戦は対戦より先に作る（対戦の team_match_id が団体戦を参照するため）。

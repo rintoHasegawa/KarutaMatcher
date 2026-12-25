@@ -66,21 +66,37 @@ describe('GET /api/statistics', () => {
   });
 
   // Issue #165: 対戦数が同じ相手の並び等が読み込むたびに変わらないよう，対戦データの取得順を固定する
-  test('対戦データを日付降順 → 試合番号降順 → id 昇順で取得する', async () => {
-    const client = createAuthedMockClient(USER, {
+  test('対戦数が同じ相手は，取得した順によらず新しい対戦（日付降順 → 試合番号降順 → id 昇順）の相手から並ぶ', async () => {
+    const match = (id: string, date: string, matchNo: number, opponent: string) => ({
+      id, date, match_no: matchNo, player1_id: 'p1', player2_id: opponent, player1_rank: 'A', player2_rank: 'A', winner_id: 'p1', card_diff: 1,
+    });
+    mockApiClient.current = createAuthedMockClient(USER, {
       tables: {
-        matches: [{ data: [] }],
-        players: [{ data: [] }],
+        matches: [
+          {
+            data: [
+              match('m1', '2026-04-01', 9, 'old'),
+              match('m2', '2026-04-02', 2, 'mid'),
+              match('m4', '2026-04-02', 10, 'newB'),
+              match('m3', '2026-04-02', 10, 'newA'),
+            ],
+          },
+        ],
+        players: [
+          {
+            data: ['p1', 'old', 'mid', 'newA', 'newB'].map((id) => ({
+              id, name: id, name_kana: id, rank: 'A', deleted_at: null, grade_options: null,
+            })),
+          },
+        ],
       },
     });
-    mockApiClient.current = client;
+
     const res = await GET(buildRequest('http://localhost/api/statistics'));
+    const body = await res.json();
+
     expect(res.status).toBe(200);
-    expect(client.calls['matches'].order).toEqual([
-      ['date', { ascending: false }],
-      ['match_no', { ascending: false }],
-      ['id', { ascending: true }],
-    ]);
+    expect(body[0].headToHead.map((h: { opponentId: string }) => h.opponentId)).toEqual(['newA', 'newB', 'mid', 'old']);
   });
 
   // 仕様（SPEC_01「統計画面」）: 削除済みの選手も含めて集計し，isDeleted / opponentDeleted を返す
@@ -120,5 +136,39 @@ describe('GET /api/statistics', () => {
     expect((byId.get('p1') as { headToHead: unknown[] }).headToHead).toContainEqual(
       expect.objectContaining({ opponentId: 'pd', opponentDeleted: true }),
     );
+  });
+});
+
+/** 期待: 日付の絞り込みが実在する YYYY-MM-DD でなければ 400 で DB に問い合わせない．空文字は絞り込みなし */
+describe('GET /api/statistics の日付の絞り込みの検証', () => {
+  test.each([
+    ['日付の形でない date_from', 'date_from=abc'],
+    ['実在しない date_from', 'date_from=2026-02-31'],
+    ['0 年の date_from', 'date_from=0000-01-01'],
+    ['ゼロ埋めなしの date_from', 'date_from=2026-4-1'],
+    ['日付の形でない date_to', 'date_to=abc'],
+    ['実在しない date_to', 'date_to=2026-02-31'],
+    ['0 年の date_to', 'date_to=0000-01-01'],
+    ['ゼロ埋めなしの date_to', 'date_to=2026-4-1'],
+  ])('%s は 400', async (_label, query) => {
+    const client = createAuthedMockClient(USER, { tables: { matches: [{ data: [] }], players: [{ data: [] }] } });
+    mockApiClient.current = client;
+
+    const res = await GET(makeRequest(`http://localhost/api/statistics?${query}`));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('日付の形式が不正です');
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+
+  test('空文字は絞り込みなしとして扱う', async () => {
+    const client = createAuthedMockClient(USER, { tables: { matches: [{ data: [] }], players: [{ data: [] }] } });
+    mockApiClient.current = client;
+
+    const res = await GET(makeRequest('http://localhost/api/statistics?date_from=&date_to='));
+
+    expect(res.status).toBe(200);
+    expect(client.calls.matches.gte ?? []).toEqual([]);
+    expect(client.calls.matches.lte ?? []).toEqual([]);
   });
 });

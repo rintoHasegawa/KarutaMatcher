@@ -2,13 +2,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { REALTIME_REFRESH_DEBOUNCE_MS } from '@/constants/realtime';
+import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
 import { emitDbChange } from '@/test-utils/realtime';
 
 import { useMatchHistoryPage } from './use-match-history-page';
 
 // apiFetch は x-org-id ヘッダを付与する fetch ラッパ。ここでは呼び出し内容の検証が
 // 目的のため、グローバル fetch へ透過するモックにする。
-vi.mock('@/lib/api/client', () => ({
+vi.mock('@/lib/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/client')>()),
   apiFetch: (...args: Parameters<typeof fetch>) =>
     (globalThis.fetch as typeof fetch)(...args),
   setActiveOrgId: () => {},
@@ -344,5 +346,242 @@ describe('useMatchHistoryPage: 他の人の変更の反映（リアルタイム�
     act(() => result.current.refresh());
     expect(result.current.loading).toBe(false);
     await waitFor(() => expect(matchQueries()).toHaveLength(2));
+  });
+});
+
+// 仕様: 休みが読めないまま反映すると，表示中の休みが消え参加人数が 1 人少なく見える．
+// 静かな取り直しでは今の表示を残し（試合の編集画面と同じ），残す表示が無いときは対戦だけを出して，どちらも error で知らせる
+describe('useMatchHistoryPage: 休みの取得', () => {
+  const REST = { player_id: 'p3', date: '2026-04-01', match_no: 1 };
+  const REST_KEY = '2026-04-01:1';
+  const REST_ERROR = '休みの取得に失敗しました';
+  const errRes = { ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response;
+
+  /** 応答を差し替えながら使う．matchId は一覧が差し替わったかを見分けるための対戦の ID */
+  const server = { matchId: 'm1', rests: () => Promise.resolve(okRes([REST])) };
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    server.matchId = 'm1';
+    server.rests = () => Promise.resolve(okRes([REST]));
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/players')) {
+        return Promise.resolve(okRes([player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウメ')]));
+      }
+      if (path.startsWith('/api/matches?')) return Promise.resolve(okRes([matchRow({ id: server.matchId })]));
+      if (path.startsWith('/api/match-rests')) return server.rests();
+      return Promise.resolve(okRes([]));
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('静かな取り直しで休みだけ失敗したら，表示中の休みと対戦を残して error で知らせる', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.restPlayerMap.get(REST_KEY)?.name).toBe('ウメ'));
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.refresh());
+
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+    expect(result.current.restPlayerMap.get(REST_KEY)?.name).toBe('ウメ');
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.loading).toBe(false);
+
+    // 次の取り直しで取得できたら，新しい内容にしてエラーを消す
+    server.rests = () => Promise.resolve(okRes([]));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+    expect(result.current.error).toBeNull();
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  test('最初の取得で休みだけ失敗したら，対戦は表示して error で知らせる', async () => {
+    server.rests = () => Promise.resolve(errRes);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe(REST_ERROR);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  test('最初の取得を静かな取り直しが追い越し，休みだけ失敗しても対戦は表示する', async () => {
+    server.rests = () => Promise.resolve(errRes);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe(REST_ERROR);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+  });
+
+  test('条件を変えた取得を静かな取り直しが追い越し，休みだけ失敗したら，前の条件の一覧を残さない', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.restPlayerMap.size).toBe(1));
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.setFilter({ dateFrom: '2026-05-01', dateTo: '', playerName: '' }));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+
+  // 残している一覧は団体戦のペアも個人戦として出したままなので，その注意も残す
+  test.each([
+    ['静かな取り直し', (page: ReturnType<typeof useMatchHistoryPage>) => page.refresh()],
+    [
+      '条件の変更',
+      (page: ReturnType<typeof useMatchHistoryPage>) =>
+        page.setFilter({ dateFrom: '2026-04-01', dateTo: '', playerName: '' }),
+    ],
+  ])('団体戦の取得失敗の注意が出ているとき，%sに失敗して前の一覧を残すなら注意も残す', async (_label, reload) => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    let playersFail = false;
+    let teamsFail = true;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
+      const path = String(url);
+      if (path.startsWith('/api/team-matches') && teamsFail) return Promise.resolve(errRes);
+      if (path.startsWith('/api/players') && playersFail) return Promise.resolve(errRes);
+      return base(url);
+    });
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
+
+    playersFail = true;
+    act(() => reload(result.current));
+    await waitFor(() => expect(result.current.error).toBe('選手データの取得に失敗しました'));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m1']);
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
+
+    // 団体戦も含めて取得できたら消える
+    playersFail = false;
+    teamsFail = false;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.teamMatchError).toBeNull());
+    expect(result.current.error).toBeNull();
+  });
+
+  test('団体戦の取得失敗の注意は，静かな取り直しで休みだけ失敗しても残す', async () => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      String(url).startsWith('/api/team-matches') ? Promise.resolve(errRes) : base(url),
+    );
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed));
+
+    server.rests = () => Promise.resolve(errRes);
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe(REST_ERROR));
+    expect(result.current.teamMatchError).toBe(TEAM_MATCH_MESSAGES.fetchFailed);
+  });
+
+  test('休みの本文を読む間に条件が変わったら，古い条件の一覧で上書きしない', async () => {
+    let releaseOld!: () => void;
+    const readOld = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releaseOld = () => resolve([REST]);
+        }),
+    );
+    server.rests = () => Promise.resolve({ ok: true, json: readOld } as unknown as Response);
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(readOld).toHaveBeenCalled());
+
+    server.matchId = 'm2';
+    server.rests = () => Promise.resolve(okRes([]));
+    act(() => result.current.setFilter({ dateFrom: '2026-05-01', dateTo: '', playerName: '' }));
+    await waitFor(() => expect(result.current.matches.map((m) => m.id)).toEqual(['m2']));
+
+    await act(async () => releaseOld());
+    expect(result.current.matches.map((m) => m.id)).toEqual(['m2']);
+    expect(result.current.restPlayerMap.size).toBe(0);
+  });
+});
+
+describe('useMatchHistoryPage: 試合の保護（toggleLock）の失敗', () => {
+  let lockResponse: () => Promise<Response>;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    const fetchMock = setupFetch({
+      players: [player('p1', 'アカ'), player('p2', 'イト')],
+      matches: [matchRow({})],
+      rests: [],
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const base = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+    fetchMock.mockImplementation((url: string) => (url === '/api/matches/lock' ? lockResponse() : base(url)));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.each<[string, () => Promise<Response>, string]>([
+    [
+      'API のエラー',
+      () => Promise.resolve({ ok: false, status: 403, json: async () => ({ error: '権限がありません' }) } as Response),
+      '権限がありません',
+    ],
+    [
+      'JSON でない失敗応答',
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 502,
+          json: async () => {
+            throw new SyntaxError('Unexpected token');
+          },
+        } as unknown as Response),
+      'ロック切替に失敗しました',
+    ],
+    ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch')), 'ロック切替に失敗しました'],
+  ])('%s では例外を投げず error で知らせ，一覧はそのまま残す．次に成功したら消える', async (_label, response, message) => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    lockResponse = response;
+    await act(async () => {
+      await expect(result.current.toggleLock('2026-04-01', 1, true)).resolves.toBeUndefined();
+    });
+    expect(result.current.error).toBe(message);
+    expect(result.current.matches.map((m) => m.is_locked)).toEqual([false]);
+
+    lockResponse = () => Promise.resolve(okRes({ success: true }));
+    await act(async () => {
+      await result.current.toggleLock('2026-04-01', 1, true);
+    });
+    expect(result.current.error).toBeNull();
+    expect(result.current.matches.map((m) => m.is_locked)).toEqual([true]);
+  });
+
+  test('取得の失敗が出ている間に失敗したら，両方を error で知らせる．次に成功したら取得の失敗だけを残す', async () => {
+    const base = (fetch as ReturnType<typeof vi.fn>).getMockImplementation() as (url: string) => Promise<Response>;
+    (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      String(url).startsWith('/api/match-rests')
+        ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response)
+        : base(url),
+    );
+    const { result } = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(result.current.error).toBe('休みの取得に失敗しました'));
+
+    lockResponse = () => Promise.reject(new TypeError('Failed to fetch'));
+    await act(() => result.current.toggleLock('2026-04-01', 1, true));
+    expect(result.current.error).toBe('休みの取得に失敗しました。ロック切替に失敗しました');
+
+    lockResponse = () => Promise.resolve(okRes({ success: true }));
+    await act(() => result.current.toggleLock('2026-04-01', 1, true));
+    expect(result.current.error).toBe('休みの取得に失敗しました');
   });
 });

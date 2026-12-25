@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
+import { GUEST_ORG_NAME_MAX_LENGTH } from '@/constants/player';
+
 import type { PlayerFormData } from '../hooks/use-player-form';
 
 import { PlayerForm } from './PlayerForm';
@@ -68,6 +70,17 @@ describe('PlayerForm', () => {
     renderForm();
 
     expect(screen.queryByLabelText('所属かるた会名')).not.toBeInTheDocument();
+  });
+
+  test('ゲストを外して会名の欄が消えたら，会名が上限を超えていても送信ボタンを押せる', () => {
+    const formData = { ...defaultFormData, name: '山田', nameKana: 'やまだ', guestOrgName: 'あ'.repeat(GUEST_ORG_NAME_MAX_LENGTH + 1) };
+    const { rerender, props } = renderForm({ formData: { ...formData, isGuest: true } });
+    expect(screen.getByRole('button', { name: '登録' })).toBeDisabled();
+
+    rerender(<PlayerForm {...props} formData={{ ...formData, isGuest: false }} />);
+
+    expect(screen.queryByLabelText('所属かるた会名')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '登録' })).toBeEnabled();
   });
 
   test('エラーメッセージを表示する', () => {
@@ -252,6 +265,21 @@ describe('PlayerForm の共同編集の表示', () => {
   test('ゲストの会名が消されていたら（空欄）と出す', () => {
     renderSharing({ guestOrgName: '' }, { isGuest: true, guestOrgName: 'B会' });
     expect(screen.getByText('保存済みの内容: （空欄）')).toBeInTheDocument();
+  });
+
+  test('ほかの人がゲストから外して会名の欄が残っている間は，会名が上限を超えていれば送信ボタンを押せない', () => {
+    renderForm({
+      formData: { ...defaultFormData, name: '山田', nameKana: 'やまだ', guestOrgName: 'あ'.repeat(GUEST_ORG_NAME_MAX_LENGTH + 1) },
+      sharing: {
+        typingLabel: () => null,
+        conflictValue: () => undefined,
+        compositionHandlers: () => ({ onCompositionStart: vi.fn(), onCompositionEnd: vi.fn() }),
+        isGuestRemovedByOthers: true,
+      },
+    });
+
+    expect(screen.getByLabelText('所属かるた会名')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '登録' })).toBeDisabled();
   });
 
   test('共有しない（選手の追加）ときは，状態の表示を出さない', () => {

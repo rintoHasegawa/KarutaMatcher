@@ -13,6 +13,9 @@ import { isUuid } from '@/utils/uuid';
 
 type Client = SupabaseClient<Database>;
 
+/** 取得の開始位置が全件数を超えたときの PostgREST のエラーコード（HTTP 416） */
+const RANGE_NOT_SATISFIABLE = 'PGRST103';
+
 /** DB の取得に失敗したことを表すエラー（ツールの結果には定型文だけを返し，詳細はサーバーログに出す） */
 export class McpDataError extends Error {
   constructor(
@@ -123,27 +126,36 @@ export async function getMatchHistory(
   orgId: string,
   options: DateRange & { playerId?: string } & PageOptions,
 ) {
-  let matchQuery = applyDateRange(
-    orderMatchesNewestFirst(
-      supabase
-        .from('matches')
-        .select('id, date, match_no, player1_id, player2_id, winner_id, card_diff, note, team_match_id, is_locked', {
-          count: 'exact',
-        })
-        .eq('org_id', orgId),
-    ),
-    options.dateFrom ?? null,
-    options.dateTo ?? null,
-  );
-  if (options.playerId) {
+  const buildMatchQuery = (selectOptions: { count: 'exact'; head?: boolean }) => {
+    const query = applyDateRange(
+      orderMatchesNewestFirst(
+        supabase
+          .from('matches')
+          .select(
+            'id, date, match_no, player1_id, player2_id, winner_id, card_diff, note, team_match_id, is_locked',
+            selectOptions,
+          )
+          .eq('org_id', orgId),
+      ),
+      options.dateFrom ?? null,
+      options.dateTo ?? null,
+    );
     // playerId は呼び出し側で UUID の形とこの会の選手であることを確かめ済み（PostgREST の式に入れても安全）
-    matchQuery = matchQuery.or(`player1_id.eq.${options.playerId},player2_id.eq.${options.playerId}`);
-  }
+    return options.playerId
+      ? query.or(`player1_id.eq.${options.playerId},player2_id.eq.${options.playerId}`)
+      : query;
+  };
 
-  const { data: matches, error: matchError, count } = await matchQuery.range(
+  const { data: matches, error: matchError, count } = await buildMatchQuery({ count: 'exact' }).range(
     options.offset,
     options.offset + options.limit - 1,
   );
+  if (matchError?.code === RANGE_NOT_SATISFIABLE) {
+    // エラーの応答には全件数が付かないため，同じ条件で数え直して空のページを返す（ほかの一覧系のツールと同じ結果）
+    const { count: total, error: countError } = await buildMatchQuery({ count: 'exact', head: true });
+    if (countError) throw new McpDataError('get_match_history:count', countError);
+    return toPage([], total ?? 0, options);
+  }
   if (matchError) throw new McpDataError('get_match_history:matches', matchError);
 
   const rows = matches ?? [];
@@ -225,7 +237,9 @@ export async function getStatistics(
   const all = statistics ?? [];
 
   if (options.playerId) {
-    const target = all.find((s) => s.playerId === options.playerId);
+    // DB の UUID は小文字で返るため，大文字で渡された ID も同じ選手として扱う
+    const playerId = options.playerId.toLowerCase();
+    const target = all.find((s) => s.playerId === playerId);
     if (!target) return { player: null };
     return {
       player: {

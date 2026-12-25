@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { INVALID_CARD_DIFF_MESSAGE } from '@/lib/api/match-validation';
@@ -66,21 +66,38 @@ async function fetchActivePlayers(): Promise<EditPlayer[]> {
 export function useMatchAdd(): UseMatchAddReturn {
   const today = localToday();
   const [date, setDate] = useState(today);
-  const [matchNo, setMatchNo] = useState<number | null>(null);
+  const [matchNo, setMatchNoValue] = useState<number | null>(null);
+  /** 利用者が選んだ途中の番号（末尾より前）．末尾への追加のままなら null */
+  const [insertNo, setInsertNo] = useState<number | null>(null);
   const [pairs, setPairs] = useState<AddPairEntry[]>([]);
-  const [players, setPlayers] = useState<EditPlayer[]>([]);
+  /** 最後に取得した候補と，取り直しで候補から外れた選手 */
+  const [roster, setRoster] = useState<{ active: EditPlayer[]; dropped: EditPlayer[] }>({ active: [], dropped: [] });
+  /** 選手の取得の番号と，反映した最後の番号（遅れて届いた古い応答で上書きしないため） */
+  const lastRequestRef = useRef(0);
+  const lastAppliedRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const { submitting: saving, beginSubmit, endSubmit } = useSubmitGuard();
   const [error, setError] = useState<string | null>(null);
+
+  const applyPlayers = useCallback((request: number, data: EditPlayer[]) => {
+    if (request < lastAppliedRef.current) return;
+    lastAppliedRef.current = request;
+    const ids = new Set(data.map((p) => p.id));
+    setRoster((prev) => ({
+      active: data,
+      dropped: [...prev.active, ...prev.dropped].filter((p) => !ids.has(p.id)),
+    }));
+  }, []);
 
   // 選手一覧を取得
   useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
+      const request = ++lastRequestRef.current;
       try {
         const data = await fetchActivePlayers();
-        if (!cancelled) setPlayers(data);
+        if (!cancelled) applyPlayers(request, data);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'エラーが発生しました');
       } finally {
@@ -89,15 +106,13 @@ export function useMatchAdd(): UseMatchAddReturn {
     }
     load();
     return () => { cancelled = true; };
-  }, []);
+  }, [applyPlayers]);
 
-  // ほかの人が選手を追加・変更したら候補に反映する．入力途中のペアの選手は，候補から外れても名前を出せるよう残す
+  // ほかの人が選手を追加・変更したら候補に反映する
   useRealtimeRefresh(['players'], async () => {
+    const request = ++lastRequestRef.current;
     try {
-      const data = await fetchActivePlayers();
-      const ids = new Set(data.map((p) => p.id));
-      const inPairs = new Set(pairs.flatMap((pair) => [pair.player1Id, pair.player2Id]));
-      setPlayers((prev) => [...data, ...prev.filter((p) => !ids.has(p.id) && inPairs.has(p.id))]);
+      applyPlayers(request, await fetchActivePlayers());
     } catch (e) {
       console.error('Failed to refresh players:', e);
     }
@@ -108,12 +123,26 @@ export function useMatchAdd(): UseMatchAddReturn {
   // 取得中・取得失敗の間は null とし、前の日付の番号で保存（繰り下げ挿入）させない。
   // effect ではなくレンダー中に調整する（effect 内の同期 setState は
   // react-hooks/set-state-in-effect に抵触する。SPEC_01「effect 内の同期 setState を避ける」）
-  const { nextMatchNo: fetchedNextNo, error: matchNoError } = useNextMatchNo(date);
+  const { nextMatchNo: fetchedNextNo, error: matchNoError, refreshSilently } = useNextMatchNo(date);
+  // ほかの人が対戦を保存したら末尾の番号を取り直す（古い末尾のまま保存すると，その人の試合を繰り下げてしまうため）
+  useRealtimeRefresh(['matches'], refreshSilently);
   const [applied, setApplied] = useState<{ date: string; nextNo: number | null } | null>(null);
   if (applied?.date !== date || applied.nextNo !== fetchedNextNo) {
+    // 同じ日付の取り直しでは，選んだ途中の番号が新しい末尾より前にある限り保つ
+    const keptNo = applied?.date === date ? insertNo : null;
+    const keepsInsert = keptNo != null && fetchedNextNo != null && keptNo < fetchedNextNo;
     setApplied({ date, nextNo: fetchedNextNo });
-    setMatchNo(fetchedNextNo);
+    setMatchNoValue(keepsInsert ? keptNo : fetchedNextNo);
+    // 取り直しに失敗した間（null）は，次に取得できたときに戻せるよう覚えておく
+    setInsertNo(keepsInsert || fetchedNextNo == null ? keptNo : null);
   }
+  const setMatchNo = useCallback(
+    (n: number) => {
+      setMatchNoValue(n);
+      setInsertNo(fetchedNextNo != null && n < fetchedNextNo ? n : null);
+    },
+    [fetchedNextNo],
+  );
   // 入力可能な上限は取得値そのものなので state に持たない
   const maxMatchNo = fetchedNextNo;
 
@@ -125,6 +154,13 @@ export function useMatchAdd(): UseMatchAddReturn {
     }
     return ids;
   }, [pairs]);
+
+  // 入力途中のペアの選手は，候補から外れても名前と級を引けるよう残す．
+  // 取り直しを待つ間にもペアは増えるため，応答時ではなく今のペアで決める
+  const players = useMemo(
+    () => [...roster.active, ...roster.dropped.filter((p) => usedPlayerIds.has(p.id))],
+    [roster, usedPlayerIds],
+  );
 
   const addPair = useCallback((player1Id: string, player2Id: string) => {
     setPairs((prev) => [
@@ -150,6 +186,11 @@ export function useMatchAdd(): UseMatchAddReturn {
     // 未取得の番号で保存すると既存の番号を誤って繰り下げうるため、取得できるまで保存させない
     if (matchNo == null) {
       setError(MATCH_NO_MESSAGES.notReady);
+      return false;
+    }
+    // 入力欄の max は保存ボタンでは検証されないため，ここで確かめる
+    if (maxMatchNo != null && matchNo > maxMatchNo) {
+      setError(MATCH_NO_MESSAGES.exceedsMax(maxMatchNo));
       return false;
     }
     if (pairs.length === 0) {
@@ -205,7 +246,7 @@ export function useMatchAdd(): UseMatchAddReturn {
       endSubmit();
       return false;
     }
-  }, [date, matchNo, pairs, players, beginSubmit, endSubmit]);
+  }, [date, matchNo, maxMatchNo, pairs, players, beginSubmit, endSubmit]);
 
   return {
     date,

@@ -125,6 +125,18 @@ describe('parseChouseisanHtml', () => {
       expect(parseChouseisanHtml(html, '2026-06-01').choices[0].date).toBe('2027-01-06');
     });
 
+    test('イベント名が「2026年度 1月」なら，候補は曜日の有無によらず 2027 年 1 月の日付にする', () => {
+      const html = buildSheetHtml({
+        eventName: '2026年度 1月練習',
+        choices: [
+          { num: 1, choice: '1/20' },
+          { num: 2, choice: '1/20(水) 18:00-19:30' },
+        ],
+        members: [],
+      });
+      expect(parseChouseisanHtml(html, '2026-12-10').choices.map((c) => c.date)).toEqual(['2027-01-20', '2027-01-20']);
+    });
+
     test('最終更新日時が無い・読めないときは null', () => {
       const html = buildSheetHtml({ updDatetime: 'not a date', choices: DECEMBER_CHOICES, members: [] });
       expect(parseChouseisanHtml(html, REF).updatedAt).toBeNull();
@@ -145,6 +157,28 @@ describe('parseChouseisanHtml', () => {
       const sheet = parseChouseisanHtml(html, REF);
       expect(sheet.choices.map((c) => c.date)).toEqual(['2026-12-02', '2026-12-09']);
       expect(sheet.respondents[0].answers).toEqual([1, 3]);
+    });
+  });
+
+  describe('上限を超える文字列の切り詰め', () => {
+    // DB は対になっていないサロゲートを含む値を保存できず，1 か所でもあると取り込み全体が失敗する
+    test('上限の境目に絵文字があっても，絵文字の途中で切らない', () => {
+      const html = buildSheetHtml({
+        eventName: `${'題'.repeat(199)}😀`,
+        choices: [
+          { num: 1, choice: `${'候'.repeat(199)}😀` },
+          { num: 2, choice: `12/2(水) ${'時'.repeat(99)}😀` },
+        ],
+        members: [{ id: 1, name: `${'名'.repeat(99)}😀`, comment: `${'文'.repeat(999)}😀`, kouho: [1, 1] }],
+      });
+
+      const sheet = parseChouseisanHtml(html, REF);
+
+      expect(sheet.title).toBe('題'.repeat(199));
+      expect(sheet.choices[0].label).toBe('候'.repeat(199));
+      expect(sheet.choices[1].timeLabel).toBe('時'.repeat(99));
+      expect(sheet.respondents[0].name).toBe('名'.repeat(99));
+      expect(sheet.respondents[0].comment).toBe('文'.repeat(999));
     });
   });
 
@@ -215,6 +249,14 @@ describe('parseChouseisanHtml', () => {
 
     test.each([
       ['event が無い', `{ "choices" : ${choice}, }`],
+      [
+        'キーに JSON として不正なエスケープがある',
+        `{ "\\x61": 1, "event": {"id": 1, "name": "練習", "members": []}, "choices" : ${choice}, }`,
+      ],
+      [
+        'キーに生の改行がある',
+        `{ "a\nb": 1, "event": {"id": 1, "name": "練習", "members": []}, "choices" : ${choice}, }`,
+      ],
       ['event がオブジェクトでない', `{ "event": "x", "choices" : ${choice}, }`],
       ['choices がどこにも無い', `{ "event": {"id": 1, "name": "練習", "members": [${member}]}, }`],
       ['choices が配列でない', `{ "event": {"id": 1, "name": "練習", "members": []}, "choices" : {}, }`],
@@ -394,6 +436,68 @@ describe('resolveAnchorDate', () => {
 
   test('イベント名に年だけあればその年を基準にする', () => {
     expect(resolveAnchorDate('2027年 練習日程', '2026-06-01').slice(0, 4)).toBe('2027');
+  });
+
+  test('「2026年度 1月」は年度（4 月始まり）の中の 1 月＝翌年の 1 月を基準にする', () => {
+    expect(monthOf(resolveAnchorDate('2026年度 1月練習', '2026-12-10'))).toBe('2027-01');
+    expect(monthOf(resolveAnchorDate('２０２６年度３月 練習', '2026-12-10'))).toBe('2027-03');
+  });
+
+  test('「2026年度」の 4〜12 月はその年のまま', () => {
+    expect(monthOf(resolveAnchorDate('2026年度 4月練習', '2026-12-10'))).toBe('2026-04');
+    expect(monthOf(resolveAnchorDate('2026年度 12月練習', '2026-12-10'))).toBe('2026-12');
+  });
+
+  test.each([
+    ['2026年度 練習日程', '4/1', '2026-04-01'],
+    ['2026年度 練習日程', '1/20', '2027-01-20'],
+    ['2026年度 練習日程', '1/20(水)', '2027-01-20'],
+    ['2026年度 練習日程', '3/31', '2027-03-31'],
+    // うるう日を含む年度
+    ['2027年度 練習日程', '4/1', '2027-04-01'],
+    ['2027年度 練習日程', '2/29', '2028-02-29'],
+    ['2027年度 練習日程', '3/31', '2028-03-31'],
+    // 曜日があれば年度の外でも曜日の合う年にする
+    ['2026年度 新歓練習', '3/28(土)', '2026-03-28'],
+  ])('月の無い「%s」の %s は年度の中の日付（%s）にする', (title, label, expected) => {
+    expect(parseChoiceLabel(label, resolveAnchorDate(title, '2026-12-10')).date).toBe(expected);
+  });
+
+  test.each([
+    // 年度全体
+    ['2026年度 4月〜3月 練習', '4/1', '2026-04-01'],
+    ['2026年度 4月〜3月 練習', '1/10', '2027-01-10'],
+    ['2026年度 4月〜3月 練習', '3/31', '2027-03-31'],
+    ['２０２６年度（４～３月）練習', '1/10', '2027-01-10'],
+    ['2026年度 4月1日から翌年3月31日 練習', '1/10', '2027-01-10'],
+    // 年をまたぐ一部の月
+    ['2026年度 5月-2月 練習', '5/1', '2026-05-01'],
+    ['2026年度 5月-2月 練習', '2/28', '2027-02-28'],
+    // 年をまたがない範囲．範囲の少し外の日付も近い年のままにする
+    ['2026年度 4月〜5月 練習', '5/31', '2026-05-31'],
+    ['2026年度 4月〜5月 練習', '3/28', '2026-03-28'],
+    ['2026年度 1〜3月 練習', '1/10', '2027-01-10'],
+    // 曜日があれば，範囲の外でも曜日の合う年にする
+    ['2026年度 4月〜3月 練習', '3/28(土)', '2026-03-28'],
+  ])('年度と月の範囲がある「%s」の %s は %s にする', (title, label, expected) => {
+    expect(parseChoiceLabel(label, resolveAnchorDate(title, '2026-12-10')).date).toBe(expected);
+  });
+
+  test.each([
+    ['年度の中で前後が逆の範囲', '2026年度 1月〜4月 練習', '2027-01'],
+    ['存在しない月を含む範囲', '2026年度 4月〜13月 練習', '2026-04'],
+    ['範囲より前に別の月がある', '2026年度 5月練習（4月〜3月の会費）', '2026-05'],
+  ])('%sは範囲とみなさず，最初の月を基準にする', (_label, title, expected) => {
+    expect(monthOf(resolveAnchorDate(title, '2026-12-10'))).toBe(expected);
+  });
+
+  test('年度でない「2026年」だけのときは年の中ほどを基準にする', () => {
+    expect(resolveAnchorDate('2026年 練習日程', '2026-12-10')).toBe('2026-07-15');
+  });
+
+  test('年度と年の両方があれば年を優先する', () => {
+    expect(monthOf(resolveAnchorDate('2025年度 2026年1月練習', '2025-12-10'))).toBe('2026-01');
+    expect(monthOf(resolveAnchorDate('2026年4月練習（2025年度の振替）', '2026-03-10'))).toBe('2026-04');
   });
 
   test('イベント名に年も月も無ければ登録日を基準にする', () => {

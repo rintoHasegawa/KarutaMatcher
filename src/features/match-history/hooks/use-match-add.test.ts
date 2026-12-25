@@ -757,7 +757,7 @@ describe('useMatchAdd: 二重送信の防止', () => {
   });
 });
 
-// 仕様（Issue #258）: 「対戦履歴の追加」の入力途中は共有しない．選手の候補だけ，ほかの人の変更に合わせる
+// 仕様（Issue #258）: 「対戦履歴の追加」の入力途中は共有せず，保存結果の反映だけとする（選手の候補と次の試合番号を取り直す）
 describe('useMatchAdd: ほかの人の変更', () => {
   beforeEach(() => {
     resetFormShareMock();
@@ -771,7 +771,7 @@ describe('useMatchAdd: ほかの人の変更', () => {
   async function renderWithPlayers() {
     const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 3 } });
     const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
-    const server = { respond: () => okRes(PLAYERS) };
+    const server: { respond: () => Response | Promise<Response> } = { respond: () => okRes(PLAYERS) };
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
       String(url).startsWith('/api/players') ? Promise.resolve(server.respond()) : base(url, init),
     );
@@ -801,6 +801,56 @@ describe('useMatchAdd: ほかの人の変更', () => {
     expect(result.current.loading).toBe(false);
   });
 
+  /** 以降の選手の取得を保留にする（releases[i] で i 番目の取得に応答する） */
+  function deferPlayers(server: { respond: () => Response | Promise<Response> }) {
+    const releases: ((res: Response) => void)[] = [];
+    server.respond = () => new Promise<Response>((resolve) => releases.push(resolve));
+    return releases;
+  }
+
+  test('候補の取り直し中に追加したペアの選手は，取り直した候補に居なくても残し，元の級で保存する', async () => {
+    const { result, server } = await renderWithPlayers();
+    const releases = deferPlayers(server);
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(1));
+
+    act(() => result.current.addPair('p1', 'p2'));
+    await act(async () => releases[0](okRes([PLAYERS[0], PLAYERS[2]])));
+
+    expect(result.current.players.map((p) => p.id).sort()).toEqual(['p1', 'p2', 'p3']);
+    await act(() => result.current.save());
+    expect(postBodies(fetch as ReturnType<typeof vi.fn>)).toEqual([
+      expect.objectContaining({ pairs: [expect.objectContaining({ player1Rank: 'C', player2Rank: 'C' })] }),
+    ]);
+  });
+
+  test('1 人目に選んだ選手が候補から外れた後にペアにしても，名前を残し元の級で保存する', async () => {
+    const { result, server } = await renderWithPlayers();
+    server.respond = () => okRes([PLAYERS[0], PLAYERS[2]]);
+    emitDbChange('players');
+    await waitFor(() => expect(result.current.players.map((p) => p.id)).toEqual(['p1', 'p3']));
+
+    act(() => result.current.addPair('p2', 'p1'));
+    expect(result.current.players.find((p) => p.id === 'p2')?.name).toBe('い選手');
+    await act(() => result.current.save());
+    expect(postBodies(fetch as ReturnType<typeof vi.fn>)).toEqual([
+      expect.objectContaining({ pairs: [expect.objectContaining({ player1Rank: 'C', player2Rank: 'C' })] }),
+    ]);
+  });
+
+  test('候補の取り直しの応答が逆順に届いても，古い候補で上書きしない', async () => {
+    const { result, server } = await renderWithPlayers();
+    const releases = deferPlayers(server);
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(1));
+    emitDbChange('players');
+    await waitFor(() => expect(releases).toHaveLength(2));
+
+    await act(async () => releases[1](okRes([...PLAYERS, player('p4', 'え選手')])));
+    await act(async () => releases[0](okRes(PLAYERS)));
+    expect(result.current.players.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4']);
+  });
+
   test('取り直しに失敗したら，今の候補を残してエラーを出さない', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { result, server } = await renderWithPlayers();
@@ -809,5 +859,101 @@ describe('useMatchAdd: ほかの人の変更', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith('Failed to refresh players:', expect.anything()));
     expect(result.current.players).toHaveLength(3);
     expect(result.current.error).toBeNull();
+  });
+
+  // 仕様（SPEC_01）: 途中挿入か末尾への追加だけ．末尾の番号を超えると番号が飛ぶ
+  test('試合番号が上限（末尾の番号）を超えていたら保存せず，上限に直せば保存できる', async () => {
+    const fetchMock = setupFetch({ nextNoByDate: { [TODAY]: 3 } });
+    const { result } = renderHook(() => useMatchAdd());
+    await waitFor(() => expect(result.current.matchNo).toBe(3));
+    await waitFor(() => expect(result.current.players).toHaveLength(3));
+    act(() => result.current.addPair('p1', 'p2'));
+    act(() => result.current.setMatchNo(4));
+
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.save();
+    });
+    expect(ok).toBe(false);
+    expect(postBodies(fetchMock)).toEqual([]);
+    expect(result.current.error).toBe('試合番号は3以下で入力してください');
+    expect(result.current.pairs).toHaveLength(1);
+
+    act(() => result.current.setMatchNo(3));
+    await act(() => result.current.save());
+    expect(postBodies(fetchMock)).toEqual([expect.objectContaining({ matchNo: 3 })]);
+  });
+
+  describe('ほかの人が対戦を保存・削除したときの試合番号', () => {
+    async function renderWithNextNo(initial: number) {
+      const nextNoByDate: Record<string, number> = { [TODAY]: initial };
+      const fetchMock = setupFetch({ nextNoByDate });
+      const { result } = renderHook(() => useMatchAdd());
+      await waitFor(() => expect(result.current.matchNo).toBe(initial));
+      await waitFor(() => expect(result.current.players).toHaveLength(3));
+      return { result, fetchMock, nextNoByDate };
+    }
+
+    test('番号を触っていなければ新しい末尾に進み，ほかの人の試合を繰り下げずに保存する', async () => {
+      const { result, fetchMock, nextNoByDate } = await renderWithNextNo(3);
+      act(() => result.current.addPair('p1', 'p2'));
+      nextNoByDate[TODAY] = 4;
+      emitDbChange('matches');
+
+      await waitFor(() => expect(result.current.matchNo).toBe(4));
+      expect(result.current.maxMatchNo).toBe(4);
+      await act(() => result.current.save());
+      expect(postBodies(fetchMock)).toEqual([expect.objectContaining({ date: TODAY, matchNo: 4 })]);
+      expect(result.current.pairs).toHaveLength(1);
+    });
+
+    test('手動で選んだ途中の番号は保ち，上限だけを新しい末尾に進める', async () => {
+      const { result, nextNoByDate } = await renderWithNextNo(3);
+      act(() => result.current.setMatchNo(2));
+      nextNoByDate[TODAY] = 4;
+      emitDbChange('matches');
+
+      await waitFor(() => expect(result.current.maxMatchNo).toBe(4));
+      expect(result.current.matchNo).toBe(2);
+    });
+
+    test('対戦が削除されて手動の番号が新しい末尾を超えたら，新しい末尾に合わせる', async () => {
+      const { result, nextNoByDate } = await renderWithNextNo(5);
+      act(() => result.current.setMatchNo(4));
+      nextNoByDate[TODAY] = 2;
+      emitDbChange('matches');
+
+      await waitFor(() => expect(result.current.maxMatchNo).toBe(2));
+      expect(result.current.matchNo).toBe(2);
+    });
+
+    test('取り直している間は前の番号を出したままにする', async () => {
+      const { result, fetchMock } = await renderWithNextNo(3);
+      const { resolvers } = deferNextNo(fetchMock);
+      emitDbChange('matches');
+
+      await waitFor(() => expect(resolvers).toHaveLength(1));
+      expect(result.current.matchNo).toBe(3);
+      await act(async () => resolvers[0](okRes({ matchNo: 4 })));
+      expect(result.current.matchNo).toBe(4);
+    });
+
+    test('取り直しに失敗したら未取得にして保存を止め，次に取得できたら手動の番号に戻す', async () => {
+      const { result, fetchMock, nextNoByDate } = await renderWithNextNo(3);
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.setMatchNo(2));
+      delete nextNoByDate[TODAY];
+      emitDbChange('matches');
+
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+      expect(result.current.matchNo).toBeNull();
+      await act(() => result.current.save());
+      expect(postBodies(fetchMock)).toEqual([]);
+
+      nextNoByDate[TODAY] = 4;
+      emitDbChange('matches');
+      await waitFor(() => expect(result.current.maxMatchNo).toBe(4));
+      expect(result.current.matchNo).toBe(2);
+    });
   });
 });

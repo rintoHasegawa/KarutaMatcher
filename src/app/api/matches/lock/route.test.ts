@@ -134,3 +134,33 @@ describe('PUT /api/matches/lock のボディの形式', () => {
     expect((await send('{"a":')).status).toBe(403);
   });
 });
+
+/**
+ * 期待: 日付が実在する YYYY-MM-DD でない・試合番号が integer の範囲外なら 400 で，DB に問い合わせない
+ * （DB に渡すと型の誤りで 500 になるため）
+ */
+describe('PUT /api/matches/lock の日付・試合番号の範囲', () => {
+  test.each([
+    ['日付の形でない文字列', 'abc', 1],
+    ['オブジェクトの日付', {}, 1],
+    ['数値の日付', 20260401, 1],
+    ['実在しない日付', '2026-02-31', 1],
+    ['0 年', '0000-01-01', 1],
+    ['integer の上限を超える試合番号', '2026-04-01', 2147483648],
+  ])('%s なら 400 で書き込まない', async (_label, date, matchNo) => {
+    const client = createAuthedMockClient(USER, { tables: { matches: [{ data: null, error: null }] } });
+    mockApiClient.current = client;
+
+    const res = await PUT(buildRequest({ date, matchNo, isLocked: true }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('パラメータが不正です');
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+
+  test('integer の上限の試合番号は受理する', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, { tables: { matches: [{ data: null, error: null }] } });
+    const res = await PUT(buildRequest({ date: '2026-04-01', matchNo: 2147483647, isLocked: true }));
+    expect(res.status).toBe(200);
+  });
+});

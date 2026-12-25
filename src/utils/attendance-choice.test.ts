@@ -35,7 +35,7 @@ describe('isValidDateKey', () => {
     expect(isValidDateKey(v)).toBe(true);
   });
 
-  test.each(['2027-02-30', '2027-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '1900-02-29'])(
+  test.each(['2027-02-30', '2027-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '1900-02-29', '0000-01-01'])(
     '実在しない日 %s は受け付けない',
     (v) => {
       expect(isValidDateKey(v)).toBe(false);
@@ -277,6 +277,25 @@ describe('parseAnswerInput', () => {
     expect(parseAnswerInput({ name: 'a', comment: 1, answers: {} })).toEqual({
       ok: false,
       message: ATTENDANCE_MESSAGES.invalidAnswers,
+    });
+  });
+
+  test.each([
+    ['名前に NUL', { name: 'a\u0000b' }],
+    ['名前に対になっていないサロゲート', { name: 'a\ud83d' }],
+    ['コメントに NUL', { name: 'a', comment: 'x\u0000y' }],
+    ['コメントに対になっていないサロゲート', { name: 'a', comment: '\ude00x' }],
+  ])('DB に保存できない文字（%s）は invalidAnswers', (_, input) => {
+    expect(parseAnswerInput({ ...input, answers: {} })).toEqual({
+      ok: false,
+      message: ATTENDANCE_MESSAGES.invalidAnswers,
+    });
+  });
+
+  test('絵文字・改行・タブは受け付ける', () => {
+    expect(parseAnswerInput({ name: '太郎😀', comment: '遅れます\n\t𠮷野家😀', answers: {} })).toEqual({
+      ok: true,
+      value: { name: '太郎😀', comment: '遅れます\n\t𠮷野家😀', answers: {} },
     });
   });
 

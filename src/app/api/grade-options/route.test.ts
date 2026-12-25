@@ -56,6 +56,14 @@ describe('GET /api/grade-options', () => {
     expect(await res.json()).toEqual(options);
   });
 
+  test('organizations 取得エラー時は，テンプレート未設定と同じ空配列ではなく 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { organizations: [{ data: null, error: { message: 'fail' } }] },
+    });
+    const res = await GET();
+    expect(res.status).toBe(500);
+  });
+
   test('grade_options 取得エラー時は 500', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: {
@@ -89,6 +97,32 @@ describe('POST /api/grade-options', () => {
     const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ label: 'A級' }) }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe('テンプレートが設定されていません');
+  });
+
+  test('organizations 取得エラー時は，テンプレート未設定の 400 ではなく 500 で，書き込まない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: { organizations: [{ data: null, error: { message: 'fail' } }] },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ label: 'A級' }) }));
+    expect(res.status).toBe(500);
+    expect(client.calls.grade_options).toBeUndefined();
+  });
+
+  test('最大 sort_order の取得エラー時は，並び順 1 で追加せずに 500 で，書き込まない', async () => {
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        organizations: [{ data: { grade_template_id: 't1' } }],
+        grade_options: [
+          { data: null, error: { message: 'fail' } }, // 最大 sort_order 取得
+          { data: { id: 'g1', label: 'A級', sort_order: 1 } }, // insert
+        ],
+      },
+    });
+    mockApiClient.current = client;
+    const res = await POST(buildRequest({ method: 'POST', body: JSON.stringify({ label: 'A級' }) }));
+    expect(res.status).toBe(500);
+    expect(client.calls.grade_options.insert).toBeUndefined();
   });
 
   test('正常時は 201 で作成された区分を返す', async () => {

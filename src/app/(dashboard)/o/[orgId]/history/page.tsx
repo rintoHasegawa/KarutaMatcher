@@ -44,7 +44,7 @@ export default function HistoryPage() {
         </div>
       )}
 
-      {!error && teamMatchError && (
+      {teamMatchError && (
         <p className="mb-4 text-sm text-amber-700">
           {teamMatchError}．団体戦のペアも個人戦として表示しています．再読み込みしてください
         </p>

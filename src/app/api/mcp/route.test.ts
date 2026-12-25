@@ -831,6 +831,56 @@ describe('get_match_history', () => {
     expect(data).toMatchObject({ total: 10, offset: 4, limit: 2, next_offset: 6 });
   });
 
+  describe('offset が総件数を超えたとき（PostgREST は 416・PGRST103 を返す）', () => {
+    const rangeError = { code: 'PGRST103', message: 'Requested range not satisfiable' };
+
+    test('エラーにせず，同じ条件で数え直した total と空の items を返す（ほかの一覧系のツールと同じ）', async () => {
+      state.client = withMatchCount(
+        createClient({
+          tables: {
+            memberships: [memberOf('viewer')],
+            matches: [{ data: null, error: rangeError }, { data: null }],
+            players: [{ data: { id: PLAYER_ID } }, { data: [] }],
+          },
+        }),
+        3,
+      );
+
+      const result = await callTool('get_match_history', {
+        org_id: ORG_ID,
+        date_from: '2026-04-01',
+        date_to: '2026-04-30',
+        player_id: PLAYER_ID,
+        offset: 10,
+      });
+
+      expect(result.isError).toBeFalsy();
+      expect(dataOf(result)).toEqual({ total: 3, offset: 10, limit: 50, next_offset: null, items: [] });
+      const m = mock().calls.matches;
+      expect(m.select[1][1]).toEqual({ count: 'exact', head: true });
+      expect(m.eq).toEqual([['org_id', ORG_ID], ['org_id', ORG_ID]]);
+      expect(m.gte).toEqual([['date', '2026-04-01'], ['date', '2026-04-01']]);
+      expect(m.lte).toEqual([['date', '2026-04-30'], ['date', '2026-04-30']]);
+      expect(m.or).toHaveLength(2);
+      expect(m.or[1]).toEqual(m.or[0]);
+    });
+
+    test('数え直しに失敗したら定型文のエラー', async () => {
+      captureLogs();
+      state.client = createClient({
+        tables: {
+          memberships: [memberOf('viewer')],
+          matches: [{ data: null, error: rangeError }, { data: null, error: { message: 'boom' } }],
+        },
+      });
+
+      const result = await callTool('get_match_history', { org_id: ORG_ID, offset: 10 });
+
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toBe(MCP_MESSAGES.unexpectedError);
+    });
+  });
+
   test('期間を指定すると開始日以上・終了日以下で絞り込む', async () => {
     state.client = withMatchCount(
       createClient({

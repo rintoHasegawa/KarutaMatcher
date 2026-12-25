@@ -37,6 +37,8 @@ export const MATCH_DATE_MESSAGES = {
 export const MATCH_NO_MESSAGES = {
   fetchFailed: '試合番号の取得に失敗しました。ページを再読み込みしてください',
   notReady: '試合番号が決まっていないため保存できません',
+  /** 末尾の番号より大きい（保存すると番号が飛ぶ） */
+  exceedsMax: (max: number) => `試合番号は${max}以下で入力してください`,
   /** 対戦を決める画面用．保存の時点で番号を取り直して割り当てるため，再読み込みではなく保存できることを伝える */
   fetchFailedAssignOnSave: '試合番号を取得できませんでした（保存時に次の番号を割り当てます）',
 } as const;
@@ -80,6 +82,7 @@ export const MEMBER_MESSAGES = {
   invited: '招待メールを送信しました',
   /** 登録済みの人をそのまま所属させたとき（招待メールは送られない） */
   added: 'メンバーに追加しました',
+  invalidEmail: 'メールアドレスの形式が不正です',
   alreadyMember: 'この人は既にこのかるた会のメンバーです。権限や選手は下の一覧で変更してください',
   justRegistered: 'このメールアドレスはたった今登録されました。もう一度「招待する」を押してください',
   inviteFailed: 'メンバーの招待に失敗しました。時間をおいて再度お試しください',

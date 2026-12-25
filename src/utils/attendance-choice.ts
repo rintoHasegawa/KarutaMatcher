@@ -12,7 +12,8 @@ import {
 import { isUuid } from '@/utils/uuid';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+/** YYYY-MM-DD の形（PostgreSQL に無い 0 年は除く） */
+const DATE_PATTERN = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 
 /** 日付（YYYY-MM-DD）が実在する日かを確かめる（2027-02-30 等を受け付けない） */
 export function isValidDateKey(value: unknown): value is string {
@@ -116,6 +117,9 @@ export type AnswerInput = {
 
 const ANSWER_VALUES = new Set<number>(Object.values(ATTENDANCE_ANSWER));
 
+/** DB に保存できない文字（NUL と，対になっていないサロゲート）．u フラグにより，絵文字等の正しい対には当たらない */
+const UNSTORABLE_CHARS = /[\u0000\p{Surrogate}]/u;
+
 /**
  * 回答の入力（{ name, comment?, answers: { <候補 ID>: 0〜3 } }）を検証する．
  * 名前・コメントは前後の空白を除く（コメントが空なら null）．
@@ -138,6 +142,9 @@ export function parseAnswerInput(body: unknown): ParseResult<AnswerInput> {
   }
   const comment = typeof rawComment === 'string' ? rawComment.trim() : '';
   if (comment.length > ATTENDANCE_COMMENT_MAX_LENGTH) return { ok: false, message: ATTENDANCE_MESSAGES.commentTooLong };
+  if (UNSTORABLE_CHARS.test(name) || UNSTORABLE_CHARS.test(comment)) {
+    return { ok: false, message: ATTENDANCE_MESSAGES.invalidAnswers };
+  }
 
   if (typeof rawAnswers !== 'object' || rawAnswers === null || Array.isArray(rawAnswers)) {
     return { ok: false, message: ATTENDANCE_MESSAGES.invalidAnswers };

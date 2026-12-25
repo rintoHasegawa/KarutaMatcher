@@ -355,6 +355,18 @@ export type RestoreTarget =
   | { mode: 'since'; since: string };
 
 /**
+ * 日時の文字列を，DB の timestamptz に渡せる ISO 8601（UTC）にする（日時でなければ null）。
+ * 西暦 1〜9999 年の外は toISOString が PostgreSQL の読めない形（0000 年・+275760 年・紀元前）になり，
+ * 問い合わせが 500 になるため null にする
+ */
+export function toDbTimestamp(value: string): string | null {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const iso = parsed.toISOString();
+  return /^(?!0000)\d{4}-/.test(iso) ? iso : null;
+}
+
+/**
  * リクエスト本文から復元の指定を取り出す。形が不正なら null。
  * since は ISO 8601 の日時（タイムゾーン付き）として解釈できるものに限る。
  */
@@ -367,8 +379,8 @@ export function parseRestoreTarget(body: unknown): RestoreTarget | null {
     return { mode: 'operation', operationId: record.operationId, userId };
   }
   if (record.mode === 'since') {
-    if (typeof record.since !== 'string' || Number.isNaN(Date.parse(record.since))) return null;
-    return { mode: 'since', since: new Date(record.since).toISOString() };
+    const since = typeof record.since === 'string' ? toDbTimestamp(record.since) : null;
+    return since === null ? null : { mode: 'since', since };
   }
   return null;
 }

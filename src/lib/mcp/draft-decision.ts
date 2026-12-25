@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { DEFAULT_RECENT_DAYS, REFERENCE_PERIOD_TYPES } from '@/constants/match';
+import { REFERENCE_PERIOD_TYPES } from '@/constants/match';
 import { MCP_DRAFT_SEARCH_TIME_LIMIT_MS } from '@/constants/mcp';
 import { computeDecision } from '@/features/match-decision/hooks/match-decision-compute';
 import {
@@ -9,6 +9,7 @@ import {
   type DraftPair,
   type DraftState,
 } from '@/features/match-decision/utils/draft-state';
+import { resolveRecentDays } from '@/features/match-decision/utils/history-filter';
 import { pairKey } from '@/features/match-decision/utils/scoring';
 import type { MatchPlayer, ReferencePeriod } from '@/features/match-decision/utils/types';
 import { fetchOrgMatches, fetchOrgRests } from '@/lib/supabase/match';
@@ -25,11 +26,10 @@ type Client = SupabaseClient<Database>;
  * @param period - 下書きの参照期間
  */
 export async function fetchHistory(supabase: Client, orgId: string, period: ReferencePeriod) {
-  const days = period.days ?? DEFAULT_RECENT_DAYS;
   // 計算の中の日数の絞り込みはサーバーの時計（UTC）で数えるため，日本時間の朝は 1 日多く含む．先に日本時間で絞っておく
   const dateFrom =
-    period.type === REFERENCE_PERIOD_TYPES.RECENT_DAYS && isReasonableDays(days)
-      ? shiftDateKey(jstDateKey(new Date()), 1 - days)
+    period.type === REFERENCE_PERIOD_TYPES.RECENT_DAYS
+      ? shiftDateKey(jstDateKey(new Date()), 1 - resolveRecentDays(period.days))
       : null;
   const [{ matches, error: matchError }, { rests, error: restError }] = await Promise.all([
     fetchOrgMatches(supabase, orgId, { dateFrom }),
@@ -38,12 +38,6 @@ export async function fetchHistory(supabase: Client, orgId: string, period: Refe
   if (matchError) throw new McpDataError('match_draft:matches', matchError);
   if (restError) throw new McpDataError('match_draft:rests', restError);
   return { matches: matches ?? [], rests: rests ?? [] };
-}
-
-/** 日付の計算ができる日数か（下書きには任意の数値が入りうる） */
-function isReasonableDays(days: number): boolean {
-  const MAX_DAYS = 100_000;
-  return Number.isInteger(days) && days >= 1 && days <= MAX_DAYS;
 }
 
 /**

@@ -32,35 +32,6 @@ export function usePlayers() {
   const [refreshKey, setRefreshKey] = useState(0);
   const silentRef = useRef(false);
 
-  const fetchPlayers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
-    const params = new URLSearchParams();
-    // 空白だけのキーワードは検索なしとして扱う（一覧の 0 件表示の判定と合わせる）
-    if (search.trim()) params.set('search', search.trim());
-    params.set('sort_field', FETCH_SORT_FIELD);
-    params.set('sort_order', 'asc');
-    params.set('active', activeFilter);
-
-    try {
-      const res = await apiFetch(`/api/players?${params.toString()}`);
-
-      if (!res.ok) {
-        setError(await readApiErrorMessage(res, FETCH_FAILED_MESSAGE));
-        return;
-      }
-
-      const data = await res.json();
-      setPlayers(data);
-    } catch (err) {
-      console.error('Failed to fetch players:', err);
-      setError(FETCH_FAILED_MESSAGE);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, activeFilter]);
-
   useEffect(() => {
     if (!isMounted.current) {
       isMounted.current = true;
@@ -74,6 +45,7 @@ export function usePlayers() {
       setError(null);
 
       const params = new URLSearchParams();
+      // 空白だけのキーワードは検索なしとして扱う（一覧の 0 件表示の判定と合わせる）
       if (search.trim()) params.set('search', search.trim());
       params.set('sort_field', FETCH_SORT_FIELD);
       params.set('sort_order', 'asc');
@@ -111,6 +83,15 @@ export function usePlayers() {
     };
   }, [search, activeFilter, refreshKey]);
 
+  /**
+   * 読み込み中の表示を出して今の条件で取り直す（自分の操作の後）．
+   * 取得は上の effect に任せる（応答の前に条件が変わったら，古い条件の応答を捨てるため）
+   */
+  const refetch = useCallback(() => {
+    silentRef.current = false;
+    setRefreshKey((k) => k + 1);
+  }, []);
+
   /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
   const refresh = useCallback(() => {
     silentRef.current = true;
@@ -131,7 +112,7 @@ export function usePlayers() {
     setSearch,
     activeFilter,
     setActiveFilter,
-    refetch: fetchPlayers,
+    refetch,
     refresh,
   };
 }

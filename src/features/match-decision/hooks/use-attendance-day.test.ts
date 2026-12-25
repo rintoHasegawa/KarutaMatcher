@@ -164,4 +164,36 @@ describe('useAttendanceDay', () => {
     ]);
     expect(result.current.day).toEqual(updated);
   });
+
+  test.each([
+    ['成功', () => okRes(day())],
+    ['失敗', () => ({ ok: false, status: 502, json: async () => ({ error: '調整さんにつながりませんでした' }) })],
+  ])('refresh の応答（%s）が日付の変更後に届いたら捨て，新しい日の出欠を残す', async (_label, oldRes) => {
+    const NEXT = '2026-12-19';
+    let releaseOld!: (res: unknown) => void;
+    fetchMock()
+      .mockResolvedValueOnce(okRes(day()))
+      .mockImplementationOnce(() => new Promise((r) => (releaseOld = r)))
+      .mockResolvedValueOnce(okRes(day({ date: NEXT })));
+    const { result, rerender } = renderHook(({ date }) => useAttendanceDay(date), { initialProps: { date: DATE } });
+    await waitFor(() => expect(result.current.day?.date).toBe(DATE));
+
+    let refreshing!: Promise<AttendanceDay | null>;
+    act(() => {
+      refreshing = result.current.refresh();
+    });
+    rerender({ date: NEXT });
+    await waitFor(() => expect(result.current.day?.date).toBe(NEXT));
+
+    let returned: AttendanceDay | null = day();
+    await act(async () => {
+      releaseOld(oldRes());
+      returned = await refreshing;
+    });
+
+    expect(returned).toBeNull();
+    expect(result.current.day?.date).toBe(NEXT);
+    expect(result.current.error).toBeNull();
+    expect(result.current.refreshing).toBe(false);
+  });
 });

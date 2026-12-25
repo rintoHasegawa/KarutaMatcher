@@ -124,4 +124,67 @@ describe('useSortSettings（特性化テスト）', () => {
     // エラーは保持される（再 GET で消えない）
     expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
   });
+
+  test('updateSortOrder は通信エラーでも例外を投げず，元の順序に戻してエラーを出す', async () => {
+    (fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce(okRes({ sortOrder: ['name', 'rank', 'grade'] }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    const { result } = renderHook(() => useSortSettings());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let ret: boolean | undefined;
+    await act(async () => {
+      ret = await result.current.updateSortOrder(['grade', 'rank', 'name']);
+    });
+
+    expect(ret).toBe(false);
+    expect(result.current.sortOrder).toEqual(['name', 'rank', 'grade']);
+    expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
+  });
+
+  describe('初回 GET の応答前に並べ替えたとき', () => {
+    async function renderPending(patch: () => Promise<unknown>, later: () => Promise<unknown>) {
+      let releaseGet!: (res: unknown) => void;
+      let gets = 0;
+      (fetch as ReturnType<typeof vi.fn>).mockImplementation((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') return patch();
+        gets += 1;
+        return gets === 1 ? new Promise((r) => (releaseGet = r)) : later();
+      });
+      const { result } = renderHook(() => useSortSettings());
+      await waitFor(() => expect(releaseGet).toBeDefined());
+      return { result, releaseGet: (res: unknown) => releaseGet(res) };
+    }
+
+    test('保存した順序を，遅れて届いた初回 GET の古い順序で上書きしない', async () => {
+      const { result, releaseGet } = await renderPending(
+        async () => okRes({}),
+        async () => okRes({}),
+      );
+      await act(async () => {
+        await result.current.updateSortOrder(['grade', 'rank', 'name']);
+      });
+      await act(async () => releaseGet(okRes({ sortOrder: ['name', 'rank', 'grade'] })));
+
+      expect(result.current.sortOrder).toEqual(['grade', 'rank', 'name']);
+      expect(result.current.loading).toBe(false);
+    });
+
+    test('保存に失敗したら，初期値ではなくサーバーの順序に戻し，エラーは残す', async () => {
+      const saved = okRes({ sortOrder: ['name', 'rank', 'grade'] });
+      const { result, releaseGet } = await renderPending(
+        async () => errRes(),
+        async () => saved,
+      );
+      await act(async () => {
+        const updating = result.current.updateSortOrder(['grade', 'rank', 'name']);
+        releaseGet(saved);
+        await updating;
+      });
+
+      expect(result.current.sortOrder).toEqual(['name', 'rank', 'grade']);
+      expect(result.current.error).toBe(SORT_SETTINGS_MESSAGES.updateFailed);
+    });
+  });
 });

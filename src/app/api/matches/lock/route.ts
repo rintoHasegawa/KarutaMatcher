@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
-import { INVALID_BODY_MESSAGE, readJsonObject } from '@/lib/api/request-body';
+import { INVALID_BODY_MESSAGE, isDateString, readJsonObject } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 
+/** match_no 列（integer）の上限 */
+const MAX_MATCH_NO = 2_147_483_647;
 
 /** 試合グループのロック状態を切り替える */
 export async function PUT(request: NextRequest) {
@@ -22,11 +24,13 @@ export async function PUT(request: NextRequest) {
   // matchNo は POST /api/matches と同じく正の整数のみ受理する。
   // 0・負数・非整数を許すと .eq('match_no', ...) が何も一致せず、
   // 更新が空振りしたまま success を返す（誤成功）ため弾く。
+  // 実在しない日付・integer の範囲外の番号は、DB に渡すと 500 になるため弾く。
   if (
-    !date ||
+    !isDateString(date) ||
     typeof matchNo !== 'number' ||
     !Number.isInteger(matchNo) ||
     matchNo < 1 ||
+    matchNo > MAX_MATCH_NO ||
     typeof isLocked !== 'boolean'
   ) {
     return NextResponse.json({ error: 'パラメータが不正です' }, { status: 400 });
@@ -36,7 +40,7 @@ export async function PUT(request: NextRequest) {
     .from('matches')
     .update({ is_locked: isLocked })
     .eq('org_id', session.orgId)
-    .eq('date', date as string)
+    .eq('date', date)
     .eq('match_no', matchNo);
 
   if (error) {

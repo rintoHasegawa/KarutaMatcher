@@ -3,9 +3,6 @@ import type { GradeStat, HeadToHead, PlayerStatistics } from '@/types/statistics
 import type { Match, Player } from '@/types/tables';
 import { mapById } from '@/utils/collection';
 
-/**
- * 対戦データと選手データから選手ごとの統計を計算する
- */
 type PlayerWithGradeOrder = Player & {
   grade_options?: { label: string; sort_order: number } | null;
 };
@@ -15,9 +12,16 @@ function toWinRate(wins: number, total: number): number {
   return total > 0 ? Math.round((wins / total) * 1000) / 10 : 0;
 }
 
+/**
+ * 対戦データと選手データから選手ごとの統計を計算する
+ * @param matches - 集計する対戦
+ * @param players - 会の全選手（直接対決の相手の名前にも使うため，表示対象で絞り込まずに渡す）
+ * @param isTarget - 統計に出す選手の条件（省略時は全員）
+ */
 export function calculateStatistics(
   matches: Match[],
   players: PlayerWithGradeOrder[],
+  isTarget: (player: PlayerWithGradeOrder) => boolean = () => true,
 ): PlayerStatistics[] {
   const playerMap = mapById(players);
 
@@ -36,8 +40,8 @@ export function calculateStatistics(
 
   for (const playerId of participantIds) {
     const player = playerMap.get(playerId);
-    // フィルタで除外された選手はスキップ
-    if (!player) continue;
+    // 選手データに無い選手・表示対象でない選手はスキップ
+    if (!player || !isTarget(player)) continue;
     const playerName = player.name;
     const playerNameKana = player.name_kana;
     const rank = player.rank;

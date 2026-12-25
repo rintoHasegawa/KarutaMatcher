@@ -1,7 +1,8 @@
 // @vitest-environment node
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, test } from 'vitest';
 
+import { createFakePostgrestClient } from '@/test-utils/fake-postgrest';
 import { createMockSupabaseClient } from '@/test-utils/supabase-mock';
 import type { Database } from '@/types/database';
 
@@ -46,17 +47,6 @@ describe('fetchOrgStatistics', () => {
     expect((mock.calls.players.eq ?? []).filter((c) => c[0] === 'is_active')).toEqual([]);
   });
 
-  test.each([
-    ['active', true],
-    ['inactive', false],
-  ] as const)('activeFilter=%s なら is_active=%s で絞り込む', async (activeFilter, value) => {
-    const mock = createMockSupabaseClient({ tables: { matches: [{ data: [] }], players: [{ data: [] }] } });
-
-    await fetchOrgStatistics(asClient(mock), 'org-A', { activeFilter });
-
-    expect(mock.calls.players.eq).toContainEqual(['is_active', value]);
-  });
-
   test('期間を指定すると対戦を開始日以上・終了日以下で絞り込む', async () => {
     const mock = createMockSupabaseClient({ tables: { matches: [{ data: [] }], players: [{ data: [] }] } });
 
@@ -93,5 +83,109 @@ describe('fetchOrgStatistics', () => {
     const result = await fetchOrgStatistics(asClient(mock), 'org-A');
 
     expect(result).toEqual({ statistics: null, error: { message: 'fail2' } });
+  });
+});
+
+/**
+ * 仕様: 選手の状態（active / inactive）の絞り込みは，統計に出す選手だけに掛かる．
+ * 直接対決の相手は，状態に関わらず名前と削除済みかどうかを返す（SPEC_01「統計画面」）．
+ */
+describe('fetchOrgStatistics の選手の状態の絞り込み', () => {
+  const statusPlayers = [
+    { id: 'pa', name: '活動', name_kana: 'かつどう', rank: 'A', is_active: true, deleted_at: null, grade_options: null },
+    { id: 'pi', name: '休会', name_kana: 'きゅうかい', rank: 'B', is_active: false, deleted_at: null, grade_options: null },
+    { id: 'pd', name: '退会', name_kana: 'たいかい', rank: 'C', is_active: false, deleted_at: '2026-05-01T00:00:00Z', grade_options: null },
+  ];
+  const statusMatches = [
+    { id: 'm1', date: '2026-04-01', match_no: 1, player1_id: 'pa', player2_id: 'pi', winner_id: 'pa', player1_rank: 'A', player2_rank: 'B' },
+    { id: 'm2', date: '2026-04-02', match_no: 1, player1_id: 'pd', player2_id: 'pa', winner_id: 'pd', player1_rank: 'C', player2_rank: 'A' },
+  ];
+
+  /** 共通モックは絞り込みを適用しないため，is_active の条件を実際に適用して返す通信を差し込む */
+  function createFilteringClient() {
+    const fakeFetch = async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      const condition = url.searchParams.get('is_active');
+      const rows = url.pathname.endsWith('/players')
+        ? statusPlayers.filter((p) => condition === null || condition === `eq.${p.is_active}`)
+        : statusMatches;
+      return Response.json(rows);
+    };
+    return createClient<Database>('http://supabase.test', 'test-key', { global: { fetch: fakeFetch } });
+  }
+
+  test.each([
+    ['active', ['pa']],
+    ['inactive', ['pd', 'pi']],
+    ['all', ['pa', 'pd', 'pi']],
+  ])('activeFilter=%s なら統計に出す選手は %j', async (activeFilter, expected) => {
+    const { statistics } = await fetchOrgStatistics(createFilteringClient(), 'org-A', { activeFilter });
+
+    expect(statistics!.map((s) => s.playerId).sort()).toEqual(expected);
+  });
+
+  test('active で絞り込んでも，非アクティブの相手の名前と削除済みの表記が分かる', async () => {
+    const { statistics } = await fetchOrgStatistics(createFilteringClient(), 'org-A', { activeFilter: 'active' });
+
+    const h2h = statistics!.find((s) => s.playerId === 'pa')!.headToHead;
+    expect(h2h).toHaveLength(2);
+    expect(h2h).toContainEqual({ opponentId: 'pi', opponentName: '休会', opponentDeleted: false, matches: 1, wins: 1, losses: 0 });
+    expect(h2h).toContainEqual({ opponentId: 'pd', opponentName: '退会', opponentDeleted: true, matches: 1, wins: 0, losses: 1 });
+  });
+
+  test('inactive で絞り込んでも，アクティブの相手の名前が分かる', async () => {
+    const { statistics } = await fetchOrgStatistics(createFilteringClient(), 'org-A', { activeFilter: 'inactive' });
+
+    expect(statistics!.find((s) => s.playerId === 'pi')!.headToHead).toEqual([
+      { opponentId: 'pa', opponentName: '活動', opponentDeleted: false, matches: 1, wins: 0, losses: 1 },
+    ]);
+  });
+});
+
+/**
+ * 仕様: 期間の指定が無ければ全期間の成績を返す．PostgREST は 1 回の応答を max_rows 行で黙って切り捨てるため，
+ * 超えた分も続けて取得して集計する．
+ */
+describe('fetchOrgStatistics の 1 回の取得の上限を超える件数', () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const player = (n: number, name: string) => ({
+    id: id(n), org_id: 'org-A', name, name_kana: name, rank: 'A', is_active: true, deleted_at: null, grade_options: null,
+  });
+  const match = (n: number, date: string, player1: number, player2: number, winner: number) => ({
+    id: id(n), org_id: 'org-A', date, match_no: 1, player1_id: id(player1), player2_id: id(player2),
+    winner_id: id(winner), player1_rank: 'A', player2_rank: 'A',
+  });
+
+  test('対戦が上限を超えても，全ての対戦で対戦数・勝率・直接対決を計算する', async () => {
+    // 新しい 1,000 件は選手 1 の勝ち，それより古い 1,001 件は負け
+    const rows = Array.from({ length: 2001 }, (_, i) =>
+      match(i, i < 1000 ? '2026-05-01' : '2025-05-01', 1, 2, i < 1000 ? 1 : 2),
+    );
+    const client = createFakePostgrestClient({
+      tables: { matches: rows, players: [player(1, 'A'), player(2, 'B')] },
+      maxRows: 1000,
+    });
+
+    const { statistics, error } = await fetchOrgStatistics(client, 'org-A');
+
+    expect(error).toBeNull();
+    const p1 = statistics!.find((s) => s.playerId === id(1))!;
+    expect(p1).toMatchObject({ matchesPlayed: 2001, wins: 1000, losses: 1001, winRate: 50 });
+    expect(p1.headToHead).toMatchObject([{ opponentId: id(2), matches: 2001, wins: 1000, losses: 1001 }]);
+  });
+
+  test('選手が上限を超えても，全ての選手の成績と相手の名前を返す', async () => {
+    const client = createFakePostgrestClient({
+      tables: {
+        matches: [match(1, '2026-05-01', 1, 5, 1), match(2, '2026-05-01', 3, 4, 3)],
+        players: [1, 2, 3, 4, 5].map((n) => player(n, `選手${n}`)),
+      },
+      maxRows: 2,
+    });
+
+    const { statistics } = await fetchOrgStatistics(client, 'org-A');
+
+    expect(statistics!.map((s) => s.playerId).sort()).toEqual([id(1), id(3), id(4), id(5)]);
+    expect(statistics!.find((s) => s.playerId === id(1))!.headToHead[0].opponentName).toBe('選手5');
   });
 });

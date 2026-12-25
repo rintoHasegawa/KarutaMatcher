@@ -1,6 +1,7 @@
 import { ATTENDANCE_NAME_MAX_LENGTH, FROM_ATTENDANCE_PARAM, FROM_ATTENDANCE_VALUE, RETURN_TO_PARAM } from '@/constants/attendance';
 import { orgPath } from '@/constants/org';
 import { toHiragana } from '@/utils/kana';
+import { truncateText } from '@/utils/truncate-text';
 
 /** 名前の区切りとして読み飛ばす文字（空白類・中黒等） */
 const NAME_SEPARATORS = /[\s・･.,，、_\-‐－―]/g;
@@ -13,9 +14,8 @@ const NAME_SEPARATORS = /[\s・･.,，、_\-‐－―]/g;
  * @returns 照合用の文字列（空白だけの名前は空文字）
  */
 export function normalizeAttendanceName(name: string): string {
-  return toHiragana(name.normalize('NFKC').replace(NAME_SEPARATORS, ''))
-    .toLowerCase()
-    .slice(0, ATTENDANCE_NAME_MAX_LENGTH);
+  const key = toHiragana(name.normalize('NFKC').replace(NAME_SEPARATORS, '')).toLowerCase();
+  return truncateText(key, ATTENDANCE_NAME_MAX_LENGTH);
 }
 
 /** 照合の相手になる選手 */

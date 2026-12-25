@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_DATE_MESSAGE, isDateString } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchNextMatchNo } from '@/lib/supabase/match';
 
@@ -17,6 +18,10 @@ export async function GET(request: NextRequest) {
 
   if (!date) {
     return NextResponse.json({ error: '日付は必須です' }, { status: 400 });
+  }
+
+  if (!isDateString(date)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
   }
 
   const { matchNo, error } = await fetchNextMatchNo(supabase, session.orgId, date);

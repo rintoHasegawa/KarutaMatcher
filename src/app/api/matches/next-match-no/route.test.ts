@@ -67,3 +67,17 @@ describe('GET /api/matches/next-match-no', () => {
     expect(res.status).toBe(500);
   });
 });
+
+/** 期待: 実在する YYYY-MM-DD でなければ 400 で DB に問い合わせない */
+describe('GET /api/matches/next-match-no の日付の検証', () => {
+  test.each(['abc', '2026-02-31', '0000-01-01', '2026-4-1'])('date=%s は 400', async (date) => {
+    const client = createAuthedMockClient(USER, { tables: { matches: [{ data: [] }] } });
+    mockApiClient.current = client;
+
+    const res = await GET(buildRequest(`http://localhost/api/matches/next-match-no?date=${date}`));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('日付の形式が不正です');
+    expect(Object.keys(client.calls)).toEqual(['memberships']);
+  });
+});

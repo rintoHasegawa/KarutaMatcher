@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 
 import { invalidateLastChanges } from '@/hooks/use-last-change';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
-import { apiFetch } from '@/lib/api/client';
+import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { playersApiPath } from '@/constants/api';
 import type { RealtimeTable } from '@/constants/realtime';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
@@ -26,6 +26,7 @@ type UseMatchHistoryPageReturn = {
   teamMatchError: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
+  /** 試合の保護を切り替える．失敗は例外にせず error で知らせる */
   toggleLock: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
   /** 読み込み中の表示を出さずに今の条件で取り直す（他の人の変更を反映するとき） */
   refresh: () => void;
@@ -47,6 +48,10 @@ async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] 
   }
 }
 
+const REST_FETCH_FAILED_MESSAGE = '休みの取得に失敗しました';
+
+const LOCK_FAILED_MESSAGE = 'ロック切替に失敗しました';
+
 const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'team_matches', 'players'];
 
 export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
@@ -55,6 +60,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   const [teamMatchMap, setTeamMatchMap] = useState<TeamMatchMap>(new Map());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // 取得の失敗と分けて持つ（保護の切り替えに成功しても，取得の失敗の表示は消さないため）
+  const [lockError, setLockError] = useState<string | null>(null);
   const [teamMatchError, setTeamMatchError] = useState<string | null>(null);
   const [filter, setFilter] = useState<HistoryFilter>({
     dateFrom: '',
@@ -64,6 +71,8 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
   // 他の人の保存による取り直しでは「読み込み中...」に切り替えず，今の一覧を出したまま差し替える
   const [refreshKey, setRefreshKey] = useState(0);
   const silentRef = useRef(false);
+  /** 今の一覧を取得したときの条件（まだ 1 度も表示していなければ null） */
+  const shownFilterRef = useRef<HistoryFilter | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -73,7 +82,7 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     const fetchData = async () => {
       if (!silent) setLoading(true);
       setError(null);
-      setTeamMatchError(null);
+      setLockError(null);
 
       try {
         // 削除済みの選手の名前も解決できるよう削除済みを含めて取得する（Issue #173）
@@ -95,27 +104,36 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
         ]);
         if (!matchesRes.ok) throw new Error('対戦データの取得に失敗しました');
         const matchesData = await matchesRes.json();
+        // 途中で条件が変わったときに古い応答を反映しないよう，state へ反映する前に全ての await を済ませる
+        const restData: { player_id: string; date: string; match_no: number }[] = restRes.ok
+          ? await restRes.json()
+          : [];
         const teams = await teamsRequest;
         if (cancelled) return;
-        // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）
-        if (!teams) setTeamMatchError(TEAM_MATCH_MESSAGES.fetchFailed);
+        if (!restRes.ok) {
+          // 休みが読めないまま反映すると，表示中の休みが消えて見える．静かな取り直しでは今の表示を残す
+          if (silent && shownFilterRef.current === filter) throw new Error(REST_FETCH_FAILED_MESSAGE);
+          // 今の条件の表示がまだ無いときは，対戦の一覧だけでも表示する
+          setError(REST_FETCH_FAILED_MESSAGE);
+        }
+        shownFilterRef.current = filter;
+        // 団体戦の取得に失敗しても対戦の一覧は表示する（全ペアを個人戦として表示し，注意を出す）．
+        // 取り直しに失敗して前の一覧を残すときに注意だけ消えないよう，一覧を差し替えるここでだけ変える
+        setTeamMatchError(teams ? null : TEAM_MATCH_MESSAGES.fetchFailed);
         setTeamMatchMap(new Map((teams ?? []).map((t) => [t.id, t])));
 
         const playerMap = new Map(playersData.map((p) => [p.id, p]));
 
         // 休み情報を構築
         const rMap: RestPlayerMap = new Map();
-        if (restRes.ok) {
-          const restData: { player_id: string; date: string; match_no: number }[] = await restRes.json();
-          for (const r of restData) {
-            const player = playerMap.get(r.player_id);
-            const key = `${r.date}:${r.match_no}`;
-            rMap.set(key, {
-              playerId: r.player_id,
-              name: player?.name ?? '不明',
-              deleted: player?.deleted_at != null,
-            });
-          }
+        for (const r of restData) {
+          const player = playerMap.get(r.player_id);
+          const key = `${r.date}:${r.match_no}`;
+          rMap.set(key, {
+            playerId: r.player_id,
+            name: player?.name ?? '不明',
+            deleted: player?.deleted_at != null,
+          });
         }
         setRestPlayerMap(rMap);
 
@@ -166,15 +184,21 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
 
   const toggleLock = useCallback(
     async (date: string, matchNo: number, isLocked: boolean) => {
-      const res = await apiFetch('/api/matches/lock', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date, matchNo, isLocked }),
-      });
-
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error ?? 'ロック切替に失敗しました');
+      setLockError(null);
+      try {
+        const res = await apiFetch('/api/matches/lock', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date, matchNo, isLocked }),
+        });
+        if (!res.ok) {
+          setLockError(await readApiErrorMessage(res, LOCK_FAILED_MESSAGE));
+          return;
+        }
+      } catch (err) {
+        console.error('Failed to toggle match lock:', err);
+        setLockError(LOCK_FAILED_MESSAGE);
+        return;
       }
 
       setMatches((prev) =>
@@ -193,8 +217,10 @@ export function useMatchHistoryPage(): UseMatchHistoryPageReturn {
     restPlayerMap,
     teamMatchMap,
     loading,
-    error,
-    teamMatchError,
+    // 取得の失敗が出ている間も，保護の切り替えの失敗が分かるよう両方を出す
+    error: [error, lockError].filter((message) => message !== null).join('。') || null,
+    // 読み込み中は一覧を出さないので，一覧についての注意も出さない
+    teamMatchError: loading ? null : teamMatchError,
     filter,
     setFilter,
     toggleLock,

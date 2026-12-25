@@ -53,6 +53,8 @@ describe('isDateString', () => {
     ['年末', '2026-12-31'],
     ['年始', '2026-01-01'],
     ['30 日の月の末日', '2026-04-30'],
+    ['最も古い年', '0001-01-01'],
+    ['最も新しい年', '9999-12-31'],
   ])('%s は true', (_label, value) => {
     expect(isDateString(value)).toBe(true);
   });
@@ -72,6 +74,7 @@ describe('isDateString', () => {
     ['空文字', ''],
     ['文字列', 'abc'],
     ['5 桁の年', '20260-04-01'],
+    ['0 年（PostgreSQL に無い）', '0000-01-01'],
   ])('%s は false', (_label, value) => {
     expect(isDateString(value)).toBe(false);
   });

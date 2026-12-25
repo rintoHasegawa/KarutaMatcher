@@ -133,4 +133,59 @@ describe('useAsyncResource', () => {
     expect(result.current.error).toBeNull();
     expect(result.current.data).toEqual(['ok']);
   });
+
+  describe('応答が前後したとき', () => {
+    /** 取得のたびに保留にする fetcher（calls[i] で i 番目の取得に応答する） */
+    async function renderDeferred() {
+      const calls: { resolve: (v: string[]) => void; reject: (e: Error) => void }[] = [];
+      const fetcher = () => new Promise<string[]>((resolve, reject) => calls.push({ resolve, reject }));
+      const { result } = renderHook(() => {
+        // 毎回同じ fetcher を渡す（参照安定）
+        return useAsyncResource(fetcher, [] as string[], 'failed');
+      });
+      await waitFor(() => expect(calls).toHaveLength(1));
+      return { result, calls };
+    }
+
+    test('後から始めた refresh の結果を，遅れて届いた初回の取得で上書きしない', async () => {
+      const { result, calls } = await renderDeferred();
+      act(() => void result.current.refresh());
+      await act(async () => calls[1].resolve(['new']));
+      await act(async () => calls[0].resolve(['old']));
+
+      expect(result.current.data).toEqual(['new']);
+      expect(result.current.loading).toBe(false);
+    });
+
+    test('後から始めた refresh が成功していれば，遅れて届いた初回の取得の失敗を表示しない', async () => {
+      const { result, calls } = await renderDeferred();
+      act(() => void result.current.refresh());
+      await act(async () => calls[1].resolve(['new']));
+      await act(async () => calls[0].reject(new Error('boom')));
+
+      expect(result.current.error).toBeNull();
+      expect(result.current.data).toEqual(['new']);
+      expect(result.current.loading).toBe(false);
+    });
+
+    test('順番どおりに届けば，途中の結果も最後の結果も反映する', async () => {
+      const { result, calls } = await renderDeferred();
+      act(() => void result.current.refresh());
+      await act(async () => calls[0].resolve(['first']));
+      expect(result.current.data).toEqual(['first']);
+      await act(async () => calls[1].resolve(['second']));
+      expect(result.current.data).toEqual(['second']);
+    });
+
+    test('後から始めた refresh だけ失敗したら，初回の取得の結果は出し，失敗の表示も残す', async () => {
+      const { result, calls } = await renderDeferred();
+      act(() => void result.current.refresh());
+      await act(async () => calls[1].reject(new Error('boom')));
+      await act(async () => calls[0].resolve(['first']));
+
+      expect(result.current.data).toEqual(['first']);
+      expect(result.current.error).toBe('failed');
+      expect(result.current.loading).toBe(false);
+    });
+  });
 });

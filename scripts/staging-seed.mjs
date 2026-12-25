@@ -93,6 +93,9 @@ const SKIP_COLUMNS = { grade_options: ['org_id'] };
 /** 1 行に収まる INSERT 文（dump-seed.sh の出力形式） */
 const INSERT_LINE = /^INSERT INTO public\.(\w+) VALUES \((.*)\);$/;
 
+/** 表への INSERT で始まる行（INSERT_LINE の形に合わないものを読み飛ばさないために使う） */
+const INSERT_START = /^INSERT INTO (?:public\.)?(\w+)/;
+
 /**
  * VALUES (...) の中身を値の配列にする．
  * 文字列は '...'（中の '' は ' 1 文字），NULL は null，true / false は真偽値，それ以外は数値として読む．
@@ -149,13 +152,22 @@ function parseBareToken(token, body) {
 
 /**
  * seed.sql の本文から，TABLE_COLUMNS にある表の行を { 表名: [行オブジェクト] } で返す．
- * 列の数が TABLE_COLUMNS と合わない行があれば例外（マイグレーションで列が増えた等）．
+ * 列の数が TABLE_COLUMNS と合わない行（マイグレーションで列が増えた等）・1 行 1 レコードの形でない
+ * INSERT（値に改行を含む等）があれば例外．
  */
 export function parseSeed(sql) {
   const rows = Object.fromEntries(Object.keys(TABLE_COLUMNS).map((t) => [t, []]));
   for (const line of sql.split('\n')) {
     const m = INSERT_LINE.exec(line.trimEnd());
-    if (!m) continue;
+    if (!m) {
+      const table = INSERT_START.exec(line)?.[1];
+      if (table && Object.hasOwn(TABLE_COLUMNS, table)) {
+        throw new Error(
+          `${table} の INSERT が 1 行 1 レコードの形ではなく読めません（値に改行を含む行は未対応）: ${line.slice(0, 80)}`,
+        );
+      }
+      continue;
+    }
     const [, table, body] = m;
     const columns = TABLE_COLUMNS[table];
     if (!columns) continue;

@@ -157,3 +157,51 @@ describe('useGradeTemplate（ほかの人の変更の反映）', () => {
     expect(loadings).not.toContain(true);
   });
 });
+
+describe('useGradeTemplate（通信エラー・JSON でない失敗応答）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const failures = [
+    ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+    [
+      'JSON でない失敗応答',
+      () => Promise.resolve({ ok: false, json: () => Promise.reject(new SyntaxError('Unexpected token <')) }),
+    ],
+  ] as const;
+
+  test.each(failures)('applyPreset は%sでも例外を投げず，false を返してエラーを出す', async (_, fail) => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(okRes(sampleTemplate)).mockImplementationOnce(fail);
+    const { result } = renderHook(() => useGradeTemplate());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let ret: boolean | undefined;
+    await act(async () => {
+      ret = await result.current.applyPreset('general');
+    });
+
+    expect(ret).toBe(false);
+    expect(result.current.error).toBe(GRADE_TEMPLATE_MESSAGES.applyFailed);
+    expect(result.current.template).toEqual(sampleTemplate);
+  });
+
+  test.each(failures)('removeTemplate は%sでも例外を投げず，false を返してエラーを出す', async (_, fail) => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(okRes(sampleTemplate)).mockImplementationOnce(fail);
+    const { result } = renderHook(() => useGradeTemplate());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let ret: boolean | undefined;
+    await act(async () => {
+      ret = await result.current.removeTemplate();
+    });
+
+    expect(ret).toBe(false);
+    expect(result.current.error).toBe(GRADE_TEMPLATE_MESSAGES.deleteFailed);
+    expect(result.current.template).toEqual(sampleTemplate);
+  });
+});

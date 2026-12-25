@@ -118,6 +118,42 @@ describe('getStatistics', () => {
     expect(result.player.matches_played).toBe(MCP_MAX_HEAD_TO_HEAD + 5);
   });
 
+  test('大文字で渡された player_id も同じ選手として扱う（DB の UUID は小文字で返る）', async () => {
+    const playerId = 'abcdef00-3333-4444-8555-666666666666';
+    const mock = createMockSupabaseClient({
+      tables: {
+        matches: [
+          {
+            data: [
+              {
+                id: 'm-1',
+                date: '2026-04-01',
+                match_no: 1,
+                player1_id: playerId,
+                player2_id: 'o-1',
+                winner_id: playerId,
+                player1_rank: 'A',
+                player2_rank: 'B',
+              },
+            ],
+          },
+        ],
+        players: [
+          {
+            data: [
+              { id: playerId, name: 'A', name_kana: 'えー', rank: 'A', is_active: true, deleted_at: null },
+              { id: 'o-1', name: 'B', name_kana: 'びー', rank: 'B', is_active: true, deleted_at: null },
+            ],
+          },
+        ],
+      },
+    });
+
+    expect(await getStatistics(asClient(mock), ORG_ID, { ...page, playerId: playerId.toUpperCase() })).toMatchObject({
+      player: { player_id: playerId, matches_played: 1, wins: 1 },
+    });
+  });
+
   test('DB のエラーは McpDataError', async () => {
     const mock = createMockSupabaseClient({ tables: { matches: [{ data: null, error: { message: 'boom' } }] } });
 

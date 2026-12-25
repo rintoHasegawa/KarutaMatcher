@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_DATE_MESSAGE, isDateFilter } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { fetchOrgStatistics } from '@/lib/supabase/statistics';
 
@@ -13,9 +14,15 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = request.nextUrl;
 
+  const dateFrom = searchParams.get('date_from');
+  const dateTo = searchParams.get('date_to');
+  if (!isDateFilter(dateFrom) || !isDateFilter(dateTo)) {
+    return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
+  }
+
   const { statistics, error } = await fetchOrgStatistics(supabase, session.orgId, {
-    dateFrom: searchParams.get('date_from'),
-    dateTo: searchParams.get('date_to'),
+    dateFrom,
+    dateTo,
     activeFilter: searchParams.get('active') ?? 'all',
   });
 

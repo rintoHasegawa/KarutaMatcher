@@ -9,6 +9,7 @@ import {
   type AttendanceSource,
 } from '@/constants/attendance';
 import { authenticate } from '@/lib/auth/authenticate';
+import { isDateString } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { WRITE_ROLES } from '@/lib/auth/session';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -17,9 +18,8 @@ import {
   loadAttendanceNameMatcher,
   refreshAttendanceSheet,
 } from '@/lib/supabase/attendance';
+import { fetchAllRows } from '@/lib/supabase/query';
 import type { AttendanceDay, AttendanceDaySheet, AttendanceDaySlot } from '@/types/attendance';
-
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 同じ選手に複数の回答者が対応づいたときに採る回答の優先度（参加の意思が強い方を採る） */
 const ANSWER_PRIORITY: Record<AttendanceAnswer, number> = {
@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const date: unknown = body?.date;
   const refresh: unknown = body?.refresh ?? 'auto';
-  if (typeof date !== 'string' || !DATE_PATTERN.test(date) || Number.isNaN(Date.parse(date))) {
+  if (!isDateString(date)) {
     return NextResponse.json({ error: '日付が不正です' }, { status: 400 });
   }
   if (refresh !== 'auto' && refresh !== 'force' && refresh !== 'none') {
@@ -109,12 +109,14 @@ export async function POST(request: NextRequest) {
       .eq('date', date)
       .in('sheet_id', sheetIds)
       .order('position', { ascending: true }),
-    supabase
-      .from('attendance_responses')
-      .select('sheet_id, name, answers, player_id')
-      .eq('org_id', session.orgId)
-      .in('sheet_id', sheetIds)
-      .order('position', { ascending: true }),
+    // その日の候補を含む全出欠表の分をまとめて読むため，1 回の取得の上限を超えうる
+    fetchAllRows(() =>
+      supabase
+        .from('attendance_responses')
+        .select('id, sheet_id, position, name, answers, player_id', { count: 'exact' })
+        .eq('org_id', session.orgId)
+        .in('sheet_id', sheetIds),
+    ),
     loadAttendanceNameMatcher(supabase, session.orgId),
   ]);
   const error = sheetsRes.error ?? choicesRes.error ?? responsesRes.error ?? matcherRes.error;
@@ -122,7 +124,8 @@ export async function POST(request: NextRequest) {
   const { match } = matcherRes;
 
   const sheets = sheetsRes.data ?? [];
-  const responses = responsesRes.data ?? [];
+  // 全件取得は id の順で返るため，回答者の並び順に直す
+  const responses = (responsesRes.data ?? []).sort((a, b) => a.position - b.position);
   const titleById = new Map(sheets.map((s) => [s.id, s.title]));
 
   const slots: AttendanceDaySlot[] = (choicesRes.data ?? []).map((choice) => {

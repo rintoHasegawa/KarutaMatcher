@@ -31,6 +31,13 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: INVALID_DATE_MESSAGE }, { status: 400 });
   }
 
+  // 休みは対戦より先に取得する（後に取得すると，間に保存された試合の休みを「対戦が無い」と誤って消すため）
+  const { data: restRows, error: restFetchError } = await supabase
+    .from('match_rests')
+    .select('id, match_no')
+    .eq('org_id', session.orgId)
+    .eq('date', date);
+
   // その日の全試合番号を昇順で取得（重複排除）
   const { data: rows, error: fetchError } = await supabase
     .from('matches')
@@ -47,8 +54,28 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
 
-  // 試合番号ごとにグループ化して連番に振り直す
+  // 試合番号ごとにグループ化する（この順に 1 から振り直す）
   const matchNos = [...new Set(rows.map((r) => r.match_no))].sort((a, b) => a - b);
+
+  if (restFetchError) {
+    return serverError(restFetchError);
+  }
+
+  // 対戦の無い試合番号に残った休みを削除（試合全体削除時の連動）．
+  // 番号を詰めた後では，詰めた先に残った休みが UNIQUE 制約に衝突するか，別の試合の休みになるため，先に消す
+  const orphans = (restRows ?? []).filter((r) => !matchNos.includes(r.match_no));
+  if (orphans.length > 0) {
+    // 読んだ後に別の番号へ動いた休みは消さないよう，番号も条件にする
+    const { error: restDeleteError } = await supabase
+      .from('match_rests')
+      .delete()
+      .in('id', orphans.map((r) => r.id))
+      .in('match_no', orphans.map((r) => r.match_no));
+
+    if (restDeleteError) {
+      return serverError(restDeleteError);
+    }
+  }
 
   for (let i = 0; i < matchNos.length; i++) {
     const oldNo = matchNos[i];
@@ -76,20 +103,6 @@ export async function PUT(request: NextRequest) {
 
     if (restUpdateError) {
       return serverError(restUpdateError);
-    }
-  }
-
-  // matches に存在しない試合番号の休みレコードを削除（試合全体削除時の連動）
-  const remainingNos = new Set(matchNos.map((_, i) => i + 1));
-  const { data: restRows } = await supabase
-    .from('match_rests')
-    .select('id, match_no')
-    .eq('org_id', session.orgId)
-    .eq('date', date);
-  if (restRows) {
-    const orphanIds = restRows.filter((r) => !remainingNos.has(r.match_no)).map((r) => r.id);
-    if (orphanIds.length > 0) {
-      await supabase.from('match_rests').delete().in('id', orphanIds);
     }
   }
 
