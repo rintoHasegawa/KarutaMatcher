@@ -184,3 +184,43 @@ describe('MatchAddPage: 対戦履歴追加の二重送信防止', () => {
     expect(saveButton()).toBeEnabled();
   });
 });
+
+// 仕様（Issue #414）: 番号の取得に失敗しても，入力中のペアを残したまま「再試行」で取り直せる
+describe('MatchAddPage: 試合番号の再試行', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    push.mockClear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('取得失敗の間に入れたペアを残して番号を取り直し，保存できる', async () => {
+    const fetchMock = setupFetch();
+    const base = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    let respondNextNo = () => Promise.resolve(ngRes('NG'));
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).startsWith('/api/matches/next-match-no') ? respondNextNo() : base(url, init),
+    );
+    const user = userEvent.setup();
+    renderWithAuth(<MatchAddPage />);
+    await user.click(await screen.findByRole('button', { name: 'アカ' }));
+    await user.click(screen.getByRole('button', { name: 'イト' }));
+    expect(saveButton()).toBeDisabled();
+
+    const pending = deferred<Response>();
+    respondNextNo = () => pending.promise;
+    await user.click(await screen.findByRole('button', { name: '再試行' }));
+    expect(await screen.findByRole('button', { name: '再試行中...' })).toBeDisabled();
+
+    await act(async () => pending.resolve(okRes({ matchNo: 4 })));
+    expect(screen.queryByRole('button', { name: /再試行/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('試合番号')).toHaveValue(4);
+    expect(screen.getByText('対戦ペア（1組）')).toBeInTheDocument();
+
+    await user.click(saveButton());
+    await waitFor(() => expect(push).toHaveBeenCalledWith(HISTORY_PATH));
+    expect(postCount()).toBe(1);
+  });
+});

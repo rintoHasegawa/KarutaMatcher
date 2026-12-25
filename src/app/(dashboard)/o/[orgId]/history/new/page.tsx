@@ -21,6 +21,8 @@ export default function MatchAddPage() {
     setMatchNo,
     maxMatchNo,
     matchNoError,
+    retryMatchNo,
+    matchNoRetrying,
     pairs,
     players,
     loading,
@@ -67,6 +69,8 @@ export default function MatchAddPage() {
         onMatchNoChange={setMatchNo}
         maxMatchNo={maxMatchNo}
         matchNoError={matchNoError}
+        matchNoRetrying={matchNoRetrying}
+        onRetryMatchNo={retryMatchNo}
         pairs={pairs}
         players={players}
         usedPlayerIds={usedPlayerIds}

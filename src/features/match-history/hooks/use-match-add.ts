@@ -33,6 +33,10 @@ type UseMatchAddReturn = {
   maxMatchNo: number | null;
   /** 次の試合番号の取得失敗メッセージ（保存エラーの `error` とは別に表示する） */
   matchNoError: string | null;
+  /** 次の試合番号を取り直す（入力中のペアと選んだ途中の番号は残す） */
+  retryMatchNo: () => void;
+  /** 「再試行」による番号の取り直しの最中か */
+  matchNoRetrying: boolean;
   pairs: AddPairEntry[];
   players: EditPlayer[];
   loading: boolean;
@@ -123,7 +127,13 @@ export function useMatchAdd(): UseMatchAddReturn {
   // 取得中・取得失敗の間は null とし、前の日付の番号で保存（繰り下げ挿入）させない。
   // effect ではなくレンダー中に調整する（effect 内の同期 setState は
   // react-hooks/set-state-in-effect に抵触する。SPEC_01「effect 内の同期 setState を避ける」）
-  const { nextMatchNo: fetchedNextNo, error: matchNoError, refreshSilently } = useNextMatchNo(date);
+  const {
+    nextMatchNo: fetchedNextNo,
+    error: matchNoError,
+    refreshSilently,
+    retry: retryMatchNo,
+    retrying: matchNoRetrying,
+  } = useNextMatchNo(date);
   // ほかの人が対戦を保存したら末尾の番号を取り直す（古い末尾のまま保存すると，その人の試合を繰り下げてしまうため）
   useRealtimeRefresh(['matches'], refreshSilently);
   const [applied, setApplied] = useState<{ date: string; nextNo: number | null } | null>(null);
@@ -255,6 +265,8 @@ export function useMatchAdd(): UseMatchAddReturn {
     setMatchNo,
     maxMatchNo,
     matchNoError,
+    retryMatchNo,
+    matchNoRetrying,
     pairs,
     players,
     loading,

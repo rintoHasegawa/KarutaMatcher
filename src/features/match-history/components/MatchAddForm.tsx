@@ -23,6 +23,9 @@ type MatchAddFormProps = {
   maxMatchNo: number | null;
   /** 試合番号の取得失敗メッセージ */
   matchNoError: string | null;
+  /** 「再試行」による番号の取り直しの最中か */
+  matchNoRetrying: boolean;
+  onRetryMatchNo: () => void;
   pairs: AddPairEntry[];
   players: EditPlayer[];
   usedPlayerIds: Set<string>;
@@ -41,6 +44,8 @@ export function MatchAddForm({
   onMatchNoChange,
   maxMatchNo,
   matchNoError,
+  matchNoRetrying,
+  onRetryMatchNo,
   pairs,
   players,
   usedPlayerIds,
@@ -120,9 +125,18 @@ export function MatchAddForm({
             />
           </div>
           {matchNoError && (
-            <span role="alert" className="text-xs text-red-700">
-              {matchNoError}
-            </span>
+            <div role="alert" className="flex flex-wrap items-center gap-3 text-xs text-red-700">
+              <p>{matchNoError}</p>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={onRetryMatchNo}
+                disabled={matchNoRetrying}
+                className="text-xs"
+              >
+                {matchNoRetrying ? '再試行中...' : '再試行'}
+              </Button>
+            </div>
           )}
           {isInsert && (
             <span className="text-xs text-amber-700">

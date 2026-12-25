@@ -172,6 +172,76 @@ describe('試合が別の試合に替わった', () => {
   });
 });
 
+// 仕様（Issue #414）: 確認を開いた時点の対戦と違っていれば削除しない
+describe('「試合を削除」の確認を開いている間に，ほかの人が対戦を変えた', () => {
+  const openConfirm = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: '試合を削除' }));
+  const confirm = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: '削除' }));
+
+  test('別の試合に替わったら削除せず，削除用の知らせと「対戦履歴に戻る」だけを出す', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByPlaceholderText('備考');
+    await openConfirm(user);
+    await othersSave([row('m9', 5)]);
+    expect(screen.getByRole('button', { name: 'オカ' })).toBeInTheDocument();
+
+    await confirm(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      EDIT_CONFLICT_MESSAGES.matchReplacedOnDelete,
+    );
+    expect(writeUrls()).toEqual([]);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '対戦履歴に戻る',
+    ]);
+    await user.click(screen.getByRole('button', { name: '対戦履歴に戻る' }));
+    expect(push).toHaveBeenCalledWith(HISTORY_PATH);
+  });
+
+  test('キャンセルして開き直せば，今の試合を削除できる', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByPlaceholderText('備考');
+    await openConfirm(user);
+    await othersSave([row('m9', 5)]);
+    await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+    await openConfirm(user);
+    await confirm(user);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith(HISTORY_PATH));
+    expect(writeUrls()).toEqual(['/api/matches/m9', '/api/match-rests', '/api/matches/shift']);
+  });
+
+  test('ペアが増えたら削除せず，知らせと最新の内容を出し，もう一度押せば削除できる', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await screen.findByPlaceholderText('備考');
+    await openConfirm(user);
+    await othersSave([row('m1', 1), row('m9', 5)]);
+
+    await confirm(user);
+
+    expect(await screen.findByText(EDIT_CONFLICT_MESSAGES.matchChangedOnDelete)).toBeInTheDocument();
+    expect(writeUrls()).toEqual([]);
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'オカ' })).toBeInTheDocument();
+
+    await openConfirm(user);
+    await confirm(user);
+    await waitFor(() => expect(push).toHaveBeenCalledWith(HISTORY_PATH));
+    expect(writeUrls()).toEqual([
+      '/api/matches/m1',
+      '/api/matches/m9',
+      '/api/match-rests',
+      '/api/matches/shift',
+    ]);
+  });
+});
+
 test('組み合わせの編集中に全ペアが削除されたら，専用の文言を出し，入力を残して保存し直せる', async () => {
   const user = userEvent.setup();
   await renderPage();

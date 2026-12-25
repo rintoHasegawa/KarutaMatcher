@@ -955,5 +955,51 @@ describe('useMatchAdd: ほかの人の変更', () => {
       await waitFor(() => expect(result.current.maxMatchNo).toBe(4));
       expect(result.current.matchNo).toBe(2);
     });
+
+    // 仕様（Issue #414）: 「再試行」は，入力中のペアと選んだ途中の番号を残して番号を取り直す
+    test('取得失敗から再試行すると，ペアと途中の番号を残して番号が戻り，それまでは保存できない', async () => {
+      const { result, fetchMock, nextNoByDate } = await renderWithNextNo(3);
+      act(() => result.current.addPair('p1', 'p2'));
+      act(() => result.current.updatePair(0, 'note', 'メモ'));
+      act(() => result.current.setMatchNo(2));
+      delete nextNoByDate[TODAY];
+      emitDbChange('matches');
+      await waitFor(() => expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed));
+
+      // 1 回目の再試行はまた失敗する
+      const calls = nextNoCalls().length;
+      act(() => result.current.retryMatchNo());
+      expect(result.current.matchNoRetrying).toBe(true);
+      await waitFor(() => expect(result.current.matchNoRetrying).toBe(false));
+      expect(nextNoCalls()).toHaveLength(calls + 1);
+      expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed);
+
+      // 2 回目の取り直し中もエラーは残り，保存できない
+      const { resolvers } = deferNextNo(fetchMock);
+      act(() => result.current.retryMatchNo());
+      await waitFor(() => expect(resolvers).toHaveLength(1));
+      expect(result.current.matchNoRetrying).toBe(true);
+      expect(result.current.matchNoError).toBe(MATCH_NO_MESSAGES.fetchFailed);
+      expect(result.current.matchNo).toBeNull();
+      await act(async () => {
+        expect(await result.current.save()).toBe(false);
+      });
+      expect(postBodies(fetchMock)).toEqual([]);
+
+      await act(async () => resolvers[0](okRes({ matchNo: 4 })));
+      expect(result.current.matchNoRetrying).toBe(false);
+      expect(result.current.matchNoError).toBeNull();
+      expect(result.current.matchNo).toBe(2);
+      expect(result.current.maxMatchNo).toBe(4);
+      await act(async () => {
+        expect(await result.current.save()).toBe(true);
+      });
+      expect(postBodies(fetchMock)).toEqual([
+        expect.objectContaining({
+          matchNo: 2,
+          pairs: [expect.objectContaining({ player1Id: 'p1', player2Id: 'p2', note: 'メモ' })],
+        }),
+      ]);
+    });
   });
 });

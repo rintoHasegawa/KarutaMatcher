@@ -341,6 +341,107 @@ describe('useNextMatchNo', () => {
       expect(result.current.refresh).toBe(first);
     });
   });
+  // 仕様（Issue #414）: 取得失敗のエラーから利用者が取り直す．エラーは結果が出るまで残し，自動では再試行しない
+  describe('retry（取得失敗からの再試行）', () => {
+    /** 1 件目の取得に失敗し，再試行の要求が出たところまで進める（応答はしない） */
+    async function renderRetrying() {
+      const view = await renderUntilFirstRequest();
+      await respond(view.resolvers[0], ngRes());
+      expect(view.result.current.retrying).toBe(false);
+      act(() => view.result.current.retry());
+      await waitFor(() => expect(view.resolvers).toHaveLength(2));
+      return view;
+    }
+
+    test('失敗した後，自動では取り直さない', async () => {
+      vi.useFakeTimers();
+      try {
+        const resolvers = deferFetch();
+        const { result, rerender } = renderHook(() => useNextMatchNo(DATE_A));
+        await respond(resolvers[0], ngRes());
+        expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
+
+        await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+        rerender();
+
+        expect(resolvers).toHaveLength(1);
+        expect(result.current.retrying).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('取り直している間は retrying が true で，エラーを出したまま同じ日付で取得する', async () => {
+      const { resolvers, result } = await renderRetrying();
+
+      expect(resolvers[1].url).toBe(`/api/matches/next-match-no?date=${DATE_A}`);
+      expect(result.current.retrying).toBe(true);
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
+      expect(result.current.nextMatchNo).toBeNull();
+    });
+
+    test('成功すると番号が入り，エラーと retrying が消える', async () => {
+      const { resolvers, result } = await renderRetrying();
+      await respond(resolvers[1], okRes({ matchNo: 6 }));
+
+      expect(result.current.nextMatchNo).toBe(6);
+      expect(result.current.error).toBeNull();
+      expect(result.current.retrying).toBe(false);
+    });
+
+    test.each<[string, (request: PendingRequest) => void]>([
+      ['エラー応答', (request) => request.resolve(ngRes())],
+      ['通信断', (request) => request.reject(new TypeError('Failed to fetch'))],
+    ])('また失敗しても（%s）エラーが残り，もう一度再試行できる', async (_label, fail) => {
+      const { resolvers, result } = await renderRetrying();
+      await act(async () => fail(resolvers[1]));
+
+      expect(result.current.error).toBe(MATCH_NO_MESSAGES.fetchFailed);
+      expect(result.current.retrying).toBe(false);
+      expect(resolvers).toHaveLength(2);
+
+      act(() => result.current.retry());
+      expect(result.current.retrying).toBe(true);
+      await waitFor(() => expect(resolvers).toHaveLength(3));
+      await respond(resolvers[2], okRes({ matchNo: 2 }));
+      expect(result.current.nextMatchNo).toBe(2);
+      expect(result.current.retrying).toBe(false);
+    });
+
+    test('日付を変えると retrying が終わり，前の日付の再試行の応答は使わない', async () => {
+      const { resolvers, result, rerender } = await renderRetrying();
+
+      rerender({ date: DATE_B });
+      expect(result.current.retrying).toBe(false);
+      expect(result.current.error).toBeNull();
+
+      await waitFor(() => expect(resolvers).toHaveLength(3));
+      await respond(resolvers[1], okRes({ matchNo: 6 }));
+      expect(result.current.nextMatchNo).toBeNull();
+      await respond(resolvers[2], okRes({ matchNo: 9 }));
+      expect(result.current.nextMatchNo).toBe(9);
+      expect(result.current.retrying).toBe(false);
+    });
+
+    test.each([
+      ['成功', () => okRes({ matchNo: 7 }), 7],
+      ['失敗', ngRes, null],
+    ])('再試行中に別の取り直しが始まったら，その%sで retrying が終わる', async (_label, response, no) => {
+      const { resolvers, result } = await renderRetrying();
+      act(() => result.current.refreshSilently());
+      await waitFor(() => expect(resolvers).toHaveLength(3));
+
+      // 置き換えられた再試行の応答では終わらない
+      await respond(resolvers[1], okRes({ matchNo: 6 }));
+      expect(result.current.retrying).toBe(true);
+      expect(result.current.nextMatchNo).toBeNull();
+
+      await respond(resolvers[2], response());
+      expect(result.current.retrying).toBe(false);
+      expect(result.current.nextMatchNo).toBe(no);
+    });
+  });
+
   // 仕様（Issue #224）: 日付が未確定（null．サーバー描画・ハイドレーション中）の間は API を呼ばず，
   // 番号は未取得（null）のまま．日付が確定したら取得する
   describe('日付が未確定（null）のとき', () => {

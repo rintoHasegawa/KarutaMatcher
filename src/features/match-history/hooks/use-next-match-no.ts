@@ -20,6 +20,10 @@ type UseNextMatchNoReturn = {
   refresh: () => void;
   /** 取り直している間も前の番号を出したままにする（他の人の保存を反映するとき） */
   refreshSilently: () => void;
+  /** 取得に失敗した番号を，エラーを出したまま取り直す（利用者が「再試行」を押したとき） */
+  retry: () => void;
+  /** `retry` による取り直しの最中か */
+  retrying: boolean;
 };
 
 /**
@@ -37,6 +41,7 @@ export function useNextMatchNo(
   timeoutMs: number = MATCH_DRAFT_REQUEST_TIMEOUT_MS,
 ): UseNextMatchNoReturn {
   const [result, setResult] = useState<FetchResult | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   // 日付が変わったら前の日付の結果を捨てる。effect 内で同期的に setState すると
   // react-hooks/set-state-in-effect に抵触するため、レンダー中に調整する（SPEC_01）
@@ -44,6 +49,7 @@ export function useNextMatchNo(
   if (resultDate !== date) {
     setResultDate(date);
     setResult(null);
+    setRetrying(false);
   }
 
   // 日付が同じままでも取り直せるよう、effect の再実行のきっかけを state で持つ
@@ -55,6 +61,11 @@ export function useNextMatchNo(
   }, []);
 
   const refreshSilently = useCallback(() => setReloadKey((k) => k + 1), []);
+
+  const retry = useCallback(() => {
+    setRetrying(true);
+    refreshSilently();
+  }, [refreshSilently]);
 
   useEffect(() => {
     // 未確定の日付で API を呼ばない（date=null を送ると不正な日付として失敗表示になる）
@@ -72,6 +83,8 @@ export function useNextMatchNo(
       } catch {
         if (!cancelled) setResult({ matchNo: null, error: MATCH_NO_MESSAGES.fetchFailed });
       }
+      // 途中で別の取り直しに替わったときは，そちらの応答で終える
+      if (!cancelled) setRetrying(false);
     }
     fetchNextNo();
     return () => { cancelled = true; };
@@ -85,5 +98,7 @@ export function useNextMatchNo(
     error: current?.error ?? null,
     refresh,
     refreshSilently,
+    retry,
+    retrying,
   };
 }

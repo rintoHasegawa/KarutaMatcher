@@ -3,7 +3,6 @@
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { EDIT_CONFLICT_MESSAGES } from '@/constants/messages';
 import { orgPath } from '@/constants/org';
 import { PAGE_CONTAINER_CLASS } from '@/constants/layout';
 import { Button } from '@/components/ui/Button';
@@ -46,6 +45,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
     hasOwnChanges,
     notice,
     matchReplaced,
+    matchReplacedMessage,
     playerName,
     isDeletedPlayer,
     edits,
@@ -173,7 +173,8 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [showModeChangeConfirm, setShowModeChangeConfirm] = useState(false);
-  const [showDeleteMatchConfirm, setShowDeleteMatchConfirm] = useState(false);
+  /** 「試合を削除」の確認を開いた時点の対戦の ID（確認中に別の試合へ替わったら削除しないため．閉じている間は null） */
+  const [deleteConfirmIds, setDeleteConfirmIds] = useState<string[] | null>(null);
   const [pendingMode, setPendingMode] = useState<'result' | 'pairing' | null>(null);
 
   const handleSwitchMode = (target: 'result' | 'pairing') => {
@@ -251,7 +252,7 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
           role="alert"
           className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800"
         >
-          {EDIT_CONFLICT_MESSAGES.matchReplaced}
+          {matchReplacedMessage}
         </p>
         <Button onClick={() => router.push(orgPath(orgId, '/history'))}>対戦履歴に戻る</Button>
       </div>
@@ -301,25 +302,26 @@ export default function MatchEditPage({ params }: { params: Promise<Params> }) {
           {date} 第{matchNo}試合の編集
         </h1>
         {matches.length > 0 && (
-          <Button variant="danger" onClick={() => setShowDeleteMatchConfirm(true)} disabled={saving}>
+          <Button variant="danger" onClick={() => setDeleteConfirmIds(matches.map((m) => m.id))} disabled={saving}>
             試合を削除
           </Button>
         )}
       </div>
 
       <ConfirmDialog
-        open={showDeleteMatchConfirm}
+        open={deleteConfirmIds !== null}
         title="試合を削除"
         message={`${date} 第${matchNo}試合のすべての対戦データを削除しますか？この操作は元に戻せません。`}
         confirmLabel="削除"
         confirmVariant="danger"
         cancelLabel="キャンセル"
         onConfirm={async () => {
-          setShowDeleteMatchConfirm(false);
+          if (!deleteConfirmIds) return;
+          setDeleteConfirmIds(null);
           // 失敗時のエラーはフック内で表示済みのため遷移しない
-          if (await deleteMatch()) router.push(orgPath(orgId, '/history'));
+          if (await deleteMatch(deleteConfirmIds)) router.push(orgPath(orgId, '/history'));
         }}
-        onCancel={() => setShowDeleteMatchConfirm(false)}
+        onCancel={() => setDeleteConfirmIds(null)}
       />
 
       {/* モード切替 */}

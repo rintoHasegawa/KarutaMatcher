@@ -88,6 +88,10 @@ export function useMatchEdit({ date, matchNo, sharePath }: UseMatchEditParams) {
   /** 編集していた試合が，番号の詰め直しで別の試合に替わった（この画面では，もう編集も保存もさせない） */
   const [matchReplaced, setMatchReplaced] = useState(false);
   const matchReplacedRef = useRef(false);
+  /** 試合の削除を，別の試合に替わったために止めたか（知らせの文言を分ける） */
+  const [replacedOnDelete, setReplacedOnDelete] = useState(false);
+  /** 自分が削除を送った対戦の ID（途中で失敗してやり直すとき，消えた分をほかの人の変更とみなさないため） */
+  const ownDeletedIdsRef = useRef(new Set<string>());
   const [editMode, setEditMode] = useState<'result' | 'pairing'>('result');
 
   // ── 入力途中の内容（同じ画面を開いている人と共有する） ──
@@ -173,6 +177,8 @@ export function useMatchEdit({ date, matchNo, sharePath }: UseMatchEditParams) {
   /** 取得の番号と，画面に反映した最後の番号（続けて取り直したとき，遅れて届いた古い応答で上書きしないため） */
   const lastRequestRef = useRef(0);
   const lastAppliedRef = useRef(0);
+  /** 最後に取得した対戦（await の後など，描画を待たずに最新の内容を見るため） */
+  const latestMatchesRef = useRef<MatchEditData[]>([]);
 
   /**
    * 試合・選手・休みを取得して，保存済みの内容を差し替える（まだ保存していない入力は残す）
@@ -217,6 +223,7 @@ export function useMatchEdit({ date, matchNo, sharePath }: UseMatchEditParams) {
           player1: playerMap.get(m.player1_id) ?? null,
           player2: playerMap.get(m.player2_id) ?? null,
         }));
+      latestMatchesRef.current = filtered;
       setMatches(filtered);
 
       // この試合番号の休み選手を反映する（休みが居ない場合は null）
@@ -746,6 +753,10 @@ export function useMatchEdit({ date, matchNo, sharePath }: UseMatchEditParams) {
         .join('。') || null,
     /** 編集していた試合が別の試合に替わったか（true なら，知らせだけを出して編集させない） */
     matchReplaced,
+    /** matchReplaced のときに出す知らせ */
+    matchReplacedMessage: replacedOnDelete
+      ? EDIT_CONFLICT_MESSAGES.matchReplacedOnDelete
+      : EDIT_CONFLICT_MESSAGES.matchReplaced,
     playerName,
     isDeletedPlayer,
 
@@ -817,16 +828,44 @@ export function useMatchEdit({ date, matchNo, sharePath }: UseMatchEditParams) {
     // 保存済みの内容を読み直す（団体戦の変更を別の API で保存した後に使う．未保存の編集は残る）
     reload: (silent = false) => fetchMatches(undefined, silent),
 
-    // 試合削除
-    // 成功時は呼び出し側が画面遷移するため保存中状態を解除しない（遷移完了までの再送信を防ぐ）
-    // 戻り値: 削除に成功したら true。失敗・送信中の再呼び出しは false（呼び出し側は遷移しない）
-    deleteMatch: async (): Promise<boolean> => {
-      if (!beginSubmit()) return false;
+    /**
+     * 試合を丸ごと削除する．確認を開いた後に対戦が替わっていたら，何も書き込まずに知らせる
+     * 成功時は呼び出し側が画面遷移するため保存中状態を解除しない（遷移完了までの再送信を防ぐ）
+     * @param confirmedIds - 確認を開いた時点の対戦の ID
+     * @returns 削除に成功したら true。失敗・中止・送信中の再呼び出しは false（呼び出し側は遷移しない）
+     */
+    deleteMatch: async (confirmedIds: readonly string[]): Promise<boolean> => {
+      if (matchReplacedRef.current || !beginSubmit()) return false;
       setError(null);
       try {
-        for (const match of matches) {
+        // 休みの削除は試合番号で指すため，変更の通知がまだ画面に届いていないと別の試合の休みを消しうる．
+        // 送信の直前に取り直してから照らし合わせる
+        const lastRequest = lastRequestRef.current;
+        await fetchMatches(undefined, true);
+        if (lastAppliedRef.current <= lastRequest) throw new Error(EDIT_CONFLICT_MESSAGES.deleteCheckFailed);
+
+        const targets = latestMatchesRef.current;
+        const targetIds = new Set(targets.map((m) => m.id));
+        const expectedIds = confirmedIds.filter((id) => targetIds.has(id) || !ownDeletedIdsRef.current.has(id));
+        const remaining = targets.filter((m) => confirmedIds.includes(m.id));
+        // 前回の削除で対戦は消し終えていて，休みの削除と番号詰めだけが残っている
+        const onlyCleanupLeft = targets.length === 0 && expectedIds.length === 0;
+        if (matchReplacedRef.current || (remaining.length === 0 && !onlyCleanupLeft)) {
+          setReplacedOnDelete(true);
+          reportMatchReplaced();
+          endSubmit();
+          return false;
+        }
+        if (remaining.length !== targets.length || remaining.length !== expectedIds.length) {
+          throw new Error(EDIT_CONFLICT_MESSAGES.matchChangedOnDelete);
+        }
+
+        for (const match of targets) {
+          // 応答が届かなくても消えていることがあるため，送る前に控え，エラーが返ったら（消えていないので）外す
+          ownDeletedIdsRef.current.add(match.id);
           const res = await apiFetch(`/api/matches/${match.id}`, { method: 'DELETE' });
           if (!res.ok) {
+            ownDeletedIdsRef.current.delete(match.id);
             const data = await res.json();
             throw new Error(data.error || '削除に失敗しました');
           }
