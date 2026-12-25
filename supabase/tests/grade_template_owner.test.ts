@@ -472,7 +472,10 @@ describe('AI 連携の選手の登録・編集', () => {
       return data!.id;
     }
 
-    /** ほかの会の区分を指す選手がいる会を作る（会の設定は自分の会のテンプレート） */
+    /**
+     * ほかの会の区分を指す選手がいる会を作る（会の設定は自分の会のテンプレート）．
+     * 今は設定できないため（Issue #421），検査が入る前からある行として，トリガーを止めて書き込む
+     */
     async function orgWithForeignGrade(label: string, name: string) {
       const org = await newOrg(label);
       const own = await addTemplate(org, OWN_LABELS);
@@ -482,8 +485,16 @@ describe('AI 連携の選手の登録・編集', () => {
         name,
         name_kana: 'たかい',
         rank: 'D',
-        grade_option_id: foreignOption,
       });
+      psql(`
+        BEGIN;
+        SET LOCAL session_replication_role = 'replica';
+        UPDATE public.players SET grade_option_id = '${foreignOption}' WHERE id = '${playerId}';
+        COMMIT;
+      `);
+      expect(await playersOf(org)).toEqual([
+        expect.objectContaining({ id: playerId, grade_option_id: foreignOption }),
+      ]);
       return { org, playerId, foreignOption };
     }
 
@@ -491,36 +502,42 @@ describe('AI 連携の選手の登録・編集', () => {
       for (const label of OTHER_LABELS) expect(JSON.stringify(res)).not.toContain(label);
     }
 
-    it('級だけの編集では，変更前・変更後とも区分は null で，ほかの会の区分名を返さない', async () => {
-      const { org, playerId, foreignOption } = await orgWithForeignGrade('p-update', '他会区分');
+    it.skipIf(!psqlAvailable)(
+      '級だけの編集では，変更前・変更後とも区分は null で，ほかの会の区分名を返さない',
+      async () => {
+        const { org, playerId, foreignOption } = await orgWithForeignGrade('p-update', '他会区分');
 
-      const res = await update(org, playerId, { rank: 'A' });
+        const res = await update(org, playerId, { rank: 'A' });
 
-      expect(res).toMatchObject({
-        status: 'ok',
-        changed: true,
-        previous: { id: playerId, rank: 'D', grade: null },
-        player: { id: playerId, rank: 'A', grade: null },
-      });
-      expectNoOtherLabels(res);
-      // 返し方だけの違いで，渡していない区分は書き換えない
-      expect(await playersOf(org)).toEqual([
-        expect.objectContaining({ id: playerId, rank: 'A', grade_option_id: foreignOption }),
-      ]);
-    });
+        expect(res).toMatchObject({
+          status: 'ok',
+          changed: true,
+          previous: { id: playerId, rank: 'D', grade: null },
+          player: { id: playerId, rank: 'A', grade: null },
+        });
+        expectNoOtherLabels(res);
+        // 返し方だけの違いで，渡していない区分は書き換えない
+        expect(await playersOf(org)).toEqual([
+          expect.objectContaining({ id: playerId, rank: 'A', grade_option_id: foreignOption }),
+        ]);
+      },
+    );
 
-    it('同じ名前の登録で返す選手にも，ほかの会の区分名を出さない', async () => {
-      const { org, playerId } = await orgWithForeignGrade('p-same', '同名');
+    it.skipIf(!psqlAvailable)(
+      '同じ名前の登録で返す選手にも，ほかの会の区分名を出さない',
+      async () => {
+        const { org, playerId } = await orgWithForeignGrade('p-same', '同名');
 
-      const res = await create(org, { name: '同名' });
+        const res = await create(org, { name: '同名' });
 
-      expect(res).toMatchObject({
-        status: 'same_name_exists',
-        players: [{ id: playerId, name: '同名', grade: null }],
-      });
-      expectNoOtherLabels(res);
-      expect(await playersOf(org)).toHaveLength(1);
-    });
+        expect(res).toMatchObject({
+          status: 'same_name_exists',
+          players: [{ id: playerId, name: '同名', grade: null }],
+        });
+        expectNoOtherLabels(res);
+        expect(await playersOf(org)).toHaveLength(1);
+      },
+    );
 
     it('自分の会の区分なら，会が今使っていないテンプレートのものでも名前を返す', async () => {
       const org = await newOrg('p-own-old');

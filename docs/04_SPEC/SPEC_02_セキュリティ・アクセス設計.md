@@ -103,6 +103,10 @@
   - 存在しない ID とほかの会の ID は同じエラー（外部キー違反のコード `23503`）で拒否し，存在を明かさない．値が変わらない更新は確かめない（名前・ソート順の変更を妨げない）
   - 設定した後で同じ状態を作れないよう，テンプレートの会（`grade_templates.org_id`）の付け替えはトリガー `grade_templates_reject_org_change` で常に拒否する
   - AI 連携の選手の登録・編集（`mcp_validate_player`・`mcp_player_json`）は，会の参照先や選手の区分がほかの会のものなら未設定と同じに扱い，区分名を返さない
+- 選手の区分（`players.grade_option_id`）に設定できるのも，未設定（NULL）・共有のテンプレートの区分・自分の会のテンプレートの区分だけである．DB のトリガー `players_check_grade_option` で確かめる（`20261225131457_check_player_grade_option_owner.sql`．Issue #421）
+  - 存在しない ID とほかの会の ID は同じエラー（`23503`）で拒否する．トリガーは RLS の検査より先に動くため，会のメンバーでない人には区分によらず同じエラーを返す．区分も会も変わらない更新は確かめない
+  - 会が今使っているテンプレートの区分かどうかは，DB では確かめず API で確かめる（適用の途中や変更履歴の復元では，会の参照と選手の区分が別々に変わるため）
+  - 設定した後で同じ状態を作れないよう，区分のテンプレート（`grade_options.template_id`）の付け替えはトリガー `grade_options_reject_template_change` で常に拒否する
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
   - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否．`invitations` のように anon の SELECT の権限も外した表は権限エラーになる）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
