@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { TEAM_MATCH_MESSAGES } from '@/constants/team-match';
@@ -27,6 +27,14 @@ const REFETCH_STATUSES: readonly number[] = [400, 404, 409];
 /** 団体戦のチーム名・含めるペア */
 export type TeamMatchInput = { team1Name: string; team2Name: string; matchIds: string[] };
 
+/** 失敗の応答のうち，操作ごとに扱いを変えるもの */
+type RunHandlers = {
+  /** ほかの人が先に変えていた（409） */
+  onConflict?: () => void;
+  /** 操作しようとした団体戦がもう無い．true を返すと成功として扱う */
+  onTeamGone?: () => boolean;
+};
+
 /**
  * 試合の編集画面の団体戦の操作（作成・変更・解除・ペアの左右の入れ替え）．
  * 対戦の編集（結果・組み合わせ）とは別に，操作ごとにすぐ保存する
@@ -36,17 +44,25 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
   const [error, setError] = useState<string | null>(null);
   /** 変更の保存が，ほかの人の変更とぶつかって止まるたびに新しくする（どの団体戦の知らせか） */
   const [updateConflict, setUpdateConflict] = useState<{ teamId: string } | null>(null);
+  /** 自分が解除した（解除中の）団体戦．一覧から消えても，ほかの人の解除として知らせないため */
+  const [ownDissolvedTeamIds, setOwnDissolvedTeamIds] = useState<readonly string[]>([]);
+  /** 取得の番号と，画面に反映した最後の番号（遅れて届いた古い一覧で，今ある団体戦が消えたと扱わないため） */
+  const lastRequestRef = useRef(0);
+  const lastAppliedRef = useRef(0);
   const { submitting: busy, beginSubmit, endSubmit } = useSubmitGuard();
 
   /** @param silent - 失敗してもエラーを出さずに今の表示を残す（ほかの人の保存を反映するとき） */
   const fetchTeamMatches = useCallback(async (isStale: () => boolean = () => false, silent = false) => {
+    const request = ++lastRequestRef.current;
     try {
       const res = await apiFetch(`/api/team-matches?date_from=${date}&date_to=${date}`);
       if (!res.ok) throw new Error(TEAM_MATCH_MESSAGES.fetchFailed);
       const data: unknown = await res.json();
-      if (isStale()) return;
-      // 一覧以外の応答（想定外の形）は団体戦なしとして扱う
-      setTeamMatches(Array.isArray(data) ? (data as TeamMatch[]) : []);
+      if (isStale() || request < lastAppliedRef.current) return;
+      // 一覧以外の応答（想定外の形）は取得の失敗として扱う（空の一覧にすると，団体戦が解除されたように見える）
+      if (!Array.isArray(data)) throw new Error(TEAM_MATCH_MESSAGES.fetchFailed);
+      lastAppliedRef.current = request;
+      setTeamMatches(data as TeamMatch[]);
     } catch (e) {
       if (isStale()) return;
       if (silent) {
@@ -74,7 +90,7 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
   const run = async (
     request: () => Promise<Response>,
     fallbackMessage: string,
-    onConflict?: () => void,
+    { onConflict, onTeamGone }: RunHandlers = {},
   ): Promise<boolean> => {
     if (!beginSubmit()) return false;
     setError(null);
@@ -87,6 +103,8 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
           await Promise.all([fetchTeamMatches(undefined, true), reloadMatches(true)]);
         }
         if (res.status === 409) onConflict?.();
+        const isTeamGone = res.status === 404 && data.error === TEAM_MATCH_MESSAGES.notFound;
+        if (isTeamGone && onTeamGone?.()) return true;
         throw new Error(data.error || fallbackMessage);
       }
       await Promise.all([fetchTeamMatches(), reloadMatches()]);
@@ -107,6 +125,9 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
         : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     });
 
+  /** もう無いと分かった団体戦を一覧から除く（取り直しに失敗しても，無い団体戦のフォームを残さない） */
+  const dropTeamMatch = (id: string) => setTeamMatches((prev) => prev.filter((t) => t.id !== id));
+
   const createTeamMatch = (input: TeamMatchInput) =>
     run(
       () => jsonRequest('/api/team-matches', 'POST', { date, matchNo: Number(matchNo), ...input }),
@@ -125,12 +146,55 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
     return run(
       () => jsonRequest(`/api/team-matches/${id}`, 'PUT', { ...input, expected }),
       TEAM_MATCH_MESSAGES.updateFailed,
-      () => setUpdateConflict({ teamId: id }),
+      {
+        onConflict: () => setUpdateConflict({ teamId: id }),
+        onTeamGone: () => {
+          dropTeamMatch(id);
+          return false;
+        },
+      },
     );
   };
 
+  /**
+   * 団体戦が無くなる操作を行い，その間と成功した後，自分が解除した団体戦として覚える（失敗したら取り消す）．
+   * 応答より先に，リアルタイムの取り直しで一覧から消えることがあるため，送る前に覚える
+   * @param isDone - 操作の結果から，団体戦が無くなったかを判定する
+   */
+  const trackOwnDissolve = async <T,>(
+    ids: readonly string[],
+    operation: () => Promise<T>,
+    isDone: (result: T) => boolean,
+  ): Promise<T> => {
+    if (ids.length === 0) return operation();
+    setOwnDissolvedTeamIds((prev) => [...prev, ...ids]);
+    let done = false;
+    try {
+      const result = await operation();
+      done = isDone(result);
+      return result;
+    } finally {
+      if (!done) setOwnDissolvedTeamIds((prev) => prev.filter((id) => !ids.includes(id)));
+    }
+  };
+
   const dissolveTeamMatch = (id: string) =>
-    run(() => jsonRequest(`/api/team-matches/${id}`, 'DELETE'), TEAM_MATCH_MESSAGES.deleteFailed);
+    run(
+      () =>
+        trackOwnDissolve(
+          [id],
+          () => jsonRequest(`/api/team-matches/${id}`, 'DELETE'),
+          (res) => res.ok || res.status === 404,
+        ),
+      TEAM_MATCH_MESSAGES.deleteFailed,
+      {
+        // ほかの人が先に解除していた．望んだとおりの状態なので，失敗として知らせない
+        onTeamGone: () => {
+          dropTeamMatch(id);
+          return true;
+        },
+      },
+    );
 
   /**
    * ペアの左右を入れ替える（どちらのチームの選手かを直す）．対戦時の級も一緒に入れ替える．
@@ -142,10 +206,15 @@ export function useTeamMatchEdit({ date, matchNo, matches, reloadMatches }: UseT
       TEAM_MATCH_MESSAGES.swapFailed,
     );
 
+  const clearError = () => setError(null);
+
   return {
     teamMatches,
     busy,
     error,
+    clearError,
+    ownDissolvedTeamIds,
+    trackOwnDissolve,
     updateConflict,
     createTeamMatch,
     updateTeamMatch,

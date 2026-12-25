@@ -79,7 +79,9 @@ let teams: {
   team2_name: string;
   created_at: string;
 }[];
-let write: (url: string, init: RequestInit) => Response;
+let write: (url: string, init: RequestInit) => Response | Promise<Response>;
+/** 団体戦の一覧の取得の応答 */
+let readTeams: () => Response | Promise<Response>;
 
 const writeUrls = () =>
   vi
@@ -117,13 +119,14 @@ beforeEach(() => {
   matches = [row('m1', 1)];
   teams = [];
   write = () => res({ success: true });
+  readTeams = () => res(teams);
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method) return write(url, init);
       if (url.startsWith('/api/matches?')) return res(matches);
       if (url.startsWith('/api/players')) return res(PLAYERS);
-      if (url.startsWith('/api/team-matches?')) return res(teams);
+      if (url.startsWith('/api/team-matches?')) return readTeams();
       return res([]);
     }),
   );
@@ -191,43 +194,69 @@ test('組み合わせの編集中に全ペアが削除されたら，専用の�
   await waitFor(() => expect(writeUrls()).toEqual(['/api/matches/pairings']));
 });
 
+const team = (id: string, team1_name: string, team2_name: string) => ({
+  id,
+  date: DATE,
+  team1_name,
+  team2_name,
+  created_at: '',
+});
+const formNameB = () => screen.getByLabelText('チームB の名前');
+const submit = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('button', { name: '変更を保存' }));
+
+/** 東京 vs 大阪（m1・m2）と京都 vs 奈良（m3・m4）がある試合を開く */
+async function openTeams() {
+  matches = [
+    row('m1', 1, { team_match_id: 't1' }),
+    row('m2', 3, { team_match_id: 't1' }),
+    row('m3', 5, { team_match_id: 't2' }),
+    row('m4', 7, { team_match_id: 't2' }),
+    row('m5', 9),
+  ];
+  teams = [team('t1', '東京', '大阪'), team('t2', '京都', '奈良')];
+  const user = userEvent.setup();
+  await renderPage();
+  await screen.findByText('東京 vs 大阪');
+  return user;
+}
+
+/** 東京 vs 大阪の「変更」を開き，チームB を神戸にする */
+async function openForm() {
+  const user = await openTeams();
+  await user.click(screen.getAllByRole('button', { name: '変更' })[0]);
+  await user.clear(formNameB());
+  await user.type(formNameB(), '神戸');
+  return user;
+}
+
+/** t1（東京 vs 大阪）が解除され，ペアが個人戦に戻った状態にする（画面にはまだ届いていない） */
+function dissolveT1() {
+  teams = teams.filter((t) => t.id !== 't1');
+  matches = matches.map((m) => (m.team_match_id === 't1' ? { ...m, team_match_id: null } : m));
+}
+
+/** 変更の通知を流し，取り直しが終わるまで待つ */
+async function notifyAndSettle(...tables: ('matches' | 'team_matches')[]) {
+  for (const table of tables) emitDbChange(table);
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 400)));
+}
+
+const expectOnlyNotice = () =>
+  expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toEqual([
+    TEAM_MATCH_MESSAGES.dissolvedByOthers,
+  ]);
+const expectFormClosed = () =>
+  expect(screen.queryByLabelText('チームB の名前')).not.toBeInTheDocument();
+
 // 仕様: 409 で止まってもフォームの入力は残り，次の 1 回で保存できる．その後にさらに別の変更が入れば止まる
 describe('団体戦の変更が 409 で止まった', () => {
-  const team = (id: string, team1_name: string, team2_name: string) => ({
-    id,
-    date: DATE,
-    team1_name,
-    team2_name,
-    created_at: '',
-  });
   const conflict = () => res({ error: TEAM_MATCH_MESSAGES.changedByOthers }, 409);
-  const formNameB = () => screen.getByLabelText('チームB の名前');
-  const submit = (user: ReturnType<typeof userEvent.setup>) =>
-    user.click(screen.getByRole('button', { name: '変更を保存' }));
   const teamWrites = () =>
     vi
       .mocked(fetch)
       .mock.calls.filter(([, init]) => init?.method === 'PUT')
       .map(([url, init]) => [String(url), JSON.parse(init!.body as string)]);
-
-  /** 東京 vs 大阪（m1・m2）の「変更」を開き，チームB を神戸にする */
-  async function openForm() {
-    matches = [
-      row('m1', 1, { team_match_id: 't1' }),
-      row('m2', 3, { team_match_id: 't1' }),
-      row('m3', 5, { team_match_id: 't2' }),
-      row('m4', 7, { team_match_id: 't2' }),
-      row('m5', 9),
-    ];
-    teams = [team('t1', '東京', '大阪'), team('t2', '京都', '奈良')];
-    const user = userEvent.setup();
-    await renderPage();
-    await screen.findByText('東京 vs 大阪');
-    await user.click(screen.getAllByRole('button', { name: '変更' })[0]);
-    await user.clear(formNameB());
-    await user.type(formNameB(), '神戸');
-    return user;
-  }
 
   /** 保存に出した時点で，ほかの人が先に t1 の名前を変え，m2 を外していた */
   async function submitAndConflict(user: ReturnType<typeof userEvent.setup>) {
@@ -350,19 +379,23 @@ describe('団体戦の変更が 409 で止まった', () => {
       await expectSaved(['m1', 'm2']);
     });
 
-    test('団体戦が解除されていたら，止めて今の内容を出し，入力は残る', async () => {
+    test('団体戦が解除されていたら，フォームを閉じて知らせ，今の内容を出す', async () => {
       const user = await openForm();
-      teams = [teams[1]];
-      matches = matches.map((m) => (m.team_match_id === 't1' ? { ...m, team_match_id: null } : m));
+      dissolveT1();
 
       await submit(user);
-      expect(await screen.findByText(TEAM_MATCH_MESSAGES.notFound)).toBeInTheDocument();
+      expect(await screen.findByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).toBeInTheDocument();
+      expectOnlyNotice();
+      expect(screen.queryByText(TEAM_MATCH_MESSAGES.notFound)).not.toBeInTheDocument();
+      expectFormClosed();
       expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument();
       expect(screen.getByText('京都 vs 奈良')).toBeInTheDocument();
-      expect(screen.getByLabelText('チームA の名前')).toHaveValue('東京');
-      expect(formNameB()).toHaveValue('神戸');
+      expect(teamWrites()).toHaveLength(1);
+
+      // 外れたペアは個人戦として選べる
+      await user.click(screen.getByRole('button', { name: '団体戦を作る' }));
       for (const name of ['アカ vs イト', 'ウミ vs エダ'])
-        expect(screen.getByRole('checkbox', { name })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name })).not.toBeChecked();
     });
   });
 
@@ -384,6 +417,290 @@ describe('団体戦の変更が 409 で止まった', () => {
     expect(
       screen.getByText(TEAM_MATCH_MESSAGES.formChangedByOthers('横浜', '大阪')),
     ).toBeInTheDocument();
+  });
+});
+
+// 仕様（Issue #391）: 変更・ペアの追加をしている間にほかの人が解除したら，フォームを閉じて知らせる．自分の解除は知らせない
+describe('団体戦の変更中に，その団体戦が解除された', () => {
+  /** 書き込みの応答を止め，後から応答する関数を返す */
+  function holdWrite() {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    write = () => promise;
+    return resolve;
+  }
+
+  /** 「変更」のフォームを開いたまま，t1 の「団体戦を解除」を確定する */
+  async function dissolveByMyself(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getAllByRole('button', { name: '団体戦を解除' })[0]);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: '解除' }),
+    );
+  }
+
+  test('ほかの人の解除が届いたら，フォームを閉じて知らせ，そのまま新しい団体戦を作れる', async () => {
+    const user = await openForm();
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+
+    expectOnlyNotice();
+    expectFormClosed();
+    expect(writeUrls()).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'アカ vs イト' }));
+    write = () => {
+      teams = [...teams, team('t3', 'チームA', 'チームB')];
+      matches = matches.map((m) => (m.id === 'm1' ? row('m1', 1, { team_match_id: 't3' }) : m));
+      return res({ id: 't3' }, 201);
+    };
+    await user.click(screen.getByRole('button', { name: '団体戦を作る' }));
+
+    expect(await screen.findByText('チームA vs チームB')).toBeInTheDocument();
+    expect(writeUrls()).toEqual(['/api/team-matches']);
+    expectFormClosed();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('ペアの追加中でも，閉じて知らせる', async () => {
+    const user = await openTeams();
+    await user.click(screen.getAllByRole('button', { name: 'ペアを追加' })[0]);
+    await user.click(screen.getByRole('checkbox', { name: 'ケン vs コマ' }));
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+
+    expectOnlyNotice();
+    expect(screen.queryByRole('button', { name: '追加する' })).not.toBeInTheDocument();
+  });
+
+  test('ペアだけが先に外れて届いても閉じず，一覧から消えたときに閉じて知らせる', async () => {
+    await openForm();
+    const before = teams;
+    dissolveT1();
+    const after = teams;
+    teams = before;
+    await notifyAndSettle('matches');
+    expect(formNameB()).toHaveValue('神戸');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    teams = after;
+    await notifyAndSettle('team_matches');
+    expectFormClosed();
+    expectOnlyNotice();
+  });
+
+  test.each<[string, () => Response | Promise<Response>]>([
+    ['500', () => res({ error: 'x' }, 500)],
+    ['通信エラー', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['配列でない応答', () => res({ success: true })],
+  ])('一覧の取得の失敗（%s）では閉じず，入力を残す', async (_label, failed) => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await openForm();
+    readTeams = failed;
+    await notifyAndSettle('team_matches');
+
+    expect(spy).toHaveBeenCalled();
+    expect(formNameB()).toHaveValue('神戸');
+    expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('保存が 404 で，その後の取り直しに失敗しても，フォームを閉じて知らせる', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = await openForm();
+    readTeams = () => res({ error: 'x' }, 500);
+    write = () => res({ error: TEAM_MATCH_MESSAGES.notFound }, 404);
+    await submit(user);
+
+    await screen.findByText(TEAM_MATCH_MESSAGES.dissolvedByOthers);
+    expectOnlyNotice();
+    expectFormClosed();
+    expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument();
+  });
+
+  test('保存の応答より先に解除が届き，その後に 404 が返っても，知らせは 1 つだけ', async () => {
+    const user = await openForm();
+    const respond = holdWrite();
+    await submit(user);
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+    expectOnlyNotice();
+
+    await act(async () => respond(res({ error: TEAM_MATCH_MESSAGES.notFound }, 404)));
+    await waitFor(() => expect(screen.getByRole('button', { name: '団体戦を作る' })).toBeEnabled());
+    expectOnlyNotice();
+    expectFormClosed();
+  });
+
+  test('前の操作のエラーは知らせと並べず，「団体戦を作る」を押した後も戻らない', async () => {
+    const user = await openForm();
+    write = () => res({ error: '更新できません' }, 500);
+    await submit(user);
+    expect(await screen.findByText('更新できません')).toBeInTheDocument();
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+    expectOnlyNotice();
+
+    await user.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('自分で解除したときは，応答の前に一覧から消えても，応答の後に知らせが届いても，フォームだけ閉じる', async () => {
+    const user = await openForm();
+    const respond = holdWrite();
+    await dissolveByMyself(user);
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+    expectFormClosed();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => respond(res({ success: true })));
+    await waitFor(() => expect(screen.getByRole('button', { name: '団体戦を作る' })).toBeEnabled());
+    await notifyAndSettle('matches', 'team_matches');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument();
+  });
+
+  test('自分の解除の応答で初めて一覧から消えるときも，知らせずに閉じる', async () => {
+    const user = await openForm();
+    write = () => {
+      dissolveT1();
+      return res({ success: true });
+    };
+    await dissolveByMyself(user);
+    await waitFor(() => expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument());
+    await screen.findByText('京都 vs 奈良');
+    expectFormClosed();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['取り直せた', false],
+    ['取り直しに失敗した', true],
+  ])(
+    '自分が解除する前にほかの人が解除していた（404．%s）なら，成功として扱い，何も知らせずに閉じる',
+    async (_label, refetchFails) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const user = await openForm();
+      dissolveT1();
+      if (refetchFails) readTeams = () => res({ error: 'x' }, 500);
+      write = () => res({ error: TEAM_MATCH_MESSAGES.notFound }, 404);
+      await dissolveByMyself(user);
+
+      await waitFor(expectFormClosed);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '団体戦を作る' })).toBeEnabled(),
+      );
+      expect(screen.queryByText('東京 vs 大阪')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  test('最後のペアを外して解除になったときは，応答の前に一覧から消えても知らせない', async () => {
+    const user = await openForm();
+    matches = matches.filter((m) => m.id !== 'm2');
+    await notifyAndSettle('matches');
+    const respond = holdWrite();
+    const row1 = screen.getByRole('button', { name: 'アカ' }).closest('tr') as HTMLElement;
+    await user.click(within(row1).getByRole('button', { name: '団体戦から外す' }));
+    expect(writeUrls()).toEqual(['/api/team-matches/t1']);
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+    expectFormClosed();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await act(async () => respond(res({ success: true })));
+    await waitFor(() => expect(screen.getByRole('button', { name: '団体戦を作る' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  // 最後のペアを削除すると団体戦も消える（SPEC_01）．消したのは自分なので「ほかの人が解除した」とは知らせない
+  describe('「対戦を編集」で，変更中の団体戦のペアを自分が削除して保存した', () => {
+    const deletePairs = async (user: ReturnType<typeof userEvent.setup>, names: string[]) => {
+      await user.click(screen.getByRole('button', { name: '対戦を編集' }));
+      for (const name of names) {
+        const pairRow = screen.getByRole('button', { name }).closest('tr') as HTMLElement;
+        await user.click(within(pairRow).getByRole('button', { name: /削除/ }));
+      }
+    };
+    const removeT1 = () => {
+      teams = teams.filter((t) => t.id !== 't1');
+      matches = matches.filter((m) => m.team_match_id !== 't1');
+    };
+
+    test('全部のペアを削除して団体戦が消えたら，知らせずに閉じる', async () => {
+      const user = await openForm();
+      await deletePairs(user, ['アカ', 'ウミ']);
+      write = () => {
+        removeT1();
+        return res({ success: true });
+      };
+      await saveWithConfirm(user);
+      await waitFor(() => expect(writeUrls()).toEqual(['/api/matches/pairings']));
+      await notifyAndSettle('matches', 'team_matches');
+
+      await waitFor(expectFormClosed);
+      expect(screen.queryByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).not.toBeInTheDocument();
+    });
+
+    test('保存の応答より先に一覧から消えても，知らせずに閉じる', async () => {
+      const user = await openForm();
+      await deletePairs(user, ['アカ', 'ウミ']);
+      const respond = holdWrite();
+      await saveWithConfirm(user);
+      await waitFor(() => expect(writeUrls()).toEqual(['/api/matches/pairings']));
+      removeT1();
+      await notifyAndSettle('matches', 'team_matches');
+      expectFormClosed();
+      expect(screen.queryByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).not.toBeInTheDocument();
+
+      await act(async () => respond(res({ success: true })));
+      expect(await screen.findByText('保存しました')).toBeInTheDocument();
+      expect(screen.queryByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).not.toBeInTheDocument();
+    });
+
+    test('保存に失敗した後に，ほかの人が解除したら知らせる', async () => {
+      const user = await openForm();
+      await deletePairs(user, ['アカ', 'ウミ']);
+      write = () => res({ error: '保存できません' }, 500);
+      await saveWithConfirm(user);
+      expect(await screen.findByText('保存できません')).toBeInTheDocument();
+
+      dissolveT1();
+      await notifyAndSettle('matches', 'team_matches');
+      expect(await screen.findByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).toBeInTheDocument();
+      expectFormClosed();
+    });
+
+    test('一部のペアだけを削除した後に，ほかの人が解除したら知らせる', async () => {
+      const user = await openForm();
+      await deletePairs(user, ['アカ']);
+      write = () => {
+        matches = matches.filter((m) => m.id !== 'm1');
+        return res({ success: true });
+      };
+      await saveWithConfirm(user);
+      expect(await screen.findByText('保存しました')).toBeInTheDocument();
+
+      dissolveT1();
+      await notifyAndSettle('matches', 'team_matches');
+      expect(await screen.findByText(TEAM_MATCH_MESSAGES.dissolvedByOthers)).toBeInTheDocument();
+    });
+  });
+
+  test('自分の解除が失敗した後に，ほかの人が解除したら知らせる', async () => {
+    const user = await openForm();
+    write = () => res({ error: '解除できません' }, 500);
+    await dissolveByMyself(user);
+    expect(await screen.findByText('解除できません')).toBeInTheDocument();
+    expect(formNameB()).toHaveValue('神戸');
+
+    dissolveT1();
+    await notifyAndSettle('matches', 'team_matches');
+    expectOnlyNotice();
+    expectFormClosed();
   });
 });
 

@@ -9,7 +9,7 @@ export const INVALID_PLAYER_MESSAGE = '選手の指定が不正です';
 
 /**
  * 枚数差が未記録（null）か 0〜MAX_CARD_DIFF の整数かを判定する（画面の入力検証と同じ範囲）。
- * 対戦の作成（POST /api/matches）と結果の保存（PUT /api/matches/results・PUT /api/matches/[id]）で同じ範囲を使う
+ * 対戦の作成（POST /api/matches）と結果の保存（PUT /api/matches/results）で同じ範囲を使う
  */
 export function isValidCardDiff(value: unknown): boolean {
   return value === null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= MAX_CARD_DIFF);

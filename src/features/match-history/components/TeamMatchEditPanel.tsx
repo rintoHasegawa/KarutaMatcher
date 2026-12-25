@@ -24,6 +24,10 @@ type TeamMatchEditPanelProps = {
   playerName: (playerId: string) => string;
   busy: boolean;
   error: string | null;
+  /** 役目の済んだ error を消す（別の団体戦の操作を始めたとき） */
+  onClearError?: () => void;
+  /** 自分が解除した（解除中の）団体戦の ID（一覧から消えても，ほかの人の解除として知らせない） */
+  ownDissolvedTeamIds?: readonly string[];
   /** 変更の保存が，ほかの人の変更とぶつかって止まったことの知らせ（止まるたびに新しい値にし，matches・teamMatches は取り直した後のもの） */
   updateConflict?: { teamId: string } | null;
   /** 操作できない理由（未保存のペアの変更がある等．null なら操作できる） */
@@ -66,6 +70,8 @@ export function TeamMatchEditPanel({
   playerName,
   busy,
   error,
+  onClearError,
+  ownDissolvedTeamIds = [],
   updateConflict = null,
   disabledReason,
   onCreate,
@@ -96,6 +102,34 @@ export function TeamMatchEditPanel({
     if (form && team && form.target === team.id) setForm({ ...form, base: teamSignature(team, matches) });
   }
 
+  /** 変更中・ペアの追加中の団体戦を，ほかの人が解除した */
+  const [dissolvedByOthers, setDissolvedByOthers] = useState(false);
+
+  // 次の操作を送り始めたら，前の知らせを消す
+  const [seenBusy, setSeenBusy] = useState(busy);
+  if (busy !== seenBusy) {
+    setSeenBusy(busy);
+    if (busy) setDissolvedByOthers(false);
+  }
+
+  // 変更中・ペアの追加中の団体戦が無くなったら閉じる．ペアと一覧は別々に取り直されるので，
+  // ペアで絞り込んだ teams ではなく一覧で確かめる（一時的なずれで閉じない）
+  const editingTeamId = form && form.target !== 'new' ? form.target : (adding?.teamId ?? null);
+  if (editingTeamId !== null && !teamMatches.some((t) => t.id === editingTeamId)) {
+    setForm(null);
+    setAdding(null);
+    if (!ownDissolvedTeamIds.includes(editingTeamId)) setDissolvedByOthers(true);
+  }
+
+  // 保存して初めて分かったとき（API の「見つかりません」）も，同じ知らせを 1 つだけ出す
+  const isTeamGoneError = error === TEAM_MATCH_MESSAGES.notFound;
+  // 団体戦が無くなる前の操作のエラーは役目が済んでいるので，知らせと並べて出さない
+  const showsDissolvedNotice = dissolvedByOthers || isTeamGoneError;
+  const dismissDissolvedNotice = () => {
+    setDissolvedByOthers(false);
+    if (showsDissolvedNotice) onClearError?.();
+  };
+
   // 落とせるのは個人戦のペアだけ．別の団体戦からの移動は 2 回の保存に分かれ，途中で失敗すると
   // どちらの団体戦にも入っていない状態が残るため受け付けない（いったん個人戦に外してから入れる）
   const canDropPair = !disabled && individuals.some((m) => m.id === draggingMatchId);
@@ -110,6 +144,7 @@ export function TeamMatchEditPanel({
   const pairLabel = (m: MatchEditData) => `${playerName(m.player1_id)} vs ${playerName(m.player2_id)}`;
 
   const startAdding = (team: TeamMatch) => {
+    dismissDissolvedNotice();
     setForm(null);
     setAddError(null);
     setAdding({ teamId: team.id, matchIds: new Set() });
@@ -136,6 +171,7 @@ export function TeamMatchEditPanel({
   };
 
   const openForm = (team?: TeamMatch) => {
+    dismissDissolvedNotice();
     setAdding(null);
     setFormError(null);
     setForm(
@@ -203,7 +239,12 @@ export function TeamMatchEditPanel({
     <section className="mb-4 rounded-lg border border-gray-200 bg-white p-3" onClick={(e) => e.stopPropagation()}>
       <h2 className="mb-2 text-sm font-semibold text-gray-800">団体戦</h2>
       {disabledReason && <p className="mb-2 text-xs text-amber-700">{disabledReason}</p>}
-      {error && (
+      {showsDissolvedNotice && (
+        <p role="alert" className="mb-2 text-sm text-amber-700">
+          {TEAM_MATCH_MESSAGES.dissolvedByOthers}
+        </p>
+      )}
+      {error && !showsDissolvedNotice && (
         <p role="alert" className="mb-2 text-sm text-red-700">
           {error}
         </p>

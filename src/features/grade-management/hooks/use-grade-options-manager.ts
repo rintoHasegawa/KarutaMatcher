@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { apiFetch } from '@/lib/api/client';
 import { EDIT_CONFLICT_MESSAGES, GRADE_OPTION_MESSAGES } from '@/constants/messages';
@@ -89,15 +89,21 @@ export function useGradeOptionsManager({ sharePath, readOnly }: UseGradeOptionsM
   const addOption = useCallback(
     async (label: string) => {
       setError(null);
-      const res = await apiFetch('/api/grade-options', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label }),
-      });
+      try {
+        const res = await apiFetch('/api/grade-options', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ label }),
+        });
 
-      if (!res.ok) {
-        const body = await res.json();
-        setError(body.error ?? GRADE_OPTION_MESSAGES.addFailed);
+        if (!res.ok) {
+          const body = await res.json();
+          setError(body.error ?? GRADE_OPTION_MESSAGES.addFailed);
+          return false;
+        }
+      } catch {
+        // 通信エラー・応答が JSON でない
+        setError(GRADE_OPTION_MESSAGES.addFailed);
         return false;
       }
 
@@ -149,11 +155,17 @@ export function useGradeOptionsManager({ sharePath, readOnly }: UseGradeOptionsM
     async (id: string) => {
       setError(null);
       setNotice(null);
-      const res = await apiFetch(`/api/grade-options/${id}`, { method: 'DELETE' });
+      try {
+        const res = await apiFetch(`/api/grade-options/${id}`, { method: 'DELETE' });
 
-      if (!res.ok) {
-        const body = await res.json();
-        setError(body.error ?? GRADE_OPTION_MESSAGES.deleteFailed);
+        if (!res.ok) {
+          const body = await res.json();
+          setError(body.error ?? GRADE_OPTION_MESSAGES.deleteFailed);
+          return false;
+        }
+      } catch {
+        // 通信エラー・応答が JSON でない
+        setError(GRADE_OPTION_MESSAGES.deleteFailed);
         return false;
       }
 
@@ -163,36 +175,53 @@ export function useGradeOptionsManager({ sharePath, readOnly }: UseGradeOptionsM
     [refetch, setError],
   );
 
+  /** 画面に出している仮の並び（shown）と，失敗したときに戻す保存済みの並び（saved） */
+  const orderRef = useRef<{ shown: GradeOption[]; saved: GradeOption[] } | null>(null);
+
   const reorderOptions = useCallback(
     async (orderedIds: string[]) => {
-      const previousOptions = options;
       setError(null);
 
+      // 前の並べ替えの応答を待つ間に続けて並べ替えたときは，前の仮の並びではなく保存済みの並びを引き継ぐ
+      const order = orderRef.current?.shown === options ? orderRef.current : { shown: options, saved: options };
+
       // 楽観的更新
-      setOptions((prev) => {
-        const map = new Map(prev.map((o) => [o.id, o]));
-        return orderedIds
-          .map((id, i) => {
-            const opt = map.get(id);
-            return opt ? { ...opt, sort_order: i + 1 } : null;
-          })
-          .filter((o): o is GradeOption => o !== null);
-      });
+      const map = new Map(options.map((o) => [o.id, o]));
+      const reordered = orderedIds
+        .map((id, i) => {
+          const opt = map.get(id);
+          return opt ? { ...opt, sort_order: i + 1 } : null;
+        })
+        .filter((o): o is GradeOption => o !== null);
+      order.shown = reordered;
+      orderRef.current = order;
+      setOptions(reordered);
 
-      const res = await apiFetch('/api/grade-options/reorder', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderedIds }),
-      });
+      // 再 GET ではなくローカルでロールバックする（エラー表示を消さないため）．
+      // 待っている間に新しい一覧が届いていたら，古い並びで上書きしない
+      const rollback = () => setOptions((current) => (current === reordered ? order.saved : current));
 
-      if (!res.ok) {
-        const body = await res.json();
-        // 再 GET ではなくローカルでロールバックする（エラー表示を消さないため）
-        setOptions(previousOptions);
-        setError(body.error ?? GRADE_OPTION_MESSAGES.reorderFailed);
+      try {
+        const res = await apiFetch('/api/grade-options/reorder', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderedIds }),
+        });
+
+        if (!res.ok) {
+          const body = await res.json();
+          rollback();
+          setError(body.error ?? GRADE_OPTION_MESSAGES.reorderFailed);
+          return false;
+        }
+      } catch {
+        // 通信エラー・応答が JSON でない
+        rollback();
+        setError(GRADE_OPTION_MESSAGES.reorderFailed);
         return false;
       }
 
+      order.saved = reordered;
       return true;
     },
     [options, setOptions, setError],

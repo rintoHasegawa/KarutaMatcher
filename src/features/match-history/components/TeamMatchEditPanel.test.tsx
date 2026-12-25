@@ -279,4 +279,45 @@ describe('TeamMatchEditPanel: フォームを開いている間にほかの人�
     await save();
     expect(props.onUpdate).toHaveBeenCalledWith('t1', { team1Name: '東京', team2Name: '神戸', matchIds: ['m1'] });
   });
+
+  // 仕様（Issue #391）: 無くなったかは，変更中の団体戦の ID が一覧にあるかだけで決める
+  test('変更していない団体戦が解除されても，フォームは閉じず知らせない', async () => {
+    const { update } = renderPanel();
+    update({ teamMatches: [TEAM, OTHER_DAY_TEAM] });
+    await editTeamB();
+    update({ teamMatches: [TEAM] });
+    expect(screen.getByLabelText('チームB の名前')).toHaveValue('神戸');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('何も変更していない・新しく作っている間に団体戦が解除されても，知らせない', async () => {
+    const { update } = renderPanel();
+    update({ teamMatches: [] });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    update({ teamMatches: [TEAM] });
+    await userEvent.click(screen.getByRole('button', { name: '団体戦を作る' }));
+    update({ teamMatches: [] });
+    expect(screen.getByLabelText('チームB の名前')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('自分が別の団体戦を解除していても，変更中の団体戦をほかの人が解除したら知らせる', async () => {
+    const { update } = renderPanel();
+    await editTeamB();
+    update({ teamMatches: [], ownDissolvedTeamIds: ['t9'] });
+    expect(screen.queryByLabelText('チームB の名前')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(TEAM_MATCH_MESSAGES.dissolvedByOthers);
+  });
+
+  test('知らせは，次の操作を送り始めたら消え，送り終えても戻らない', async () => {
+    const { update } = renderPanel();
+    await editTeamB();
+    update({ teamMatches: [] });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    update({ teamMatches: [], busy: true });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    update({ teamMatches: [] });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

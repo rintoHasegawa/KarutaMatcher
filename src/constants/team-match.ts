@@ -21,6 +21,9 @@ export const TEAM_MATCH_MESSAGES = {
   formChangedByOthers: (team1Name: string, team2Name: string) =>
     `ほかの人がこの団体戦（今は「${team1Name} vs ${team2Name}」）を先に変更していたため，保存しませんでした．上の一覧で今の内容を確かめてください．もう一度押すと，今の入力で保存します`,
   notFound: '団体戦が見つかりません',
+  /** 変更・ペアの追加をしている間に，ほかの人が団体戦を解除していた */
+  dissolvedByOthers:
+    '操作していた団体戦は，ほかの人が解除しました．変更は保存していません．必要なら「団体戦を作る」から作り直せます',
   createFailed: '団体戦の作成に失敗しました',
   updateFailed: '団体戦の更新に失敗しました',
   deleteFailed: '団体戦の解除に失敗しました',

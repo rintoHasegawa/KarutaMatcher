@@ -15,7 +15,7 @@ import {
 
 /**
  * 仕様（SPEC_01「対戦履歴の手入力追加」・結果編集）: 枚数差は未記録（null）か 0〜MAX_CARD_DIFF の整数．
- * 対戦の作成（POST /api/matches）と結果の更新（PUT /api/matches/[id]）で同じ範囲を使う
+ * 対戦の作成（POST /api/matches）と結果の保存（PUT /api/matches/results）で同じ範囲を使う
  */
 describe('isValidCardDiff', () => {
   test.each([
