@@ -12,6 +12,20 @@
 | `npm run start` | 本番ビルドをローカルで起動する（`npm run build` 後に実行） |
 | `npm run dev -- -p <ポート>` | ポートを指定して開発サーバーを起動する（ワークツリー用．使ってよいのは 3001〜3005．下の「ワークツリーでの開発サーバー」） |
 
+### 個人アプリ (Personal App)
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run personal:dev -- -p <ポート>` | 個人アプリの開発サーバーを起動する（省略すると 3005．3001〜3005 の空きを使う） |
+| `npm run personal:build` / `npm run personal:start` | 本番ビルドの作成と，ローカルでの起動 |
+| `npm run personal:lint` / `npm run personal:typecheck` | lint・型チェック（直下の `lint`・`typecheck` は個人アプリを含まない） |
+| `npm run personal:test` | 個人アプリのテスト（直下の `test` は個人アプリを含まない．DB 不要） |
+| `npm run personal:format` | 整形 |
+
+- 依存は直下の `npm ci` で入る．環境変数は `apps/personal/.env.local` に `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` の 2 つだけを置く（見本は `apps/personal/.env.example`．service role キーは置かない）
+- 成績を見るには，かるた会アプリの「メンバー」画面で自分に選手を設定しておく
+- `src/` の共有部分を変えたときは，個人アプリの lint・型チェック・テストも実行する
+
 ## ワークツリーでの開発サーバー (Dev Server in Worktrees)
 
 `.claude/worktrees/` のワークツリーで並行して作業するとき，2 つ目以降の開発サーバーは 3000 以外のポートで起動する（3000 は元の作業ディレクトリと取り合う）．ワークツリーの作り方は `.claude/rules/git-conventions.md`「ワークツリー」．

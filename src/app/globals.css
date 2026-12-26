@@ -1,4 +1,5 @@
-@import "tailwindcss";
+/* 使っているクラスは src/ の中だけから集める（個人アプリ apps/personal のクラスを，このアプリの CSS に入れない） */
+@import "tailwindcss" source("..");
 
 /*
   Tailwind CSS v4 では border 系の既定の色が currentColor になり，色を指定していない線が黒く出る．

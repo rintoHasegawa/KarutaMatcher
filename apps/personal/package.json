@@ -1,0 +1,16 @@
+{
+  "name": "karuta-matcher-personal",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "選手が自分の対戦結果だけを確認する閲覧専用アプリ．依存はリポジトリ直下の package.json で管理する（npm ci は直下で実行する）",
+  "scripts": {
+    "dev": "next dev -p 3005",
+    "build": "next build",
+    "start": "next start -p 3005",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "format": "prettier --write 'src/**/*.{ts,tsx}'"
+  }
+}

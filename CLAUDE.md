@@ -93,6 +93,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 
 - アーキテクチャ設計: docs/04_SPEC/SPEC_01_アーキテクチャ設計.md
 - セキュリティ・アクセス設計: docs/04_SPEC/SPEC_02_セキュリティ・アクセス設計.md
+- 個人アプリ: docs/04_SPEC/SPEC_03_個人アプリ.md
 
 ### 05_POLICY（方針・ポリシー）
 

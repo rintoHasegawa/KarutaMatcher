@@ -21,7 +21,14 @@
     "mutation": "stryker run",
     "db:sync": "bash scripts/db-sync.sh",
     "staging:seed": "node scripts/staging-seed.mjs",
-    "org:create": "node scripts/create-org.mjs"
+    "org:create": "node scripts/create-org.mjs",
+    "personal:dev": "npm --prefix apps/personal run dev --",
+    "personal:build": "npm --prefix apps/personal run build",
+    "personal:start": "npm --prefix apps/personal run start --",
+    "personal:lint": "npm --prefix apps/personal run lint",
+    "personal:typecheck": "npm --prefix apps/personal run typecheck",
+    "personal:test": "npm --prefix apps/personal run test --",
+    "personal:format": "npm --prefix apps/personal run format"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.6.0",
