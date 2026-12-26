@@ -11,9 +11,10 @@ export const TOKYO_TZ_TESTS = ['**/*.tokyo.test.{ts,tsx}'];
 /**
  * どの設定でも対象にしないファイル．
  * 元の作業ディレクトリで流したときに，並行作業のワークツリー（.claude/worktrees/）のテストを拾わない（Issue #403）．
- * 設定ファイルのあるディレクトリからの相対で比べるため，ワークツリーの中で流すときは，そのワークツリーのテストを実行する
+ * 設定ファイルのあるディレクトリからの相対で比べるため，ワークツリーの中で流すときは，そのワークツリーのテストを実行する．
+ * 個人アプリ（apps/personal）は `@personal/` のエイリアス等の設定が別なので，ここでは拾わない
  */
-export const COMMON_EXCLUDE = [...configDefaults.exclude, '.claude/**'];
+export const COMMON_EXCLUDE = [...configDefaults.exclude, '.claude/**', 'apps/**'];
 
 export default defineConfig({
   plugins: [react()],

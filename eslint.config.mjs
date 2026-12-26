@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     'next-env.d.ts',
     '.browser-verify/**',
     '.netlify/**',
+    // 個人アプリは apps/personal/eslint.config.mjs で調べる（npm run personal:lint）
+    'apps/**',
   ]),
 ]);
 

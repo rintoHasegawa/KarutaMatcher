@@ -1,0 +1,98 @@
+/* 配色・初期値はかるた会アプリと同じものを使う（色を変えたときに片方だけずれないようにする） */
+@import '../../../../src/app/globals.css';
+
+/*
+  このアプリのクラスを集める場所．上の import が集める場所をかるた会アプリの src/ に決めているので，足さないと入らない
+  （かるた会アプリだけのクラスも入るが，共通の部品のクラスを 1 つずつ指定しなくて済む）
+*/
+@source '..';
+
+/*
+  端末のダークモードに合わせるための，役割ごとの色．
+  白い面・勝ち負け・操作の色は，明るい配色と暗い配色で値が変わるので，gray-* 以外は色名ではなくこの名前で指定する
+*/
+:root {
+  color-scheme: light dark;
+  --surface: #ffffff;
+  --win: var(--color-green-700);
+  --win-soft: var(--color-green-100);
+  --loss: #a83232;
+  --loss-soft: #fbe6e3;
+  --accent: var(--color-blue-700);
+  --accent-soft: var(--color-blue-50);
+  /* 白い文字を載せる濃い面（どちらの配色でも同じ） */
+  --accent-solid: #3a6cc8;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-win: var(--win);
+  --color-win-soft: var(--win-soft);
+  --color-loss: var(--loss);
+  --color-loss-soft: var(--loss-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-solid: var(--accent-solid);
+}
+
+/*
+  暗い配色．gray は明暗を反転させ（50 が淡い面，900 が本文という役割は変えない），
+  級の色・エラーの色は，淡い面を暗く，文字を明るくする
+*/
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1a1916;
+    --surface: #262420;
+    --win: #82cf98;
+    --win-soft: #1f3b29;
+    --loss: #f0a19a;
+    --loss-soft: #472623;
+    --accent: #a5c1f0;
+    --accent-soft: #253247;
+
+    --color-gray-50: #2e2b26;
+    --color-gray-100: #38352f;
+    --color-gray-200: #454139;
+    --color-gray-300: #5c564c;
+    --color-gray-400: #8f887a;
+    --color-gray-500: #aca596;
+    --color-gray-600: #bdb6a7;
+    --color-gray-700: #d3ccbd;
+    --color-gray-800: #e5decf;
+    --color-gray-900: #f0eadc;
+    --color-gray-950: #faf7ef;
+
+    --color-blue-600: #a5c1f0;
+
+    --color-red-50: #3b2220;
+    --color-red-100: #4b2725;
+    --color-red-200: #6b3733;
+    --color-red-700: #f5aaa4;
+    --color-orange-100: #4a2f1c;
+    --color-orange-700: #f3b98a;
+    --color-yellow-100: #453a17;
+    --color-yellow-700: #e6cb6a;
+    --color-cyan-100: #173c44;
+    --color-cyan-700: #86d3e2;
+    --color-rank-d-100: #1f3b29;
+    --color-rank-d-700: #82cf98;
+    --color-rank-f-100: #253353;
+    --color-rank-f-700: #a9bff5;
+  }
+}
+
+@layer base {
+  html {
+    /* ダブルタップでの拡大だけを止める（ピンチでの拡大はそのまま使える） */
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* 16px より小さいと，iOS が入力を始めたときに画面を拡大する */
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+    background-color: var(--surface);
+  }
+}

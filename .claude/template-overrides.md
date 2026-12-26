@@ -24,6 +24,7 @@
 | `.claude/skills/implement/SKILL.md` | merge | Phase 1b の委譲文に「報告の末尾に『staging で再確認すべき項目』を列挙すること」を追加している（L3 検証の入力にする）．また複数のワークツリーで並行作業すると人間が開発サーバーを起動するのが現実的でないため，「動作確認用サーバーの起動」節を追加し，人間に動作確認を依頼する前にオーケストレーターが ENV_04 の手順で開発サーバーを起動して URL を提示するようにしている | 2026-12-17 |
 | `.claude/skills/commit/SKILL.md` | merge | `merge` 完了時の報告に「staging 検証（`/verify staging`）を今走らせますか？」の 1 行を追加している（自動では走らせない）．また「ワークツリーの片付け」で，ワークツリーを削除する前にそこで動いているプロセス（`/implement` が起動した動作確認用の開発サーバー等）を確認なしで止める手順を追加している | 2026-12-17 |
 | `.claude/skills/commit/push-merge.md` | merge | `main` のルールセットで CI を必須にしたため，マージの前に `gh pr checks --watch` で CI の完了を待つ手順を追加している | 2026-12-16 |
+| `.claude/rules/project-structure.md` | merge | 個人アプリ（`apps/personal`）を先に足し，かるた会アプリは直下の `src/` のまま置く構成を「モノレポ構成」に書いている | 2026-12-26 |
 
 ## 記入例 (Example)
 

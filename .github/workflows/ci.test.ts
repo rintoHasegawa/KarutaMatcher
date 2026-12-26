@@ -3,7 +3,8 @@
  * CI ワークフロー（.github/workflows/ci.yml）の回帰テスト
  *
  * フォークからの PR でシークレットが渡らない構成と，PR・main への push で
- * lint・型チェック（lint ジョブ）・ユニットテスト（unit-test ジョブ）・フックのテスト（hooks-test ジョブ）を並列に実行し，
+ * lint・型チェック（lint ジョブ）・ユニットテスト（unit-test ジョブ）・フックのテスト（hooks-test ジョブ）・
+ * 個人アプリの確認（personal ジョブ）を並列に実行し，
  * 必須チェックの test ジョブがその結果をまとめる構成，ローカル Supabase での RLS テスト（db-test ジョブ）を
  * 実行する構成，ブラウザのスモーク（smoke ジョブ）をローカル Supabase だけで動かす構成が将来崩れないことを守る．
  * あわせて，.github/workflows/ 配下で supabase/setup-cli を使う全ワークフローの CLI の版が
@@ -208,12 +209,13 @@ const changesSteps = jobSteps(jobBlock(lines, 'changes'));
 const lintSteps = jobSteps(jobBlock(lines, 'lint'));
 const unitTestSteps = jobSteps(jobBlock(lines, 'unit-test'));
 const hooksTestSteps = jobSteps(jobBlock(lines, 'hooks-test'));
+const personalSteps = jobSteps(jobBlock(lines, 'personal'));
 const testSteps = jobSteps(jobBlock(lines, 'test'));
 const dbTestSteps = jobSteps(jobBlock(lines, 'db-test'));
 const smokeSteps = jobSteps(jobBlock(lines, 'smoke'));
 const allSteps = jobNames.flatMap((job) => jobSteps(jobBlock(lines, job)));
 /** 必須チェックの test がまとめるジョブ（Issue #330） */
-const GATED_JOBS = ['lint', 'unit-test', 'hooks-test'];
+const GATED_JOBS = ['lint', 'unit-test', 'hooks-test', 'personal'];
 
 describe('ci.yml: トリガー', () => {
   test('pull_request でトリガーされる', () => {
@@ -257,12 +259,13 @@ describe('ci.yml: シークレット・権限', () => {
     expect(code).not.toMatch(/write-all/);
   });
 
-  test('ジョブは changes・lint・unit-test・hooks-test・test・db-test・smoke の 7 本', () => {
+  test('ジョブは changes・lint・unit-test・hooks-test・personal・test・db-test・smoke の 8 本', () => {
     expect(jobNames).toEqual([
       'changes',
       'lint',
       'unit-test',
       'hooks-test',
+      'personal',
       'test',
       'db-test',
       'smoke',
@@ -274,6 +277,7 @@ describe('ci.yml: シークレット・権限', () => {
     ['lint', lintSteps],
     ['unit-test', unitTestSteps],
     ['hooks-test', hooksTestSteps],
+    ['personal', personalSteps],
     ['db-test', dbTestSteps],
     ['smoke', smokeSteps],
   ] as const)('%s に checkout がある', (_job, steps) => {
@@ -303,6 +307,10 @@ describe('ci.yml: lint・unit-test・hooks-test ジョブ（Issue #330）', () =
     ['unit-test', unitTestSteps, UNIT],
     ['unit-test', unitTestSteps, TOKYO],
     ['hooks-test', hooksTestSteps, 'npm run test:hooks'],
+    ['personal', personalSteps, 'npm run personal:lint'],
+    ['personal', personalSteps, 'npm run personal:typecheck'],
+    ['personal', personalSteps, 'npm run personal:test'],
+    ['personal', personalSteps, 'npm run personal:build'],
   ] as const)('%s は依存のインストールの後に %3$s を実行する', (_job, steps, command) => {
     const runs = (step: string[]) =>
       commandLines(step).some((line) => line === command || line.startsWith(`${command} `));
@@ -772,6 +780,8 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     ['lint', 'test'],
     ['unit-test', 'test'],
     ['hooks-test', 'hooks_test'],
+    // かるた会アプリの src/ を共有しているので，src/ だけの変更でも動かす
+    ['personal', 'test'],
     ['db-test', 'db_test'],
     ['smoke', 'smoke'],
   ])('%s は needs: changes で，判定結果が true のときだけ実行する', (job, output) => {
@@ -781,7 +791,7 @@ describe('ci.yml: changes ジョブ（変更ファイルによるスキップ．
     expect(condition).toContain(`needs.changes.outputs.${output} == 'true'`);
   });
 
-  test.each(['lint', 'unit-test', 'hooks-test', 'db-test', 'smoke'])(
+  test.each(['lint', 'unit-test', 'hooks-test', 'personal', 'db-test', 'smoke'])(
     '%s は changes が成功しなかったときも実行する（スキップ＝成功扱いにしない）．取り消し時は走らせない',
     (job) => {
       const condition = jobValue(jobBlock(lines, job), 'if') ?? '';

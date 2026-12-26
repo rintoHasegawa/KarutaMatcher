@@ -424,3 +424,13 @@ npm run db:sync
   - [ ] `NETLIFY_AUTH_TOKEN` / `NETLIFY_SITE_ID` が GitHub Secrets に登録され，リリースタグで本番（マイグレーション・デプロイ）が動作する
   - [ ] 環境変数がチームメンバーに共有されている
   - [ ] `.env.example` がリポジトリにコミットされている
+
+## 個人アプリの公開（未実施） (Publishing the Personal App)
+
+個人アプリ（[SPEC_03](../04_SPEC/SPEC_03_個人アプリ.md)）はまだどの環境にも公開していない．`main` へのマージとリリースタグでは，かるた会アプリだけがデプロイされる．公開するときに行うこと:
+
+1. Netlify に個人アプリ用のサイトを別に作り，`NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` を設定する（service role キーは置かない）．staging には `STAGING_BASIC_AUTH_PASSWORD`・`STAGING_BYPASS_SECRET` も設定する
+2. `supabase/config.toml` の `[remotes.staging.auth]`・`[remotes.production.auth]` の許可する戻り先に，`https://<個人アプリのホスト>/auth/callback` を足す
+3. デプロイのワークフローに個人アプリを足す．直下の `src/` と `node_modules` を参照するので，リポジトリ全体を取得してビルドする
+4. プライバシーポリシーに，個人アプリと `localStorage`（絞り込みの保存）の記述が要るかを確かめる
+5. staging で，Google ログインの往復，自分の対戦だけが返ること，応答が CDN にキャッシュされないことを確かめる．iPhone・Android の実機でも確かめる

@@ -2,18 +2,19 @@ name: CI
 
 # PR と main への push で lint・型チェック・テスト（Vitest）を実行する。
 #   PR ではデプロイ・ビルドのチェックが走らないため、テスト結果はこのワークフローで保証する（Dependabot の PR も対象）。
-#   - lint・unit-test・hooks-test: 別々のランナーで並列に実行する（Issue #330）
+#   - lint・unit-test・hooks-test・personal: 別々のランナーで並列に実行する（Issue #330）
 #       lint:       マイグレーションの版の確認 → lint と型チェック（同時に実行）
 #       unit-test:  ユニットテスト（Supabase 等の外部サービスはモック）を 2 台に分けて実行（npm run test:unit:main -- --shard）。
 #                   日本時間のテスト（npm run test:tz）は最後の台だけで実行。2 台分を合わせると手元の npm run test:unit と同じ
 #       hooks-test: pre-push フックのテスト（npm run test:hooks。関係する変更のときだけ。Issue #315）
-#   - test:    上の 3 つの結果をまとめる必須チェック。自分ではテストを実行しない（詳しくは下の ⚠）
+#       personal:   個人アプリ（apps/personal）の lint・型チェック・ユニットテスト・ビルド
+#   - test:    上の 4 つの結果をまとめる必須チェック。自分ではテストを実行しない（詳しくは下の ⚠）
 #   - db-test: ランナー上でローカル Supabase を起動し、RLS の統合テスト（npm run test:db。supabase/tests/）を実行する
 #   - smoke:   ランナー上でローカル Supabase とアプリ（本番ビルド）を起動し、ブラウザのスモーク
 #              （scripts/browser-verify/smoke/）を 2 台に分けて実行する（Issue #319・#330）。必須チェックではない
-#   - changes: PR の変更ファイルから lint・unit-test・hooks-test・db-test・smoke を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
+#   - changes: PR の変更ファイルから lint・unit-test・personal・hooks-test・db-test・smoke を実行するかを判定する（scripts/ci-changes.mjs。Issue #205）。
 #       あわせてマイグレーションの版の重なり・逆転を確かめる（scripts/check-migrations.mjs。Issue #234）
-#       lint・unit-test（出力の名前は test）: ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
+#       lint・unit-test・personal（出力の名前は test）: ドキュメントだけの変更（docs/**・ルートの *.md・.claude/**/*.md・LICENSE）ならスキップ
 #       db-test: supabase/**・依存（package.json・package-lock.json）・テスト設定（vitest.config.ts・tsconfig.json・
 #                src/test-utils/**）・ci.yml と判定スクリプト・版の確認スクリプト・イメージの先読みスクリプト・
 #                Supabase CLI の版（.devcontainer/post-create.sh）が変わったときだけ実行
@@ -29,7 +30,7 @@ name: CI
 #       直前の main と比べる（マージ後に見つかっても戻せないが、リリース前に気付けるよう赤にする）
 #   ⚠ test・db-test はルールセット protect-main の必須チェック。ワークフローの on.*.paths で絞るとチェックが
 #      待ちのままになるため、ジョブ単位の if でスキップする（スキップされたジョブは成功扱い）。ジョブ名は変えない
-#   ⚠ test は lint・unit-test・hooks-test の結果をまとめるジョブ（Issue #330）。matrix のジョブは名前が「unit-test (1)」のように
+#   ⚠ test は lint・unit-test・hooks-test・personal の結果をまとめるジョブ（Issue #330）。matrix のジョブは名前が「unit-test (1)」のように
 #      なり、必須チェックに直接は使えない。スキップが成功扱いになるため test 自身は always() で必ず動かし、
 #      「動くはずのジョブが成功し、動かないはずのジョブがスキップされた」ときだけ成功させる。
 #      必須にしたいジョブを足すときは、test の needs と判定（env と check の行）の両方に足す（足さないと、失敗してもマージできる）
@@ -200,9 +201,48 @@ jobs:
       - name: Hook tests
         run: npm run test:hooks
 
-  # 必須チェック。上の 3 つのジョブの結果をまとめる（Issue #330。ジョブを足すときの注意はファイル冒頭の ⚠）
+  # 個人アプリ（apps/personal）の確認。かるた会アプリの src/ を共有しているので、src/ だけの変更でも lint・unit-test と同じ条件で動かす。
+  # 依存は直下の package.json でまとめて管理しているため、npm ci も直下で行う。
+  # ビルドには Supabase の接続先が要るが、通信はしないので、つながらない仮の値を渡す（シークレットは使わない）
+  personal:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.test == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install npm 11
+        run: npm install -g npm@11
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint personal app
+        run: npm run personal:lint
+
+      - name: Type check personal app
+        run: npm run personal:typecheck
+
+      - name: Test personal app
+        run: npm run personal:test
+
+      - name: Build personal app
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
+        run: npm run personal:build
+
+  # 必須チェック。上の 4 つのジョブの結果をまとめる（Issue #330。ジョブを足すときの注意はファイル冒頭の ⚠）
   test:
-    needs: [changes, lint, unit-test, hooks-test]
+    needs: [changes, lint, unit-test, hooks-test, personal]
     # needs の失敗・取り消しで test がスキップされると成功扱いになるため、必ず動かして判定する
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -220,6 +260,7 @@ jobs:
           LINT_RESULT: ${{ needs.lint.result }}
           UNIT_TEST_RESULT: ${{ needs.unit-test.result }}
           HOOKS_TEST_RESULT: ${{ needs.hooks-test.result }}
+          PERSONAL_RESULT: ${{ needs.personal.result }}
         run: |
           if [ "$CHANGES_RESULT" != "success" ]; then
             echo "::warning::changes が成功しなかったため（$CHANGES_RESULT）、すべてのジョブの成功を求めます"
@@ -239,6 +280,7 @@ jobs:
           check lint "$RUN_TEST" "$LINT_RESULT"
           check unit-test "$RUN_TEST" "$UNIT_TEST_RESULT"
           check hooks-test "$RUN_HOOKS_TEST" "$HOOKS_TEST_RESULT"
+          check personal "$RUN_TEST" "$PERSONAL_RESULT"
           exit "$failed"
 
   db-test:
