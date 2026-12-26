@@ -94,18 +94,21 @@ describe('GET /api/matches', () => {
 
   // Issue #165: 同じ試合の中のペアの順序が読み込むたびに入れ替わらないよう，
   // 日付・試合番号の降順に加えて id の昇順で並びを固定する
-  test('日付降順 → 試合番号降順 → id 昇順の順に並べ替えを指定する', async () => {
-    const client = createAuthedMockClient(USER, {
-      tables: { matches: [{ data: [] }] },
+  test('日付降順 → 試合番号降順（数の大小）→ id 昇順で返す', async () => {
+    const newestFirst = [
+      { id: 'm5', date: '2026-04-02', match_no: 1 },
+      { id: 'm1', date: '2026-04-01', match_no: 10 },
+      { id: 'm2', date: '2026-04-01', match_no: 2 },
+      { id: 'm4', date: '2026-04-01', match_no: 2 },
+      { id: 'm3', date: '2026-03-31', match_no: 3 },
+    ];
+    const byId = [...newestFirst].sort((a, b) => a.id.localeCompare(b.id));
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: { matches: [{ data: byId }] },
     });
-    mockApiClient.current = client;
     const res = await GET(buildRequest('http://localhost/api/matches'));
     expect(res.status).toBe(200);
-    expect(client.calls['matches'].order).toEqual([
-      ['date', { ascending: false }],
-      ['match_no', { ascending: false }],
-      ['id', { ascending: true }],
-    ]);
+    expect(await res.json()).toEqual(newestFirst);
   });
 });
 

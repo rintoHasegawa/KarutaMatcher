@@ -1084,6 +1084,8 @@ describe('get_statistics', () => {
     expect(data.next_offset).toBeNull();
     const a = data.items.find((i) => i.player_id === PLAYER_ID)!;
     expect(a).toMatchObject({ matches_played: 1, wins: 1, losses: 0 });
+    // 画面だけで使う月別の集計は含めない
+    expect(textOf(result)).not.toMatch(/month/i);
     expect(mock().calls.matches.eq).toContainEqual(['org_id', ORG_ID]);
     expect(mock().calls.players.eq).toContainEqual(['org_id', ORG_ID]);
   });
@@ -1105,6 +1107,51 @@ describe('get_statistics', () => {
       expect.objectContaining({ opponent_id: 'p-b', matches: 1, wins: 1, losses: 0 }),
     ]);
     expect(Array.isArray(data.player.by_opponent_rank)).toBe(true);
+    expect(textOf(result)).not.toMatch(/month/i);
+  });
+
+  test('未記録だけの相手は直接対決に出さず，画面だけで使う未記録の相手の一覧も含めない', async () => {
+    const unrecorded = { ...matches[0], id: 'm2', match_no: 2, player2_id: 'p-c', winner_id: null };
+    state.client = createClient({
+      tables: {
+        memberships: [memberOf('viewer')],
+        players: [{ data: { id: PLAYER_ID } }, { data: [...players, { ...players[1], id: 'p-c', name: 'C' }] }],
+        matches: [{ data: [...matches, unrecorded] }],
+      },
+    });
+
+    const result = await callTool('get_statistics', { org_id: ORG_ID, player_id: PLAYER_ID });
+
+    const { player } = dataOf<{ player: Record<string, unknown> }>(result);
+    expect(player).toEqual({
+      player_id: PLAYER_ID, name: 'A', name_kana: 'えー', deleted: false, rank: 'A', grade: null,
+      matches_played: 2, wins: 1, losses: 0, unrecorded: 1, win_rate_percent: 100,
+      head_to_head: [{ opponent_id: 'p-b', opponent_name: 'B', opponent_deleted: false, matches: 1, wins: 1, losses: 0 }],
+      head_to_head_total: 1,
+      by_opponent_rank: [{ rank: 'B', matches: 1, wins: 1, win_rate_percent: 100 }],
+    });
+  });
+
+  test('画面だけで使う参加日数・休みは含めず，休みを読まず，休みだけの選手も出さない', async () => {
+    state.client = createClient({
+      tables: {
+        memberships: [memberOf('viewer')],
+        matches: [{ data: matches }],
+        players: [{ data: [...players, { ...players[1], id: 'p-rest', name: 'R' }] }],
+        match_rests: [{ data: [{ id: 'r1', player_id: 'p-rest', date: '2026-04-01', match_no: 1 }] }],
+      },
+    });
+
+    const result = await callTool('get_statistics', { org_id: ORG_ID });
+
+    const { total, items } = dataOf<{ total: number; items: Record<string, unknown>[] }>(result);
+    expect(total).toBe(2);
+    expect(items).toContainEqual({
+      player_id: PLAYER_ID, name: 'A', name_kana: 'えー', deleted: false, rank: 'A', grade: null,
+      matches_played: 1, wins: 1, losses: 0, unrecorded: 0, win_rate_percent: 100,
+    });
+    expect(items.map((i) => i.player_id)).not.toContain('p-rest');
+    expect(mock().calls.match_rests).toBeUndefined();
   });
 
   test('日付が不正・期間が逆なら定型文', async () => {

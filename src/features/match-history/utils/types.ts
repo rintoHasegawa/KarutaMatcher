@@ -1,3 +1,4 @@
+import type { ActiveFilter } from '@/constants/player';
 import type { Database } from '@/types/database';
 import type { Match, Player } from '@/types/tables';
 
@@ -22,11 +23,16 @@ export type StatisticsFilter = {
   dateTo: string;
 };
 
+/** URL に残す統計の絞り込みの条件（期間・選手の状態） */
+export type StatisticsCondition = StatisticsFilter & { activeFilter: ActiveFilter };
+
 /** 履歴フィルター */
 export type HistoryFilter = {
   dateFrom: string;
   dateTo: string;
   playerName: string;
+  /** 結果（勝者）が未記録の対戦だけにするか（省略は絞り込みなし） */
+  unrecordedOnly?: boolean;
 };
 
 // ── 試合編集ページ用 ──
