@@ -55,6 +55,13 @@ export const MATCH_HISTORY_LOAD_MESSAGES = {
     '保存後の対戦履歴を取得できなかったため、「対戦を決める」を使えません。参加者の選択と手動でのペア作りはできます',
 } as const;
 
+/** 対戦を決める画面の「組み合わせをコピー」の結果 */
+export const PAIRING_COPY_MESSAGES = {
+  copied: 'コピーしました',
+  failed:
+    'コピーできませんでした。ブラウザの設定でクリップボードの使用を許可してもう一度押すか、別のブラウザで開いてお試しください',
+} as const;
+
 /** 選手（players）の登録・編集の失敗メッセージ */
 export const PLAYER_MESSAGES = {
   createFailed: '選手の登録に失敗しました。時間をおいて再度お試しください',

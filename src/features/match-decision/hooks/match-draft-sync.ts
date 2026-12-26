@@ -16,14 +16,17 @@ import { readApiErrorMessage } from '@/lib/api/client';
 import { applyDraftAction, countLostPairs, type DraftAction } from '../utils/draft-actions';
 import {
   currentDraft,
+  draftAfterCommit,
   draftPlayerIds,
   emptyDraft,
+  hydrateDraft,
   isSameDraft,
   latestDate,
   normalizeDraft,
   parseDraft,
   type DraftState,
 } from '../utils/draft-state';
+import type { Pairing } from '../utils/pairing-text';
 import { toMatchPlayer, type MatchPlayer, type PlayerWithGrade } from '../utils/types';
 
 /** 下書きの共有の状態（変わるたびに新しいオブジェクトになる） */
@@ -54,7 +57,12 @@ export type MatchDraftSnapshot = {
 };
 
 /** 保存した対戦．matchNo は保存の応答を読めなかったとき null */
-export type CommittedMatch = { date: string; matchNo: number | null };
+export type CommittedMatch = {
+  date: string;
+  matchNo: number | null;
+  /** 保存した組み合わせ（手元の内容が保存された内容と同じだと確かめられたときだけ） */
+  pairing?: Pairing;
+};
 
 /** 確定の結果 */
 export type CommitResult = { ok: true } | { ok: false; message: string };
@@ -378,6 +386,8 @@ export function createMatchDraftSync(orgId: string) {
     const committing = normalize(base, players);
     if (committing.pairs.length === 0) return { ok: false, message: MATCH_DRAFT_MESSAGES.noPairs };
     const { version } = confirmed;
+    // 応答を待つ間に選手一覧が変わっても，保存した組み合わせから選手が抜けないよう，保存の時点の一覧を持っておく
+    const committingPlayers = players;
     busy = true;
     lastCommit = null;
     try {
@@ -397,7 +407,12 @@ export function createMatchDraftSync(orgId: string) {
       if (res.ok) {
         historyRevision += 1;
         const row = await readJson<DraftRow & { matchNo?: unknown }>(res);
-        lastCommit = { date, matchNo: typeof row?.matchNo === 'number' ? row.matchNo : null };
+        const pairing = row ? savedPairing(committing, row.state, committingPlayers) : null;
+        lastCommit = {
+          date,
+          matchNo: typeof row?.matchNo === 'number' ? row.matchNo : null,
+          ...(pairing ? { pairing } : {}),
+        };
         // 保存はできているため，応答を読めなくても成功として扱い，下書きは取り直す
         if (row) acceptRow(row);
         else await fetchDraft();
@@ -514,6 +529,19 @@ function replay(base: DraftState, actions: DraftAction[], players: MatchPlayer[]
     return next ?? current;
   }, normalize(base, players));
   return { draft, dropped };
+}
+
+/**
+ * 保存した組み合わせを手元の内容から作る．
+ * サーバーは保存の時点の選手一覧で下書きを整えてから保存するため，手元と違う内容になることがある（休みの選手が
+ * 直前に削除された等）．応答の「次の下書き」が手元から作ったものと違えば，誤った組み合わせを伝えないよう null を返す
+ * @param nextState - 保存の応答に入っている次の下書き
+ */
+function savedPairing(committing: DraftState, nextState: unknown, players: MatchPlayer[]): Pairing | null {
+  const next = parseDraft(nextState);
+  if (!next.ok || !isSameDraft(next.draft, draftAfterCommit(committing))) return null;
+  const { decidedPairs, teamGroups, restPlayer } = hydrateDraft(committing, players);
+  return { pairs: decidedPairs, teamGroups: teamGroups ?? [], restPlayer };
 }
 
 function normalize(draft: DraftState, players: MatchPlayer[]): DraftState {

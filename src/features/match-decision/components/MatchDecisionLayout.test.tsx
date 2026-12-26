@@ -17,6 +17,7 @@ import { localToday } from '@/utils/local-date';
 
 import { useMatchDraft } from '../contexts/match-draft-context';
 import { draftAfterCommit } from '../utils/draft-state';
+import type { MatchRecord } from '../utils/types';
 
 import { MatchDecisionLayout } from './MatchDecisionLayout';
 import { SavedMatchNotice } from './SavedMatchNotice';
@@ -181,6 +182,41 @@ describe('MatchDecisionLayout の保存の表示', () => {
   });
 });
 
+describe('MatchDecisionLayout の「組み合わせをコピー」', () => {
+  const TEXT = '選手1 - 選手2\n選手3 - 選手4';
+
+  test('コピーしても下書きは書き換わらず，保存もされない．未対戦の人も書き添える', async () => {
+    const user = userEvent.setup();
+    mockApi(() => jsonRes({ matchNo: 3 }), { ...DECIDED, pairs: [draftPair(pid(1), pid(2))] });
+    renderLayout();
+    await screen.findByText('第3試合');
+
+    await user.click(screen.getByRole('button', { name: '組み合わせをコピー' }));
+
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toMatch(/ 第3試合\n\n選手1 - 選手2\n\n未対戦: 選手3、選手4$/);
+    expect(server.puts).toEqual([]);
+    expect(server.commits).toEqual([]);
+  });
+
+  test('保存した直後の表示から，保存した組み合わせをコピーでき，保存の表示は消えない', async () => {
+    const user = userEvent.setup();
+    mockApi(() => jsonRes({ matchNo: 1 + server.commits.length }));
+    renderLayout();
+    await saveViaDialog();
+    expect(await screen.findByText(SAVED)).toBeInTheDocument();
+
+    // 保存で次の下書きは空になるため，残るボタンは保存の表示のものだけ
+    await user.click(screen.getByRole('button', { name: '組み合わせをコピー' }));
+
+    expect(await screen.findByText('コピーしました')).toBeInTheDocument();
+    const copied = await navigator.clipboard.readText();
+    expect(copied.split('\n')[0]).toMatch(/ 第1試合$/);
+    expect(copied.endsWith(`\n\n${TEXT}`)).toBe(true);
+    expect(screen.getByText(SAVED)).toBeInTheDocument();
+  });
+});
+
 describe('MatchDecisionLayout の参加者の操作', () => {
   const nextNo = () => jsonRes({ matchNo: 1 });
   const listDialog = () => screen.queryByRole('dialog', { name: '参加者を一覧から選ぶ' });
@@ -274,5 +310,65 @@ describe('MatchDecisionLayout の参加者の操作', () => {
     await userEvent.click(await screen.findByRole('button', { name: '一覧から選ぶ' }));
     expect(within(listDialog()!).getByRole('button', { name: /選手1/ })).toHaveTextContent('○');
     expect(within(listDialog()!).getByRole('button', { name: /選手2/ })).toHaveTextContent('△');
+  });
+});
+
+// 仕様（SPEC_01 参加者の選択）: 前回の参加者を，今の参加者・ペアを残したまま足す
+describe('MatchDecisionLayout の前回の参加者の追加', () => {
+  const BUTTON = /^前回（.+）の参加者/;
+  const nextNo = () => jsonRes({ matchNo: 1 });
+  const match = (date: string, p1: number, p2: number): MatchRecord => ({
+    id: `${date}-${p1}`,
+    date,
+    match_no: 1,
+    player1_id: pid(p1),
+    player2_id: pid(p2),
+    player1_rank: 'C',
+    player2_rank: 'C',
+    note: '',
+  });
+  /** 選手 1・2 のペアだけが決まっている下書き */
+  const ONE_PAIR = draftOf({ participantIds: [pid(1), pid(2)], pairs: [draftPair(pid(1), pid(2))] });
+
+  test('押すと，今の参加者・ペアを残したまま前回の対戦・休みの選手が未対戦に入り，下書きに保存される', async () => {
+    mockApi(nextNo, ONE_PAIR);
+    renderLayout({
+      history: [match('2020-12-18', 1, 3)],
+      restHistory: [{ date: '2020-12-18', match_no: 1, player_id: pid(4) }],
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: '前回（2020/12/18）の参加者 2 名を追加' }));
+
+    expect(screen.getByText('参加者（4名）')).toBeInTheDocument();
+    expect(screen.getByText('未対戦（2名）')).toBeInTheDocument();
+    // 足す人がいなくなったので消える
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    const saved = server.draft();
+    expect(saved.participantIds.toSorted()).toEqual([1, 2, 3, 4].map(pid));
+    expect(saved.pairs).toEqual([draftPair(pid(1), pid(2))]);
+  });
+
+  test('前回の人が全員対象外なら，さらに前の日に足せる人がいても出さない', async () => {
+    mockApi(nextNo, ONE_PAIR);
+    renderLayout({ history: [match('2020-12-18', 1, 2), match('2020-12-11', 3, 4)] });
+    expect(await screen.findByText('参加者（2名）')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
+  });
+
+  test('履歴を 1 度も取得できていないときは出さず，取得できたら出す', async () => {
+    mockApi(nextNo, ONE_PAIR);
+    const load = { retrying: false, onRetry: vi.fn() };
+    // 取得できるまで，画面からは空の履歴が渡る（useDecisionHistory）
+    const { rerender } = render(<Screen historyLoad={{ ...load, ready: false, failed: true }} />, {
+      wrapper: MatchDraftTestProvider,
+    });
+    expect(await screen.findByText('参加者（2名）')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BUTTON })).not.toBeInTheDocument();
+
+    rerender(
+      <Screen history={[match('2020-12-18', 3, 4)]} historyLoad={{ ...load, ready: true, failed: false }} />,
+    );
+    expect(screen.getByRole('button', { name: BUTTON })).toHaveTextContent('2 名');
   });
 });

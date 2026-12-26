@@ -470,7 +470,16 @@ describe('確定', () => {
 
 /** 仕様: 保存の表示は，この端末で次の操作を始めるまで出す．他の人の変更では消さない */
 describe('保存した直後の対戦（lastCommit）', () => {
-  const SAVED = { date: TODAY, matchNo: 1 };
+  const named = (id: string, name: string) => expect.objectContaining({ id, name });
+  const SAVED_PAIRING = {
+    pairs: [
+      expect.objectContaining({ player1: named(P1, '選手1'), player2: named(P2, '選手2') }),
+      expect.objectContaining({ player1: named(P3, '選手3'), player2: named(P4, '選手4') }),
+    ],
+    teamGroups: [],
+    restPlayer: null,
+  };
+  const SAVED = { date: TODAY, matchNo: 1, pairing: SAVED_PAIRING };
   const clear: DraftAction = { type: 'clearParticipants' };
 
   async function setupSaved() {
@@ -480,7 +489,7 @@ describe('保存した直後の対戦（lastCommit）', () => {
     return sync;
   }
 
-  test('保存する前は無く，保存できたら日付と試合番号を持つ', async () => {
+  test('保存する前は無く，保存できたら日付・試合番号・保存した組み合わせを持つ', async () => {
     const sync = await setup();
     expect(sync.getSnapshot().lastCommit).toBeNull();
     await sync.commit(TODAY);
@@ -488,19 +497,76 @@ describe('保存した直後の対戦（lastCommit）', () => {
   });
 
   test.each([
-    ['JSON でない', () => new Response('<html>', { status: 201 })],
-    ['番号が無い', () => jsonRes({ ...server.row }, 201)],
-  ])('保存の応答が読めなければ（%s）番号なしで持つ', async (_label, reply) => {
+    // 保存された内容を確かめられないので，組み合わせも持たない
+    ['JSON でない', () => new Response('<html>', { status: 201 }), undefined],
+    ['番号が無い', () => jsonRes({ ...server.row }, 201), SAVED_PAIRING],
+  ])('保存の応答が読めなければ（%s）番号なしで持つ', async (_label, reply, pairing) => {
     const sync = await setup();
     server.on.commit.push((respond) => {
       respond();
       return reply();
     });
     await expect(sync.commit(TODAY)).resolves.toEqual({ ok: true });
-    expect(sync.getSnapshot()).toMatchObject({
-      lastCommit: { date: TODAY, matchNo: null },
-      draft: draftAfterCommit(BASE),
+    expect(sync.getSnapshot().lastCommit).toEqual({ date: TODAY, matchNo: null, pairing });
+    expect(sync.getSnapshot().draft).toEqual(draftAfterCommit(BASE));
+  });
+
+  test('保存した組み合わせに，団体戦（左右のとおり）と休みも入れる', async () => {
+    const group = { id: pid(100), team1Name: '東', team2Name: '西' };
+    const sync = await setup(
+      draftOf({
+        participantIds: [P1, P2, P3, P4, P5],
+        pairs: [draftPair(P2, P1, { teamGroupId: group.id }), draftPair(P3, P4)],
+        teamGroups: [group],
+        restPlayerId: P5,
+      }),
+    );
+    await sync.commit(TODAY);
+
+    const pairing = sync.getSnapshot().lastCommit?.pairing;
+    expect(pairing).toMatchObject({
+      pairs: [
+        { player1: { id: P2 }, player2: { id: P1 }, teamGroupId: group.id },
+        { player1: { id: P3 }, player2: { id: P4 } },
+      ],
+      teamGroups: [group],
+      restPlayer: { id: P5, name: '選手5' },
     });
+    expect(pairing?.pairs[1].teamGroupId).toBeUndefined();
+  });
+
+  test.each<[string, () => unknown]>([
+    ['保存されたペアが違う', () => draftAfterCommit({ ...BASE, pairs: [draftPair(P1, P2)] })],
+    ['参加者が違う（休みの選手が直前に削除された等）', () => ({ ...draftAfterCommit(BASE), participantIds: [P1, P2, P3] })],
+    ['下書きとして読めない', () => null],
+  ])('応答の次の下書きが手元から作ったものと違えば（%s），日付と番号だけを持つ', async (_label, nextState) => {
+    const sync = await setup();
+    server.on.commit.push((respond) => {
+      respond();
+      server.row = { ...server.row, state: nextState() };
+      return jsonRes({ matchNo: 1, ...server.row }, 201);
+    });
+
+    await expect(sync.commit(TODAY)).resolves.toEqual({ ok: true });
+
+    expect(sync.getSnapshot().lastCommit).toEqual({ date: TODAY, matchNo: 1 });
+  });
+
+  test('応答を待つ間に選手の削除・改名を取り込んでも，保存した時点の選手と名前を持つ', async () => {
+    const sync = await setup();
+    const release = hold('commit');
+    const committing = sync.commit(TODAY);
+    await settle();
+    server.players = [draftPlayer(1, { name: '改名後' }), ...PLAYERS.slice(2)];
+    sync.refreshPlayers();
+    await settle();
+    // 前提: 手元の選手一覧は新しくなっている
+    expect(sync.getSnapshot().players?.map((p) => p.name)).toEqual(['改名後', '選手3', '選手4', '選手5', '選手6']);
+
+    await release();
+    await expect(committing).resolves.toEqual({ ok: true });
+
+    expect(sync.getSnapshot().lastCommit).toEqual(SAVED);
   });
 
   test('他の人の変更を取り込んでも，選手一覧・日付が変わっても消えない', async () => {

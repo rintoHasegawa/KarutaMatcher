@@ -14,6 +14,8 @@ import {
   pid,
 } from '@/test-utils/match-draft';
 
+import type { MatchRecord } from '../utils/types';
+
 import { MatchDecisionLayout } from './MatchDecisionLayout';
 
 // 仕様（Issue #238）: 「確定・保存」の確認ダイアログに保存先の日付と試合番号を出す．
@@ -84,8 +86,8 @@ function banner(date: string): HTMLElement {
   return el.parentElement as HTMLElement;
 }
 
-function renderLayout() {
-  return render(<MatchDecisionLayout history={[]} restHistory={[]} />, { wrapper: MatchDraftTestProvider });
+function renderLayout(history: MatchRecord[] = []) {
+  return render(<MatchDecisionLayout history={history} restHistory={[]} />, { wrapper: MatchDraftTestProvider });
 }
 
 describe('MatchDecisionLayout の保存の確認ダイアログ（日本時間の日付の変わり目）', () => {
@@ -191,5 +193,31 @@ describe('MatchDecisionLayout の保存の確認ダイアログ（日本時間�
     expect(savedDates()).toEqual([]);
     // 中止の後は表示が新しい日付になる
     await waitFor(() => expect(banner('2026-12-16')).toHaveTextContent('2026-12-16第3試合'));
+  });
+
+  test('開いたまま 0:00 を過ぎると，前回の参加者も新しい日付から見た前回に変わる', async () => {
+    vi.setSystemTime(JST_1215_235930);
+    mockApi({ '2026-12-15': 1, '2026-12-16': 0 });
+    server.players = [...server.players, draftPlayer(5), draftPlayer(6), draftPlayer(7)];
+    const match = (date: string, p1: number, p2: number): MatchRecord => ({
+      id: date,
+      date,
+      match_no: 1,
+      player1_id: pid(p1),
+      player2_id: pid(p2),
+      player1_rank: 'C',
+      player2_rank: 'C',
+      note: '',
+    });
+
+    renderLayout([match('2026-12-08', 5, 6), match('2026-12-15', 1, 7)]);
+    expect(await screen.findByRole('button', { name: '前回（12/8）の参加者 2 名を追加' })).toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(LOCAL_TODAY_REFRESH_INTERVAL_MS);
+    });
+
+    expect(await screen.findByRole('button', { name: '前回（12/15）の参加者 1 名を追加' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /12\/8/ })).not.toBeInTheDocument();
   });
 });

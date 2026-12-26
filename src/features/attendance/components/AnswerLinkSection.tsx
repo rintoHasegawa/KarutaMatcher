@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/Button';
+import { copyText } from '@/utils/clipboard';
 
 type AnswerLinkSectionProps = {
   /** 回答用 URL のパス（発行していない・受け取れないときは null） */
@@ -30,13 +31,8 @@ export function AnswerLinkSection({
 
   const copy = async () => {
     if (!answerUrl) return;
-    try {
-      await navigator.clipboard.writeText(answerUrl);
-      onCopiedChange(true);
-    } catch {
-      // クリップボードが使えない端末では，表示した URL を手で選んでコピーしてもらう
-      onCopiedChange(false);
-    }
+    // クリップボードが使えない端末では，表示した URL を手で選んでコピーしてもらう
+    onCopiedChange(await copyText(answerUrl));
   };
 
   return (

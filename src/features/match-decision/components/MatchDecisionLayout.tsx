@@ -1,8 +1,12 @@
 'use client';
 
+import { useMemo } from 'react';
+
 import type { AttendanceAnswer } from '@/constants/attendance';
 
 import type { MatchRecord } from '../utils/types';
+import { sortPlayers } from '../utils/player-order';
+import { findPreviousParticipants } from '../utils/previous-participants';
 import type { RestRecord } from '../utils/rest-scoring';
 import type { HistoryLoad } from '../hooks/use-decision-history';
 import { useMatchDecision } from '../hooks/use-match-decision';
@@ -81,6 +85,11 @@ export function MatchDecisionLayout({
     saveMatches,
   } = useMatchDecision(history, restHistory, historyLoad);
 
+  const previousParticipants = useMemo(
+    () => (today !== null ? findPreviousParticipants(history, restHistory, today) : null),
+    [history, restHistory, today],
+  );
+
   const removeParticipant = (playerId: string) => setParticipant(playerId, false);
 
   const handleBackgroundClick = () => {
@@ -101,6 +110,8 @@ export function MatchDecisionLayout({
           onAddParticipants={addParticipants}
           onClearParticipants={clearParticipants}
           attendanceMarks={attendanceMarks}
+          previousParticipants={previousParticipants}
+          today={today}
         />
         <UnmatchedSidebar
           unmatchedPlayers={unmatchedPlayers}
@@ -125,6 +136,7 @@ export function MatchDecisionLayout({
           isOdd={isOdd}
           referencePeriod={referencePeriod}
           unmatchedCount={unmatchedPlayers.length}
+          unmatchedPlayers={sortPlayers(unmatchedPlayers, sortOrder?.[0] ?? 'name')}
           reshuffleCount={reshuffleCount}
           saving={saving}
           deciding={deciding}
