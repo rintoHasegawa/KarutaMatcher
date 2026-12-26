@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 import { resolveMemberNames } from './member';
 
 function resolve(result: QueryResult, userIds: string[]) {
-  const client = createMockSupabaseClient({ tables: { memberships: [result] } });
+  const client = createMockSupabaseClient({ rpcs: { list_member_player_names: result } });
   return {
     client,
     names: resolveMemberNames(client as unknown as SupabaseClient<Database>, 'org-1', userIds),
@@ -37,15 +37,15 @@ describe('resolveMemberNames', () => {
     const { client, names } = resolve(
       {
         data: [
-          { user_id: 'linked', players: { name: '山田' } },
-          { user_id: 'unlinked', players: null },
+          { user_id: 'linked', player_name: '山田' },
+          { user_id: 'unlinked', player_name: null },
         ],
       },
       ['linked', 'unlinked', 'left', 'gone'],
     );
 
     expect(await names).toEqual({ linked: '山田', unlinked: 'unlinked-mail', left: 'left-mail' });
-    expect(client.calls.memberships.eq).toEqual([['org_id', 'org-1']]);
+    expect(client.rpc.mock.calls).toEqual([['list_member_player_names', { p_org_id: 'org-1' }]]);
     // メールアドレスは必要な人の分だけ読む
     expect(getUserById).not.toHaveBeenCalledWith('linked');
   });
@@ -53,7 +53,7 @@ describe('resolveMemberNames', () => {
   test('空なら問い合わせない', async () => {
     const { client, names } = resolve({ data: [] }, []);
     expect(await names).toEqual({});
-    expect(client.from).not.toHaveBeenCalled();
+    expect(client.rpc).not.toHaveBeenCalled();
     expect(getUserById).not.toHaveBeenCalled();
   });
 

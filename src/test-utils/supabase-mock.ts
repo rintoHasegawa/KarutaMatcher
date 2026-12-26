@@ -48,11 +48,24 @@ const PASSTHROUGH_METHODS = [
 
 const TERMINAL_METHODS = ['single', 'maybeSingle'] as const;
 
+/** テスト用のアクセストークンを作る（署名は検証されない前提）．AI クライアントのトークンは client_id を渡す */
+export function createAccessToken(claims: Record<string, unknown> = {}): string {
+  const encode = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ role: 'authenticated', ...claims })}.c2ln`;
+}
+
+/** `auth.getSession()` の結果（既定は通常のログインのトークン）．ログインしているかは getUser のモックで決める */
+export function createSessionResult(accessToken: string = createAccessToken()) {
+  return { data: { session: { access_token: accessToken } }, error: null };
+}
+
 type CreateMockOptions = {
   /** テーブル名 -> 結果キュー（from 呼び出し順に消費される） */
   tables?: TableResults;
   /** キューが空、またはテーブル指定がない場合のデフォルト結果 */
   defaultResult?: QueryResult;
+  /** DB 関数名 -> rpc の結果（指定が無い関数は data・error とも null） */
+  rpcs?: Record<string, QueryResult>;
 };
 
 /**
@@ -104,6 +117,7 @@ function createQueryBuilder(
 /** モック Supabase クライアント本体 */
 export type MockSupabaseClient = {
   from: ReturnType<typeof vi.fn>;
+  rpc: ReturnType<typeof vi.fn>;
   /**
    * テーブルごとのメソッド呼び出し履歴。
    * `calls['matches'].insert[0][0]` で 1 回目の insert の第 1 引数（挿入ペイロード）を参照できる。
@@ -111,6 +125,7 @@ export type MockSupabaseClient = {
    */
   calls: Record<string, CallLog>;
   auth: {
+    getSession: ReturnType<typeof vi.fn>;
     getUser: ReturnType<typeof vi.fn>;
     admin: {
       createUser: ReturnType<typeof vi.fn>;
@@ -133,7 +148,7 @@ export type MockSupabaseClient = {
 export function createMockSupabaseClient(
   options: CreateMockOptions = {},
 ): MockSupabaseClient {
-  const { tables = {}, defaultResult = { data: null, error: null } } = options;
+  const { tables = {}, defaultResult = { data: null, error: null }, rpcs = {} } = options;
 
   // テーブルごとの消費インデックス
   const cursors: Record<string, number> = {};
@@ -158,10 +173,17 @@ export function createMockSupabaseClient(
     });
   });
 
+  const rpc = vi.fn(async (name: string) => ({
+    data: rpcs[name]?.data ?? null,
+    error: rpcs[name]?.error ?? null,
+  }));
+
   return {
     from,
+    rpc,
     calls,
     auth: {
+      getSession: vi.fn().mockResolvedValue(createSessionResult()),
       getUser: vi.fn().mockResolvedValue({ data: { user: null }, error: null }),
       admin: {
         createUser: vi.fn(),

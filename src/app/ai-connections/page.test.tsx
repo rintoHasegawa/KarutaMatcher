@@ -19,7 +19,7 @@ const nav = vi.hoisted(() => ({
 }));
 vi.mock('next/navigation', () => nav);
 
-const mockAuth = vi.hoisted(() => ({ getUser: vi.fn() }));
+const mockAuth = vi.hoisted(() => ({ getSession: vi.fn(), getUser: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: mockAuth })),
 }));
@@ -29,11 +29,14 @@ vi.mock('@/features/ai-connect/components/AiConnectionsView', () => ({
   AiConnectionsView: () => <div data-testid="ai-connections-view" />,
 }));
 
+import { createSessionResult } from '@/test-utils/supabase-mock';
+
 import AiConnectionsPage, { dynamic } from './page';
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('MCP_ENABLED', 'true');
+  mockAuth.getSession.mockResolvedValue(createSessionResult());
   mockAuth.getUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'user@example.com' } } });
 });
 

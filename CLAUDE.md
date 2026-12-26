@@ -59,6 +59,7 @@ Next.js (App Router) + TypeScript + Supabase + Netlify で構成．
 ### コーディング
 
 - コーディング規約・ディレクトリ構造・テスト方針・エラーハンドリングは `.claude/rules/`（coding-style / project-structure / testing / error-handling）に path-scoped rule として定義されている（該当ファイル編集時に自動ロード）
+- テーブル・関数・API ルートを足すときは `.claude/rules/access-control.md` に従い，誰に許すかを権限の一覧に書く（書かないと CI が失敗する）
 - 機能実装後のチェック・ドキュメント更新は GUIDE_02 の Phase 4 に従う
 
 ## ドキュメント

@@ -11,12 +11,18 @@ import { apiFetch, readApiErrorMessage } from '@/lib/api/client';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { RoleGuard } from '@/components/ui/RoleGuard';
+import { PlayerBulkActions } from '@/features/player-management/components/PlayerBulkActions';
 import { PlayerSearchBar } from '@/features/player-management/components/PlayerSearchBar';
 import { PlayerTable } from '@/features/player-management/components/PlayerTable';
+import { useBulkActive } from '@/features/player-management/hooks/use-bulk-active';
+import { usePlayerSelection } from '@/features/player-management/hooks/use-player-selection';
 import type { PlayerWithGrade } from '@/features/player-management/hooks/use-players';
 import { usePlayers } from '@/features/player-management/hooks/use-players';
 import { usePlayerTableView } from '@/features/player-management/hooks/use-player-table-view';
+import { buildPlayerListCsv, PLAYER_LIST_CSV_FILE_NAME } from '@/features/player-management/utils/player-list-csv';
+import { getVisiblePlayers } from '@/features/player-management/utils/player-table-view';
 import { useSortSettings } from '@/features/grade-management/hooks/use-sort-settings';
+import { downloadCsv } from '@/utils/download-csv';
 
 export default function PlayersPage() {
   const router = useRouter();
@@ -24,6 +30,9 @@ export default function PlayersPage() {
   const { players, loading, error, search, setSearch, activeFilter, setActiveFilter, refetch } = usePlayers();
   const { sortOrder } = useSortSettings();
   const view = usePlayerTableView(sortOrder);
+  const visiblePlayers = getVisiblePlayers(players, view);
+  const selection = usePlayerSelection(visiblePlayers.map((player) => player.id));
+  const bulk = useBulkActive(refetch);
   const [deleteTarget, setDeleteTarget] = useState<PlayerWithGrade | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -50,13 +59,29 @@ export default function PlayersPage() {
     }
   }
 
+  async function handleBulkActive(isActive: boolean) {
+    if (await bulk.setActive(selection.selectedIds, isActive)) selection.clear();
+  }
+
   return (
     <div className={`${PAGE_CONTAINER_CLASS} py-8`}>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-bold">選手一覧</h1>
-        <RoleGuard roles={['admin', 'master', 'editor']}>
-          <Button onClick={() => router.push(orgPath(orgId, '/players/new'))}>選手を登録</Button>
-        </RoleGuard>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            disabled={loading || error !== null || visiblePlayers.length === 0}
+            onClick={() => downloadCsv(PLAYER_LIST_CSV_FILE_NAME, buildPlayerListCsv(visiblePlayers))}
+          >
+            CSV 出力
+          </Button>
+          <RoleGuard roles={['admin', 'master', 'editor']}>
+            <Button variant="secondary" onClick={() => router.push(orgPath(orgId, '/players/import'))}>
+              まとめて登録
+            </Button>
+            <Button onClick={() => router.push(orgPath(orgId, '/players/new'))}>選手を登録</Button>
+          </RoleGuard>
+        </div>
       </div>
 
       <div className="mb-4">
@@ -85,6 +110,7 @@ export default function PlayersPage() {
           // 既定（キーワードなし・アクティブのみ）以外は絞り込み中とみなす．
           // 既定の表示で 0 件なら，会に選手がいない（新しい会）とみなして従来の文言を出す
           isFiltered={search.trim() !== '' || activeFilter !== 'active'}
+          selection={selection}
           onDelete={setDeleteTarget}
         />
       )}
@@ -97,6 +123,17 @@ export default function PlayersPage() {
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />
+
+      <RoleGuard roles={['admin', 'master', 'editor']}>
+        <PlayerBulkActions
+          // 読み込み中は表を出していないため，操作も出さない
+          count={loading ? 0 : selection.selectedIds.length}
+          submitting={bulk.submitting}
+          error={bulk.error}
+          onSetActive={handleBulkActive}
+          onClear={selection.clear}
+        />
+      </RoleGuard>
     </div>
   );
 }

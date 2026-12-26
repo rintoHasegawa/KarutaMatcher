@@ -7,7 +7,7 @@ import type { Database } from '@/types/database';
 import { isUuid } from '@/utils/uuid';
 
 /** 区分の指定がこの会のテンプレートの区分でないときに API が返すメッセージ */
-const INVALID_GRADE_OPTION_MESSAGE = '区分の指定が不正です';
+export const INVALID_GRADE_OPTION_MESSAGE = '区分の指定が不正です';
 
 /**
  * 選手に付ける区分の ID を検証し，保存する値（未指定・null・空は未設定の null）を返す。

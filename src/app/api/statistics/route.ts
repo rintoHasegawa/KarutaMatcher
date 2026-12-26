@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     dateFrom,
     dateTo,
     activeFilter: searchParams.get('active') ?? 'all',
+    includeRests: true,
   });
 
   if (error) {

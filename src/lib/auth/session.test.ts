@@ -3,6 +3,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { NextResponse } from 'next/server';
 
 import { setActiveOrgHeader } from '@/test-utils/active-org';
+import { createAccessToken, createSessionResult } from '@/test-utils/supabase-mock';
 
 import { getSession, requireAuth, requireRole, WRITE_ROLES } from './session';
 
@@ -31,6 +32,7 @@ function createMockSupabase(
 ) {
   return {
     auth: {
+      getSession: vi.fn().mockResolvedValue(createSessionResult()),
       getUser: vi.fn().mockResolvedValue({
         data: { user },
         error: user ? null : { message: 'not found' },
@@ -162,6 +164,20 @@ describe('requireAuth', () => {
 
     expect(result).toBeInstanceOf(NextResponse);
     expect((result as NextResponse).status).toBe(401);
+  });
+
+  test('AI クライアント（OAuth）のトークンなら，所属していても 401 を返し，所属を調べない', async () => {
+    setActiveOrgHeader('org-1');
+    const supabase = createMockSupabase({ id: 'user-1' }, { 'org-1': 'master' });
+    vi.mocked(supabase.auth.getSession).mockResolvedValue(
+      createSessionResult(createAccessToken({ client_id: 'x' })) as never,
+    );
+
+    const result = await requireAuth(supabase);
+
+    expect(result).toBeInstanceOf(NextResponse);
+    expect((result as NextResponse).status).toBe(401);
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });
 

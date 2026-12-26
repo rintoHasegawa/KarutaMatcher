@@ -3,6 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 
 import { AiConnectionsView } from '@/features/ai-connect/components/AiConnectionsView';
 import { AI_CONNECTIONS_PATH } from '@/constants/mcp';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import { createClient } from '@/lib/supabase/server';
 
@@ -24,9 +25,7 @@ export default async function AiConnectionsPage() {
   if (!isMcpEnabled()) notFound();
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   if (!user) {
     redirect(`/login?${new URLSearchParams({ redirectTo: AI_CONNECTIONS_PATH })}`);

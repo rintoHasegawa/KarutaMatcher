@@ -585,3 +585,174 @@ describe('useMatchHistoryPage: 試合の保護（toggleLock）の失敗', () => 
     expect(result.current.error).toBe('休みの取得に失敗しました');
   });
 });
+
+/**
+ * 仕様（CSV 出力）: 今の条件の対戦がそろって表示されているときだけ出力できる．
+ * 読み込み中・0 件・取得エラー（休み・団体戦を含む）・前の条件の一覧が残っている間は出力できない
+ */
+describe('useMatchHistoryPage: 最初の条件と canExport', () => {
+  const failed = { ok: false, status: 500, json: async () => ({ error: 'fail' }) } as Response;
+  const DECEMBER = { dateFrom: '2026-12-01', dateTo: '2026-12-31', playerName: '' };
+  /** パスの先頭 → 応答の差し替え（無ければ成功） */
+  let overrides: Record<string, () => Promise<Response>>;
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    overrides = {};
+    const fetchMock = setupFetch({
+      players: [player('p1', 'アカ'), player('p2', 'イト')],
+      matches: [matchRow({})],
+      rests: [],
+    });
+    const base = fetchMock.getMockImplementation() as (url: string) => Promise<Response>;
+    fetchMock.mockImplementation((url: string) => {
+      const key = Object.keys(overrides).find((prefix) => String(url).startsWith(prefix));
+      return key ? overrides[key]() : base(url);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded() {
+    const view = renderHook(() => useMatchHistoryPage());
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return view;
+  }
+
+  test('渡した条件で最初の取得をする', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage({ ...DECEMBER, playerName: 'アカ' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.filter).toEqual({ ...DECEMBER, playerName: 'アカ' });
+    const urls = (fetch as ReturnType<typeof vi.fn>).mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.startsWith('/api/matches?'));
+    expect(urls).toEqual(['/api/matches?date_from=2026-12-01&date_to=2026-12-31']);
+  });
+
+  test('読み込み中は false，そろったら true', async () => {
+    const { result } = renderHook(() => useMatchHistoryPage());
+    expect(result.current.loading).toBe(true);
+    expect(result.current.canExport).toBe(false);
+    await waitFor(() => expect(result.current.canExport).toBe(true));
+  });
+
+  test.each(['/api/players', '/api/matches?', '/api/match-rests', '/api/team-matches'])(
+    '%s の取得に失敗したら false',
+    async (path) => {
+      overrides[path] = () => Promise.resolve(failed);
+      const { result } = await renderLoaded();
+      expect(result.current.canExport).toBe(false);
+    },
+  );
+
+  test('0 件なら false（選手名の絞り込みで 0 件になったときも）', async () => {
+    const { result } = await renderLoaded();
+    expect(result.current.canExport).toBe(true);
+    act(() => result.current.setFilter({ dateFrom: '', dateTo: '', playerName: 'いない人' }));
+    await waitFor(() => expect(result.current.matches).toEqual([]));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.canExport).toBe(false);
+  });
+
+  test('条件を変えた取得に失敗し，前の条件の一覧が残っている間は false．取り直しの途中も false で，そろえば true', async () => {
+    const { result } = await renderLoaded();
+    overrides['/api/matches?'] = () => Promise.resolve(failed);
+    act(() => result.current.setFilter(DECEMBER));
+    await waitFor(() => expect(result.current.error).toBe('対戦データの取得に失敗しました'));
+    expect(result.current.matches).toHaveLength(1);
+    expect(result.current.canExport).toBe(false);
+
+    let respond: (res: Response) => void = () => {};
+    overrides['/api/matches?'] = () => new Promise((resolve) => (respond = resolve));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(result.current.loading).toBe(false);
+    expect(result.current.canExport).toBe(false);
+
+    await waitFor(() =>
+      expect(
+        (fetch as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => String(url).startsWith('/api/matches?')),
+      ).toHaveLength(3),
+    );
+    await act(async () => respond(okRes([matchRow({ id: 'm2' })])));
+    await waitFor(() => expect(result.current.canExport).toBe(true));
+  });
+
+  test('保護の切り替えの失敗だけなら true のまま', async () => {
+    const { result } = await renderLoaded();
+    overrides['/api/matches/lock'] = () => Promise.resolve(failed);
+    await act(() => result.current.toggleLock('2026-04-01', 1, true));
+    expect(result.current.error).not.toBeNull();
+    expect(result.current.canExport).toBe(true);
+  });
+});
+
+/** 仕様: 勝者が未記録の対戦だけを出す（枚数差だけの未記録は対象外）．期間・選手名と組み合わせられ，記録されると一覧から消える */
+describe('useMatchHistoryPage: 結果が未記録の対戦だけ', () => {
+  const UNRECORDED = { dateFrom: '', dateTo: '', playerName: '', unrecordedOnly: true };
+  const players = [player('p1', 'アカ'), player('p2', 'イト'), player('p3', 'ウメ'), player('p4', 'エダ')];
+  const rows = [
+    matchRow({ id: 'none' }),
+    matchRow({ id: 'none-other', player1_id: 'p3', player2_id: 'p4' }),
+    matchRow({ id: 'no-diff', winner_id: 'p1' }),
+    matchRow({ id: 'recorded', winner_id: 'p1', card_diff: 5 }),
+    matchRow({ id: 'diff-only', card_diff: 5 }),
+  ];
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
+    setupFetch({ players, matches: rows, rests: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderLoaded(filter: Parameters<typeof useMatchHistoryPage>[0]) {
+    const view = renderHook(() => useMatchHistoryPage(filter));
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    return view;
+  }
+  const ids = (list: { id: string }[]) => list.map((m) => m.id);
+
+  test('勝者が未記録の対戦だけを出し，allMatches には全部を残す', async () => {
+    const { result } = await renderLoaded(UNRECORDED);
+    expect(ids(result.current.matches)).toEqual(['none', 'none-other', 'diff-only']);
+    expect(ids(result.current.allMatches)).toEqual(ids(rows));
+    expect(result.current.canExport).toBe(true);
+  });
+
+  test('選手名・期間と組み合わせられる', async () => {
+    const { result } = await renderLoaded({ dateFrom: '2026-04-01', dateTo: '2026-04-30', playerName: 'ウメ', unrecordedOnly: true });
+    expect(ids(result.current.matches)).toEqual(['none-other']);
+    const urls = (fetch as ReturnType<typeof vi.fn>).mock.calls.map(([url]) => String(url));
+    expect(urls).toContain('/api/matches?date_from=2026-04-01&date_to=2026-04-30');
+  });
+
+  test('外すと全部の対戦に戻る', async () => {
+    const { result } = await renderLoaded(UNRECORDED);
+    act(() => result.current.setFilter({ dateFrom: '', dateTo: '', playerName: '' }));
+    await waitFor(() => expect(ids(result.current.matches)).toEqual(ids(rows)));
+  });
+
+  test('結果が記録されると，取り直しで一覧から消える．0 件になったら CSV は出力できない', async () => {
+    setupFetch({ players, matches: [matchRow({ id: 'a' }), matchRow({ id: 'b' })], rests: [] });
+    const { result } = await renderLoaded(UNRECORDED);
+    expect(ids(result.current.matches)).toEqual(['a', 'b']);
+
+    const won = { winner_id: 'p1', card_diff: 3 };
+    setupFetch({ players, matches: [matchRow({ id: 'a', ...won }), matchRow({ id: 'b' })], rests: [] });
+    emitDbChange('matches');
+    await waitFor(() => expect(ids(result.current.matches)).toEqual(['b']));
+    expect(result.current.canExport).toBe(true);
+
+    setupFetch({ players, matches: [matchRow({ id: 'a', ...won }), matchRow({ id: 'b', ...won })], rests: [] });
+    emitDbChange('matches');
+    await waitFor(() => expect(result.current.matches).toEqual([]));
+    expect(result.current.canExport).toBe(false);
+  });
+});

@@ -147,10 +147,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "attendance_responses_player_id_fkey"
-            columns: ["player_id"]
+            columns: ["player_id", "org_id"]
             isOneToOne: false
             referencedRelation: "players"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "org_id"]
           },
           {
             foreignKeyName: "attendance_responses_sheet_fkey"
@@ -440,10 +440,10 @@ export type Database = {
           },
           {
             foreignKeyName: "match_rests_player_id_fkey"
-            columns: ["player_id"]
+            columns: ["player_id", "org_id"]
             isOneToOne: false
             referencedRelation: "players"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "org_id"]
           },
         ]
       }
@@ -506,17 +506,17 @@ export type Database = {
           },
           {
             foreignKeyName: "matches_player1_id_fkey"
-            columns: ["player1_id"]
+            columns: ["player1_id", "org_id"]
             isOneToOne: false
             referencedRelation: "players"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "org_id"]
           },
           {
             foreignKeyName: "matches_player2_id_fkey"
-            columns: ["player2_id"]
+            columns: ["player2_id", "org_id"]
             isOneToOne: false
             referencedRelation: "players"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "org_id"]
           },
           {
             foreignKeyName: "matches_team_match_fkey"
@@ -527,10 +527,10 @@ export type Database = {
           },
           {
             foreignKeyName: "matches_winner_id_fkey"
-            columns: ["winner_id"]
+            columns: ["winner_id", "org_id"]
             isOneToOne: false
             referencedRelation: "players"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "org_id"]
           },
         ]
       }
@@ -837,6 +837,13 @@ export type Database = {
         }[]
       }
       list_mcp_write_permissions: { Args: never; Returns: string[] }
+      list_member_player_names: {
+        Args: { p_org_id: string }
+        Returns: {
+          player_name: string | null
+          user_id: string
+        }[]
+      }
       mcp_check_write: { Args: { p_org_id: string }; Returns: Json }
       mcp_create_player: {
         Args: {
@@ -870,6 +877,7 @@ export type Database = {
       save_app_attendance_choices: {
         Args: {
           p_choices: Json
+          p_expected?: Json
           p_org_id: string
           p_sheet_id: string
           p_title: string

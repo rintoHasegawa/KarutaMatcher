@@ -6,6 +6,7 @@ import { ORGANIZATIONS_PATH } from '@/constants/org';
 import { AuthProvider } from '@/contexts/auth-context';
 import { OrgProvider } from '@/contexts/org-context';
 import { RealtimeProvider } from '@/contexts/realtime-context';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { fetchMembershipRole } from '@/lib/auth/session';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import { createClient } from '@/lib/supabase/server';
@@ -25,9 +26,7 @@ export default async function OrgLayout({
   const { orgId } = await params;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   if (!user) {
     redirect('/login');

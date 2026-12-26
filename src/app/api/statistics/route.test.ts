@@ -53,6 +53,61 @@ describe('GET /api/statistics', () => {
     expect(res.status).toBe(500);
   });
 
+  // 欠けた参加日数を正しい数として見せないため，休みだけの失敗でも全体をエラーにする
+  test('match_rests 取得エラー時は 500', async () => {
+    mockApiClient.current = createAuthedMockClient(USER, {
+      tables: {
+        matches: [{ data: [] }],
+        players: [{ data: [] }],
+        match_rests: [{ data: null, error: { message: 'fail' } }],
+      },
+    });
+    const res = await GET(buildRequest('http://localhost/api/statistics'));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+  });
+
+  test('休みも会と期間で絞り込んで集計し，休みだけの選手も参加日数・休みを付けて返す', async () => {
+    const player = (id: string) => ({
+      id, name: id, name_kana: id, rank: 'A', is_active: true, deleted_at: null, grade_options: null,
+    });
+    const client = createAuthedMockClient(USER, {
+      tables: {
+        matches: [
+          {
+            data: [
+              { id: 'm1', date: '2026-04-01', match_no: 1, player1_id: 'p1', player2_id: 'p2', player1_rank: 'A', player2_rank: 'A', winner_id: 'p1', card_diff: 3 },
+            ],
+          },
+        ],
+        match_rests: [
+          {
+            data: [
+              { id: 'r1', player_id: 'p1', date: '2026-04-01', match_no: 2 },
+              { id: 'r2', player_id: 'p3', date: '2026-04-01', match_no: 1 },
+              { id: 'r3', player_id: 'p3', date: '2026-04-02', match_no: 1 },
+            ],
+          },
+        ],
+        players: [{ data: [player('p1'), player('p2'), player('p3')] }],
+      },
+    });
+    mockApiClient.current = client;
+
+    const res = await GET(buildRequest('http://localhost/api/statistics?date_from=2026-04-01&date_to=2026-04-30'));
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>[];
+    expect(body.map((s) => [s.playerId, s.matchesPlayed, s.attendanceDays, s.rests])).toEqual([
+      ['p1', 1, 1, 1],
+      ['p2', 1, 1, 0],
+      ['p3', 0, 2, 2],
+    ]);
+    expect(client.calls.match_rests.eq).toContainEqual(['org_id', USER.orgId]);
+    expect(client.calls.match_rests.gte).toEqual([['date', '2026-04-01']]);
+    expect(client.calls.match_rests.lte).toEqual([['date', '2026-04-30']]);
+  });
+
   test('正常時は統計データ（配列）を返す', async () => {
     mockApiClient.current = createAuthedMockClient(USER, {
       tables: {

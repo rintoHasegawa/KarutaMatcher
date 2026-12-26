@@ -24,6 +24,7 @@ import {
   opClient,
   psql,
   psqlAvailable,
+  serviceClient,
   userClient,
   type TestUser,
 } from './audit-test-helpers';
@@ -230,12 +231,20 @@ describe('退会した人が最後に更新した内容の復元', () => {
   it.each([
     [
       '別の人の変更を戻す',
-      (client: SupabaseClient, id: string) =>
-        client.from('players').update({ name: '変更後', updated_by: stayer.id }).eq('id', id),
+      (operationId: string, id: string) =>
+        opClient(stayer, operationId)
+          .from('players')
+          .update({ name: '変更後', updated_by: stayer.id })
+          .eq('id', id),
     ],
     [
       '別の人の削除を戻す',
-      (client: SupabaseClient, id: string) => client.from('players').delete().eq('id', id),
+      // 選手の物理削除の権限は利用者に無いので，stayer を操作者とするサーバーの処理として消す
+      (operationId: string, id: string) =>
+        serviceClient({ 'x-audit-actor': stayer.id, 'x-audit-operation': operationId })
+          .from('players')
+          .delete()
+          .eq('id', id),
     ],
   ])('%s と，外部キー違反にならず元の内容に戻り，updated_by は復元した人になる', async (_label, change) => {
     const leaver = await newUser('ud-restore');
@@ -247,7 +256,7 @@ describe('退会した人が最後に更新した内容の復元', () => {
       updated_by: leaver.id,
     });
     const operationId = crypto.randomUUID();
-    expect((await change(opClient(stayer, operationId), original.id as string)).error).toBeNull();
+    expect((await change(operationId, original.id as string)).error).toBeNull();
 
     await withdraw(leaver);
 

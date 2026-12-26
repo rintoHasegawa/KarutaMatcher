@@ -99,7 +99,8 @@ DB に確かめる前に，本文が JSON の配列（JSON-RPC のバッチ）�
 
 | 経路 | 拒否の仕方 |
 | --- | --- |
-| public の全テーブルの INSERT・UPDATE・DELETE（PostgREST・GraphQL） | 判定のヘルパー `public.is_oauth_client_request()`（JWT の `client_id` が空でなければ true．SECURITY INVOKER・STABLE）を使う RESTRICTIVE ポリシー `oauth_client_no_insert`・`oauth_client_no_update`（USING と WITH CHECK）・`oauth_client_no_delete` を全テーブルに足した（対象ロールは public）．SELECT には足さない．INSERT は 42501，UPDATE・DELETE はエラーにならず 0 行になる |
+| public の全テーブルの INSERT・UPDATE・DELETE（PostgREST・GraphQL） | 判定のヘルパー `public.is_oauth_client_request()`（JWT の `client_id` が空でなければ true．SECURITY INVOKER・STABLE）を使う RESTRICTIVE ポリシー `oauth_client_no_insert`・`oauth_client_no_update`（USING と WITH CHECK）・`oauth_client_no_delete` を全テーブルに足した（対象ロールは public）．SELECT には `attendance_answer_links`・`invitations` にだけ足した（`oauth_client_no_select`）．INSERT は 42501，UPDATE・DELETE は 0 行になる（authenticated に権限の無い操作は 42501） |
+| アプリの画面・API（Cookie のログイン） | OAuth のトークンを Cookie に入れても，`src/lib/auth/login-user.ts` が `client_id` を見て未ログインとして扱う．service role で書く API は RLS を通らないため必要（以前は通っていた） |
 | 書き込む SECURITY DEFINER 関数（RLS を通らない） | anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数は `restore_audit_changes` だけだったため（後から足した `register_mcp_call` は「呼び出しごとの確認」，書き込みの許可・書き込みツールの関数は「書き込みの許可とツール」），その先頭で `is_oauth_client_request()` なら `oauth_client_read_only`（42501）で拒否する（プレビューも含む）．`list_audit_operations`・`is_org_member`・`current_user_role_in` は STABLE で書き込めない．`apply_attendance_snapshot` は service_role だけが実行できる |
 | トリガー（変更履歴の記録・区分の `org_id` の同期等） | RPC では呼べず，元の書き込みが拒否されれば動かないため対象外 |
 | Realtime の送信（`realtime.messages` の INSERT） | Presence の送信を RESTRICTIVE ポリシー `oauth_client_no_insert` で拒否する（Broadcast の送信は元から許していない．受信は今までどおり） |
@@ -198,7 +199,7 @@ AI からの書き込みは，利用者が「AI 連携」画面で連携ごと�
 
 AI ができるのは「対戦決定」の共有の下書き（`match_drafts`）に組み合わせを入れるところまでで，確定・保存は人が画面で行う（`20261224062740_mcp_match_draft.sql`・`src/lib/mcp/draft-data.ts`）．
 
-- **決め方**: 画面の「対戦を決める」と同じ `computeDecision` を MCP サーバーで動かす．履歴も画面と同じ関数・同じ範囲（新しい順に PostgREST の 1 回の上限 1,000 行まで）で，本人のトークンで読む．参照期間は今の下書きのもの．探索は最長 2 秒（`MCP_DRAFT_SEARCH_TIME_LIMIT_MS`）
+- **決め方**: 画面の「対戦を決める」と同じ `computeDecision` を MCP サーバーで動かす．履歴も画面と同じ関数・同じ範囲（全件）で，本人のトークンで読む．参照期間は今の下書きのもの．探索は最長 2 秒（`MCP_DRAFT_SEARCH_TIME_LIMIT_MS`）
 - **参加者**: `participant_ids`．省略したら今の下書きの参加者（保存した後に残っている前の試合の参加者を含む）．前の日の下書きは空なので，その日の最初は指定が要る．出欠の回答は読まない．画面と同じく非アクティブの選手も参加できる
 - **指定した組・休み**: 画面の「固定」にする（人が組み直しても残る）．参加者の全員分の組を指定したときは，組も休みも固定しない．組・休みに参加者でない選手を指定したら，参加者に足さずに断る
 - **対戦希望**: 省略したら今の下書きの希望のうち参加者の分を引き継ぐ．指定したらすべて置き換える（空の配列なら希望なし）
@@ -327,7 +328,7 @@ MCP サーバーの公開 URL は環境変数にせず，リクエストの URL 
 | --- | --- | --- |
 | `fetchUserOrganizations`（`organization.ts`） | `GET /api/organizations` | `list_organizations` |
 | `fetchOrgPlayerList`（`player.ts`） | `GET /api/players` | `list_players` |
-| `fetchOrgStatistics`（`statistics.ts`．計算は `calculateStatistics`） | `GET /api/statistics` | `get_statistics` |
+| `fetchOrgStatistics`（`statistics.ts`．計算は `calculateStatistics`．休みを集計するのは `includeRests` を指定する `GET /api/statistics` だけで，MCP の応答には含めない） | `GET /api/statistics` | `get_statistics` |
 | `fetchNextMatchNo`（`match.ts`） | `GET /api/matches/next-match-no` | `get_next_match_number` |
 | `fetchOrgMatches`・`fetchOrgRests`（`match.ts`） | `GET /api/matches`・`GET /api/match-rests` | `create_match_draft`（計算に使う履歴） |
 

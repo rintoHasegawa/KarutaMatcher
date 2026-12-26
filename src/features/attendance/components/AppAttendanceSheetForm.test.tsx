@@ -1,8 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { AppAttendanceSheetForm, type AppAttendanceSheetFormValue } from './AppAttendanceSheetForm';
+import type { AppSheetSnapshot } from '@/utils/attendance-choice';
+
+import { AppAttendanceSheetForm } from './AppAttendanceSheetForm';
 
 /**
  * 仕様（SPEC_01「アプリの出欠表」/ Issue #274）:
@@ -11,10 +13,14 @@ import { AppAttendanceSheetForm, type AppAttendanceSheetFormValue } from './AppA
  * - 編集: 名前・候補の変更（id のある候補は変更，無い候補は追加，載っていない候補は削除）．
  *   候補を消すとその候補への回答も消える
  * - 入力の検証: 名前は必須，候補は 1 つ以上，同じ日付・時間帯の候補は重ねない．時間帯は空なら null
+ * - 同時編集（Issue #415）: 編集を開いたときの内容を expected として渡す．ほかの人が先に変えていたら，
+ *   入力を残したまま今の内容を取り込んで何が変わったかを出し，次の保存では取り込んだ内容を expected にする
  */
 
-function renderForm(props: Partial<Parameters<typeof AppAttendanceSheetForm>[0]> = {}) {
-  const onSubmit = vi.fn<(value: AppAttendanceSheetFormValue) => void>();
+type FormProps = Parameters<typeof AppAttendanceSheetForm>[0];
+
+function renderForm(props: Partial<FormProps> = {}) {
+  const onSubmit = vi.fn<FormProps['onSubmit']>();
   const onCancel = vi.fn();
   render(
     <AppAttendanceSheetForm submitLabel="作成" submitting={false} onSubmit={onSubmit} onCancel={onCancel} {...props} />,
@@ -216,7 +222,7 @@ describe('AppAttendanceSheetForm', () => {
   });
 
   describe('編集', () => {
-    const initial: AppAttendanceSheetFormValue = {
+    const initial: AppSheetSnapshot = {
       title: '1月の練習',
       choices: [
         { id: '11111111-1111-4111-8111-111111111111', date: '2027-01-06', timeLabel: '18:00-21:00' },
@@ -255,13 +261,16 @@ describe('AppAttendanceSheetForm', () => {
       await user.click(screen.getByRole('button', { name: '候補を追加' }));
       await user.click(screen.getByRole('button', { name: '保存' }));
 
-      expect(onSubmit).toHaveBeenCalledWith({
-        title: '1月の練習',
-        choices: [
-          { id: '11111111-1111-4111-8111-111111111111', date: '2027-01-06', timeLabel: '13:00-17:00' },
-          { id: null, date: '2027-01-07', timeLabel: '13:00-17:00' },
-        ],
-      });
+      expect(onSubmit).toHaveBeenCalledWith(
+        {
+          title: '1月の練習',
+          choices: [
+            { id: '11111111-1111-4111-8111-111111111111', date: '2027-01-06', timeLabel: '13:00-17:00' },
+            { id: null, date: '2027-01-07', timeLabel: '13:00-17:00' },
+          ],
+        },
+        initial,
+      );
     });
 
     test('キャンセルを押すと onCancel を呼ぶ', async () => {
@@ -271,6 +280,186 @@ describe('AppAttendanceSheetForm', () => {
       await user.click(screen.getByRole('button', { name: 'キャンセル' }));
 
       expect(onCancel).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('編集中にほかの人が先に変えていたとき（Issue #415）', () => {
+    const A = '11111111-1111-4111-8111-111111111111';
+    const B = '22222222-2222-4222-8222-222222222222';
+    const C = '33333333-3333-4333-8333-333333333333';
+    const D = '44444444-4444-4444-8444-444444444444';
+    const base: AppSheetSnapshot = {
+      title: '1月の練習',
+      choices: [
+        { id: A, date: '2027-01-06', timeLabel: '18:00-21:00' },
+        { id: B, date: '2027-01-13', timeLabel: null },
+      ],
+    };
+    const withC: AppSheetSnapshot = {
+      ...base,
+      choices: [...base.choices, { id: C, date: '2027-01-20', timeLabel: '夜' }],
+    };
+
+    function save(user: ReturnType<typeof userEvent.setup>) {
+      return user.click(screen.getByRole('button', { name: '保存' }));
+    }
+
+    test('入力を残したままほかの人の候補を加え，何が変わったかを出す', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn<FormProps['onSubmit']>().mockResolvedValue(withC);
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+      await user.clear(titleInput());
+      await user.type(titleInput(), '自分の名前');
+      await user.type(timeOf(2), '午前');
+
+      await save(user);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('ほかの人が先に変更していたため、保存しませんでした');
+      expect(alert).toHaveTextContent('「1/20(水) 夜」が追加されています');
+      expect(titleInput()).toHaveValue('自分の名前');
+      expect(timeOf(2)).toHaveValue('午前');
+      expect(dateOf(3)).toHaveValue('2027-01-20');
+      expect(timeOf(3)).toHaveValue('夜');
+    });
+
+    test('もう一度保存すると，取り込んだ内容を expected にしてほかの人の候補も送り，知らせを消す', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn<FormProps['onSubmit']>().mockResolvedValueOnce(withC).mockResolvedValue(null);
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+      await user.type(timeOf(2), '午前');
+      await save(user);
+      await screen.findByRole('alert');
+
+      await save(user);
+
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(onSubmit.mock.calls[0][1]).toEqual(base);
+      expect(onSubmit.mock.calls[1]).toEqual([
+        {
+          title: '1月の練習',
+          choices: [
+            { id: A, date: '2027-01-06', timeLabel: '18:00-21:00' },
+            { id: B, date: '2027-01-13', timeLabel: '午前' },
+            { id: C, date: '2027-01-20', timeLabel: '夜' },
+          ],
+        },
+        withC,
+      ]);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('続けて 2 回ぶつかったら，2 回目に変わった分だけを知らせ，3 回目は 2 回目の内容を expected にする', async () => {
+      const user = userEvent.setup();
+      const second: AppSheetSnapshot = {
+        title: '新年の練習',
+        choices: [base.choices[0], withC.choices[2], { id: D, date: '2027-01-27', timeLabel: null }],
+      };
+      const onSubmit = vi
+        .fn<FormProps['onSubmit']>()
+        .mockResolvedValueOnce(withC)
+        .mockResolvedValueOnce(second)
+        .mockResolvedValue(null);
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+      await user.clear(timeOf(1));
+      await user.type(timeOf(1), '自分の時間');
+
+      await save(user);
+      await screen.findByText(/「1\/20\(水\) 夜」が追加/);
+      await save(user);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('「1/27(水)」が追加されています');
+      expect(alert).toHaveTextContent('「1/13(水)」が削除されています');
+      expect(alert).toHaveTextContent('「新年の練習」に変更されています');
+      expect(alert).not.toHaveTextContent('1/20(水)');
+
+      await save(user);
+      expect(onSubmit.mock.calls[1][1]).toEqual(withC);
+      expect(onSubmit.mock.calls[2]).toEqual([
+        {
+          title: '新年の練習',
+          choices: [
+            { id: A, date: '2027-01-06', timeLabel: '自分の時間' },
+            { id: C, date: '2027-01-20', timeLabel: '夜' },
+            { id: D, date: '2027-01-27', timeLabel: null },
+          ],
+        },
+        second,
+      ]);
+    });
+
+    test('今の内容を受け取れなかったら，入力も expected もそのままにする', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn<FormProps['onSubmit']>().mockResolvedValue(null);
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+      await user.type(timeOf(2), '午前');
+
+      await save(user);
+      await save(user);
+
+      expect(timeOf(2)).toHaveValue('午前');
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      expect(onSubmit.mock.calls[1]).toEqual(onSubmit.mock.calls[0]);
+      expect(onSubmit.mock.calls[1][1]).toEqual(base);
+    });
+
+    test('表示中の出欠表が新しくなっても，expected はフォームを開いたときのまま', async () => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn<FormProps['onSubmit']>();
+      const props = { submitLabel: '保存', submitting: false, onSubmit };
+      const { rerender } = render(<AppAttendanceSheetForm {...props} initial={base} />);
+
+      rerender(<AppAttendanceSheetForm {...props} initial={withC} />);
+      await save(user);
+
+      expect(onSubmit).toHaveBeenCalledWith(base, base);
+    });
+
+    test('送信中に変えた入力も残す', async () => {
+      const user = userEvent.setup();
+      let respond: (latest: AppSheetSnapshot) => void = () => {};
+      const onSubmit = vi.fn<FormProps['onSubmit']>(() => new Promise<AppSheetSnapshot>((r) => (respond = r)));
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+
+      await save(user);
+      await user.type(timeOf(2), '午前');
+      await act(async () => respond(withC));
+
+      expect(timeOf(2)).toHaveValue('午前');
+      expect(dateOf(3)).toHaveValue('2027-01-20');
+    });
+
+    test('前の月の候補が加わったら「月」の欄をその月に合わせる（そのまま保存できる）', async () => {
+      const user = userEvent.setup();
+      const latest: AppSheetSnapshot = {
+        ...base,
+        choices: [{ id: C, date: '2026-12-23', timeLabel: null }, ...base.choices],
+      };
+      const onSubmit = vi.fn<FormProps['onSubmit']>().mockResolvedValueOnce(latest).mockResolvedValue(null);
+      renderForm({ initial: base, submitLabel: '保存', onSubmit });
+
+      await save(user);
+      await screen.findByRole('alert');
+
+      expect(monthInput()).toHaveValue('2026-12');
+      expect(titleInput()).toHaveValue('1月の練習');
+      expect(dateOf(3)).toHaveValue('2026-12-23');
+      expect(dateOf(3)).toBeValid();
+    });
+
+    test('後の月の候補が加わっても「月」の欄は変えない', async () => {
+      const user = userEvent.setup();
+      const latest: AppSheetSnapshot = {
+        ...base,
+        choices: [...base.choices, { id: C, date: '2027-02-03', timeLabel: null }],
+      };
+      renderForm({ initial: base, submitLabel: '保存', onSubmit: vi.fn<FormProps['onSubmit']>().mockResolvedValue(latest) });
+
+      await save(user);
+      await screen.findByRole('alert');
+
+      expect(monthInput()).toHaveValue('2027-01');
     });
   });
 });

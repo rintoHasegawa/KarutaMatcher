@@ -293,8 +293,8 @@ describe('resolveAuditNames', () => {
   test('行の値 → 現在のテーブル → 変更履歴の過去の値 の順に名前を引く（いずれもこの会に限る）', async () => {
     const DELETED = '33333333-3333-4333-8333-333333333333';
     const client = createMockSupabaseClient({
+      rpcs: { list_member_player_names: { data: [{ user_id: U1, player_name: '高橋' }] } },
       tables: {
-        memberships: [{ data: [{ user_id: U1, players: { name: '高橋' } }] }],
         players: [{ data: [{ id: P2, name: '佐藤（現在）' }] }],
         audit_logs: [
           {
@@ -319,15 +319,15 @@ describe('resolveAuditNames', () => {
     expect(names.players[DELETED]).toBe('鈴木');
     // 操作者名は，この会で結びついた選手の名前
     expect(names.users).toEqual({ [U1]: '高橋' });
-    expect(client.calls.memberships.eq).toContainEqual(['org_id', 'org-1']);
+    expect(client.rpc).toHaveBeenCalledWith('list_member_player_names', { p_org_id: 'org-1' });
     expect(client.calls.players.eq).toContainEqual(['org_id', 'org-1']);
     expect(client.calls.audit_logs.eq).toContainEqual(['org_id', 'org-1']);
   });
 
   test('メンバーの行に結びついた選手の名前も引く（変更前・変更後の両方）', async () => {
     const client = createMockSupabaseClient({
+      rpcs: { list_member_player_names: { data: [{ user_id: U1, player_name: '佐藤' }] } },
       tables: {
-        memberships: [{ data: [{ user_id: U1, players: { name: '佐藤' } }] }],
         players: [
           {
             data: [

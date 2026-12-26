@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 
+import { getLoginUser } from '@/lib/auth/login-user';
 import { createClient } from '@/lib/supabase/server';
 
 /**
@@ -14,9 +15,7 @@ export default async function DashboardLayout({
 }) {
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   if (!user) {
     redirect('/login');

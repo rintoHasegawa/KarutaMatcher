@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import { grayTextShade } from '@/test-utils/gray-shade';
 import type { PublicAttendanceSheet } from '@/types/attendance';
 
@@ -14,6 +15,8 @@ import { AttendanceAnswerView } from './AttendanceAnswerView';
  * - 回答のあとは全員の回答を読み直す
  * - 表の名前を押すと，その人の回答をフォームに入れて直せる
  * - 候補が変わった（409）等のエラーは API のメッセージを出す
+ * - 直すときは回答の ID（responseId）を送り，名前も変えられる（Issue #415）．変えた名前の回答がほかにあるとき・
+ *   直していた回答が消されていたときは保存せずに知らせ，入力を残して全員の回答を読み直す
  */
 
 const TOKEN = 'A'.repeat(43);
@@ -215,7 +218,7 @@ describe('AttendanceAnswerView', () => {
       );
     });
 
-    test('直して送ると同じ名前で POST する（同じ名前の回答は上書き）', async () => {
+    test('直して送ると，その回答の ID（responseId）を付けて POST する', async () => {
       fetchMock().mockResolvedValue(okRes(sheet()));
       const user = userEvent.setup();
       render(<AttendanceAnswerView token={TOKEN} initialSheet={sheet()} />);
@@ -229,6 +232,7 @@ describe('AttendanceAnswerView', () => {
         name: '山田太郎',
         comment: '遅れます',
         answers: { 'c-a': 2, 'c-b': 3 },
+        responseId: 'r1',
       });
     });
 
@@ -241,6 +245,185 @@ describe('AttendanceAnswerView', () => {
 
       expect(screen.getByRole('heading', { name: '回答する' })).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: '名前' })).toHaveValue('');
+    });
+  });
+
+  describe('直すときの名前の変更と，ほかの人の変更（Issue #415）', () => {
+    const NAME_TAKEN = { status: 409, error: ATTENDANCE_MESSAGES.nameTaken };
+    const GONE = { status: 404, error: ATTENDANCE_MESSAGES.responseNotFound };
+    const [YAMADA, SATO] = sheet().responses;
+
+    /** POST に順に返す失敗（尽きたら成功）と，読み直しで返す出欠表（null は読み直しの失敗） */
+    function setupFetch(failures: { status: number; error: string }[], getLatest: () => PublicAttendanceSheet | null) {
+      const queue = [...failures];
+      fetchMock().mockImplementation(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          const failure = queue.shift();
+          if (!failure) return okRes({ success: true });
+          return { ok: false, status: failure.status, json: async () => ({ error: failure.error }) };
+        }
+        const latest = getLatest();
+        return latest ? okRes(latest) : { ok: false, status: 500, json: async () => ({}) };
+      });
+    }
+
+    function bodies() {
+      return postCalls().map((c) => JSON.parse(String((c[1] as RequestInit).body)));
+    }
+
+    const nameInput = () => screen.getByRole('combobox', { name: '名前' });
+
+    async function pressName(user: ReturnType<typeof userEvent.setup>, name: string) {
+      await user.click(within(screen.getByRole('table')).getByRole('button', { name }));
+    }
+
+    async function send(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: '回答する' }));
+    }
+
+    /** 山田太郎の回答を開き，名前を変えて送る */
+    async function renameAndSend(newName: string) {
+      const user = userEvent.setup();
+      render(<AttendanceAnswerView token={TOKEN} initialSheet={sheet()} />);
+      await pressName(user, '山田太郎');
+      await user.clear(nameInput());
+      await user.type(nameInput(), newName);
+      await send(user);
+      return user;
+    }
+
+    test('名前を変えて送ると responseId と新しい名前を送り，1 人分のまま名前が変わった表を出す', async () => {
+      setupFetch([], () => sheet({ responses: [{ ...YAMADA, name: '山田次郎' }, SATO] }));
+      await renameAndSend('山田次郎');
+
+      expect(await screen.findByRole('status')).toHaveTextContent('山田次郎 さんの回答を保存しました。');
+      expect(bodies()).toEqual([
+        { name: '山田次郎', comment: '遅れます', answers: { 'c-a': 1, 'c-b': 3 }, responseId: 'r1' },
+      ]);
+      expect(screen.getByText(/みんなの回答（2 人）/)).toBeInTheDocument();
+      expect(within(screen.getByRole('table')).getByRole('button', { name: '山田次郎' })).toBeInTheDocument();
+      expect(within(screen.getByRole('table')).queryByRole('button', { name: '山田太郎' })).not.toBeInTheDocument();
+    });
+
+    test('直した後の新しい回答には responseId を付けない', async () => {
+      setupFetch([], () => sheet());
+      const user = await renameAndSend('山田次郎');
+      await screen.findByRole('status');
+
+      await user.type(nameInput(), '田中三郎');
+      await send(user);
+
+      await waitFor(() => expect(postCalls()).toHaveLength(2));
+      expect(bodies()[1]).not.toHaveProperty('responseId');
+    });
+
+    test('新しい回答では上書き，直すときは名前が変わることを案内する', async () => {
+      const user = userEvent.setup();
+      render(<AttendanceAnswerView token={TOKEN} initialSheet={sheet()} />);
+      expect(screen.getByText(/同じ名前で回答し直すと、前の回答を上書きします/)).toBeInTheDocument();
+
+      await pressName(user, '山田太郎');
+
+      expect(screen.getByText(/名前を変えると、この回答の名前が変わります/)).toBeInTheDocument();
+      expect(screen.queryByText(/前の回答を上書きします/)).not.toBeInTheDocument();
+    });
+
+    test('変えた名前の回答がほかにあれば知らせ，入力を残して全員の回答を読み直す', async () => {
+      const tanaka: PublicAttendanceSheet['responses'][number] = { id: 'r3', name: '田中三郎', comment: null, answers: [1, 1] };
+      setupFetch([NAME_TAKEN], () => sheet({ responses: [YAMADA, SATO, tanaka] }));
+      const user = await renameAndSend('田中三郎');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(ATTENDANCE_MESSAGES.answerNameTaken('田中三郎'));
+      expect(await screen.findByText(/みんなの回答（3 人）/)).toBeInTheDocument();
+      expect(nameInput()).toHaveValue('田中三郎');
+      expect(screen.getByLabelText('コメント（任意）')).toHaveValue('遅れます');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      // 直している回答はそのまま（送り直しても，新しい回答として上書きしない）
+      await send(user);
+      await waitFor(() => expect(postCalls()).toHaveLength(2));
+      expect(bodies()[1].responseId).toBe('r1');
+    });
+
+    test('直していた回答が消されていたら，入力を残して新しい回答のフォームに変え，もう一度送ると新しい回答になる', async () => {
+      setupFetch([GONE], () => sheet({ responses: [SATO] }));
+      const user = await renameAndSend('山田次郎');
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(ATTENDANCE_MESSAGES.answerGone);
+      expect(await screen.findByRole('heading', { name: '回答する' })).toBeInTheDocument();
+      expect(nameInput()).toHaveValue('山田次郎');
+      expect(screen.getByLabelText('コメント（任意）')).toHaveValue('遅れます');
+      expect(screen.getByText(/みんなの回答（1 人）/)).toBeInTheDocument();
+
+      await send(user);
+
+      expect(await screen.findByRole('status')).toHaveTextContent('山田次郎 さんの回答を保存しました。');
+      expect(bodies()[1]).toEqual({ name: '山田次郎', comment: '遅れます', answers: { 'c-a': 1, 'c-b': 3 } });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    // 表記の違い（空白）だけの名前も同じ名前として扱う
+    test.each(['佐藤花子', '佐藤　花子'])(
+      '消されていて，入れた名前「%s」の回答がほかにあれば，同じ名前の案内で止め，送り直しても上書きしない',
+      async (name) => {
+        setupFetch([GONE, GONE], () => sheet({ responses: [SATO] }));
+        const user = await renameAndSend(name);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(/さんの回答がすでにあるため、保存しませんでした/);
+        expect(screen.queryByText(ATTENDANCE_MESSAGES.answerGone)).not.toBeInTheDocument();
+        expect(nameInput()).toHaveValue(name);
+
+        await send(user);
+
+        await waitFor(() => expect(postCalls()).toHaveLength(2));
+        // responseId の無い送信は同じ名前の回答を上書きするため，付けたまま送る
+        expect(bodies().map((b) => b.responseId)).toEqual(['r1', 'r1']);
+        expect(await screen.findByRole('alert')).toHaveTextContent(/さんの回答がすでにあるため、保存しませんでした/);
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      },
+    );
+
+    test('消されていて読み直しにも失敗したら，新しい回答に切り替えず，読み直せてから切り替える', async () => {
+      let latest: PublicAttendanceSheet | null = null;
+      setupFetch([GONE, GONE], () => latest);
+      const user = await renameAndSend('山田次郎');
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(nameInput()).toHaveValue('山田次郎');
+      expect(screen.getByRole('heading', { name: '山田太郎 さんの回答を直す' })).toBeInTheDocument();
+
+      latest = sheet({ responses: [SATO] });
+      await send(user);
+      expect(await screen.findByRole('heading', { name: '回答する' })).toBeInTheDocument();
+      expect(bodies()[1].responseId).toBe('r1');
+
+      await send(user);
+      expect(await screen.findByRole('status')).toBeInTheDocument();
+      expect(bodies()[2]).not.toHaveProperty('responseId');
+    });
+
+    test('別の名前を押すと，前のエラーを消してその人の回答を入れる', async () => {
+      setupFetch([NAME_TAKEN], () => sheet());
+      const user = await renameAndSend('佐藤花子');
+      await screen.findByRole('alert');
+
+      await pressName(user, '佐藤花子');
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: '佐藤花子 さんの回答を直す' })).toBeInTheDocument();
+      await send(user);
+      await waitFor(() => expect(postCalls()).toHaveLength(2));
+      expect(bodies()[1]).toEqual({ name: '佐藤花子', comment: null, answers: { 'c-a': 2, 'c-b': 1 }, responseId: 'r2' });
+    });
+
+    test('キャンセルすると前のエラーを消す', async () => {
+      setupFetch([NAME_TAKEN], () => sheet());
+      const user = await renameAndSend('佐藤花子');
+      await screen.findByRole('alert');
+
+      await user.click(screen.getByRole('button', { name: 'キャンセル' }));
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(nameInput()).toHaveValue('');
     });
   });
 });

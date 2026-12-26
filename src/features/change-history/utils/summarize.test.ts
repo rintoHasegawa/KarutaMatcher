@@ -142,6 +142,24 @@ describe('summarizeOperation: 名前と件数', () => {
     expect(summarizeOperation(operation(changes, { changeCount: 220 }), NAMES)).toBe(expected);
   });
 
+  // 1 回の insert で登録するため，変更はすべて同じ操作に入る（届くのは先頭の 200 件まで）
+  test('まとめて登録は，出欠の照合が続いても「選手 150 人を登録」と書き，選手の操作として扱う', () => {
+    const rematched = Array.from({ length: 50 }, () =>
+      change({
+        tableName: 'attendance_responses',
+        action: 'UPDATE',
+        oldData: { name: '山田', player_id: null },
+        newData: { name: '山田', player_id: P1 },
+      }),
+    );
+    const changes = [...Array.from({ length: 150 }, (_, i) => playerInsert(`選手${i}`)), ...rematched];
+
+    expect(summarizeOperation(operation(changes.slice(0, 150)), NAMES)).toBe('選手 150 人を登録');
+    const withRematch = operation(changes, { changeCount: 280 });
+    expect(summarizeOperation(withRematch, NAMES)).toMatch(/^選手 150 人を登録/);
+    expect(operationCategory(withRematch)).toBe('player');
+  });
+
   test('種類は多い順に 2 つまで書き，残りは「ほか」', () => {
     const op = operation([
       playerInsert('山田'),

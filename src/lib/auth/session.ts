@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server';
 import { ORG_ID_HEADER } from '@/constants/org';
 import type { Database } from '@/types/database';
 
+import { getLoginUser } from './login-user';
 import type { UserRole, UserSession } from './roles';
 
 // ロールの型・定数は roles.ts（クライアント安全）に集約している。
@@ -44,12 +45,9 @@ export async function fetchMembershipRole(
 export async function getSession(
   supabase: SupabaseClient<Database>,
 ): Promise<UserSession | null> {
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
-  if (error || !user) {
+  if (!user) {
     return null;
   }
 

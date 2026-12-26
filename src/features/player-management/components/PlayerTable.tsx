@@ -11,9 +11,10 @@ import { GUEST_PLAYER_LABEL, REGULAR_PLAYER_LABEL, UNSET_GRADE_LABEL } from '@/c
 import type { ActiveFilter } from '@/constants/player';
 import { useOrgId } from '@/contexts/org-context';
 
+import type { PlayerSelection } from '../hooks/use-player-selection';
 import type { PlayerTableView } from '../hooks/use-player-table-view';
 import type { PlayerWithGrade } from '../hooks/use-players';
-import { filterPlayers, getPlayerFilterOptions, hasPlayerFilters, sortPlayers } from '../utils/player-table-view';
+import { getPlayerFilterOptions, getVisiblePlayers, hasPlayerFilters } from '../utils/player-table-view';
 import type { PlayerFilterColumn, PlayerSortColumn } from '../utils/player-table-view';
 
 import { ColumnFilterMenu } from './ColumnFilterMenu';
@@ -28,14 +29,17 @@ type PlayerTableProps = {
   activeFilter?: ActiveFilter;
   /** 検索・アクティブの絞り込み中か（列の絞り込みは含まない。0 件のときの文言を「登録されていない」と「一致しない」で分ける） */
   isFiltered?: boolean;
+  /** 行の選択（渡すと，編集できるロールにチェックを出す） */
+  selection?: PlayerSelection;
   onDelete: (player: PlayerWithGrade) => void;
 };
 
 /** 選手一覧テーブル（名前・区分・級・種別を表示し、見出しで並べ替えと絞り込みをする。編集できるロールには、名前から編集画面へのリンクと削除操作を提供する） */
-export function PlayerTable({ players, view, activeFilter, isFiltered = false, onDelete }: PlayerTableProps) {
+export function PlayerTable({ players, view, activeFilter, isFiltered = false, selection, onDelete }: PlayerTableProps) {
   const orgId = useOrgId();
-  const { sort, sortOrder, filters } = view;
-  const visiblePlayers = sortPlayers(filterPlayers(players, filters), sort, sortOrder);
+  const { sort, filters } = view;
+  const visiblePlayers = getVisiblePlayers(players, view);
+  const selectedIds = new Set(selection?.selectedIds);
 
   const clearAllButton = hasPlayerFilters(filters) && (
     <button type="button" onClick={view.clearAllFilters} className="text-sm text-blue-600 hover:underline">
@@ -90,6 +94,24 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
         <table className="w-full border-collapse bg-white text-sm">
           <thead>
             <tr className="border-b bg-gray-50 text-left">
+              {selection && (
+                <RoleGuard roles={['admin', 'master', 'editor']}>
+                  <th className="w-px py-2 pl-4">
+                    <input
+                      type="checkbox"
+                      aria-label="表示中の全員を選択"
+                      checked={selection.isAllSelected}
+                      disabled={visiblePlayers.length === 0}
+                      ref={(el) => {
+                        // 一部だけ選んだ状態は，属性では指定できない
+                        if (el) el.indeterminate = selection.selectedIds.length > 0 && !selection.isAllSelected;
+                      }}
+                      onChange={selection.toggleAll}
+                      className="h-4 w-4 rounded border-gray-300 align-middle"
+                    />
+                  </th>
+                </RoleGuard>
+              )}
               {renderHeader('名前', 'name')}
               {renderHeader('区分', 'grade', 'grade')}
               {renderHeader('級', 'rank', 'rank')}
@@ -102,6 +124,19 @@ export function PlayerTable({ players, view, activeFilter, isFiltered = false, o
           <tbody>
             {visiblePlayers.map((player) => (
               <tr key={player.id} className={`border-b hover:bg-gray-50 ${activeFilter === 'all' && !player.is_active ? 'opacity-50' : ''}`}>
+                {selection && (
+                  <RoleGuard roles={['admin', 'master', 'editor']}>
+                    <td className="w-px py-3 pl-4">
+                      <input
+                        type="checkbox"
+                        aria-label={`${player.name} を選択`}
+                        checked={selectedIds.has(player.id)}
+                        onChange={() => selection.toggle(player.id)}
+                        className="h-4 w-4 rounded border-gray-300 align-middle"
+                      />
+                    </td>
+                  </RoleGuard>
+                )}
                 <td className="px-4 py-3">
                   <RoleGuard roles={['admin', 'master', 'editor']} fallback={<div className="whitespace-nowrap">{player.name}</div>}>
                     {/* すぐ下の変更履歴へのリンクと押し間違えないよう、文字の周りまで押せるようにする */}

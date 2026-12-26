@@ -19,12 +19,12 @@
 | --- | --- | --- | --- | --- |
 | かるた会の新規作成・最初のマスターの登録（運営がスクリプトで行う．下記「かるた会の作成」） | - | - | - | - |
 | データの完全復元 | o | - | - | - |
-| メンバーの招待・権限管理・選手との結びつけ | o | o | - | - |
+| メンバーの一覧（メールアドレス・権限）の閲覧，招待・権限管理・選手との結びつけ | o | o | - | - |
 | かるた会の設定変更（ソート順・区分テンプレートの選択・変更・削除） | o | o | - | - |
 | 区分の追加・編集・削除・並べ替え | o | o | o | - |
 | 変更履歴の閲覧 | o | o | o | o |
 | 変更履歴からの復元（操作を選んで戻す・日時を指定して戻す） | o | o | - | - |
-| 選手の登録・編集・削除 | o | o | o | - |
+| 選手の登録（まとめて登録を含む）・編集（状態の一括切り替えを含む）・削除 | o | o | o | - |
 | 対戦の決定・記録（団体戦の作成・変更・解除を含む） | o | o | o | - |
 | 選手一覧・対戦履歴・統計の閲覧 | o | o | o | o |
 | 出欠表の閲覧 | o | o | o | o |
@@ -37,6 +37,21 @@
 > API はハンドラー内で上表と同じ範囲にロールを絞り，範囲外のロールには 403 を返す（`src/lib/auth/roles.ts` の定数で指定する．メンバー管理は `MANAGE_ROLES`，かるた会の設定変更と変更履歴からの復元は `ORG_SETTINGS_ROLES`，選手・対戦・区分の変更は `WRITE_ROLES`）．かるた会の設定変更（`PATCH /api/sort-settings`・`POST /api/grade-templates/apply`・`DELETE /api/grade-templates`）は `organizations` の更新を伴い，その RLS（`org_update`）が admin / master に限られるため，API も master 以上に揃える（editor を通すと RLS で 0 行更新になり，反映されないまま成功を返していた．Issue #163）．`organizations` の更新が 0 行だった場合も成功を返さず 500 とする．
 >
 > 設定画面は同じ範囲で操作を出し分ける．editor には区分の追加・編集・削除・並べ替えのみを出し，テンプレートの選択・変更・削除とソート順の並べ替えは出さない．editor は自分では設定できないため，テンプレート未設定の会では「区分が設定されていません。」に続けて「区分のテンプレートはマスターが設定できます。」を，ソート順設定では「ソート順はマスターが変更できます。」を表示する（viewer には案内文を出さない）．
+
+### 権限を守る仕組み
+
+画面に出さない・API で止めるだけでは，利用者が自分のトークンで Supabase の REST API を直接呼ぶと迂回できる．そのため，上表の範囲を次の 3 層で守る．
+
+| 層 | 守り方 |
+| --- | --- |
+| DB の権限（GRANT） | 既定は「権限なし」．アプリが利用者のトークンで使う操作だけを表ごとに authenticated へ付ける（`20261225154126_access_least_privilege.sql`）．anon にはテーブルの権限を付けない |
+| DB の RLS・制約 | どの会の・どのロールの人が読み書きできるかをポリシーで絞る．行の会の付け替えはトリガー，ほかの会の選手の参照は複合外部キーで拒否する |
+| API | `authenticate(<ロール>)` でロールを，`session.orgId` で対象の会を確かめる |
+
+- 付けていない操作は，0 行ではなく権限エラー（`42501`）になる．例: editor・master による選手の物理削除（アプリは論理削除だけ），出欠の候補・回答の直接の追加・変更（service role の関数だけが行う），`users`・`mcp_*` の読み書き
+- 今後足すテーブル・関数も，明示して GRANT するまで anon・authenticated から使えない（`ALTER DEFAULT PRIVILEGES`）
+- 誰に何を許すかの一覧は `supabase/tests/access-matrix.ts`（DB）と `src/app/access-guard.test.ts`（API ルート）に書く．実際の DB・コードと 1 つでも違うと CI が失敗するため，権限を決めないまま機能を足せない．足すときの手順は `.claude/rules/access-control.md`
+- 例外（受け入れているもの）: `players` 等の `updated_by` は利用者が別の人の ID を書ける．画面にも権限の判定にも使っておらず，操作者の記録は `audit_logs`（`auth.uid()` から決める）が正本である
 
 ### 運用ルール
 
@@ -54,7 +69,7 @@
 - 運営が手元のスクリプト（`npm run org:create`．`scripts/create-org.mjs`．使い方は [ENV_04](../02_ENV/ENV_04_開発コマンド.md)「かるた会の作成」）で，会の名前とマスターのメールアドレスを指定して作る．マスターになる人は，先に一度アプリに Google ログインしておく
 - アプリに会をまたぐ「運営」を表すロールは無い（`memberships.role` の `admin` もかるた会ごと）．運営かどうかは，service role のキーを持っているかで決まる
 - 画面に作成の操作は無く，`POST /api/organizations` は未ログインなら 401，ログイン済みなら常に 403 を返して何も書き込まない
-- Supabase の REST API から直接作ることもできない．RLS を有効にした `organizations`・`memberships` に INSERT のポリシー（許可）が無いため，anon・authenticated からの INSERT は常に拒否される．この 2 つの表に行を足す `SECURITY DEFINER` 関数も無い（変更履歴の復元は，`organizations` の追加・削除と `memberships` を対象にしない）
+- Supabase の REST API から直接作ることもできない．`organizations`・`memberships` に INSERT の権限もポリシーも無いため，anon・authenticated からの INSERT は常に拒否される．この 2 つの表に行を足す `SECURITY DEFINER` 関数も無い（変更履歴の復元は，`organizations` の追加・削除と `memberships` を対象にしない）
 - 変更履歴には，マスターの登録が操作者なし（「システム」）として残る（会の作成自体は記録の対象外）
 
 ### メンバーの招待
@@ -95,6 +110,7 @@
 - 「今どのかるた会を操作しているか（アクティブ org）」は **URL パス**で表現する（`/o/[orgId]/...`）．DB やセッションに可変状態を持たせないため，別タブで別のかるた会を同時に開ける・ブックマークできる
 - 画面（Server Component）は URL の `orgId` から，API（Route Handler）はクライアントが付与する `x-org-id` ヘッダから対象かるた会を解決し，いずれも `memberships` で所属を検証する
 - ID 指定の取得・更新・削除（`/api/players/[id]` 等）も，クエリを対象かるた会で絞り込む（`org_id` を持つテーブルは `org_id`，持たない `grade_options` は対象かるた会のテンプレートの `template_id`）．RLS は所属するどのかるた会の行も通すため，RLS だけに頼ると別の会の ID を指定して読み書きできてしまう．別の会の行は存在を明かさないよう「見つからない」として 404 を返し，更新・削除で対象が 0 件のとき，パスの ID が UUID の形でないときも 404 とする．RLS を通らない admin client で `memberships` を操作するメンバーの権限変更・削除（`/api/members/[id]`）も同じく，対象かるた会の `org_id` で絞り込み，対象が 0 件・パスのユーザー ID が UUID の形でないときは 404 とする
+- 行の `org_id` は後から変えられない（トリガー `reject_org_id_change`．service role にも効く）．対戦（`player1_id`・`player2_id`・`winner_id`）・休み・出欠の回答が指す選手は，DB でも `(選手の ID, org_id)` → `players (id, org_id)` の複合外部キーで同じ会に限る
 - 入力で受け取る参照 ID（対戦・休みの選手 ID，選手の区分 ID）も，対象かるた会のものかを書き込みより前に検証し，違えば（参照 ID が UUID の形でない場合も含む）400（「選手の指定が不正です」「区分の指定が不正です」）を返して何も書き込まない．RLS は所属するどのかるた会の行も通すため，検証しないと別の会の選手・区分を参照する行が作られる．選手は対象かるた会の `org_id` で，区分は対象かるた会のテンプレートの `template_id` で確かめる．新しく作る対戦・休み（`POST /api/matches`・`PUT /api/match-rests`）は削除されていない選手に限る．既存の対戦の更新（`PUT /api/matches/pairings` の選手の変更，`PUT /api/matches/results` の勝者）は，後から削除された選手を含む対戦の入れ替え・結果の再保存があるため，削除済みの選手も許す．区分 ID が null・空のときは未設定として扱う
 - 団体戦にまとめるペア（`POST /api/team-matches`・`PUT /api/team-matches/[id]` の `matchIds`）も，書き込みより前に対象かるた会の対戦であること・同じ日・同じ試合番号であること・他の団体戦に入っていないことを確かめ，違えば 400 を返す．DB 側でも `matches (team_match_id, org_id, date)` → `team_matches (id, org_id, date)` の複合外部キーで，他の会・別の日の団体戦を指せないようにしている（外部キーの検査は RLS を通らないため）
   - 対戦の結果・組み合わせの保存（`PUT /api/matches/results`・`PUT /api/matches/pairings`）と団体戦の変更は，見ていた内容との比較と書き込みを DB 関数 `save_match_results`・`save_match_pairings`・`update_team_match_if_unchanged` の 1 トランザクションで行う（Issue #258）．`SECURITY INVOKER`・`search_path` は空で RLS がそのまま効き，EXECUTE は authenticated だけに付ける．対象は引数のかるた会で絞り，AI クライアントのトークンでは書けない
@@ -109,7 +125,7 @@
   - 設定した後で同じ状態を作れないよう，区分のテンプレート（`grade_options.template_id`）の付け替えはトリガー `grade_options_reject_template_change` で常に拒否する
 - RLS は「そのユーザーが対象かるた会のメンバーか」で判定する．ヘルパー関数 `is_org_member(org_id)`（SELECT 用）／ `current_user_role_in(org_id)`（WRITE 用のロール判定）を用いる
   - 2 関数は `SECURITY DEFINER`（`memberships` の RLS を通らずに所属を引くため）で，`search_path` は空に固定し，本文の参照はすべてスキーマ修飾する．EXECUTE は authenticated と service_role だけに付け，`PUBLIC`・anon からは取り上げている（Issue #267）
-  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon に当てはまるポリシーが無いため，未ログインのリクエストは権限エラーではなく 0 行になる（書き込みは RLS 違反で拒否．`invitations` のように anon の SELECT の権限も外した表は権限エラーになる）．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になり，未ログインのリクエストで関数を呼べず権限エラーになる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
+  - 2 関数を使う RLS ポリシーは対象ロールを `authenticated` に限る（`TO authenticated`）．anon にはテーブルの権限も付けていないため，未ログインのリクエストは読み書きとも権限エラー（`42501`）になる．どの会にも属さない共通の区分テンプレート（`grade_templates`・`grade_options` の `org_id IS NULL` の行）も，読めるのはログイン済みのユーザーだけである．ポリシーを追加するときも `TO authenticated` を付ける（付けないと対象が `public` になる）．付け忘れは `supabase/tests/org_helper_functions.test.ts` が public スキーマの全ポリシーから検出する（出欠の 3 テーブル `attendance_sheets`・`attendance_choices`・`attendance_responses` は付け忘れていたため後から揃えた．Issue #285）
 
 ### 認証不要な公開エンドポイント
 
@@ -120,9 +136,11 @@ API ルートは原則としてハンドラー内で認証（`requireAuth`）と
 | `GET /api/health` | デプロイの反映確認（ブラウザ検証ランナーが staging の反映を待つ目印，リリースのワークフローが本番への反映を確かめる目印．ENV_04「ブラウザ検証」） | `commit`（`APP_COMMIT_SHA`．無ければ `null`）と `env`（`APP_ENV`．無ければ `local`）のみ．どちらも GitHub Actions がデプロイ時に Netlify CLI の `--env` で渡す（ホスティング固有の変数に依存しない）．秘密情報・設定値・DB の内容は返さない |
 | `POST /api/mcp`（`GET`・`DELETE` を含む） | MCP サーバー（AI 連携．読み取り系のツールと，連携ごとに許可したときだけ書ける結果の記録・選手の登録と編集・組み合わせの下書きのツール）．**既定で無効**（環境変数 `MCP_ENABLED` が `true` のときだけ有効．無効なら 404） | Cookie ではなく `Authorization: Bearer`（Supabase Auth の OAuth 2.1 サーバーが発行したアクセストークン）で認証する．トークンが無い・不正なら 401 と `WWW-Authenticate`（`resource_metadata` に保護リソースのメタデータの URL）．連携が解除されていれば 401，利用者ごとの回数の上限（60 回/分・1,000 回/日）に達していれば 429．所属の検証は `x-org-id` ではなくツールの引数のかるた会 ID で行う（下記） |
 | `GET /api/attendance-answer/[token]`・`POST /api/attendance-answer/[token]` | 出欠の回答用 URL（Issue #274）．アカウントを持たないメンバーが出欠を回答する．アプリで初めての**ログインしない書き込み**．トークンの扱い・入力の検証は下記「出欠の回答用 URL（ログインしない回答）」 | GET: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・選手の名前（削除されていない選手．読み・区分・級は返さない）．POST: 1 人分の回答を保存して `{ success: true }`．トークンが形違い・未発行・作り直し前・アプリの出欠表でないときは 404．`Cache-Control: no-store` |
-| `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）．AI クライアントが MCP サーバーの認可サーバーを知るために読む．**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ．CORS を許可する |
+| `GET /api/organizations`・`POST /api/organizations` | 会を選ぶ前の画面で使うため，`x-org-id` による所属検証は無い．**ログインは必須**（未ログインは 401） | GET: 自分が所属するかるた会の ID・名前・自分のロール．POST: 常に 403（上記「かるた会の作成」） |
+| `GET /auth/callback`・`GET /llms.txt`・`POST /oauth/consent/decision` | ログインの戻り先・AI 向けの使い方ガイド・同意の決定（`decision` は**ログインと同一オリジンが必須**）．詳細は下記の本文 | 利用者のデータは返さない |
+| `GET /.well-known/oauth-protected-resource`（と `/.well-known/oauth-protected-resource/api/mcp`） | 保護リソースのメタデータ（RFC 9728）．AI クライアントが MCP サーバーの認可サーバーを知るために読む．**既定で無効**（`MCP_ENABLED` が `true` でなければ 404） | `resource`（MCP サーバーの URL）・`authorization_servers`（Supabase Auth の URL `<SUPABASE_URL>/auth/v1`）・`resource_name` のみ．CORS を許可する（`OPTIONS` にも応答する） |
 
-Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つだけである．`public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon からも呼べてしまうため，関数を追加するときは EXECUTE を取り上げ，必要なロールにだけ付け直す（「変更履歴の DB 関数の権限」「マルチテナント」の所属判定ヘルパーも参照）．
+Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon ロール．publishable key だけ）で呼べるのは次の 1 つと，自分のトークンの種類を返すだけの `is_oauth_client_request`（RLS のポリシーが使う）だけである．`public` に作った関数は，明示して EXECUTE を付けるまで anon・authenticated からは呼べない（`20261225154126_access_least_privilege.sql`．以前は既定で呼べた）．必要なロールにだけ付け，`supabase/tests/access-matrix.ts` に書く（「変更履歴の DB 関数の権限」「マルチテナント」の所属判定ヘルパーも参照）．
 
 | RPC | 用途 | 返す情報 |
 | --- | --- | --- |
@@ -135,6 +153,22 @@ Supabase の Data API（PostgREST）の RPC のうち，未ログイン（anon �
 使い方ガイドの `/help`（人向けの画面）と `/llms.txt`（AI 向けのテキスト，`text/plain; charset=utf-8`）も未ログインで開ける（Issue #189．AI クライアントは Cookie を持たずに取得するため）．ガイドは `/help`（目次）と節ごとのページ `/help/<slug>`（Issue #195）に分かれており，節の slug と見出しの対応は `src/constants/help.ts` の `HELP_SECTIONS` で 1 か所に定義する．`isPublicRoute` は `/help`・`/llms.txt` を完全一致で，節のページは `HELP_SECTIONS` にある節のパスとの完全一致（`isHelpSectionPath`）で判定し，任意の `/help/*` は公開しない（存在しない節のパスは，未ログインならログイン画面へリダイレクトし，ログイン済みなら 404 になる）．本文は `src/features/help/content/guide.md` の 1 か所で，`/help` の各ページはこの Markdown を H2 見出しで分割して，`/llms.txt` は分割せず全文を，いずれもビルド時に静的生成する（H2 見出しと `HELP_SECTIONS` が一致しないとビルド時にエラーになる）．内容はアプリの使い方だけで，ユーザーのデータ（かるた会・選手・対戦）は含めない．データを含める変更をするときは公開をやめ，認証を通す経路にする．
 
 MCP サーバー（`/api/mcp`）は `src/proxy.ts` では他の API ルートと同じくログイン判定の対象外で，ハンドラーが自らトークンを検証する（`src/lib/mcp/verify-token.ts`）．署名は Supabase の JWKS（非対称鍵 ES256・RS256 のみ．HS256 は受け付けない）で確かめ，`iss`・`exp`・`aud = authenticated`・`role = authenticated` に加え，`client_id` クレームがあること（同意画面で許可した OAuth クライアントに発行されたトークンであること）を求める．通常のログインのトークンは 401 になる．検証の後，リクエストごとに DB 関数 `register_mcp_call` を利用者本人のトークンで呼び，連携が解除されていないか・回数の上限内かを確かめる（解除済みは 401，上限は 429，確かめられなければ 503．[TECH_01](../05_TECH/TECH_01_MCPサーバー設計.md)「呼び出しごとの確認」）．DB はトークンを `Authorization` ヘッダーに付けたユーザー本人のクライアントで読み書きし（service role キーは使わない．書き込みは専用の DB 関数だけ），各ツールは引数のかるた会 ID が UUID の形か・`memberships` で所属しているかを確かめ，所属していなければ存在を明かさず「見つからない」と返す（「マルチテナント」と同じ考え方）．保護リソースのメタデータ（`/.well-known/oauth-protected-resource` とその配下）も Cookie を持たない AI クライアントが読むためログイン判定の対象外にしている．OAuth の同意画面 `/oauth/consent` はログイン必須（未ログインは `authorization_id` を含むクエリごと `redirectTo` に入れてログインへ送る）で，許可・拒否の送信先 `POST /oauth/consent/decision` はハンドラー内でログインと同一オリジン（`Origin`．無ければ `Sec-Fetch-Site`）を確かめる．どちらも `MCP_ENABLED` が `true` でなければ 404 を返し，無効のときはログインへも送らない．AI 連携の管理画面 `/ai-connections`（許可した AI クライアントの一覧・書き込みの許可・解除）も同じ扱いで，ログイン必須・`MCP_ENABLED` が `true` でなければ 404（ログインへ送らない）とし，アカウントメニュー等の「AI 連携」の項目も出さない．一覧・解除はブラウザのログインのセッションで Supabase Auth の API（`listGrants`・`revokeGrant`）を直接呼ぶため，本人の連携だけが対象になる．解除でリフレッシュトークンは無効になり，`/api/mcp` もすぐに使えなくなる．発行済みのアクセストークンで Supabase の REST API を直接呼ばれる分は期限（既定 1 時間）まで防げず，画面にその旨を示す．staging の Basic 認証は，同意画面・許可と拒否の送信先・`/ai-connections` にはかかり，`/api/mcp` と保護リソースのメタデータには `MCP_ENABLED` が `true` のときかからない（下記「staging 環境のアクセス制限」）．
+
+### セキュリティヘッダー
+
+全ルートの応答に次のヘッダーを付ける（`next.config.ts` の `headers()`）．
+
+| ヘッダー | 目的 |
+| --- | --- |
+| `X-Frame-Options: DENY`，`Content-Security-Policy` の `frame-ancestors 'none'` | 他のサイトの枠の中に表示させない（同意画面・権限の変更等のボタンを，気付かずに押させる攻撃を防ぐ） |
+| `Content-Security-Policy` の `base-uri 'self'`・`object-src 'none'` | 差し込まれた HTML による相対 URL の付け替え・プラグインの実行を防ぐ |
+| `X-Content-Type-Options: nosniff` | 応答の種類をブラウザに推測させない |
+| `Referrer-Policy: strict-origin-when-cross-origin` | 外部のサイトにかるた会の ID を含むパスを渡さない．回答用ページ（`/a/…`）は URL 自体が回答の権限になるため `no-referrer` |
+| `Permissions-Policy` | 使わないカメラ・マイク・位置情報を無効にする |
+| `Strict-Transport-Security` | HTTPS だけで接続させる |
+
+- `form-action` は入れない（同意画面のフォームの送信後に AI クライアントの URL へ転送するため，転送が拒否される）
+- `script-src` は入れていない（Next.js のインラインスクリプトに nonce を付ける仕組みが要り，静的生成のページが使えなくなる）
 
 ### staging 環境のアクセス制限
 
@@ -171,8 +205,9 @@ staging（`https://staging--karuta-matcher.netlify.app`）は，アプリ側の 
 - トークンを見られる人: `attendance_answer_links` の SELECT は editor 以上（RLS）．`GET /api/attendance-sheets/[id]` もアプリの出欠表で editor 以上のときだけ `answerPath` を返す．viewer には見せない（知っていれば誰でも回答できるため）．`attendance_answer_links` は変更履歴の対象外（`audit_logs` は viewer も読めるため，記録するとトークンが見える．`invitations` と同じ）
 - 経路: anon 向けの RLS ポリシーは足さない．API（`/api/attendance-answer/[token]`）と回答用ページ（Server Component）がトークンの形を確かめ（形が違えば DB に問い合わせずに 404），`token_hash` で出欠表を引き，アプリの出欠表であることを確かめてから service role で読み書きする．書き込みは DB 関数 `save_attendance_response` だけで行い，関数内でも出欠表のかるた会・取り込み元（`app`）・候補 ID が出欠表の候補であることを確かめる
 - 返す情報: かるた会名・出欠表の名前・候補・全員の回答（名前・○△×・コメント）・名前の入力候補に出す選手の名前だけ．選手の読み・区分・級・対戦・他の出欠表は返さない．回答用ページは `robots: noindex, nofollow`・`referrer: no-referrer`（URL のトークンを Referer で外部に渡さない）
-- 入力の検証（`parseAnswerInput`）: 名前は必須・100 文字以内，コメントは 1000 文字以内，回答は `{ <候補 ID（UUID）>: 0〜3 }` の形で 200 件まで．回答者は 1 つの出欠表に 300 人まで（DB 関数で確かめる）．回答の画面を開いた後に候補が変わり，今の候補にない ID が来たら 409（読み込み直してもらう）
+- 入力の検証（`parseAnswerInput`）: 名前は必須・100 文字以内，コメントは 1000 文字以内，回答は `{ <候補 ID（UUID）>: 0〜3 }` の形で 200 件まで．回答者は 1 つの出欠表に 300 人まで（DB 関数で確かめる）．回答の画面を開いた後に候補が変わり，今の候補にない ID が来たら 409（読み込み直してもらう）．直す回答の ID（`responseId`．任意）は UUID の形でなければ 400
 - なりすまし: 同じ名前（正規化した `name_key`）の回答は上書きする（調整さんと同じく，URL を知っている人は誰の回答でも直せる）．他人の名前での回答は防げないことを受け入れ，代わりに回答を変更履歴に記録し（操作者は無し＝「システム」），master が出欠表の画面で回答を直す・消せるようにする（`PUT`・`DELETE /api/attendance-sheets/[id]/responses/[responseId]`）
+- 回答の指定（`responseId`．Issue #415）: 表の名前を押して直すときは，回答の ID で書き換える回答を指定し，名前も変えられる．DB 関数がトークンの指す出欠表・かるた会の回答であることを確かめ，ほかの出欠表の回答は 404 になる．回答の ID は `GET` で既に返しているもので，誰の回答でも直せるという上の扱いは変わらない
 - 回数の制限（レート制限）は持たない（ホスティングに仕組みが無いため．回答者の上限 300 人で行数の増加を抑える）
 - CSRF: 公開の経路は Cookie を使わない（認証が無い）ため，他サイトからの送信で利用者の権限を使われることはない
 
@@ -202,7 +237,9 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 - `UNIQUE (user_id, org_id)`：同一ユーザーが同一かるた会に二重所属しない
 - かるた会作成時，運営が指定した人を `role = 'master'` で 1 行追加する
-- RLS: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは常に拒否される．書き込みは service role の API ルート（メンバーの招待・権限変更・選手の設定・削除）・運営用スクリプト（かるた会の作成）と，選手の削除・ゲスト化で未設定に戻すトリガー（下記）だけで行う
+- RLS: 閲覧は自分の行と，その会の admin / master だけ（ほかのメンバーの権限は editor・viewer には見せない）．メンバー全員に見せる名前は，DB 関数 `list_member_player_names`（利用者 ID と選手名だけを返す．会のメンバーでなければ 0 行）で引く
+  - ※ 権限の変更は変更履歴に残り，変更履歴は全メンバーが読める（下記「変更履歴」）ため，変更の記録からは分かる
+- RLS: 書き込み（INSERT・UPDATE・DELETE）の権限・ポリシーは無く，authenticated からは常に拒否される．書き込みは service role の API ルート（メンバーの招待・権限変更・選手の設定・削除）・運営用スクリプト（かるた会の作成）と，選手の削除・ゲスト化で未設定に戻すトリガー（下記）だけで行う
 
 #### ログインユーザーと選手の結びつけ
 
@@ -225,8 +262,8 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 列の定義は [SPEC_01](SPEC_01_アーキテクチャ設計.md)「attendance_sheets」以降を参照．
 
-- RLS: 閲覧（SELECT）は `is_org_member(org_id)`．INSERT・UPDATE・DELETE は `current_user_role_in(org_id)` が admin / master（3 テーブルとも）
-- 回答用 URL のトークン（`attendance_answer_links`．Issue #274）: SELECT は editor 以上，INSERT・UPDATE・DELETE は admin / master（いずれも `TO authenticated`）．anon 向けのポリシーは無い（上記「出欠の回答用 URL」）
+- RLS: 閲覧（SELECT）は `is_org_member(org_id)`．利用者のトークンでの書き込みは admin / master の，出欠表の INSERT・DELETE と回答の DELETE だけ．ほかの書き込みは service_role だけが実行できる DB 関数で行う
+- 回答用 URL のトークン（`attendance_answer_links`．Issue #274）: SELECT は editor 以上，INSERT・UPDATE は admin / master（いずれも `TO authenticated`）．DELETE の権限は無い（出欠表の削除で消える）．AI クライアントのトークンでは読めない（読めると，ログインなしの回答で書き込めるため）．anon 向けのポリシーは無い（上記「出欠の回答用 URL」）
 - 取り込み元（`attendance_sheets.source`）: `chouseisan`（`source_hash` が必須）と `app`（`source_hash` は NULL）．CHECK 制約で揃える．`apply_attendance_snapshot` はアプリの出欠表を拒み，アプリの出欠表の関数（下記）は調整さんの出欠表を拒む（アプリの出欠表を調整さんの取り込みで上書きしない）
 - アプリの出欠表の名前・候補の保存は `save_app_attendance_choices`，回答の保存は `save_attendance_response`（いずれも `SECURITY INVOKER`・`search_path` 空・EXECUTE は service_role だけ）．API がロール（master 以上）またはトークンを確かめてから service role で呼ぶ
 - 取り込み（候補・回答の置き換え）は DB 関数 `apply_attendance_snapshot` で行う．`SECURITY INVOKER`・`search_path` は空．EXECUTE は service_role だけに付け，`PUBLIC`・anon・authenticated から取り上げる（API がロールを確かめてから service role で呼ぶ）．関数内でも出欠表が引数のかるた会のものか（`id` と `org_id` の両方）を確かめ，選手 ID は対象かるた会の選手でなければ NULL にする
@@ -307,7 +344,7 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 
 ### 変更履歴の DB 関数の権限
 
-- `public` に作った関数は既定の権限（`20260701090000_grant_role_privileges.sql` の `ALTER DEFAULT PRIVILEGES`）で anon / authenticated から `/rest/v1/rpc` で呼べてしまうため，変更履歴の関数はすべて `PUBLIC`・anon・authenticated・service_role から EXECUTE を取り上げ，画面から使う 2 つだけを authenticated に付ける
+- 変更履歴の関数はすべて `PUBLIC`・anon・authenticated・service_role から EXECUTE を取り上げ，画面から使う 2 つだけを authenticated に付ける
   - `list_audit_operations`（一覧）: 関数内で `is_org_member` を確かめる
   - `restore_audit_changes`（復元）: 関数内で `auth.uid()` と `current_user_role_in(org)` が admin / master であることを確かめる．API は利用者の JWT（`createApiClient`）で呼ぶ
 - トリガー関数・内部用の関数（`audit_log_row_change`・`audit_restore_apply_row`・`purge_expired_audit_logs` 等）は外部から呼べない
@@ -362,13 +399,14 @@ Supabase Auth とアプリを橋渡しするプロフィール行．所属・ロ
 Claude・ChatGPT などの AI クライアントから，ユーザー本人としてデータを読み書きできるようにするリモート MCP サーバー（`/api/mcp`．Issue #189）．認可は Supabase Auth の OAuth 2.1 サーバーで行い，ユーザーは同意画面（`/oauth/consent`）で AI クライアントを許可し，AI 連携の管理画面（`/ai-connections`）でいつでも解除できる．MCP サーバーは service role キーを使わず，ユーザー本人のトークンで RLS を通す．かるた会の境界の確かめ方は本書「マルチテナント」と同じにする．**OAuth で発行されたトークン（AI クライアント）によるテーブルへの直接の書き込みは，DB 側ですべて拒否する**（`20261218054913_oauth_client_read_only.sql`）．書き込みは，ユーザーが連携ごとに許可したときだけ，専用の DB 関数を通して行える（`20261224052204_mcp_write_tools.sql`）．
 
 - 判定: JWT に `client_id` クレームがあれば OAuth のトークン（`public.is_oauth_client_request()`．通常のログイン・anon・service role のトークンには無い）
-- public の全テーブルに INSERT・UPDATE・DELETE の RESTRICTIVE ポリシーを足し，OAuth のトークンなら拒否する（SELECT は今までどおり RLS の範囲で読める）．テーブルを足すときは同じポリシーを足す（足し忘れは `supabase/tests/oauth_client_read_only.test.ts` が検出する）
+- public の全テーブルに INSERT・UPDATE・DELETE の RESTRICTIVE ポリシーを足し，OAuth のトークンなら拒否する（SELECT は RLS の範囲で読める．ただし回答用 URL のトークン `attendance_answer_links` と招待 `invitations` は読ませない）．テーブルを足すときは同じポリシーを足す（足し忘れは `supabase/tests/oauth_client_read_only.test.ts` が検出する）
 - RLS を通らない書き込みの関数（`restore_audit_changes`）は先頭で拒否する．anon・authenticated が実行できる書き込みうる SECURITY DEFINER 関数を足すときも同じ判定を入れる（同じテストが検出する）
 - 書き込みを許すのは `mcp_record_match_results`（結果の記録）・`mcp_create_player`（選手の登録）・`mcp_update_player`（選手の編集）・`mcp_save_match_draft`（対戦の組み合わせの下書き）だけ．関数の中で，連携が解除されていないこと・この連携の書き込みが許可されていること・そのかるた会の admin・master・editor であることと，入力の内容を確かめる（REST API から直接呼ばれても同じ）
 - 書き込みの許可は連携ごとで，最初は OFF．本人が通常のログインで ON・OFF する（AI クライアントのトークンでは変えられない）．解除してつなぎ直すと OFF に戻る
 - `mcp_save_match_draft` は下書きの中身（`state`）をそのまま受け取らず，選手 ID 等を確かめて関数の中で組み立てる（形の崩れた下書きで全員の画面を壊さないため）．決めかけのペアか休みがある下書きは，ユーザーに見せた version が今も同じときだけ置き換える
 - 対戦の確定・保存，削除，メンバーの管理，設定の変更は AI に提供しない
 - Realtime の Presence の送信も拒否する（受信は今までどおり）
+- アプリの画面・API は，Cookie のトークンに `client_id` があればログインしていないものとして扱う（`src/lib/auth/login-user.ts`）．service role で書く API は RLS を通らないため，ここで止めないと上の制限を迂回できる
 - パスワードを経由した抜け道は塞いだ: OAuth のトークンでも Supabase Auth の API（`PUT /auth/v1/user`）でパスワードを設定できるが，パスワードのログインは Custom Access Token Hook が拒否するため，書き込みできる通常のトークンは得られない（本書「認証方式」，TECH_01「パスワードのログインの拒否」）
 
 詳細は [TECH_01_MCPサーバー設計](../05_TECH/TECH_01_MCPサーバー設計.md) を参照．`/api/mcp` 等の公開の扱いは本書「認証不要な公開エンドポイント」に記載した（既定で無効．環境変数 `MCP_ENABLED` で有効にする）．

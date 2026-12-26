@@ -388,7 +388,7 @@ describe('AttendanceSheetView', () => {
       );
     });
 
-    test('master が出欠表を編集すると PATCH に { title, choices } を送る', async () => {
+    test('master が出欠表を編集すると PATCH に { title, choices, expected } を送る', async () => {
       const fetchMock = setupFetch(appDetail());
       const user = userEvent.setup();
       await renderView('master');
@@ -410,6 +410,66 @@ describe('AttendanceSheetView', () => {
       expect(JSON.parse(String((call?.[1] as RequestInit).body))).toEqual({
         title: '12月練習日程',
         choices: [{ id: 'c1', date: '2026-12-02', timeLabel: '18:00-19:30' }],
+        // 編集を開いたときの内容（Issue #415）
+        expected: {
+          title: '12月練習日程',
+          choices: [
+            { id: 'c1', date: '2026-12-02', timeLabel: '18:00-19:30' },
+            { id: 'c2', date: '2026-12-09', timeLabel: null },
+          ],
+        },
+      });
+    });
+
+    test('編集中にほかの人が候補を足していたら（409），入力を残して読み直した内容を取り込み，再保存で新しい expected を送る（Issue #415）', async () => {
+      const latest = appDetail({
+        choices: [
+          ...appDetail().choices,
+          { id: 'c3', position: 2, label: '12/16(水)', date: '2026-12-16', timeLabel: null },
+        ],
+      });
+      const patches: unknown[] = [];
+      (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string, init?: RequestInit) => {
+        if (String(url) !== `/api/attendance-sheets/${SHEET_ID}`) return Promise.resolve(okRes([]));
+        if (init?.method !== 'PATCH') return Promise.resolve(okRes(patches.length === 0 ? appDetail() : latest));
+        patches.push(JSON.parse(String(init.body)));
+        return Promise.resolve(
+          patches.length === 1
+            ? { ok: false, status: 409, json: async () => ({ error: 'ほかの人が先に変更していたため、保存しませんでした' }) }
+            : okRes({ success: true }),
+        );
+      });
+      const user = userEvent.setup();
+      await renderView('master');
+
+      await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
+      await user.type(screen.getByLabelText('候補 2 の時間帯'), '午前');
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      // 知らせは 1 か所だけに出す
+      const alert = await screen.findByText(/ほかの人が先に変更していたため/);
+      expect(alert).toHaveTextContent('「12/16(水)」が追加されています');
+      expect(screen.getByLabelText('候補 2 の時間帯')).toHaveValue('午前');
+      expect(screen.getByLabelText('候補 3 の日付')).toHaveValue('2026-12-16');
+
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      await waitFor(() => expect(screen.queryByLabelText('出欠表の名前')).not.toBeInTheDocument());
+      expect(patches[1]).toEqual({
+        title: '12月練習日程',
+        choices: [
+          { id: 'c1', date: '2026-12-02', timeLabel: '18:00-19:30' },
+          { id: 'c2', date: '2026-12-09', timeLabel: '午前' },
+          { id: 'c3', date: '2026-12-16', timeLabel: null },
+        ],
+        expected: {
+          title: '12月練習日程',
+          choices: [
+            { id: 'c1', date: '2026-12-02', timeLabel: '18:00-19:30' },
+            { id: 'c2', date: '2026-12-09', timeLabel: null },
+            { id: 'c3', date: '2026-12-16', timeLabel: null },
+          ],
+        },
       });
     });
 

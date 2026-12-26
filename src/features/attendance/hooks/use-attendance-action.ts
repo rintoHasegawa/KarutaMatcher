@@ -24,14 +24,24 @@ export function useAttendanceAction(refetch: () => Promise<void>) {
    * @param id - 処理中の間 busyId に入れる，操作の対象の ID
    * @param request - 送信する関数
    * @param fallback - API のエラーメッセージが無いときに出す文言
+   * @param onConflict - ほかの人が先に変えていた（409）ときの処理．画面に出すエラーを返す（別の所で知らせるなら null）
    * @returns 操作が成功したか（取り直しの成否は含まない）
    */
   const run = useCallback(
-    async (id: string, request: () => Promise<Response>, fallback: string): Promise<boolean> => {
+    async (
+      id: string,
+      request: () => Promise<Response>,
+      fallback: string,
+      onConflict?: () => Promise<string | null>,
+    ): Promise<boolean> => {
       setActionError(null);
       setBusyId(id);
       try {
         const res = await request();
+        if (res.status === 409 && onConflict) {
+          setActionError(await onConflict());
+          return false;
+        }
         if (!res.ok) {
           setActionError(await readApiErrorMessage(res, fallback));
           return false;

@@ -16,6 +16,7 @@ import {
   isValidDateKey,
   parseAnswerInput,
   parseAppSheetInput,
+  parseExpectedAppSheet,
   sortAppAttendanceChoices,
 } from './attendance-choice';
 
@@ -24,6 +25,7 @@ import {
  * - 候補の label は日付と時間帯から「12/2(水) 18:00-19:30」の形で作る．date は必須
  * - position は変えず，表示は日付 → 時間帯 → 足した順
  * - 回答の入力: 名前は必須・100 文字以内，コメントは 1000 文字以内，回答は { <候補 ID（UUID）>: 0〜3 } で 200 件まで
+ * - 編集を始めたときの内容（expected．Issue #415）は { title, choices: [{ id, date, timeLabel }] }．形が不正なら受け付けない
  */
 
 const C1 = '11111111-1111-4111-8111-111111111111';
@@ -219,6 +221,73 @@ describe('parseAppSheetInput', () => {
       ],
     });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe('parseExpectedAppSheet（編集を始めたときの内容．Issue #415）', () => {
+  const VALID = {
+    title: '2027年1月の練習',
+    choices: [
+      { id: C1, date: '2027-01-06', timeLabel: '18:00-19:30' },
+      { id: C2, date: '2027-01-13', timeLabel: null },
+    ],
+  };
+
+  test('正しい形なら名前と候補（id・日付・時間帯）を返す', () => {
+    expect(parseExpectedAppSheet(VALID)).toEqual(VALID);
+  });
+
+  test('保存済みの値と比べるため，名前・時間帯の空白を整えずに返す', () => {
+    const value = { title: ' 練習 ', choices: [{ id: C1, date: '2027-01-06', timeLabel: ' 18:00 ' }] };
+    expect(parseExpectedAppSheet(value)).toEqual(value);
+  });
+
+  test('候補の余分な項目（position・label 等）は返さない', () => {
+    const choices = [{ ...VALID.choices[0], position: 3, label: 'x' }];
+    expect(parseExpectedAppSheet({ title: 't', choices, extra: 1 })).toEqual({ title: 't', choices: [VALID.choices[0]] });
+  });
+
+  test('候補が空でも受け付ける（候補の無い出欠表と比べられる）', () => {
+    expect(parseExpectedAppSheet({ title: 't', choices: [] })).toEqual({ title: 't', choices: [] });
+  });
+
+  test('候補は 200 件まで（201 件は受け付けない）', () => {
+    const make = (n: number) => ({
+      title: 't',
+      choices: Array.from({ length: n }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        date: '2027-01-06',
+        timeLabel: `枠${i}`,
+      })),
+    });
+    expect(parseExpectedAppSheet(make(ATTENDANCE_MAX_CHOICES))?.choices).toHaveLength(ATTENDANCE_MAX_CHOICES);
+    expect(parseExpectedAppSheet(make(ATTENDANCE_MAX_CHOICES + 1))).toBeNull();
+  });
+
+  test.each([
+    ['null', null],
+    ['文字列', 'x'],
+    ['配列', []],
+    ['名前が無い', { choices: VALID.choices }],
+    ['名前が文字列でない', { ...VALID, title: 1 }],
+    ['候補が無い', { title: 't' }],
+    ['候補が配列でない', { title: 't', choices: {} }],
+  ])('全体の形が不正（%s）なら null', (_, value) => {
+    expect(parseExpectedAppSheet(value)).toBeNull();
+  });
+
+  test.each([
+    ['候補が null', null],
+    ['候補がオブジェクトでない', 'x'],
+    ['id が無い', { date: '2027-01-06', timeLabel: null }],
+    ['id が null', { id: null, date: '2027-01-06', timeLabel: null }],
+    ['id が UUID でない', { id: 'abc', date: '2027-01-06', timeLabel: null }],
+    ['日付が無い', { id: C1, timeLabel: null }],
+    ['日付が実在しない', { id: C1, date: '2027-02-30', timeLabel: null }],
+    ['時間帯が無い', { id: C1, date: '2027-01-06' }],
+    ['時間帯が文字列でない', { id: C1, date: '2027-01-06', timeLabel: 1800 }],
+  ])('候補の 1 件でも不正（%s）なら全体を null にする', (_, choice) => {
+    expect(parseExpectedAppSheet({ title: 't', choices: [VALID.choices[0], choice] })).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 import type { Rank } from '@/constants/rank';
-import { RANKS } from '@/constants/rank';
+import { DEFAULT_RANK, RANKS } from '@/constants/rank';
 import { useSubmitGuard } from '@/hooks/use-submit-guard';
 
 export type PlayerFormData = {
@@ -21,7 +21,7 @@ export type PlayerFormErrors = Partial<Record<keyof PlayerFormData, string>>;
 const INITIAL_FORM_DATA: PlayerFormData = {
   name: '',
   nameKana: '',
-  rank: 'C',
+  rank: DEFAULT_RANK,
   gradeOptionId: '',
   isGuest: false,
   isActive: true,

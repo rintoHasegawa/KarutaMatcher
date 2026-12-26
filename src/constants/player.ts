@@ -28,10 +28,24 @@ export const GUEST_PLAYER_LABEL = 'ゲスト';
 /** 所属かるた会名の最大文字数 */
 export const GUEST_ORG_NAME_MAX_LENGTH = 6;
 
+/**
+ * まとめて登録・一括切り替えで，1 回に扱える選手の人数の上限．
+ * - 一括切り替えは選手 ID を URL の条件に並べるため，200 人を超えると URL が長すぎて失敗する
+ * - 変更履歴は 1 つの操作の変更を先頭 200 件まで返す．登録（人数分）に出欠の照合の変更が続いても，
+ *   登録の人数が正しく表示されるよう 200 より少なくする
+ */
+export const PLAYER_BULK_MAX = 150;
+
+/** アクティブな選手の状態の表記 */
+export const ACTIVE_PLAYER_LABEL = 'アクティブ';
+
+/** 非アクティブの選手の状態の表記 */
+export const INACTIVE_PLAYER_LABEL = '非アクティブ';
+
 /** アクティブ状態フィルタの選択肢 */
 export const ACTIVE_FILTER_OPTIONS = [
-  { value: 'active', label: 'アクティブ' },
-  { value: 'inactive', label: '非アクティブ' },
+  { value: 'active', label: ACTIVE_PLAYER_LABEL },
+  { value: 'inactive', label: INACTIVE_PLAYER_LABEL },
   { value: 'all', label: 'すべて' },
 ] as const;
 

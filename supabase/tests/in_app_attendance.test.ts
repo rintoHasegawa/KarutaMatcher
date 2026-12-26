@@ -4,19 +4,24 @@
  *
  * 仕様: Issue #274．SPEC_01「アプリの出欠表」「attendance_answer_links」「attendance_choices」「audit_logs」，
  *       SPEC_02「出欠の回答用 URL（ログインしない回答）」「出欠表」・権限表．
- *   - attendance_answer_links: SELECT は editor 以上（viewer・未ログインには見せない）．INSERT・UPDATE・DELETE は master 以上．
+ *   - attendance_answer_links: SELECT は editor 以上（viewer・未ログインには見せない）．INSERT・UPDATE は master 以上．DELETE は誰にも許さない．
  *     他のかるた会からは読めない．変更履歴（audit_logs）には記録しない（viewer も読めるため）
  *   - save_app_attendance_choices / save_attendance_response: service role だけが呼べる（anon・authenticated からは呼べない）
  *   - save_attendance_response: 同じ名前（name_key）の回答は上書き．出欠表の候補でない ID は attendance_choices_changed．
  *     回答者 ID は 'app:' + 乱数．回答は変更履歴に操作者無し（システム）で残る
  *   - save_app_attendance_choices: 候補の position は付けた後に変えない．消した候補の添字の回答は未回答（0）に戻す．
  *     新しい候補は今ある最後の position の後ろに足す
+ *   - 同時編集（Issue #415）: p_expected（編集を始めたときの名前・候補）が今の内容と違えば，何も変えずに
+ *     attendance_sheet_changed．回答は比べない．省略・NULL なら比べない
+ *   - 回答の指定（Issue #415）: p_response_id の回答がその出欠表・かるた会のものでなければ attendance_response_not_found，
+ *     変えた名前（name_key）の回答がほかにあれば attendance_name_taken
  *
- * 前提: `supabase start` でローカルスタックが起動し，20261218075833_in_app_attendance.sql が適用済みであること。
+ * 前提: `supabase start` でローカルスタックが起動し，20261218075833_in_app_attendance.sql と
+ *       20261225160903_attendance_edit_conflict.sql が適用済みであること。
  */
 import { createHash, randomBytes } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   addMember,
@@ -76,12 +81,23 @@ async function createPlayer(orgId: string, name: string): Promise<string> {
 
 type ChoiceArg = { id: string | null; label: string; date: string; time_label: string | null };
 
-function saveChoices(orgId: string, sheetId: string, title: string, choices: ChoiceArg[], client = admin) {
+type ExpectedArg = { title: string; choices: { id: string; date: string; time_label: string | null }[] };
+
+/** expected を省略すると p_expected を付けずに呼ぶ（4 引数の呼び出し） */
+function saveChoices(
+  orgId: string,
+  sheetId: string,
+  title: string,
+  choices: ChoiceArg[],
+  client = admin,
+  expected?: ExpectedArg | null,
+) {
   return client.rpc('save_app_attendance_choices', {
     p_org_id: orgId,
     p_sheet_id: sheetId,
     p_title: title,
     p_choices: choices,
+    ...(expected !== undefined && { p_expected: expected }),
   });
 }
 
@@ -269,7 +285,7 @@ describe('attendance_answer_links の RLS（書き込み）', () => {
     await admin.from('attendance_sheets').delete().eq('id', sheet);
   });
 
-  it('master は作る・作り直す・消すことができる', async () => {
+  it('master は作る・作り直すことができる．URL だけを消す権限は無い（出欠表の削除で消える）', async () => {
     const sheet = await createAppSheet(orgA, 'master 書き込み');
     const m = userClient(master);
     const first = newToken();
@@ -280,13 +296,13 @@ describe('attendance_answer_links の RLS（書き込み）', () => {
     const { data } = await admin.from('attendance_answer_links').select('token').eq('sheet_id', sheet);
     expect(data).toEqual([{ token: second.token }]);
 
-    expect((await m.from('attendance_answer_links').delete().eq('sheet_id', sheet)).error).toBeNull();
-    const { count } = await admin
-      .from('attendance_answer_links')
-      .select('sheet_id', { count: 'exact', head: true })
-      .eq('sheet_id', sheet);
-    expect(count).toBe(0);
-    await admin.from('attendance_sheets').delete().eq('id', sheet);
+    const deleted = await m.from('attendance_answer_links').delete().eq('sheet_id', sheet);
+    expect(deleted.error?.code).toBe('42501');
+    const links = () => admin.from('attendance_answer_links').select('token').eq('sheet_id', sheet);
+    expect((await links()).data).toEqual([{ token: second.token }]);
+
+    expect((await m.from('attendance_sheets').delete().eq('id', sheet)).error).toBeNull();
+    expect((await links()).data).toEqual([]);
   });
 
   it('master でも他のかるた会の出欠表の回答用 URL は作れない', async () => {
@@ -346,6 +362,17 @@ describe('保存の DB 関数の実行権限', () => {
     expect(error!.code).toBe('42501');
   });
 
+  it.each(callers)('%s は p_expected を付けても save_app_attendance_choices を呼べない', async (_label, getClient) => {
+    const { error } = await saveChoices(orgA, appSheet, '乗っ取り', [], getClient(), {
+      title: '2027年1月の練習',
+      choices: [
+        { id: choice0, date: '2027-01-06', time_label: '18:00-21:00' },
+        { id: choice1, date: '2027-01-13', time_label: null },
+      ],
+    });
+    expect(error?.code).toBe('42501');
+  });
+
   it('呼べなかった呼び出しでは何も変わらない', async () => {
     const { data } = await admin.from('attendance_sheets').select('title').eq('id', appSheet).single();
     expect(data!.title).toBe('2027年1月の練習');
@@ -356,7 +383,7 @@ describe('保存の DB 関数の実行権限', () => {
   it.skipIf(!psqlAvailable)('EXECUTE 権限は service_role だけにある（PUBLIC・anon・authenticated に無い）', () => {
     for (const sig of [
       'public.save_attendance_response(uuid, uuid, uuid, text, text, text, jsonb, uuid, integer)',
-      'public.save_app_attendance_choices(uuid, uuid, text, jsonb)',
+      'public.save_app_attendance_choices(uuid, uuid, text, jsonb, jsonb)',
     ]) {
       const out = psql(
         `select has_function_privilege('anon', '${sig}', 'EXECUTE'),
@@ -367,6 +394,10 @@ describe('保存の DB 関数の実行権限', () => {
       const acl = psql(`select proacl::text from pg_proc where oid = '${sig}'::regprocedure;`);
       expect(acl).not.toMatch(/[{,]=X/);
     }
+  });
+
+  it.skipIf(!psqlAvailable)('save_app_attendance_choices は 1 つだけ（引数の違う古い関数が残っていない）', () => {
+    expect(psql(`select count(*) from pg_proc where proname = 'save_app_attendance_choices';`)).toBe('1');
   });
 
   it.skipIf(!psqlAvailable)('attendance_answer_links の権限が anon に無い', () => {
@@ -668,6 +699,264 @@ describe('save_app_attendance_choices（service role）', () => {
     const { error } = await saveChoices(orgB, appSheet, '他の会から', []);
     expect(error?.message).toContain('attendance_sheet_not_found');
     expect((await choicesOf(appSheet)).length).toBe(2);
+  });
+});
+
+describe('save_app_attendance_choices の p_expected（同時編集の検知．Issue #415）', () => {
+  const TITLE = '同時編集';
+  let sheet = '';
+  let c0 = '';
+  let c1 = '';
+  /** 編集を開いたときの内容 */
+  let opened: ExpectedArg;
+
+  beforeEach(async () => {
+    sheet = await createAppSheet(orgA, TITLE);
+    const { error } = await saveChoices(orgA, sheet, TITLE, [
+      { id: null, label: 'a', date: '2027-01-06', time_label: '18:00-21:00' },
+      { id: null, label: 'b', date: '2027-01-13', time_label: null },
+    ]);
+    expect(error).toBeNull();
+    [c0, c1] = (await choicesOf(sheet)).map((c) => c.id as string);
+    expect((await saveResponse({ orgId: orgA, sheetId: sheet, name: '回答者', answers: { [c0]: 1, [c1]: 2 } })).error).toBeNull();
+    opened = {
+      title: TITLE,
+      choices: [
+        { id: c0, date: '2027-01-06', time_label: '18:00-21:00' },
+        { id: c1, date: '2027-01-13', time_label: null },
+      ],
+    };
+  });
+
+  afterEach(async () => {
+    await admin.from('attendance_sheets').delete().eq('id', sheet);
+  });
+
+  /** 名前・候補・回答の今の内容 */
+  async function snapshot() {
+    const { data, error } = await admin.from('attendance_sheets').select('title').eq('id', sheet).single();
+    expect(error).toBeNull();
+    return { title: data!.title, choices: await choicesOf(sheet), responses: await responsesOf(sheet) };
+  }
+
+  /** 自分の編集: 名前を変え，b を消し，c を足す */
+  const myEdit = (): ChoiceArg[] => [
+    { id: c0, label: 'a2', date: '2027-01-07', time_label: null },
+    { id: null, label: 'c', date: '2027-01-20', time_label: null },
+  ];
+  const saveMine = (expected?: ExpectedArg | null) => saveChoices(orgA, sheet, '自分の名前', myEdit(), admin, expected);
+
+  async function expectSaved() {
+    const after = await snapshot();
+    expect(after.title).toBe('自分の名前');
+    expect(after.choices.map((c) => [c.label, c.date, c.time_label])).toEqual([
+      ['a2', '2027-01-07', null],
+      ['c', '2027-01-20', null],
+    ]);
+    return after;
+  }
+
+  it('今の内容と一致すれば保存する', async () => {
+    expect((await saveMine(opened)).error).toBeNull();
+    await expectSaved();
+  });
+
+  it('候補の順番が違うだけなら一致とみなす', async () => {
+    expect((await saveMine({ ...opened, choices: [...opened.choices].reverse() })).error).toBeNull();
+    await expectSaved();
+  });
+
+  it('候補の無い出欠表とも比べられる', async () => {
+    const empty = await createAppSheet(orgA, '候補なし');
+    const add: ChoiceArg[] = [{ id: null, label: 'x', date: '2027-01-06', time_label: null }];
+    expect((await saveChoices(orgA, empty, '候補なし', add, admin, { title: '候補なし', choices: [] })).error).toBeNull();
+    // 今は候補が 1 件あるので，空のままの expected は違う内容になる
+    const again = await saveChoices(orgA, empty, '候補なし', add, admin, { title: '候補なし', choices: [] });
+    expect(again.error?.message).toBe('attendance_sheet_changed');
+    expect(await choicesOf(empty)).toHaveLength(1);
+    await admin.from('attendance_sheets').delete().eq('id', empty);
+  });
+
+  const a = (): ChoiceArg => ({ id: c0, label: 'a', date: '2027-01-06', time_label: '18:00-21:00' });
+  const b = (): ChoiceArg => ({ id: c1, label: 'b', date: '2027-01-13', time_label: null });
+  const others: [string, () => { title?: string; choices: ChoiceArg[] }][] = [
+    ['名前を変えた', () => ({ title: 'ほかの人の名前', choices: [a(), b()] })],
+    ['候補を足した', () => ({ choices: [a(), b(), { id: null, label: 'z', date: '2027-01-27', time_label: null }] })],
+    ['候補を消した', () => ({ choices: [a()] })],
+    ['候補の日付を変えた', () => ({ choices: [{ ...a(), date: '2027-01-08' }, b()] })],
+    ['候補の時間帯を変えた', () => ({ choices: [{ ...a(), time_label: '13:00-17:00' }, b()] })],
+    ['候補の時間帯を消した（null にした）', () => ({ choices: [{ ...a(), time_label: null }, b()] })],
+    ['時間帯の無い候補に時間帯を付けた', () => ({ choices: [a(), { ...b(), time_label: '9:00' }] })],
+    [
+      '候補を消して同じ日付・時間帯で足し直した（別の候補）',
+      () => ({ choices: [a(), { ...b(), id: null }] }),
+    ],
+  ];
+
+  it.each(others)('ほかの人が%sなら attendance_sheet_changed で，名前・候補・回答を何も変えない', async (_label, edit) => {
+    const { title = TITLE, choices } = edit();
+    expect((await saveChoices(orgA, sheet, title, choices, admin, opened)).error).toBeNull();
+    const before = await snapshot();
+
+    const { error } = await saveMine(opened);
+
+    expect(error?.message).toBe('attendance_sheet_changed');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('ほかの人が足した候補に集まった回答も，衝突で止まれば残る', async () => {
+    await saveChoices(orgA, sheet, TITLE, [a(), b(), { id: null, label: 'z', date: '2027-01-27', time_label: null }]);
+    const z = (await choicesOf(sheet)).find((c) => c.label === 'z')!;
+    await saveResponse({ orgId: orgA, sheetId: sheet, name: '二人目', answers: { [z.id as string]: 1 } });
+
+    expect((await saveMine(opened)).error?.message).toBe('attendance_sheet_changed');
+
+    const after = await snapshot();
+    expect(after.choices.map((c) => c.id)).toContain(z.id);
+    expect(after.responses.find((r) => r.name === '二人目')?.answers).toEqual([0, 0, 1]);
+  });
+
+  it('止まった後，今の内容を expected にすれば保存できる', async () => {
+    await saveChoices(orgA, sheet, 'ほかの人の名前', [a(), b()]);
+    expect((await saveMine(opened)).error?.message).toBe('attendance_sheet_changed');
+
+    expect((await saveMine({ ...opened, title: 'ほかの人の名前' })).error).toBeNull();
+    await expectSaved();
+  });
+
+  it('回答が増えた・変わっただけなら保存できる', async () => {
+    await saveResponse({ orgId: orgA, sheetId: sheet, name: '後から来た人', answers: { [c0]: 3, [c1]: 1 } });
+    await saveResponse({ orgId: orgA, sheetId: sheet, name: '回答者', answers: { [c0]: 2, [c1]: 1 } });
+
+    expect((await saveMine(opened)).error).toBeNull();
+
+    const after = await expectSaved();
+    // 残した候補への回答はそのまま，消した候補への回答は未回答に戻る
+    expect(after.responses.map((r) => [r.name, r.answers[0], r.answers[1] ?? 0])).toEqual([
+      ['回答者', 2, 0],
+      ['後から来た人', 3, 0],
+    ]);
+  });
+
+  it.each([
+    ['省略する', undefined],
+    ['NULL を渡す', null],
+  ])('p_expected を%sと比べずに保存する', async (_label, expected) => {
+    await saveChoices(orgA, sheet, 'ほかの人の名前', [a(), b()]);
+    expect((await saveMine(expected)).error).toBeNull();
+    await expectSaved();
+  });
+
+  it('同じ内容から始めた 2 人が同時に保存すると，1 人だけが保存できる', async () => {
+    const save = (title: string) =>
+      saveChoices(orgA, sheet, title, [a(), b(), { id: null, label: title, date: '2027-01-27', time_label: null }], admin, opened);
+
+    const results = await Promise.all([save('一人目'), save('二人目')]);
+
+    expect(results.map((r) => r.error?.message ?? 'ok').sort()).toEqual(['attendance_sheet_changed', 'ok']);
+    const winner = results[0].error ? '二人目' : '一人目';
+    const after = await snapshot();
+    expect(after.title).toBe(winner);
+    expect(after.choices.map((c) => c.label)).toEqual(['a', 'b', winner]);
+  });
+
+  it('別の会の出欠表は，内容が一致していても attendance_sheet_not_found で変えない', async () => {
+    const before = await snapshot();
+    const { error } = await saveChoices(orgB, sheet, '他の会から', myEdit(), admin, opened);
+    expect(error?.message).toBe('attendance_sheet_not_found');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('調整さんの出欠表は attendance_sheet_not_app（衝突より先に判定する）', async () => {
+    const { error } = await saveChoices(orgA, chouseisanSheet, '書き換え', [], admin, { title: '違う名前', choices: [] });
+    expect(error?.message).toBe('attendance_sheet_not_app');
+  });
+});
+
+describe('save_attendance_response の回答の指定（回答用ページで名前を押して直す．Issue #415）', () => {
+  let sheet = '';
+  let c0 = '';
+  let first = '';
+
+  beforeEach(async () => {
+    sheet = await createAppSheet(orgA, '回答の指定');
+    await saveChoices(orgA, sheet, '回答の指定', [{ id: null, label: 'a', date: '2027-01-06', time_label: null }]);
+    c0 = (await choicesOf(sheet))[0].id as string;
+    const { data, error } = await saveResponse({ orgId: orgA, sheetId: sheet, name: '山田', nameKey: 'やまだ', answers: { [c0]: 1 } });
+    expect(error).toBeNull();
+    first = data as string;
+  });
+
+  afterEach(async () => {
+    await admin.from('attendance_sheets').delete().eq('id', sheet);
+  });
+
+  it('名前を変えて直しても 1 人分のままで，元の名前の回答は残らない（回答者 ID・順番も変わらない）', async () => {
+    const [before] = await responsesOf(sheet);
+
+    const { data, error } = await saveResponse({
+      orgId: orgA,
+      sheetId: sheet,
+      responseId: first,
+      name: '山田太郎',
+      nameKey: 'やまだたろう',
+      comment: '名前を直した',
+      answers: { [c0]: 3 },
+    });
+
+    expect(error).toBeNull();
+    expect(data).toBe(first);
+    expect(await responsesOf(sheet)).toEqual([
+      { ...before, name: '山田太郎', name_key: 'やまだたろう', comment: '名前を直した', answers: [3] },
+    ]);
+  });
+
+  it('名前を変えない・表記だけ変えるのは，自分自身とは重ならないので保存できる', async () => {
+    const { error } = await saveResponse({
+      orgId: orgA, sheetId: sheet, responseId: first, name: 'ヤマダ', nameKey: 'やまだ', answers: { [c0]: 2 },
+    });
+    expect(error).toBeNull();
+    expect((await responsesOf(sheet)).map((r) => [r.name, r.answers])).toEqual([['ヤマダ', [2]]]);
+  });
+
+  it('同じ名前（name_key）の回答がほかにあれば attendance_name_taken で，どちらの回答も変えない', async () => {
+    await saveResponse({ orgId: orgA, sheetId: sheet, name: '佐藤', nameKey: 'さとう', comment: '佐藤の回答', answers: { [c0]: 2 } });
+    const before = await responsesOf(sheet);
+
+    const { error } = await saveResponse({
+      orgId: orgA, sheetId: sheet, responseId: first, name: 'サトウ', nameKey: 'さとう', answers: { [c0]: 3 },
+    });
+
+    expect(error?.message).toBe('attendance_name_taken');
+    expect(await responsesOf(sheet)).toEqual(before);
+  });
+
+  it('消された回答を指定すると attendance_response_not_found で，新しい回答も足さない', async () => {
+    await admin.from('attendance_responses').delete().eq('id', first);
+    const { error } = await saveResponse({ orgId: orgA, sheetId: sheet, responseId: first, name: '山田', nameKey: 'やまだ', answers: {} });
+    expect(error?.message).toBe('attendance_response_not_found');
+    expect(await responsesOf(sheet)).toEqual([]);
+  });
+
+  it.each([
+    ['同じ会の別の出欠表', () => orgA],
+    ['別の会の出欠表', () => orgB],
+  ])('%sの回答は直せない（attendance_response_not_found）', async (_label, getOrg) => {
+    const other = await createAppSheet(getOrg(), '別の出欠表');
+    const { data: foreign, error: addError } = await saveResponse({
+      orgId: getOrg(), sheetId: other, name: '別の表の人', answers: {},
+    });
+    expect(addError).toBeNull();
+    const before = await responsesOf(other);
+
+    const { error } = await saveResponse({
+      orgId: orgA, sheetId: sheet, responseId: foreign as string, name: '乗っ取り', answers: { [c0]: 1 },
+    });
+
+    expect(error?.message).toBe('attendance_response_not_found');
+    expect(await responsesOf(other)).toEqual(before);
+    expect((await responsesOf(sheet)).map((r) => r.name)).toEqual(['山田']);
+    await admin.from('attendance_sheets').delete().eq('id', other);
   });
 });
 

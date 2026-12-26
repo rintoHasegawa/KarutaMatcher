@@ -98,7 +98,7 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
       role: 'master',
     });
 
-    // RLS により行が挿入できない（PostgREST は 42501 を返す）
+    // INSERT の権限が無いので行が挿入できない（PostgREST は 42501 を返す）
     expect(error).not.toBeNull();
     expect(error!.code).toBe('42501');
 
@@ -150,9 +150,9 @@ describe('memberships の RLS: 未所属 org への自己参加', () => {
 });
 
 /**
- * 仕様（SPEC_02「memberships」）: 書き込み（INSERT・UPDATE・DELETE）のポリシーは無く，authenticated からは
+ * 仕様（SPEC_02「memberships」）: 書き込み（INSERT・UPDATE・DELETE）の権限もポリシーも無く，authenticated からは
  * 常に拒否される．master であっても PostgREST の直叩きで他人の role を昇格させたり，別の master を
- * 降格・除名したり，所属の user_id を書き換えたりできない（RLS により 0 行となり，行は変わらない）．
+ * 降格・除名したり，所属の user_id を書き換えたりできない（権限エラーになり，行は変わらない）．
  * 正規の書き込みは service role の API ルートだけで行う．
  */
 describe('memberships の RLS: master による UPDATE・DELETE の直叩き', () => {
@@ -224,7 +224,7 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
     }
   });
 
-  it('(a) master は他人の role を master に昇格できない（0 行で行は変わらない）', async () => {
+  it('(a) master は他人の role を master に昇格できない', async () => {
     const client = createAuthedClient(attackerToken);
 
     const { data, error } = await client
@@ -234,8 +234,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', editor.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 
@@ -249,8 +249,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', editor.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 
@@ -264,8 +264,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', otherMaster.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 
@@ -279,8 +279,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', otherMaster.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 
@@ -294,8 +294,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', editor.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 
@@ -309,8 +309,8 @@ describe('memberships の RLS: master による UPDATE・DELETE の直叩き', (
       .eq('user_id', editor.id)
       .select('user_id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await membershipsOfOrg()).toEqual(expectedMemberships());
   });
 

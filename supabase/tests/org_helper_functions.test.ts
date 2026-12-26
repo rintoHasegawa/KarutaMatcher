@@ -7,9 +7,9 @@
  *   - 2 関数は SECURITY DEFINER で，search_path は空に固定されている
  *   - EXECUTE は authenticated と service_role だけ．PUBLIC・anon には無い
  *   - 2 関数を使う RLS ポリシーは対象ロールが authenticated に限られる
- *   - 未ログイン（anon）のリクエストは権限エラーではなく 0 行になり，書き込みは RLS 違反で拒否される
- *     （invitations は anon の SELECT の権限も外しているので権限エラーになる）
- *   - ログイン済みの利用者は従来どおり（メンバーは読める・ロールに応じて書ける・非メンバーは読めない）
+ *   - 未ログイン（anon）のリクエストは，テーブルの権限が無いので読み書きとも権限エラーになる
+ *   - ログイン済みの利用者は，メンバーなら読める・ロールに応じて書ける・非メンバーは読めない
+ *     （memberships は自分の行だけ．会の全員分を読めるのは admin / master だけ）
  *
  * 前提: `supabase start` でローカルスタックが起動していること。
  * psql による検証は docker が使えないときだけスキップする。
@@ -51,48 +51,30 @@ const ORG_TABLES = [
 ] as const;
 
 /**
- * 会のメンバーなら誰でも読め，anon は 0 行になるテーブル．
- * invitations を読めるのは admin / master だけで，anon は権限エラーになる（Issue #370）．
+ * 会のメンバーなら誰でも自分の会の行（memberships は自分の所属だけ）を読めるテーブル．
+ * invitations を読めるのは admin / master だけ（Issue #370）．
  * ロールごとの読み取りは invitations_rls.test.ts で確かめる
  */
 const MEMBER_READABLE_TABLES = ORG_TABLES.filter((table) => table !== 'invitations');
 
-/**
- * 出欠のテーブル（Issue #285）．テーブル権限が authenticated・service_role にだけ付くため，
- * anon はポリシーより前にテーブル権限で拒否される（anon の 0 行の検査の対象外）
- */
+/** 出欠のテーブル（Issue #285） */
 const ATTENDANCE_TABLES = ['attendance_sheets', 'attendance_choices', 'attendance_responses'] as const;
 
-/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 42 件）．すべて TO authenticated であること */
+/** 2 関数を使う RLS ポリシー（テーブル → ポリシー名．計 34 件）．すべて TO authenticated であること */
 const HELPER_POLICIES: Record<(typeof ORG_TABLES)[number] | (typeof ATTENDANCE_TABLES)[number], string[]> = {
   organizations: ['org_select', 'org_update'],
   memberships: ['memberships_select'],
-  grade_templates: ['grade_templates_select', 'grade_templates_insert', 'grade_templates_update', 'grade_templates_delete'],
+  grade_templates: ['grade_templates_select', 'grade_templates_insert', 'grade_templates_delete'],
   grade_options: ['grade_options_select', 'grade_options_insert', 'grade_options_update', 'grade_options_delete'],
-  players: ['players_select', 'players_insert', 'players_update', 'players_delete'],
+  players: ['players_select', 'players_insert', 'players_update'],
   matches: ['matches_select', 'matches_insert', 'matches_update', 'matches_delete'],
   match_rests: ['match_rests_select', 'match_rests_insert', 'match_rests_update', 'match_rests_delete'],
   team_matches: ['team_matches_select', 'team_matches_insert', 'team_matches_update', 'team_matches_delete'],
   audit_logs: ['audit_logs_select'],
   invitations: ['invitations_select', 'invitations_insert'],
-  attendance_sheets: [
-    'attendance_sheets_select',
-    'attendance_sheets_insert',
-    'attendance_sheets_update',
-    'attendance_sheets_delete',
-  ],
-  attendance_choices: [
-    'attendance_choices_select',
-    'attendance_choices_insert',
-    'attendance_choices_update',
-    'attendance_choices_delete',
-  ],
-  attendance_responses: [
-    'attendance_responses_select',
-    'attendance_responses_insert',
-    'attendance_responses_update',
-    'attendance_responses_delete',
-  ],
+  attendance_sheets: ['attendance_sheets_select', 'attendance_sheets_insert', 'attendance_sheets_delete'],
+  attendance_choices: ['attendance_choices_select'],
+  attendance_responses: ['attendance_responses_select', 'attendance_responses_delete'],
 };
 
 const FUNCTIONS = ['public.is_org_member(uuid)', 'public.current_user_role_in(uuid)'] as const;
@@ -127,7 +109,7 @@ beforeAll(async () => {
   await addMember(viewer.id, orgA, 'viewer');
   await addMember(outsider.id, orgB, 'master');
 
-  // orgA の各テーブルに 1 行以上用意する（anon で 0 行になることが「行が無いから」ではないようにする）
+  // orgA の各テーブルに 1 行以上用意する（読めないことが「行が無いから」ではないようにする）
   const { data: tpl, error: tplError } = await admin
     .from('grade_templates')
     .insert({ org_id: orgA, name: 'helper-tpl' })
@@ -306,18 +288,19 @@ describe('未ログイン（anon）のリクエスト', () => {
     }
   });
 
-  it.each(MEMBER_READABLE_TABLES)('%s の SELECT は権限エラーにならず 0 行になる', async (table) => {
+  it.each(ORG_TABLES)('%s の SELECT は権限エラーになる', async (table) => {
     const { data, error } = await anonClient().from(table).select('*');
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(error?.message).toBe(`permission denied for table ${table}`);
+    expect(data).toBeNull();
   });
 
-  it('players の INSERT は RLS 違反で拒否され，行は作られない', async () => {
+  it('players の INSERT は権限エラーで拒否され，行は作られない', async () => {
     const name = `helper-anon-${crypto.randomUUID()}`;
     const { error } = await anonClient().from('players').insert({ org_id: orgA, name });
     expect(error).not.toBeNull();
     expect(error!.code).toBe('42501');
-    expect(error!.message).toMatch(/row-level security/);
+    expect(error!.message).toBe('permission denied for table players');
 
     const { data } = await admin.from('players').select('id').eq('name', name);
     expect(data).toEqual([]);
@@ -334,16 +317,16 @@ describe('未ログイン（anon）のリクエスト', () => {
     expect(data).toEqual([]);
   });
 
-  it('organizations の UPDATE・players の DELETE は権限エラーにならず，何も変わらない', async () => {
+  it('organizations の UPDATE・players の DELETE は権限エラーになり，何も変わらない', async () => {
     const { data: before } = await admin.from('organizations').select('name').eq('id', orgA).single();
 
     const update = await anonClient().from('organizations').update({ name: 'hacked' }).eq('id', orgA).select('id');
-    expect(update.error).toBeNull();
-    expect(update.data).toEqual([]);
+    expect(update.error?.code).toBe('42501');
+    expect(update.data).toBeNull();
 
     const del = await anonClient().from('players').delete().eq('org_id', orgA).select('id');
-    expect(del.error).toBeNull();
-    expect(del.data).toEqual([]);
+    expect(del.error?.code).toBe('42501');
+    expect(del.data).toBeNull();
 
     const { data: after } = await admin.from('organizations').select('name').eq('id', orgA).single();
     expect(after!.name).toBe(before!.name);
@@ -360,10 +343,10 @@ describe('未ログイン（anon）のリクエスト', () => {
 });
 
 // ------------------------------------------------------------
-// ログイン済みの利用者（従来どおり）
+// ログイン済みの利用者
 // ------------------------------------------------------------
 
-describe('ログイン済みの利用者（authenticated）は従来どおり', () => {
+describe('ログイン済みの利用者（authenticated）', () => {
   it('RPC で所属とロールを判定できる（所属する会は true・ロール，所属しない会は false・null）', async () => {
     const client = userClient(viewer);
     expect((await client.rpc('is_org_member', { target: orgA })).data).toBe(true);
@@ -430,11 +413,16 @@ describe('ログイン済みの利用者（authenticated）は従来どおり', 
     expect(data!.name).toBe(newName);
   });
 
-  it('メンバーは自分の所属行を読め，同じ会の他のメンバーも読める', async () => {
-    const { data, error } = await userClient(viewer).from('memberships').select('user_id').eq('org_id', orgA);
-    expect(error).toBeNull();
-    const ids = (data ?? []).map((r) => r.user_id);
-    expect(ids).toEqual(expect.arrayContaining([master.id, editor.id, viewer.id]));
-    expect(ids).not.toContain(outsider.id);
+  it('所属（memberships）は，master は会の全員分を，editor・viewer は自分の行だけを読める', async () => {
+    const readBy = async (user: TestUser) => {
+      const { data, error } = await userClient(user).from('memberships').select('user_id, role').eq('org_id', orgA);
+      expect(error).toBeNull();
+      return (data ?? []).map((r) => `${r.user_id}:${r.role}`).sort();
+    };
+    const all = [`${master.id}:master`, `${editor.id}:editor`, `${viewer.id}:viewer`].sort();
+    expect(await readBy(master)).toEqual(all);
+    expect(await readBy(editor)).toEqual([`${editor.id}:editor`]);
+    expect(await readBy(viewer)).toEqual([`${viewer.id}:viewer`]);
+    expect(await readBy(outsider)).toEqual([]);
   });
 });
