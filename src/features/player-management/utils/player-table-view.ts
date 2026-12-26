@@ -165,6 +165,14 @@ export function sortPlayers(
     .map(({ player }) => player);
 }
 
+/** 列の絞り込みと並べ替えを掛けた，表に出す選手を返す（表・CSV 出力・行の選択で同じものを使う） */
+export function getVisiblePlayers(
+  players: PlayerWithGrade[],
+  view: { sort: PlayerSort; sortOrder: readonly PlayerSortColumn[]; filters: PlayerColumnFilters },
+): PlayerWithGrade[] {
+  return sortPlayers(filterPlayers(players, view.filters), view.sort, view.sortOrder);
+}
+
 /** 見出しを押した後の並び順を返す（今の列なら昇順・降順を入れ替え，別の列ならその列の昇順） */
 export function nextPlayerSort(current: PlayerSort, column: PlayerSortColumn): PlayerSort {
   const direction = current.column === column && current.direction === 'asc' ? 'desc' : 'asc';

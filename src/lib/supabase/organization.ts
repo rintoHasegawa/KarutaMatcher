@@ -52,6 +52,22 @@ export async function isOrgGradeOption(
 }
 
 /**
+ * かるた会が今使っているテンプレートの区分の ID をすべて取得する（まとめて登録で，全員分を 1 回で検証するため）。
+ *
+ * @returns gradeOptionIds はテンプレートが未設定なら空。error は取得時のエラー（無ければ null）。
+ */
+export async function fetchOrgGradeOptionIds(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+): Promise<{ gradeOptionIds: Set<string>; error: PostgrestError | null }> {
+  const { templateId, error: orgError } = await fetchOrgTemplateId(supabase, orgId);
+  if (orgError || !templateId) return { gradeOptionIds: new Set(), error: orgError };
+
+  const { data, error } = await supabase.from('grade_options').select('id').eq('template_id', templateId);
+  return { gradeOptionIds: new Set((data ?? []).map((g) => g.id)), error };
+}
+
+/**
  * かるた会（organization）の行を更新する。
  *
  * organizations の RLS（org_update）を満たさない場合、Supabase はエラーを返さず

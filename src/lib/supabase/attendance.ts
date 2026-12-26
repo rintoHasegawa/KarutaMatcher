@@ -151,6 +151,12 @@ export async function refreshAttendanceSheet(
   return { ok: true };
 }
 
+/** 名前で回答を探すとき，1 回の問い合わせに並べる名前の数（名前は URL に入るため，多いと長すぎて失敗する） */
+const REMATCH_NAME_CHUNK_SIZE = 30;
+
+/** 照合し直した回答を同時に書き込む数（まとめて登録で回答が多いとき，1 件ずつではリクエストの制限時間を超えうるため） */
+const REMATCH_UPDATE_CONCURRENCY = 10;
+
 /**
  * 指定した名前（正規化して同じもの）の回答を，今の選手で照合し直す（かるた会のすべての出欠表）．
  * 回答の対応づけは取り込み時に決まるため，選手の登録・名前や読みの変更・削除の後にこれを呼んで，
@@ -174,9 +180,10 @@ export async function rematchAttendanceResponses(
   if (error) return error;
 
   const fetches = [];
-  if (nameKeys.length > 0) {
+  for (let i = 0; i < nameKeys.length; i += REMATCH_NAME_CHUNK_SIZE) {
+    const chunk = nameKeys.slice(i, i + REMATCH_NAME_CHUNK_SIZE);
     fetches.push(
-      admin.from('attendance_responses').select('id, name, player_id').eq('org_id', orgId).in('name_key', nameKeys),
+      admin.from('attendance_responses').select('id, name, player_id').eq('org_id', orgId).in('name_key', chunk),
     );
   }
   if (playerId) {
@@ -189,14 +196,18 @@ export async function rematchAttendanceResponses(
   if (fetchError) return fetchError;
   const responses = new Map(results.flatMap((r) => r.data ?? []).map((r) => [r.id, r]));
 
-  for (const r of responses.values()) {
-    const { playerId: matched } = match(r.name);
-    if (matched === r.player_id) continue;
-    const { error: updateError } = await admin
-      .from('attendance_responses')
-      .update({ player_id: matched })
-      .eq('id', r.id)
-      .eq('org_id', orgId);
+  const changes = [...responses.values()]
+    .map((r) => ({ id: r.id, before: r.player_id, matched: match(r.name).playerId }))
+    .filter((r) => r.matched !== r.before);
+  for (let i = 0; i < changes.length; i += REMATCH_UPDATE_CONCURRENCY) {
+    const updates = await Promise.all(
+      changes
+        .slice(i, i + REMATCH_UPDATE_CONCURRENCY)
+        .map(({ id, matched }) =>
+          admin.from('attendance_responses').update({ player_id: matched }).eq('id', id).eq('org_id', orgId),
+        ),
+    );
+    const updateError = updates.find((u) => u.error)?.error;
     if (updateError) return updateError;
   }
   return null;

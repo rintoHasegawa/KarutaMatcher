@@ -2,6 +2,9 @@ export const RANKS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 
 export type Rank = (typeof RANKS)[number];
 
+/** 選手の登録で，級を選んでいないときの級（登録画面の初期値・まとめて登録の空欄） */
+export const DEFAULT_RANK: Rank = 'C';
+
 export const RANK_LABELS: Record<Rank, string> = {
   A: 'A級',
   B: 'B級',
