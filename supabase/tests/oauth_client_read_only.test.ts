@@ -7,6 +7,7 @@
  *   - 書き込む SECURITY DEFINER 関数（restore_audit_changes）は先頭で拒否する
  *   - realtime.messages の INSERT（Presence の送信）を拒否する
  *   - 読み取り（SELECT）と，通常のログインのトークンでの書き込みは今までどおり
+ *     （AI に読ませない表と，表ごとの権限は access-matrix.ts・access_matrix.test.ts）
  *   - 今後テーブル・関数を足したときの拒否の足し忘れを検出する
  *
  * OAuth のトークンは本物のフローで Supabase Auth から取得する（oauth-test-helpers.ts の obtainOAuthToken）．
@@ -197,11 +198,11 @@ describe('OAuth のトークン（AI クライアント）', () => {
     expect(org.data!.name).not.toBe('oauth-ro-renamed-org');
   });
 
-  it('DELETE は 0 行になり，行は消えない（選手・自分の所属）', async () => {
+  it('DELETE は拒否され，行は消えない（権限の無い選手・自分の所属は 42501，権限のある団体戦は 0 行）', async () => {
     const client = oauthClient(oauth.accessToken);
     const players = await client.from('players').delete().eq('id', playerId).select('id');
-    expect(players.error).toBeNull();
-    expect(players.data).toEqual([]);
+    expect(players.error?.code).toBe('42501');
+    expect(players.data).toBeNull();
 
     const memberships = await client
       .from('memberships')
@@ -209,8 +210,21 @@ describe('OAuth のトークン（AI クライアント）', () => {
       .eq('org_id', orgId)
       .eq('user_id', master.id)
       .select('id');
-    expect(memberships.error).toBeNull();
-    expect(memberships.data).toEqual([]);
+    expect(memberships.error?.code).toBe('42501');
+    expect(memberships.data).toBeNull();
+
+    // master には DELETE の権限がある表．AI クライアントのトークンだけを RESTRICTIVE ポリシーが拒否する
+    const team = await admin
+      .from('team_matches')
+      .insert({ org_id: orgId, date: '2026-12-18', team1_name: '東', team2_name: '西' })
+      .select('id')
+      .single();
+    expect(team.error).toBeNull();
+    const teamId = team.data!.id as string;
+    const teams = await client.from('team_matches').delete().eq('id', teamId).select('id');
+    expect(teams.error).toBeNull();
+    expect(teams.data).toEqual([]);
+    expect((await admin.from('team_matches').select('id').eq('id', teamId)).data).toHaveLength(1);
 
     const player = await admin.from('players').select('id').eq('id', playerId);
     expect(player.data).toHaveLength(1);
@@ -239,7 +253,7 @@ describe('OAuth のトークン（AI クライアント）', () => {
 });
 
 describe('通常のログインのトークン（client_id なし）は今までどおり', () => {
-  it('master は選手の登録・更新・削除ができる', async () => {
+  it('master は選手の登録・更新と，団体戦の登録・削除ができる', async () => {
     const client = userClient(master);
     const inserted = await client
       .from('players')
@@ -257,9 +271,15 @@ describe('通常のログインのトークン（client_id なし）は今まで
     expect(updated.error).toBeNull();
     expect(updated.data).toEqual([{ name: 'oauth-ro-normal-renamed' }]);
 
-    const deleted = await client.from('players').delete().eq('id', id).select('id');
+    const team = await client
+      .from('team_matches')
+      .insert({ org_id: orgId, date: '2026-12-19', team1_name: '東', team2_name: '西' })
+      .select('id')
+      .single();
+    expect(team.error).toBeNull();
+    const deleted = await client.from('team_matches').delete().eq('id', team.data!.id).select('id');
     expect(deleted.error).toBeNull();
-    expect(deleted.data).toEqual([{ id }]);
+    expect(deleted.data).toEqual([{ id: team.data!.id }]);
   });
 
   it('master は変更履歴からの復元のプレビューを呼べる', async () => {

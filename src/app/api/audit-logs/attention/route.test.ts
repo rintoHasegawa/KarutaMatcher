@@ -72,8 +72,8 @@ describe('GET /api/audit-logs/attention', () => {
     const client = createAuthedMockClient(VIEWER, {
       tables: {
         audit_logs: [{ data: [rewritten, sameDay, matchDeleted, restore] }],
-        memberships: [{ data: [{ user_id: U1, players: { name: '山田' } }] }],
       },
+      rpcs: { list_member_player_names: { data: [{ user_id: U1, player_name: '山田' }] } },
     });
     mockApiClient.current = client;
 

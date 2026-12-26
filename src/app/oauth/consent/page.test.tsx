@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { OAUTH_CONSENT_MESSAGES } from '@/constants/mcp';
+import { createSessionResult } from '@/test-utils/supabase-mock';
 
 /**
  * 仕様（TECH_01「同意画面」「ファイル配置」，SPEC_02「認証不要な公開エンドポイント」）:
@@ -23,6 +24,7 @@ const nav = vi.hoisted(() => ({
 vi.mock('next/navigation', () => nav);
 
 const mockAuth = vi.hoisted(() => ({
+  getSession: vi.fn(),
   getUser: vi.fn(),
   oauth: { getAuthorizationDetails: vi.fn() },
 }));
@@ -56,6 +58,7 @@ async function renderPage(params: Record<string, string | string[] | undefined>)
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('MCP_ENABLED', 'true');
+  mockAuth.getSession.mockResolvedValue(createSessionResult());
   mockAuth.getUser.mockResolvedValue({ data: { user: { id: 'u1', email: 'user@example.com' } } });
   mockAuth.oauth.getAuthorizationDetails.mockResolvedValue({ data: details(), error: null });
   vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { OAUTH_AUTHORIZATION_ID_PARAM, OAUTH_CONSENT_MESSAGES } from '@/constants/mcp';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { isMcpEnabled } from '@/lib/mcp/config';
 import {
   isSafeRedirectUrl,
@@ -48,9 +49,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
   if (!user) {
     return plainError('認証が必要です', 401);

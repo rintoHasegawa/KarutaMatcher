@@ -2,14 +2,18 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-// Supabase のサーバークライアントを差し替え、getUser の戻り値（ログイン状態）を制御する
+// Supabase のサーバークライアントを差し替え、getUser の戻り値（ログイン状態）とトークンを制御する
 const mockGetUser = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
 
 vi.mock('@supabase/ssr', () => ({
-  createServerClient: () => ({ auth: { getUser: mockGetUser } }),
+  createServerClient: () => ({
+    auth: { getSession: mockGetSession, getUser: mockGetUser },
+  }),
 }));
 
 import { HELP_SECTIONS } from '@/constants/help';
+import { createAccessToken, createSessionResult } from '@/test-utils/supabase-mock';
 
 import { proxy } from './proxy';
 
@@ -43,6 +47,7 @@ function expectRedirectToLogin(res: Response, originalPath: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockGetSession.mockResolvedValue(createSessionResult());
   // staging 保護の環境変数は既定で未設定（本番・ローカル相当）に揃える
   vi.stubEnv('STAGING_BASIC_AUTH_PASSWORD', undefined as unknown as string);
   vi.stubEnv('STAGING_BYPASS_SECRET', undefined as unknown as string);
@@ -528,5 +533,21 @@ describe('proxy: 出欠の回答用ページ（Issue #274）', () => {
       const res = await proxy(buildRequest(`/a/${TOKEN}`));
       expect(res.status).toBe(401);
     });
+  });
+});
+
+/** AI 連携のトークンは Supabase Auth では有効だが，Cookie に入れてもアプリのログインとは扱わない（SPEC_02） */
+describe('proxy: AI クライアント（OAuth）のトークンを Cookie に入れたとき', () => {
+  beforeEach(() => {
+    loggedIn();
+    mockGetSession.mockResolvedValue(createSessionResult(createAccessToken({ client_id: 'x' })));
+  });
+
+  test.each(['/organizations', '/o/org-1/players'])('%s はログイン画面へリダイレクトされる', async (path) => {
+    expectRedirectToLogin(await proxy(buildRequest(path)), path);
+  });
+
+  test('/login はログイン済みとして扱わず，そのまま表示する', async () => {
+    expectPassThrough(await proxy(buildRequest('/login')));
   });
 });

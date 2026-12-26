@@ -27,6 +27,8 @@ import {
   deleteUsers,
   logsOf,
   opClient,
+  psql,
+  psqlAvailable,
   serviceClient,
   userClient,
   type TestUser,
@@ -141,6 +143,23 @@ async function insertPlayer(
     .single();
   expect(error).toBeNull();
   return data!.id as string;
+}
+
+/**
+ * 選手を物理削除する．利用者には物理削除の権限が無いので，user を操作者とするサーバーの処理として消す
+ * （削除の操作の復元を確かめる準備用）
+ */
+async function deletePlayer(user: TestUser, id: string, operationId = crypto.randomUUID()): Promise<void> {
+  const { data, error } = await serviceClient({
+    'x-audit-actor': user.id,
+    'x-audit-operation': operationId,
+  })
+    .from('players')
+    .delete()
+    .eq('id', id)
+    .select('id');
+  expect(error).toBeNull();
+  expect(data).toEqual([{ id }]);
 }
 
 async function getPlayer(id: string): Promise<Record<string, unknown> | null> {
@@ -323,7 +342,7 @@ describe('操作を選んで戻す', () => {
     const victim = await insertPlayer(userClient(master), orgA, { name: '削除取消', rank: 'C', name_kana: 'さくじょ' });
     const original = await getPlayer(victim);
     const opDelete = crypto.randomUUID();
-    expect((await opClient(editor, opDelete).from('players').delete().eq('id', victim)).error).toBeNull();
+    await deletePlayer(editor, victim, opDelete);
     const { preview: p } = await previewAndRun(orgA, {
       p_mode: 'operation',
       p_operation_id: opDelete,
@@ -475,7 +494,7 @@ describe('日時を指定して戻す', () => {
 
     const added = await insertPlayer(client, org, { name: '後から追加' });
     await client.from('players').update({ name: '既存選手（改）', rank: 'A' }).eq('id', kept);
-    await client.from('players').delete().eq('id', removed);
+    await deletePlayer(master, removed);
     // 後から追加した選手を使う対戦（復元では対戦 → 選手の順に消す必要がある）
     const { data: match, error: mErr } = await client
       .from('matches')
@@ -736,13 +755,24 @@ describe('確認後の変更（TOCTOU）と失敗時の全体ロールバック'
 });
 
 describe('他の会の行には触れない', () => {
-  it('会をまたいで移された行は，移動先・移動元のどちらの会から戻そうとしても forbidden で変わらない', async () => {
+  it.skipIf(!psqlAvailable)('会をまたいで移された行は，移動先・移動元のどちらの会から戻そうとしても forbidden で変わらない', async () => {
     const pid = await insertPlayer(userClient(master), orgA, { name: '移籍選手' });
     const op = crypto.randomUUID();
-    // service role（操作者なし）で他の会へ移す．ログは両方の会に残る
-    expect(
-      (await serviceClient({ 'x-audit-operation': op }).from('players').update({ org_id: orgB }).eq('id', pid)).error,
-    ).toBeNull();
+    // 付け替えを拒否するトリガー（reject_org_id_change）が入る前の履歴を再現する．トリガーを動かさずに移し，
+    // 当時の監査トリガーと同じく，両方の会にログ（操作者なし）を残す
+    psql(`
+      BEGIN;
+      SET LOCAL session_replication_role = 'replica';
+      WITH old AS (
+        SELECT to_jsonb(p) AS data FROM public.players p WHERE p.id = '${pid}'
+      ), moved AS (
+        UPDATE public.players p SET org_id = '${orgB}' WHERE p.id = '${pid}' RETURNING to_jsonb(p) AS data
+      )
+      INSERT INTO public.audit_logs (org_id, action, table_name, record_id, old_data, new_data, operation_id, actor_type)
+      SELECT org.id, 'UPDATE', 'players', '${pid}', old.data, moved.data, '${op}', 'system'
+      FROM old, moved, unnest(ARRAY['${orgA}', '${orgB}']::uuid[]) AS org(id);
+      COMMIT;
+    `);
     expect((await logsOf(orgA, { recordId: pid })).map((l) => l.action)).toEqual(['INSERT', 'UPDATE']);
     expect((await logsOf(orgB, { recordId: pid })).map((l) => l.action)).toEqual(['UPDATE']);
 

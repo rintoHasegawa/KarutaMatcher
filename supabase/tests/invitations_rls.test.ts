@@ -177,7 +177,7 @@ describe('invitations の UPDATE・DELETE', () => {
   it.each(cases)('$inviter の招待を $actor は更新できない', async ({ inviter, actor }) => {
     const before = await invite(inviter);
     const client = userClient(users[actor]);
-    // 前提: 行は見えている（更新が 0 行になるのは，見えないからではない）
+    // 前提: 行は見えている（更新できないのは，見えないからではない）
     const visible = await client.from('invitations').select('id').eq('id', before.id);
     expect(visible.data).toEqual([{ id: before.id }]);
 
@@ -190,14 +190,13 @@ describe('invitations の UPDATE・DELETE', () => {
       { email: uniqueEmail() },
     ];
     for (const patch of patches) {
-      // RLS で対象が 0 行になる更新は，エラーにならず空の結果が返る
       const { data, error } = await client
         .from('invitations')
         .update(patch)
         .eq('id', before.id)
         .select('id');
-      expect(error, JSON.stringify(patch)).toBeNull();
-      expect(data, JSON.stringify(patch)).toEqual([]);
+      expect(error?.code, JSON.stringify(patch)).toBe('42501');
+      expect(data, JSON.stringify(patch)).toBeNull();
     }
 
     expect(await rowsByEmail(before.email)).toEqual([before]);
@@ -211,8 +210,8 @@ describe('invitations の UPDATE・DELETE', () => {
       .eq('id', before.id)
       .select('id');
 
-    expect(error).toBeNull();
-    expect(data).toEqual([]);
+    expect(error?.code).toBe('42501');
+    expect(data).toBeNull();
     expect(await rowsByEmail(before.email)).toEqual([before]);
   });
 });

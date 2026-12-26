@@ -38,7 +38,9 @@ type RpcClient = MockSupabaseClient & { rpc: ReturnType<typeof vi.fn> };
 
 function withRpc(client: MockSupabaseClient, data: unknown, error: unknown = null): RpcClient {
   const c = client as RpcClient;
-  c.rpc = vi.fn().mockResolvedValue({ data, error });
+  // 一覧（list_audit_operations）以外の DB 関数（名前を引く list_member_player_names）は元のモックに任せる
+  const otherRpc = client.rpc as (name: string) => unknown;
+  c.rpc = vi.fn(async (name: string) => (name === 'list_audit_operations' ? { data, error } : otherRpc(name)));
   return c;
 }
 
@@ -67,9 +69,9 @@ function rpcOp(lastSeq: number) {
   };
 }
 
-/** 閲覧者のクライアント．linked は操作者の名前を引く所属の行（選手つき） */
+/** 閲覧者のクライアント．linked は操作者の名前を引く DB 関数の行 */
 function viewerClient(...linked: unknown[]) {
-  return createAuthedMockClient(VIEWER, { tables: { memberships: [{ data: linked }] } });
+  return createAuthedMockClient(VIEWER, { rpcs: { list_member_player_names: { data: linked } } });
 }
 
 function req(query = ''): NextRequest {
@@ -88,7 +90,7 @@ describe('GET /api/audit-logs', () => {
   });
 
   test('viewer も閲覧できる．操作を整形し，操作者名を解決して返す', async () => {
-    const client = withRpc(viewerClient({ user_id: U1, players: { name: '山田' } }), [rpcOp(5)]);
+    const client = withRpc(viewerClient({ user_id: U1, player_name: '山田' }), [rpcOp(5)]);
     mockApiClient.current = client;
 
     const res = await GET(req());
@@ -111,7 +113,7 @@ describe('GET /api/audit-logs', () => {
   });
 
   test('操作者の選手が未設定なら，メールアドレスの @ より前だけを返す（メール全体は応答に含めない）', async () => {
-    mockApiClient.current = withRpc(viewerClient({ user_id: U1, players: null }), [rpcOp(5)]);
+    mockApiClient.current = withRpc(viewerClient({ user_id: U1, player_name: null }), [rpcOp(5)]);
     const text = await (await GET(req())).text();
     expect(JSON.parse(text).names.users).toEqual({ [U1]: U1 });
     expect(text).not.toContain('@example.com');
@@ -171,7 +173,6 @@ describe('GET /api/audit-logs', () => {
     const client = withRpc(
       createAuthedMockClient(VIEWER, {
         tables: {
-          memberships: [{ data: [] }],
           audit_logs: [
             {
               data: [
@@ -203,7 +204,7 @@ describe('GET /api/audit-logs', () => {
     const body = await res.json();
     expect(body.operations).toHaveLength(1);
     expect(body.nextCursor).toBeNull();
-    expect(client.rpc).not.toHaveBeenCalled();
+    expect(client.rpc).not.toHaveBeenCalledWith('list_audit_operations', expect.anything());
     const eqs = client.calls.audit_logs.eq;
     expect(eqs).toContainEqual(['org_id', VIEWER.orgId]);
     expect(eqs).toContainEqual(['table_name', 'players']);

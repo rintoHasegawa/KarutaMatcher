@@ -4,7 +4,7 @@
  *
  * 仕様: Issue #274．SPEC_01「アプリの出欠表」「attendance_answer_links」「attendance_choices」「audit_logs」，
  *       SPEC_02「出欠の回答用 URL（ログインしない回答）」「出欠表」・権限表．
- *   - attendance_answer_links: SELECT は editor 以上（viewer・未ログインには見せない）．INSERT・UPDATE・DELETE は master 以上．
+ *   - attendance_answer_links: SELECT は editor 以上（viewer・未ログインには見せない）．INSERT・UPDATE は master 以上．DELETE は誰にも許さない．
  *     他のかるた会からは読めない．変更履歴（audit_logs）には記録しない（viewer も読めるため）
  *   - save_app_attendance_choices / save_attendance_response: service role だけが呼べる（anon・authenticated からは呼べない）
  *   - save_attendance_response: 同じ名前（name_key）の回答は上書き．出欠表の候補でない ID は attendance_choices_changed．
@@ -269,7 +269,7 @@ describe('attendance_answer_links の RLS（書き込み）', () => {
     await admin.from('attendance_sheets').delete().eq('id', sheet);
   });
 
-  it('master は作る・作り直す・消すことができる', async () => {
+  it('master は作る・作り直すことができる．URL だけを消す権限は無い（出欠表の削除で消える）', async () => {
     const sheet = await createAppSheet(orgA, 'master 書き込み');
     const m = userClient(master);
     const first = newToken();
@@ -280,13 +280,13 @@ describe('attendance_answer_links の RLS（書き込み）', () => {
     const { data } = await admin.from('attendance_answer_links').select('token').eq('sheet_id', sheet);
     expect(data).toEqual([{ token: second.token }]);
 
-    expect((await m.from('attendance_answer_links').delete().eq('sheet_id', sheet)).error).toBeNull();
-    const { count } = await admin
-      .from('attendance_answer_links')
-      .select('sheet_id', { count: 'exact', head: true })
-      .eq('sheet_id', sheet);
-    expect(count).toBe(0);
-    await admin.from('attendance_sheets').delete().eq('id', sheet);
+    const deleted = await m.from('attendance_answer_links').delete().eq('sheet_id', sheet);
+    expect(deleted.error?.code).toBe('42501');
+    const links = () => admin.from('attendance_answer_links').select('token').eq('sheet_id', sheet);
+    expect((await links()).data).toEqual([{ token: second.token }]);
+
+    expect((await m.from('attendance_sheets').delete().eq('id', sheet)).error).toBeNull();
+    expect((await links()).data).toEqual([]);
   });
 
   it('master でも他のかるた会の出欠表の回答用 URL は作れない', async () => {

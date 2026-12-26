@@ -6,6 +6,7 @@
  *   - players.grade_option_id に設定できるのは，NULL・共有のテンプレートの区分・自分の会のテンプレートの区分だけ
  *   - 存在しない ID とほかの会の ID は同じエラーで拒否する．会のメンバーでない人には区分によらず同じエラーを返す
  *   - 区分も会も変わらない更新は確かめない
+ *   - 選手の会（org_id）の付け替えは，区分によらず拒否する（20261225154126_access_least_privilege.sql）
  *   - 区分のテンプレート（grade_options.template_id）の付け替えは常に拒否する
  * 対象: supabase/migrations/20261225131457_check_player_grade_option_owner.sql
  *
@@ -30,7 +31,10 @@ import { Fixtures, SETUP_TIMEOUT_MS, insertPlayer } from './mcp-write-test-helpe
 
 const NOT_SELECTABLE = { code: '23503', message: 'player_grade_option_not_selectable' };
 const TEMPLATE_IMMUTABLE = { code: '23514', message: 'grade_option_template_immutable' };
+const ORG_IMMUTABLE = { code: '23514', message: 'org_id_immutable' };
 const RLS_VIOLATION = { code: '42501' };
+/** anon には表の権限が無いので，区分を確かめるトリガーより前に拒否される */
+const NO_PRIVILEGE = { code: '42501', message: 'permission denied for table players' };
 
 const fx = new Fixtures();
 const sharedTemplateIds: string[] = [];
@@ -234,9 +238,9 @@ describe('選手の区分の設定', () => {
 });
 
 describe('会のメンバーでない人の書き込み', () => {
-  const NON_MEMBERS: [string, () => SupabaseClient][] = [
-    ['未ログイン（anon）', () => anonClient()],
-    ['所属しない利用者', () => userClient(outsider)],
+  const NON_MEMBERS: [string, () => SupabaseClient, { code: string; message: string }][] = [
+    ['未ログイン（anon）', () => anonClient(), NO_PRIVILEGE],
+    ['所属しない利用者', () => userClient(outsider), NOT_SELECTABLE],
   ];
   const insert = (client: SupabaseClient, id: string, optionId: string | null) =>
     client
@@ -245,7 +249,7 @@ describe('会のメンバーでない人の書き込み', () => {
 
   it.each(NON_MEMBERS)(
     '%s の区分付きの登録は，その会の・共有の・別の会の・存在しない区分のどれでも同じエラーになる',
-    async (_l, client) => {
+    async (_l, client, expected) => {
       const ids: string[] = [];
       const results = [];
       for (const optionId of [
@@ -257,7 +261,7 @@ describe('会のメンバーでない人の書き込み', () => {
       ]) {
         ids.push(crypto.randomUUID());
         const { error, status } = await insert(client(), ids.at(-1)!, optionId);
-        expect(error).toMatchObject(NOT_SELECTABLE);
+        expect(error).toMatchObject(expected);
         results.push({ status, ...visible(error) });
       }
       for (const result of results) expect(result).toEqual(results[0]);
@@ -265,7 +269,7 @@ describe('会のメンバーでない人の書き込み', () => {
     },
   );
 
-  it.each(NON_MEMBERS)('%s の区分なしの登録は，RLS で拒否される', async (_l, client) => {
+  it.each(NON_MEMBERS)('%s の区分なしの登録も拒否される', async (_l, client) => {
     const id = crypto.randomUUID();
     const { error } = await insert(client(), id, null);
     expect(error).toMatchObject(RLS_VIOLATION);
@@ -311,19 +315,21 @@ describe('選手の会（org_id）の変更', () => {
     },
   );
 
-  it('区分を未設定・移す先の会の区分・共有の区分にすれば，会を変えられる', async () => {
-    for (const optionId of [null, otherTemplate.options[0], sharedTemplate.options[0]]) {
-      const id = await newPlayer(orgA, ownTemplate.options[0]);
-      const { data, error } = await updatePlayer(admin, id, {
-        org_id: orgB,
-        grade_option_id: optionId,
-      });
-      expect(error).toBeNull();
-      expect(data).toEqual([
-        expect.objectContaining({ id, org_id: orgB, grade_option_id: optionId }),
-      ]);
-    }
-  });
+  it.each(DUAL_WRITERS)(
+    '%s が，区分を未設定・移す先の会の区分・共有の区分にしても，会は変えられない',
+    async (_l, client) => {
+      for (const optionId of [null, otherTemplate.options[0], sharedTemplate.options[0]]) {
+        const id = await newPlayer(orgA, ownTemplate.options[0]);
+        const before = await playerRow(id);
+        const { error } = await updatePlayer(client(), id, {
+          org_id: orgB,
+          grade_option_id: optionId,
+        });
+        expect(error).toMatchObject(ORG_IMMUTABLE);
+        expect(await playerRow(id)).toEqual(before);
+      }
+    },
+  );
 });
 
 describe.skipIf(!psqlAvailable)('既にほかの会の区分を指している選手', () => {

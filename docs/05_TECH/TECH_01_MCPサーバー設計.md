@@ -99,7 +99,8 @@ DB に確かめる前に，本文が JSON の配列（JSON-RPC のバッチ）�
 
 | 経路 | 拒否の仕方 |
 | --- | --- |
-| public の全テーブルの INSERT・UPDATE・DELETE（PostgREST・GraphQL） | 判定のヘルパー `public.is_oauth_client_request()`（JWT の `client_id` が空でなければ true．SECURITY INVOKER・STABLE）を使う RESTRICTIVE ポリシー `oauth_client_no_insert`・`oauth_client_no_update`（USING と WITH CHECK）・`oauth_client_no_delete` を全テーブルに足した（対象ロールは public）．SELECT には足さない．INSERT は 42501，UPDATE・DELETE はエラーにならず 0 行になる |
+| public の全テーブルの INSERT・UPDATE・DELETE（PostgREST・GraphQL） | 判定のヘルパー `public.is_oauth_client_request()`（JWT の `client_id` が空でなければ true．SECURITY INVOKER・STABLE）を使う RESTRICTIVE ポリシー `oauth_client_no_insert`・`oauth_client_no_update`（USING と WITH CHECK）・`oauth_client_no_delete` を全テーブルに足した（対象ロールは public）．SELECT には `attendance_answer_links`・`invitations` にだけ足した（`oauth_client_no_select`）．INSERT は 42501，UPDATE・DELETE は 0 行になる（authenticated に権限の無い操作は 42501） |
+| アプリの画面・API（Cookie のログイン） | OAuth のトークンを Cookie に入れても，`src/lib/auth/login-user.ts` が `client_id` を見て未ログインとして扱う．service role で書く API は RLS を通らないため必要（以前は通っていた） |
 | 書き込む SECURITY DEFINER 関数（RLS を通らない） | anon・authenticated が実行できる VOLATILE の SECURITY DEFINER 関数は `restore_audit_changes` だけだったため（後から足した `register_mcp_call` は「呼び出しごとの確認」，書き込みの許可・書き込みツールの関数は「書き込みの許可とツール」），その先頭で `is_oauth_client_request()` なら `oauth_client_read_only`（42501）で拒否する（プレビューも含む）．`list_audit_operations`・`is_org_member`・`current_user_role_in` は STABLE で書き込めない．`apply_attendance_snapshot` は service_role だけが実行できる |
 | トリガー（変更履歴の記録・区分の `org_id` の同期等） | RPC では呼べず，元の書き込みが拒否されれば動かないため対象外 |
 | Realtime の送信（`realtime.messages` の INSERT） | Presence の送信を RESTRICTIVE ポリシー `oauth_client_no_insert` で拒否する（Broadcast の送信は元から許していない．受信は今までどおり） |

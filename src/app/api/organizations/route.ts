@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { ORGANIZATION_MESSAGES } from '@/constants/messages';
 import { serverError } from '@/lib/api/response';
+import { getLoginUser } from '@/lib/auth/login-user';
 import { createApiClient } from '@/lib/supabase/api';
 import { fetchUserOrganizations } from '@/lib/supabase/organization';
 
@@ -11,12 +12,9 @@ import { fetchUserOrganizations } from '@/lib/supabase/organization';
  */
 export async function GET() {
   const supabase = await createApiClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
-  if (authError || !user) {
+  if (!user) {
     return NextResponse.json({ error: '認証が必要です' }, { status: 401 });
   }
 
@@ -36,12 +34,9 @@ export async function GET() {
  */
 export async function POST() {
   const supabase = await createApiClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const user = await getLoginUser(supabase);
 
-  if (authError || !user) {
+  if (!user) {
     return NextResponse.json({ error: '認証が必要です' }, { status: 401 });
   }
 

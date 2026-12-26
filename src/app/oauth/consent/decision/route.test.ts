@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { OAUTH_CONSENT_MESSAGES } from '@/constants/mcp';
+import { createSessionResult } from '@/test-utils/supabase-mock';
 
 /**
  * 仕様（TECH_01「同意画面」「ファイル配置」decision/route.ts，SPEC_02「認証不要な公開エンドポイント」）:
@@ -13,6 +14,7 @@ import { OAUTH_CONSENT_MESSAGES } from '@/constants/mcp';
  */
 
 const mockAuth = vi.hoisted(() => ({
+  getSession: vi.fn(),
   getUser: vi.fn(),
   oauth: {
     approveAuthorization: vi.fn(),
@@ -45,6 +47,7 @@ function post(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('MCP_ENABLED', 'true');
+  mockAuth.getSession.mockResolvedValue(createSessionResult());
   mockAuth.getUser.mockResolvedValue({ data: { user: { id: 'user-1' } } });
   mockAuth.oauth.approveAuthorization.mockResolvedValue({ data: { redirect_url: REDIRECT }, error: null });
   mockAuth.oauth.denyAuthorization.mockResolvedValue({
