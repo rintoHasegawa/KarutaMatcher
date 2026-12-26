@@ -7,11 +7,15 @@
  * アプリの出欠表（Issue #274）: SPEC_01「出欠」の API 表（GET は取り込み元を返し，アプリの出欠表は answerPath
  * （editor 以上にだけ値．viewer は null）を付けて候補を日付・時間帯の順に並べる．PATCH は master 以上で，
  * 調整さんの出欠表は 400），SPEC_02「出欠の回答用 URL（ログインしない回答）」（トークンを viewer に見せない）
+ *
+ * 同時編集（Issue #415）: PATCH の expected（編集を始めたときの名前・候補）が今の内容と違えば 409．省略すると比べない．
+ * 形が不正なら 400
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
+import { INVALID_BODY_MESSAGE } from '@/lib/api/request-body';
 import { makeRequest } from '@/test-utils/request';
 import {
   createAuthUser,
@@ -445,6 +449,77 @@ describe('PATCH /api/attendance-sheets/[id]（アプリの出欠表の編集．I
 
     expect(res.status).toBe(status);
     expect((await res.json()).error).toBe(message);
+  });
+
+  describe('expected（編集を始めたときの内容．Issue #415）', () => {
+    const C2 = '00000000-0000-4000-8000-0000000000c2';
+    const EXPECTED = {
+      title: '2027年1月の練習',
+      choices: [
+        { id: C1, date: '2027-01-06', timeLabel: '18:00-19:30' },
+        { id: C2, date: '2027-01-13', timeLabel: null },
+      ],
+    };
+
+    test('付けると，保存する内容とは別に，編集を始めたときの内容を DB 関数に渡す', async () => {
+      mockApiClient.current = createAuthedMockClient(MASTER);
+      const admin = setAdmin();
+
+      const res = await PATCH(patchRequest({ ...VALID, expected: EXPECTED }), makeParams());
+
+      expect(res.status).toBe(200);
+      const [, args] = admin.rpc.mock.calls[0];
+      expect(args.p_title).toBe('2027年1月の練習（改）');
+      expect(args.p_expected).toEqual({
+        title: '2027年1月の練習',
+        choices: [
+          { id: C1, date: '2027-01-06', time_label: '18:00-19:30' },
+          { id: C2, date: '2027-01-13', time_label: null },
+        ],
+      });
+    });
+
+    test('省略すると比べない（p_expected に値を渡さずに保存する）', async () => {
+      mockApiClient.current = createAuthedMockClient(MASTER);
+      const admin = setAdmin();
+
+      const res = await PATCH(patchRequest(VALID), makeParams());
+
+      expect(res.status).toBe(200);
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
+      expect(admin.rpc.mock.calls[0][1].p_expected ?? null).toBeNull();
+    });
+
+    test.each([
+      ['null', null],
+      ['文字列', 'x'],
+      ['配列', []],
+      ['名前が無い', { choices: EXPECTED.choices }],
+      ['候補が無い', { title: 't' }],
+      ['候補の id が無い', { title: 't', choices: [{ date: '2027-01-06', timeLabel: null }] }],
+      ['候補の id が UUID でない', { title: 't', choices: [{ id: 'c1', date: '2027-01-06', timeLabel: null }] }],
+      ['候補の日付が実在しない', { title: 't', choices: [{ id: C1, date: '2027-02-30', timeLabel: null }] }],
+      ['候補の時間帯が文字列でない', { title: 't', choices: [{ id: C1, date: '2027-01-06', timeLabel: 1 }] }],
+    ])('形が不正（%s）なら 400 で保存しない（比べずに保存することもしない）', async (_label, expected) => {
+      mockApiClient.current = createAuthedMockClient(MASTER);
+      const admin = setAdmin();
+
+      const res = await PATCH(patchRequest({ ...VALID, expected }), makeParams());
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(INVALID_BODY_MESSAGE);
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
+
+    test('今の名前・候補と違えば（DB 関数の attendance_sheet_changed）409', async () => {
+      mockApiClient.current = createAuthedMockClient(MASTER);
+      setAdmin({ message: 'attendance_sheet_changed' });
+
+      const res = await PATCH(patchRequest({ ...VALID, expected: EXPECTED }), makeParams());
+
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.sheetChanged);
+    });
   });
 
   test('想定外の DB エラーは 500', async () => {

@@ -17,6 +17,7 @@ import { AppAttendanceSheetTools } from './AppAttendanceSheetTools';
 const TOKEN = 'B'.repeat(43);
 const CHOICE_A = '11111111-1111-4111-8111-111111111111';
 const CHOICE_B = '22222222-2222-4222-8222-222222222222';
+const CHOICE_C = '33333333-3333-4333-8333-333333333333';
 
 function response(overrides: Partial<AttendanceResponse>): AttendanceResponse {
   return {
@@ -52,7 +53,7 @@ function detail(overrides: Partial<AttendanceSheetDetail> = {}): AttendanceSheet
 
 function renderTools(props: Partial<Parameters<typeof AppAttendanceSheetTools>[0]> = {}) {
   const handlers = {
-    update: vi.fn().mockResolvedValue(true),
+    update: vi.fn().mockResolvedValue({ kind: 'saved' }),
     regenerateLink: vi.fn().mockResolvedValue(true),
     saveResponse: vi.fn().mockResolvedValue(true),
     deleteResponse: vi.fn().mockResolvedValue(true),
@@ -194,21 +195,69 @@ describe('AppAttendanceSheetTools', () => {
       await user.click(screen.getByRole('button', { name: '保存' }));
 
       await waitFor(() =>
-        expect(update).toHaveBeenCalledWith('2027年1月の練習', [
-          { id: CHOICE_A, date: '2027-01-06', timeLabel: '18:00-21:00' },
-        ]),
+        expect(update).toHaveBeenCalledWith(
+          '2027年1月の練習',
+          [{ id: CHOICE_A, date: '2027-01-06', timeLabel: '18:00-21:00' }],
+          {
+            title: '2027年1月の練習',
+            choices: [
+              { id: CHOICE_A, date: '2027-01-06', timeLabel: '18:00-21:00' },
+              { id: CHOICE_B, date: '2027-01-13', timeLabel: null },
+            ],
+          },
+        ),
       );
       await waitFor(() => expect(screen.queryByLabelText('出欠表の名前')).not.toBeInTheDocument());
     });
 
     test('保存に失敗したらフォームを残す', async () => {
       const user = userEvent.setup();
-      renderTools({ update: vi.fn().mockResolvedValue(false) });
+      const update = vi.fn().mockResolvedValue({ kind: 'failed' });
+      renderTools({ update });
 
       await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
       await user.click(screen.getByRole('button', { name: '保存' }));
 
+      expect(update).toHaveBeenCalledTimes(1);
       expect(screen.getByLabelText('出欠表の名前')).toBeInTheDocument();
+    });
+
+    test('ほかの人が先に変えていたら，フォームを残して知らせ，もう一度保存できたら閉じる（Issue #415）', async () => {
+      const user = userEvent.setup();
+      const latest = detail({
+        choices: [
+          ...detail().choices,
+          { id: CHOICE_C, position: 2, label: '1/20(水)', date: '2027-01-20', timeLabel: null },
+        ],
+      });
+      const update = vi.fn().mockResolvedValueOnce({ kind: 'conflict', latest }).mockResolvedValue({ kind: 'saved' });
+      renderTools({ update });
+
+      await user.click(screen.getByRole('button', { name: '出欠表を編集' }));
+      await user.click(screen.getByRole('button', { name: '候補 2 を削除' }));
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('「1/20(水)」が追加されています');
+      expect(screen.getByLabelText('候補 2 の日付')).toHaveValue('2027-01-20');
+
+      await user.click(screen.getByRole('button', { name: '保存' }));
+
+      await waitFor(() => expect(screen.queryByLabelText('出欠表の名前')).not.toBeInTheDocument());
+      expect(update.mock.calls[1]).toEqual([
+        '2027年1月の練習',
+        [
+          { id: CHOICE_A, date: '2027-01-06', timeLabel: '18:00-21:00' },
+          { id: CHOICE_C, date: '2027-01-20', timeLabel: null },
+        ],
+        {
+          title: '2027年1月の練習',
+          choices: [
+            { id: CHOICE_A, date: '2027-01-06', timeLabel: '18:00-21:00' },
+            { id: CHOICE_B, date: '2027-01-13', timeLabel: null },
+            { id: CHOICE_C, date: '2027-01-20', timeLabel: null },
+          ],
+        },
+      ]);
     });
   });
 

@@ -85,6 +85,10 @@ export const ATTENDANCE_MESSAGES = {
   duplicateChoice: '同じ日付・時間帯の候補が重なっています',
   notAppSheet: 'この出欠表はアプリでは編集できません（調整さんで編集してください）',
   notChouseisanSheet: 'この出欠表は調整さんの出欠表ではありません',
+  /** API の応答（画面は今の内容を読み直し，何が変わったかを出す） */
+  sheetChanged: 'ほかの人が先に変更していたため、保存しませんでした',
+  sheetChangedReloadFailed:
+    'ほかの人が先に変更していたため、保存しませんでした。今の内容を読み込めなかったので、時間をおいてもう一度保存を押してください（入力は残っています）',
   choiceNotFound: '候補が見つかりません。画面を読み込み直してください',
   linkFailed: '回答用 URL の発行に失敗しました',
   answerLinkNotFound: '回答用 URL が正しくないか、作り直されて使えなくなっています。共有した人に新しい URL を確かめてください',
@@ -96,6 +100,15 @@ export const ATTENDANCE_MESSAGES = {
   tooManyResponses: `この出欠表に回答できるのは ${ATTENDANCE_MAX_RESPONDENTS} 人までです`,
   nameTaken: '同じ名前の回答がすでにあります',
   responseNotFound: '回答が見つかりません',
+  /** 回答用ページで，直した名前の回答がほかにあるとき */
+  answerNameTaken: (name: string) =>
+    `「${name}」さんの回答がすでにあるため、保存しませんでした。その回答を直すときは、下の表の名前を押してください`,
+  /** 回答用ページで，直している間にその回答が消されたとき */
+  answerGone:
+    '直していた回答は、ほかの人が削除したため、保存しませんでした。入力は残っています。もう一度「回答する」を押すと、新しい回答として保存します',
+  /** 同じとき，全員の回答を読み直せなかった場合（新しい回答に切り替えない） */
+  answerGoneReloadFailed:
+    '直していた回答は、ほかの人が削除したため、保存しませんでした。今の回答を読み込めなかったので、時間をおいてもう一度送ってください（入力は残っています）',
   responseSaveFailed: '回答の保存に失敗しました',
   responseDeleteFailed: '回答の削除に失敗しました',
   playerNamesFailed: '選手の一覧を取得できなかったため、名前の候補は出ません。回答はこのまま直せます',

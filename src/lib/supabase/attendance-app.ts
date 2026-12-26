@@ -10,6 +10,7 @@ import {
   sortAppAttendanceChoices,
   type AnswerInput,
   type AppChoiceInput,
+  type AppSheetSnapshot,
 } from '@/utils/attendance-choice';
 
 type Client = SupabaseClient<Database>;
@@ -23,6 +24,7 @@ type Client = SupabaseClient<Database>;
  * @param sheetId - アプリの出欠表 ID
  * @param title - 出欠表の名前
  * @param choices - 候補（検証済み．parseAppSheetInput）
+ * @param expected - 編集を始めたときの内容．今の内容と違えば何も書かずに attendance_sheet_changed になる（省略すると比べない）
  */
 export async function saveAppAttendanceChoices(
   admin: Client,
@@ -30,6 +32,7 @@ export async function saveAppAttendanceChoices(
   sheetId: string,
   title: string,
   choices: AppChoiceInput[],
+  expected?: AppSheetSnapshot,
 ): Promise<PostgrestError | null> {
   const ordered = sortAppAttendanceChoices(choices.map((c, i) => ({ ...c, position: i })));
   const payload = ordered.map((c) => ({
@@ -43,6 +46,12 @@ export async function saveAppAttendanceChoices(
     p_sheet_id: sheetId,
     p_title: title,
     p_choices: payload as unknown as Json,
+    ...(expected && {
+      p_expected: {
+        title: expected.title,
+        choices: expected.choices.map((c) => ({ id: c.id, date: c.date, time_label: c.timeLabel })),
+      },
+    }),
   });
   return error;
 }
@@ -53,7 +62,7 @@ export async function saveAppAttendanceChoices(
  * @param admin - service role のクライアント（回答用 URL からは操作者なし，master の修正は操作者付き）
  * @param orgId - 対象かるた会
  * @param sheetId - アプリの出欠表 ID
- * @param responseId - 書き換える回答（master の修正）．null なら同じ名前の回答を上書きし，無ければ足す
+ * @param responseId - 書き換える回答（master の修正と，回答用ページで表の名前を押して直した回答）．null なら同じ名前の回答を上書きし，無ければ足す
  * @param input - 回答（検証済み．parseAnswerInput）
  * @returns 保存した回答の ID．失敗したときは error（DB 関数の RAISE は attendanceRpcErrorResponse で応答にする）
  */

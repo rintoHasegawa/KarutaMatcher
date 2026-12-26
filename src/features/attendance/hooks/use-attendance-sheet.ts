@@ -6,9 +6,19 @@ import { apiFetch } from '@/lib/api/client';
 import { ATTENDANCE_MESSAGES } from '@/constants/attendance';
 import { useAsyncResource } from '@/hooks/use-async-resource';
 import type { AttendanceSheetDetail } from '@/types/attendance';
-import type { AnswerInput, AppChoiceInput } from '@/utils/attendance-choice';
+import type { AnswerInput, AppChoiceInput, AppSheetSnapshot } from '@/utils/attendance-choice';
 
 import { jsonRequest, useAttendanceAction } from './use-attendance-action';
+
+/**
+ * アプリの出欠表の名前・候補を保存した結果．
+ * - conflict: ほかの人が先に変えていたため保存しなかった（latest は読み直した今の内容）
+ * - failed: そのほかの失敗（理由は actionError）
+ */
+export type AppSheetUpdateResult =
+  | { kind: 'saved' }
+  | { kind: 'conflict'; latest: AttendanceSheetDetail }
+  | { kind: 'failed' };
 
 /** 出欠表 1 件の表示と取り込み直し（アプリの出欠表は編集・回答用 URL の発行し直し・回答の修正と削除） */
 export function useAttendanceSheet(sheetId: string) {
@@ -17,7 +27,7 @@ export function useAttendanceSheet(sheetId: string) {
     if (!res.ok) throw new Error('fetch failed');
     return res.json();
   }, [sheetId]);
-  const { data, loading, error, refetch } = useAsyncResource<AttendanceSheetDetail | null>(
+  const { data, setData, loading, error, refetch, discardPending } = useAsyncResource<AttendanceSheetDetail | null>(
     fetcher,
     null,
     ATTENDANCE_MESSAGES.detailFailed,
@@ -33,11 +43,33 @@ export function useAttendanceSheet(sheetId: string) {
     [run, sheetId],
   );
 
-  /** アプリの出欠表の名前・候補を変える */
+  /**
+   * アプリの出欠表の名前・候補を変える
+   * @param expected - 編集を始めたときの内容（今の内容と違えば API が止める）
+   */
   const update = useCallback(
-    (title: string, choices: AppChoiceInput[]) =>
-      run(() => apiFetch(`/api/attendance-sheets/${sheetId}`, jsonRequest('PATCH', { title, choices })), ATTENDANCE_MESSAGES.saveFailed),
-    [run, sheetId],
+    async (title: string, choices: AppChoiceInput[], expected: AppSheetSnapshot): Promise<AppSheetUpdateResult> => {
+      const conflict: { latest: AttendanceSheetDetail | null } = { latest: null };
+      const saved = await runAction(
+        sheetId,
+        () => apiFetch(`/api/attendance-sheets/${sheetId}`, jsonRequest('PATCH', { title, choices, expected })),
+        ATTENDANCE_MESSAGES.saveFailed,
+        async () => {
+          try {
+            conflict.latest = await fetcher();
+          } catch (e) {
+            console.error('Failed to reload attendance sheet after conflict:', e);
+          }
+          if (!conflict.latest) return ATTENDANCE_MESSAGES.sheetChangedReloadFailed;
+          discardPending();
+          setData(conflict.latest);
+          return null;
+        },
+      );
+      if (saved) return { kind: 'saved' };
+      return conflict.latest ? { kind: 'conflict', latest: conflict.latest } : { kind: 'failed' };
+    },
+    [runAction, sheetId, fetcher, discardPending, setData],
   );
 
   /** 回答用 URL を発行し直す（前の URL は使えなくなる） */

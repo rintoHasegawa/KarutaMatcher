@@ -4,7 +4,9 @@ import { useState } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { AttendanceSheetDetail } from '@/types/attendance';
-import type { AnswerInput, AppChoiceInput } from '@/utils/attendance-choice';
+import type { AnswerInput, AppChoiceInput, AppSheetSnapshot } from '@/utils/attendance-choice';
+
+import type { AppSheetUpdateResult } from '../hooks/use-attendance-sheet';
 
 import { AnswerLinkSection } from './AnswerLinkSection';
 import { AppSheetEditSection } from './AppSheetEditSection';
@@ -15,7 +17,7 @@ type AppAttendanceSheetToolsProps = {
   busy: boolean;
   /** 出欠表の編集・URL の発行し直し・回答の修正と削除ができる（master 以上） */
   canManage: boolean;
-  update: (title: string, choices: AppChoiceInput[]) => Promise<boolean>;
+  update: (title: string, choices: AppChoiceInput[], expected: AppSheetSnapshot) => Promise<AppSheetUpdateResult>;
   regenerateLink: () => Promise<boolean>;
   saveResponse: (responseId: string, input: AnswerInput) => Promise<boolean>;
   deleteResponse: (responseId: string) => Promise<boolean>;

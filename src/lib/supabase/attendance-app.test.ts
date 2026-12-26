@@ -61,6 +61,43 @@ describe('saveAppAttendanceChoices', () => {
     ]);
   });
 
+  test('編集を始めたときの内容を渡すと，DB 関数の形（time_label）で p_expected に渡す（Issue #415）', async () => {
+    const admin = makeAdmin();
+
+    await saveAppAttendanceChoices(
+      asClient(admin),
+      ORG,
+      SHEET,
+      '新しい名前',
+      [{ id: C1, date: '2026-12-03', timeLabel: null }],
+      {
+        title: '元の名前',
+        choices: [
+          { id: C1, date: '2026-12-02', timeLabel: '18:00-19:30' },
+          { id: C2, date: '2026-12-09', timeLabel: null },
+        ],
+      },
+    );
+
+    const [, args] = admin.rpc.mock.calls[0];
+    expect(args.p_title).toBe('新しい名前');
+    expect(args.p_expected).toEqual({
+      title: '元の名前',
+      choices: [
+        { id: C1, date: '2026-12-02', time_label: '18:00-19:30' },
+        { id: C2, date: '2026-12-09', time_label: null },
+      ],
+    });
+  });
+
+  test('編集を始めたときの内容を省略すると，比べない（p_expected に値を渡さない）', async () => {
+    const admin = makeAdmin();
+
+    await saveAppAttendanceChoices(asClient(admin), ORG, SHEET, 't', [{ id: null, date: '2026-12-02', timeLabel: null }]);
+
+    expect(admin.rpc.mock.calls[0][1].p_expected ?? null).toBeNull();
+  });
+
   test('DB 関数のエラーをそのまま返す', async () => {
     const admin = makeAdmin({}, { error: { message: 'attendance_sheet_not_app' } });
 
@@ -137,6 +174,21 @@ describe('saveAttendanceAnswer', () => {
 
     expect(admin.rpc.mock.calls[0][1].p_response_id).toBe(RESP);
     expect(result.id).toBe(RESP);
+  });
+
+  test('表記ゆれ（空白・ひらがな／カタカナ・全角半角）だけが違う名前は，同じ照合キーで DB 関数に渡す', async () => {
+    const keyOf = async (name: string) => {
+      const admin = makeAdmin({ players: [{ data: [] }] });
+      await saveAttendanceAnswer(asClient(admin), ORG, SHEET, null, { name, comment: null, answers: {} });
+      return admin.rpc.mock.calls[0][1].p_name_key as string;
+    };
+
+    const key = await keyOf('やまだたろう');
+
+    expect(await keyOf('やまだ　たろう')).toBe(key);
+    expect(await keyOf('ヤマダ タロウ')).toBe(key);
+    expect(await keyOf('ﾔﾏﾀﾞﾀﾛｳ')).toBe(key);
+    expect(await keyOf('やまだじろう')).not.toBe(key);
   });
 
   test('選手を読めなければ保存しない', async () => {

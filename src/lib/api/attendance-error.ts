@@ -11,6 +11,7 @@ const ATTENDANCE_RPC_ERRORS: Record<string, { status: number; message: string }>
   attendance_sheet_not_found: { status: 404, message: ATTENDANCE_MESSAGES.notFound },
   attendance_sheet_not_app: { status: 400, message: ATTENDANCE_MESSAGES.notAppSheet },
   attendance_sheet_not_chouseisan: { status: 400, message: ATTENDANCE_MESSAGES.notChouseisanSheet },
+  attendance_sheet_changed: { status: 409, message: ATTENDANCE_MESSAGES.sheetChanged },
   attendance_choice_not_found: { status: 409, message: ATTENDANCE_MESSAGES.choiceNotFound },
   attendance_choices_changed: { status: 409, message: ATTENDANCE_MESSAGES.choicesChanged },
   attendance_response_not_found: { status: 404, message: ATTENDANCE_MESSAGES.responseNotFound },

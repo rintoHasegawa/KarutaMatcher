@@ -7,6 +7,7 @@ import { isAnswerToken } from '@/lib/attendance/answer-token';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { findAnswerLinkTarget, loadPublicAttendanceSheet, saveAttendanceAnswer } from '@/lib/supabase/attendance-app';
 import { parseAnswerInput } from '@/utils/attendance-choice';
+import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ token: string }> };
 
@@ -39,10 +40,12 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 /**
  * 回答用 URL から回答する（ログイン不要．Issue #274）．
- * ボディ: { name, comment?, answers: { <候補 ID>: 0〜3 } }
+ * ボディ: { name, comment?, answers: { <候補 ID>: 0〜3 }, responseId? }
  *
  * anon 向けの RLS ポリシーは持たず，ここでトークンを確かめてから service role で書く
  * （SPEC_02「認証不要な公開エンドポイント」）．同じ名前の回答があれば上書きする（調整さんと同じ）．
+ * responseId（表の名前を押して直している回答）があれば，名前を変えてもその回答を書き換える（Issue #415）．
+ * 変えた名前の回答がほかにあれば 409，その回答がもう無ければ 404．
  * 変更履歴の操作者は無し（「システム」）になる．回答の画面を開いた後に候補が変わっていたら 409
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -53,12 +56,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const parsed = parseAnswerInput(body);
   if (!parsed.ok) return NextResponse.json({ error: parsed.message }, { status: 400, headers: NO_STORE });
 
+  const { responseId } = body as { responseId?: unknown };
+  if (responseId !== undefined && !isUuid(responseId)) {
+    return NextResponse.json({ error: ATTENDANCE_MESSAGES.invalidAnswers }, { status: 400, headers: NO_STORE });
+  }
+
   const admin = createAdminClient();
   const { target, error } = await findAnswerLinkTarget(admin, token);
   if (error) return serverError(error);
   if (!target) return linkNotFound();
 
-  const { error: saveError } = await saveAttendanceAnswer(admin, target.orgId, target.sheetId, null, parsed.value);
+  // 回答がこの出欠表のものかは DB 関数が確かめる
+  const { error: saveError } = await saveAttendanceAnswer(
+    admin,
+    target.orgId,
+    target.sheetId,
+    responseId ?? null,
+    parsed.value,
+  );
   if (saveError) return attendanceRpcErrorResponse(saveError);
   return NextResponse.json({ success: true }, { headers: NO_STORE });
 }

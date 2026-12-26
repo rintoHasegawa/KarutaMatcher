@@ -3,27 +3,45 @@
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { ErrorAlert } from '@/components/ui/ErrorAlert';
 import {
   ATTENDANCE_MAX_CHOICES,
   ATTENDANCE_MESSAGES,
   ATTENDANCE_TIME_LABEL_MAX_LENGTH,
   ATTENDANCE_TITLE_MAX_LENGTH,
 } from '@/constants/attendance';
-import { formatAttendanceChoiceLabel, isValidDateKey, type AppChoiceInput } from '@/utils/attendance-choice';
+import {
+  formatAttendanceChoiceLabel,
+  isValidDateKey,
+  type AppChoiceInput,
+  type AppSheetSnapshot,
+} from '@/utils/attendance-choice';
 import { localToday } from '@/utils/local-date';
 
-/** 編集中の候補 1 行（key は画面上の行の識別．保存済みの候補は id を持つ） */
-type ChoiceRow = { key: string; id: string | null; date: string; timeLabel: string };
+import {
+  describeAppSheetChanges,
+  mergeAppSheetDraft,
+  toDraftRow,
+  type AppSheetDraft,
+  type AppSheetDraftRow,
+} from '../utils/app-sheet-merge';
 
-/** 作成・編集の初期値 */
+/** 作成・編集の入力 */
 export type AppAttendanceSheetFormValue = { title: string; choices: AppChoiceInput[] };
 
 type AppAttendanceSheetFormProps = {
   /** 編集する出欠表（作成なら省く） */
-  initial?: AppAttendanceSheetFormValue;
+  initial?: AppSheetSnapshot;
   submitLabel: string;
   submitting: boolean;
-  onSubmit: (value: AppAttendanceSheetFormValue) => void;
+  /**
+   * 送信する．編集では expected に，編集を始めたときの内容を渡す．
+   * ほかの人が先に変えていて保存できなかったときは，今の内容を返すとフォームに取り込む
+   */
+  onSubmit: (
+    value: AppAttendanceSheetFormValue,
+    expected?: AppSheetSnapshot,
+  ) => void | Promise<AppSheetSnapshot | null | void>;
   onCancel?: () => void;
 };
 
@@ -57,13 +75,24 @@ function newRowKey(): string {
  */
 export function AppAttendanceSheetForm({ initial, submitLabel, submitting, onSubmit, onCancel }: AppAttendanceSheetFormProps) {
   const [month, setMonth] = useState(() => (initial?.choices[0]?.date ?? localToday()).slice(0, 7));
-  const [title, setTitle] = useState(initial?.title ?? monthTitle((initial?.choices[0]?.date ?? localToday()).slice(0, 7)));
+  // base は編集を始めたとき（または取り込んだとき）の内容．initial はほかの人の変更で新しくなることがあり，
+  // 保存時にそれと比べると行に出ていない候補を見落とすため，フォームを開いたときの値を行と一緒に持つ
+  const [form, setForm] = useState<{ draft: AppSheetDraft; base?: AppSheetSnapshot; notice: string | null }>(() => ({
+    draft: {
+      title: initial?.title ?? monthTitle(localToday().slice(0, 7)),
+      rows: initial?.choices.map(toDraftRow) ?? [],
+    },
+    base: initial,
+    notice: null,
+  }));
+  const { title, rows } = form.draft;
   // 名前を手で変えるまでは，月を変えたら名前も追従させる
   const [titleTouched, setTitleTouched] = useState(initial !== undefined);
-  const [rows, setRows] = useState<ChoiceRow[]>(
-    () => initial?.choices.map((c) => ({ key: newRowKey(), id: c.id, date: c.date, timeLabel: c.timeLabel ?? '' })) ?? [],
-  );
   const [error, setError] = useState<string | null>(null);
+
+  const setTitle = (value: string) => setForm((prev) => ({ ...prev, draft: { ...prev.draft, title: value } }));
+  const setRows = (update: (rows: AppSheetDraftRow[]) => AppSheetDraftRow[]) =>
+    setForm((prev) => ({ ...prev, draft: { ...prev.draft, rows: update(prev.draft.rows) } }));
 
   const changeMonth = (value: string) => {
     setMonth(value);
@@ -77,12 +106,24 @@ export function AppAttendanceSheetForm({ initial, submitLabel, submitting, onSub
     setRows((prev) => [...prev, { key: newRowKey(), id: null, date, timeLabel: last?.timeLabel ?? '' }]);
   };
 
-  const updateRow = (key: string, patch: Partial<ChoiceRow>) =>
+  const updateRow = (key: string, patch: Partial<AppSheetDraftRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   const removeRow = (key: string) => setRows((prev) => prev.filter((r) => r.key !== key));
 
-  const handleSubmit = (e: FormEvent) => {
+  /** ほかの人が先に保存していた今の内容を取り込む（送信中に変えた入力も残すため，その時点の入力に取り込む） */
+  const takeLatest = (latest: AppSheetSnapshot) => {
+    setForm((prev) => {
+      if (!prev.base) return prev;
+      const { draft, changes } = mergeAppSheetDraft(prev.base, prev.draft, latest);
+      return { draft, base: latest, notice: describeAppSheetChanges(changes) };
+    });
+    // 日付の欄は選んでいる月より前の日を受け付けないため，前の月の候補が加わっても保存できるように月を合わせる
+    const firstMonth = latest.choices.map((c) => c.date.slice(0, 7)).sort()[0];
+    if (firstMonth) setMonth((prev) => (firstMonth < prev ? firstMonth : prev));
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     if (title.trim() === '') return setError(ATTENDANCE_MESSAGES.titleRequired);
@@ -91,10 +132,13 @@ export function AppAttendanceSheetForm({ initial, submitLabel, submitting, onSub
     const slots = new Set(rows.map((r) => `${r.date} ${r.timeLabel.trim()}`));
     if (slots.size !== rows.length) return setError(ATTENDANCE_MESSAGES.duplicateChoice);
     setError(null);
-    onSubmit({
+    setForm((prev) => ({ ...prev, notice: null }));
+    const value = {
       title: title.trim(),
       choices: rows.map((r) => ({ id: r.id, date: r.date, timeLabel: r.timeLabel.trim() === '' ? null : r.timeLabel.trim() })),
-    });
+    };
+    const latest = await (form.base ? onSubmit(value, form.base) : onSubmit(value));
+    if (latest) takeLatest(latest);
   };
 
   return (
@@ -179,6 +223,7 @@ export function AppAttendanceSheetForm({ initial, submitLabel, submitting, onSub
         )}
       </fieldset>
 
+      {form.notice && <ErrorAlert>{form.notice}</ErrorAlert>}
       {error && (
         <p role="alert" className="text-sm text-red-700">
           {error}

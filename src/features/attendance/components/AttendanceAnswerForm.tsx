@@ -175,7 +175,9 @@ export function AttendanceAnswerForm({
         )}
         <p className="text-xs text-gray-500">
           {playerNames.length > 0 && '名前を入力すると、選手の一覧から候補が出ます。'}
-          同じ名前で回答し直すと、前の回答を上書きします。
+          {initial
+            ? '名前を変えると、この回答の名前が変わります。'
+            : '同じ名前で回答し直すと、前の回答を上書きします。'}
         </p>
       </div>
 
