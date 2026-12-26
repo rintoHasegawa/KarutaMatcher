@@ -7,6 +7,8 @@
  * 返す情報はかるた会名・出欠表の名前・候補・全員の回答・選手の名前だけ．Cache-Control: no-store．
  * 名前は必須・100 文字以内，コメントは 1000 文字以内，回答は { <候補 ID>: 0〜3 } で 200 件まで．
  * 候補が変わっていたら 409．回答の操作者は無し（「システム」））
+ * 回答の指定（Issue #415）: responseId を付けるとその回答を書き換える（UUID の形でなければ 400，その出欠表に無ければ 404，
+ * 変えた名前の回答がほかにあれば 409）．付けなければ同じ名前の回答を上書きする
  */
 import { createHash } from 'node:crypto';
 
@@ -255,7 +257,7 @@ describe('POST /api/attendance-answer/[token]', () => {
     const admin = setAdmin();
 
     await POST(
-      postRequest({ ...VALID_ANSWER, org_id: 'org-EVIL', orgId: 'org-EVIL', sheetId: 'x', responseId: 'y' }),
+      postRequest({ ...VALID_ANSWER, org_id: 'org-EVIL', orgId: 'org-EVIL', sheetId: 'x' }),
       makeParams(),
     );
 
@@ -263,6 +265,58 @@ describe('POST /api/attendance-answer/[token]', () => {
     expect(args.p_org_id).toBe(ORG);
     expect(args.p_sheet_id).toBe(SHEET);
     expect(args.p_response_id).toBeNull();
+  });
+
+  describe('responseId（表の名前を押して直す回答．Issue #415）', () => {
+    const RESPONSE = '00000000-0000-4000-8000-0000000000e1';
+
+    test('付けると，名前を変えてもその回答の書き換えとして，トークンが指す出欠表に保存する', async () => {
+      const admin = setAdmin();
+
+      const res = await POST(
+        postRequest({ ...VALID_ANSWER, name: '山田次郎', responseId: RESPONSE, orgId: 'org-EVIL', sheetId: 'x' }),
+        makeParams(),
+      );
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true });
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
+      expect(admin.rpc).toHaveBeenCalledWith(
+        'save_attendance_response',
+        expect.objectContaining({ p_org_id: ORG, p_sheet_id: SHEET, p_response_id: RESPONSE, p_name: '山田次郎' }),
+      );
+    });
+
+    test.each([
+      ['UUID でない文字列', 'y'],
+      ['空文字', ''],
+      ['null', null],
+      ['数値', 1],
+      ['配列', [RESPONSE]],
+      ['後ろに余分な文字', `${RESPONSE}0`],
+    ])('UUID の形でない（%s）なら 400 で保存しない', async (_label, responseId) => {
+      const admin = setAdmin();
+
+      const res = await POST(postRequest({ ...VALID_ANSWER, responseId }), makeParams());
+
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe(ATTENDANCE_MESSAGES.invalidAnswers);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(admin.rpc).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['その出欠表に無い回答', 'attendance_response_not_found', 404, ATTENDANCE_MESSAGES.responseNotFound],
+      ['変えた名前の回答がほかにある', 'attendance_name_taken', 409, ATTENDANCE_MESSAGES.nameTaken],
+    ])('%s（%s）は %i で，新しい回答として保存し直さない', async (_label, raised, status, message) => {
+      const admin = setAdmin(LINK_FOUND, { error: { message: raised } });
+
+      const res = await POST(postRequest({ ...VALID_ANSWER, responseId: RESPONSE }), makeParams());
+
+      expect(res.status).toBe(status);
+      expect((await res.json()).error).toBe(message);
+      expect(admin.rpc).toHaveBeenCalledTimes(1);
+    });
   });
 
   test('コメントは省略でき，空なら null', async () => {

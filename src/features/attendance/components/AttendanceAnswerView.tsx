@@ -28,28 +28,43 @@ type AttendanceAnswerViewProps = {
  * 表の名前を押すと，その人の回答をフォームに入れて直せる（調整さんと同じく，URL を知っている人は誰の回答でも直せる）
  */
 export function AttendanceAnswerView({ token, initialSheet }: AttendanceAnswerViewProps) {
-  const { sheet, submitting, error, submit } = useAttendanceAnswer(token, initialSheet);
-  // フォームに入れている回答（新しい回答は null）．key に使ってフォームを作り直す
-  const [editing, setEditing] = useState<{ key: string; initial: AnswerInput | undefined }>({
-    key: 'new',
-    initial: undefined,
-  });
+  const { sheet, submitting, error, clearError, submit } = useAttendanceAnswer(token, initialSheet);
+  // フォームに入れている回答（新しい回答は target が null）．key を変えるとフォームを作り直す
+  const [editing, setEditing] = useState<{
+    key: string;
+    target: { responseId: string; initial: AnswerInput } | null;
+  }>({ key: 'new', target: null });
   const [done, setDone] = useState<string | null>(null);
 
   const startEdit = (responseId: string) => {
     const r = sheet.responses.find((x) => x.id === responseId);
     if (!r) return;
     setDone(null);
+    clearError();
     setEditing({
       key: responseId,
-      initial: { name: r.name, comment: r.comment, answers: answersByChoiceId(sheet.choices, r.answers) },
+      target: {
+        responseId,
+        initial: { name: r.name, comment: r.comment, answers: answersByChoiceId(sheet.choices, r.answers) },
+      },
     });
   };
 
+  const cancelEdit = () => {
+    clearError();
+    setEditing({ key: `new-${Date.now()}`, target: null });
+  };
+
   const handleSubmit = async (input: AnswerInput) => {
-    if (await submit(input)) {
+    const responseId = editing.target?.responseId ?? null;
+    const result = await submit(input, responseId);
+    if (result === 'saved') {
       setDone(`${input.name} さんの回答を保存しました。`);
-      setEditing({ key: `new-${Date.now()}`, initial: undefined });
+      setEditing({ key: `new-${Date.now()}`, target: null });
+    } else if (result === 'response_gone') {
+      // 新しい回答として送り直せるようにする．key は変えない（フォームを作り直すと入力が消える）
+      // 送信中に別の人の名前を押していたら，その編集はそのまま続ける
+      setEditing((prev) => (prev.target?.responseId === responseId ? { ...prev, target: null } : prev));
     }
   };
 
@@ -71,7 +86,7 @@ export function AttendanceAnswerView({ token, initialSheet }: AttendanceAnswerVi
       ) : (
         <section className="rounded-lg border border-gray-200 bg-white p-4">
           <h2 className="mb-3 text-base font-semibold text-gray-800">
-            {editing.initial ? `${editing.initial.name} さんの回答を直す` : '回答する'}
+            {editing.target ? `${editing.target.initial.name} さんの回答を直す` : '回答する'}
           </h2>
           {done && (
             <p role="status" className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">
@@ -83,11 +98,11 @@ export function AttendanceAnswerView({ token, initialSheet }: AttendanceAnswerVi
             key={editing.key}
             choices={sheet.choices}
             playerNames={sheet.playerNames}
-            initial={editing.initial}
+            initial={editing.target?.initial}
             submitLabel="回答する"
             submitting={submitting}
             onSubmit={handleSubmit}
-            onCancel={editing.initial ? () => setEditing({ key: `new-${Date.now()}`, initial: undefined }) : undefined}
+            onCancel={editing.target ? cancelEdit : undefined}
           />
         </section>
       )}

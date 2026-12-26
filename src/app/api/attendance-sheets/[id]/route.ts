@@ -9,6 +9,7 @@ import {
 } from '@/constants/attendance';
 import { attendanceRpcErrorResponse } from '@/lib/api/attendance-error';
 import { authenticate } from '@/lib/auth/authenticate';
+import { INVALID_BODY_MESSAGE } from '@/lib/api/request-body';
 import { serverError } from '@/lib/api/response';
 import { ORG_SETTINGS_ROLES, WRITE_ROLES } from '@/lib/auth/session';
 import { chouseisanSheetUrl } from '@/lib/chouseisan/url';
@@ -16,7 +17,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { attendanceResponseStatus, loadAttendanceNameMatcher } from '@/lib/supabase/attendance';
 import { saveAppAttendanceChoices } from '@/lib/supabase/attendance-app';
 import type { AttendanceChoice, AttendanceSheetDetail } from '@/types/attendance';
-import { parseAppSheetInput, sortAppAttendanceChoices } from '@/utils/attendance-choice';
+import { parseAppSheetInput, parseExpectedAppSheet, sortAppAttendanceChoices } from '@/utils/attendance-choice';
 import { isUuid } from '@/utils/uuid';
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -102,6 +103,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 /**
  * アプリの出欠表の名前・候補を変更する（master 以上．Issue #274）．
  * ボディ: { title, choices: [{ id?, date, timeLabel? }] }（id のある候補は変更，無い候補は追加，載っていない候補は削除）．
+ * expected（編集を始めたときの内容．{ title, choices: [{ id, date, timeLabel }] }）を付けると，今の名前・候補と違うとき
+ * （ほかの人が先に変えていた）は何も変えずに 409 を返す．付けないと比べない（Issue #415）．
  * 候補を消すと，その候補への回答も消える．調整さんの出欠表は 400（調整さんで編集する）
  */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -116,6 +119,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const parsed = parseAppSheetInput(body);
   if (!parsed.ok) return NextResponse.json({ error: parsed.message }, { status: 400 });
 
+  const { expected: rawExpected } = body as { expected?: unknown };
+  const expected = rawExpected === undefined ? undefined : parseExpectedAppSheet(rawExpected);
+  if (expected === null) return NextResponse.json({ error: INVALID_BODY_MESSAGE }, { status: 400 });
+
   // 出欠表のかるた会・取り込み元は DB 関数が（id と org_id の両方で）確かめる
   const error = await saveAppAttendanceChoices(
     createAdminClient(audit),
@@ -123,6 +130,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     id,
     parsed.value.title,
     parsed.value.choices,
+    expected,
   );
   if (error) return attendanceRpcErrorResponse(error);
   return NextResponse.json({ success: true });

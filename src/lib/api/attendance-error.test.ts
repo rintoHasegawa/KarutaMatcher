@@ -10,6 +10,7 @@ import { attendanceRpcErrorResponse } from './attendance-error';
  * 仕様（SPEC_01「出欠」の API 表・「アプリの出欠表」，SPEC_02「出欠の回答用 URL」）:
  * - 回答の画面を開いた後に候補が変わり，今の候補にない ID が来たら 409（読み込み直してもらう）
  * - 名前を別の回答と同じにすると 409
+ * - 編集を開いている間にほかの人が名前・候補を変えていたら 409（Issue #415）
  * - 調整さんの出欠表に対するアプリの出欠表の操作は 400
  * - 回答者は 300 人まで
  * - それ以外の DB エラーは内部情報のため 500 の定型文（SPEC_01「変更系（mutation）の契約」）
@@ -23,6 +24,7 @@ describe('attendanceRpcErrorResponse', () => {
     ['attendance_sheet_not_found', 404, ATTENDANCE_MESSAGES.notFound],
     ['attendance_sheet_not_app', 400, ATTENDANCE_MESSAGES.notAppSheet],
     ['attendance_sheet_not_chouseisan', 400, ATTENDANCE_MESSAGES.notChouseisanSheet],
+    ['attendance_sheet_changed', 409, ATTENDANCE_MESSAGES.sheetChanged],
     ['attendance_choice_not_found', 409, ATTENDANCE_MESSAGES.choiceNotFound],
     ['attendance_choices_changed', 409, ATTENDANCE_MESSAGES.choicesChanged],
     ['attendance_response_not_found', 404, ATTENDANCE_MESSAGES.responseNotFound],

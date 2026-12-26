@@ -107,6 +107,34 @@ export function parseAppSheetInput(body: unknown): ParseResult<{ title: string; 
   return { ok: true, value: { title, choices } };
 }
 
+/** アプリの出欠表の名前・候補（編集を始めたときの内容．保存時に，ほかの人が先に変えていないかを比べる） */
+export type AppSheetSnapshot = {
+  title: string;
+  choices: { id: string; date: string; timeLabel: string | null }[];
+};
+
+/**
+ * 編集を始めたときの内容（PATCH のボディの expected．{ title, choices: [{ id, date, timeLabel }] }）を検証する．
+ * 保存済みの値と比べるだけなので，名前・時間帯は整えずにそのまま返す
+ * @returns 形が不正なら null
+ */
+export function parseExpectedAppSheet(value: unknown): AppSheetSnapshot | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { title, choices: rawChoices } = value as { title?: unknown; choices?: unknown };
+  if (typeof title !== 'string') return null;
+  if (!Array.isArray(rawChoices) || rawChoices.length > ATTENDANCE_MAX_CHOICES) return null;
+
+  const choices: AppSheetSnapshot['choices'] = [];
+  for (const raw of rawChoices) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const { id, date, timeLabel } = raw as { id?: unknown; date?: unknown; timeLabel?: unknown };
+    if (!isUuid(id) || !isValidDateKey(date)) return null;
+    if (timeLabel !== null && typeof timeLabel !== 'string') return null;
+    choices.push({ id, date, timeLabel });
+  }
+  return { title, choices };
+}
+
 /** 回答の入力（回答用 URL からの回答・master の修正） */
 export type AnswerInput = {
   name: string;

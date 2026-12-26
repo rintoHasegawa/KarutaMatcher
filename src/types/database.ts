@@ -870,6 +870,7 @@ export type Database = {
       save_app_attendance_choices: {
         Args: {
           p_choices: Json
+          p_expected?: Json
           p_org_id: string
           p_sheet_id: string
           p_title: string
