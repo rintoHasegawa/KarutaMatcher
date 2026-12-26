@@ -19,10 +19,14 @@ type GroupMode = 'match' | 'date';
 
 type MatchHistoryTableProps = {
   matches: MatchWithPlayers[];
+  /** 絞り込む前の全対戦（見出しの人数・試合数・団体戦の勝敗を数える．省略時は matches と同じ） */
+  allMatches?: MatchWithPlayers[];
   restPlayerMap?: RestPlayerMap;
   /** 団体戦 ID → 団体戦（ペアの team_match_id から引く） */
   teamMatchMap?: TeamMatchMap;
   isFiltered: boolean;
+  /** 結果が未記録の対戦だけに絞り込んだ一覧か（試合の一部の対戦だけが matches に入る） */
+  unrecordedOnly?: boolean;
   onToggleLock?: (date: string, matchNo: number, isLocked: boolean) => Promise<void>;
 };
 
@@ -32,7 +36,10 @@ type MatchGroup = {
   date: string;
   matchNo: number;
   participantCount: number;
+  /** 表示する対戦 */
   matches: MatchWithPlayers[];
+  /** 絞り込みで隠れている対戦も含めた，この試合の全対戦（見出しの集計に使う） */
+  allMatches: MatchWithPlayers[];
 };
 
 /** 日ごとグループ */
@@ -237,7 +244,7 @@ function restKey(date: string, matchNo: number): string {
 function countDistinctPlayers(matchGroups: MatchGroup[], restPlayerMap?: RestPlayerMap): number {
   const playerIds = new Set<string>();
   for (const g of matchGroups) {
-    for (const m of g.matches) {
+    for (const m of g.allMatches) {
       playerIds.add(m.player1_id);
       playerIds.add(m.player2_id);
     }
@@ -247,8 +254,12 @@ function countDistinctPlayers(matchGroups: MatchGroup[], restPlayerMap?: RestPla
   return playerIds.size;
 }
 
-/** 対戦データを日付+試合番号でグループ化する */
-function groupMatches(matches: MatchWithPlayers[], restPlayerMap?: RestPlayerMap): MatchGroup[] {
+/** 対戦データを日付+試合番号でグループ化する（表示する対戦が無い試合は作らない） */
+function groupMatches(
+  matches: MatchWithPlayers[],
+  allMatches: MatchWithPlayers[],
+  restPlayerMap?: RestPlayerMap,
+): MatchGroup[] {
   const map = new Map<string, MatchGroup>();
 
   for (const m of matches) {
@@ -263,8 +274,13 @@ function groupMatches(matches: MatchWithPlayers[], restPlayerMap?: RestPlayerMap
         matchNo: m.match_no,
         participantCount: 0,
         matches: [m],
+        allMatches: [],
       });
     }
+  }
+
+  for (const m of allMatches) {
+    map.get(`${m.date}_${m.match_no}`)?.allMatches.push(m);
   }
 
   for (const g of map.values()) {
@@ -277,19 +293,31 @@ function groupMatches(matches: MatchWithPlayers[], restPlayerMap?: RestPlayerMap
   });
 }
 
-/** 試合グループを日ごとにまとめる（参加人数は試合単位と同じく休みの選手を含める） */
-function groupByDate(matchGroups: MatchGroup[], restPlayerMap?: RestPlayerMap): DateGroup[] {
+/**
+ * 試合グループを日ごとにまとめる（参加人数は試合単位と同じく休みの選手を含める）．
+ * 試合数・参加人数は，絞り込みで隠れている試合も含めたその日の全試合（allGroups）から数える
+ */
+function groupByDate(
+  matchGroups: MatchGroup[],
+  allGroups: MatchGroup[],
+  restPlayerMap?: RestPlayerMap,
+): DateGroup[] {
   const map = new Map<string, DateGroup>();
+  const allGroupsByDate = new Map<string, MatchGroup[]>();
+  for (const g of allGroups) {
+    const sameDate = allGroupsByDate.get(g.date);
+    if (sameDate) sameDate.push(g);
+    else allGroupsByDate.set(g.date, [g]);
+  }
 
   for (const g of matchGroups) {
     const existing = map.get(g.date);
     if (existing) {
       existing.matchGroups.push(g);
-      existing.matchCount = existing.matchGroups.length;
     } else {
       map.set(g.date, {
         date: g.date,
-        matchCount: 1,
+        matchCount: 0,
         participantCount: 0,
         matchGroups: [g],
       });
@@ -297,7 +325,9 @@ function groupByDate(matchGroups: MatchGroup[], restPlayerMap?: RestPlayerMap): 
   }
 
   for (const dg of map.values()) {
-    dg.participantCount = countDistinctPlayers(dg.matchGroups, restPlayerMap);
+    const dayGroups = allGroupsByDate.get(dg.date) ?? [];
+    dg.matchCount = dayGroups.length;
+    dg.participantCount = countDistinctPlayers(dayGroups, restPlayerMap);
   }
 
   return Array.from(map.values()).sort((a, b) => b.date.localeCompare(a.date));
@@ -322,9 +352,12 @@ function MatchGroupRow({
   teamMatchMap?: TeamMatchMap;
 }) {
   const orgId = useOrgId();
-  const { teams, individuals } = splitByTeam(group.matches, teamMatchMap);
+  // 団体戦の人数・勝敗は，絞り込みで隠れているペアも含めた全ペアから集計する
+  const { teams } = splitByTeam(group.allMatches, teamMatchMap);
+  const { teams: shownTeams, individuals } = splitByTeam(group.matches, teamMatchMap);
+  const allPairsByTeam = new Map(teams.map(({ team, matches }) => [team.id, matches]));
   const hasUnrecorded = group.matches.some((m) => m.winner_id === null || m.card_diff === null);
-  const isLocked = group.matches.some((m) => m.is_locked);
+  const isLocked = group.allMatches.some((m) => m.is_locked);
 
   return (
     <div className={`${indent ? 'ml-4' : ''}`}>
@@ -397,10 +430,14 @@ function MatchGroupRow({
             ) : (
               // 団体戦があるときは団体戦ごとに見出し（全体の勝敗）を付け，残りを「個人戦」にまとめる
               <div className="space-y-3 pt-2">
-                {teams.map(({ team, matches }) => (
+                {shownTeams.map(({ team, matches }) => (
                   <div key={team.id} className="rounded border border-indigo-100">
                     <div className="bg-indigo-50/60 px-3 py-2">
-                      <TeamMatchHeading team1Name={team.team1_name} team2Name={team.team2_name} pairs={matches} />
+                      <TeamMatchHeading
+                        team1Name={team.team1_name}
+                        team2Name={team.team2_name}
+                        pairs={allPairsByTeam.get(team.id) ?? matches}
+                      />
                     </div>
                     <PairTable matches={matches} />
                   </div>
@@ -428,16 +465,24 @@ function MatchGroupRow({
 /** 対戦履歴テーブル */
 export function MatchHistoryTable({
   matches,
+  allMatches = matches,
   restPlayerMap,
   teamMatchMap,
   isFiltered,
+  unrecordedOnly = false,
   onToggleLock,
 }: MatchHistoryTableProps) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [groupMode, setGroupMode] = useState<GroupMode>('match');
 
-  const groups = useMemo(() => groupMatches(matches, restPlayerMap), [matches, restPlayerMap]);
-  const dateGroups = useMemo(() => groupByDate(groups, restPlayerMap), [groups, restPlayerMap]);
+  const groups = useMemo(
+    () => groupMatches(matches, allMatches, restPlayerMap),
+    [matches, allMatches, restPlayerMap],
+  );
+  const dateGroups = useMemo(
+    () => groupByDate(groups, groupMatches(allMatches, allMatches, restPlayerMap), restPlayerMap),
+    [groups, allMatches, restPlayerMap],
+  );
 
   const toggleKey = (key: string) => {
     setExpandedKeys((prev) => {
@@ -448,7 +493,11 @@ export function MatchHistoryTable({
   };
 
   if (matches.length === 0) {
-    return <p className="py-8 text-center text-gray-500">対戦履歴がありません</p>;
+    return (
+      <p className="py-8 text-center text-gray-500">
+        {unrecordedOnly ? 'この条件で結果が未記録の対戦はありません' : '対戦履歴がありません'}
+      </p>
+    );
   }
 
   // 選手名フィルター時: フラット表示
@@ -503,6 +552,12 @@ export function MatchHistoryTable({
           日ごと
         </button>
       </div>
+
+      {unrecordedOnly && (
+        <p className="text-xs text-gray-500">
+          見出しの試合数・参加人数・団体戦の数と勝敗は，記録済みの対戦も含めた全体の数です
+        </p>
+      )}
 
       {groupMode === 'match' ? (
         <div className="space-y-2">

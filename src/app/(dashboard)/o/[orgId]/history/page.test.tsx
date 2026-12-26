@@ -41,20 +41,20 @@ const MATCHES = [
     player2_id: 'p2',
     player1_rank: 'C',
     player2_rank: 'C',
-    winner_id: null,
-    card_diff: null,
+    winner_id: null as string | null,
+    card_diff: null as number | null,
     note: '',
     is_locked: false,
     team_match_id: 't1',
   },
 ];
 
-function setupFetch(opts: { matchesOk?: boolean; teamOk?: boolean; restsOk?: boolean }) {
-  const { matchesOk = true, teamOk = true, restsOk = true } = opts;
+function setupFetch(opts: { matchesOk?: boolean; teamOk?: boolean; restsOk?: boolean; matches?: typeof MATCHES }) {
+  const { matchesOk = true, teamOk = true, restsOk = true, matches = MATCHES } = opts;
   (fetch as ReturnType<typeof vi.fn>).mockImplementation((url: string) => {
     const path = String(url);
     if (path.startsWith('/api/players')) return Promise.resolve(okRes(PLAYERS));
-    if (path.startsWith('/api/matches?')) return Promise.resolve(matchesOk ? okRes(MATCHES) : errRes());
+    if (path.startsWith('/api/matches?')) return Promise.resolve(matchesOk ? okRes(matches) : errRes());
     if (path.startsWith('/api/match-rests')) return Promise.resolve(restsOk ? okRes([]) : errRes());
     if (path.startsWith('/api/team-matches')) {
       return Promise.resolve(
@@ -230,5 +230,91 @@ describe('HistoryPage: 月の絞り込みと CSV 出力', () => {
     renderWithAuth(<HistoryPage />);
     await screen.findByText(message);
     expect(csvButton()).toBeDisabled();
+  });
+
+  // 仕様: 「結果が未記録の対戦だけ」は URL の unrecorded=1 に残り，CSV は画面と同じ対戦を出す
+  describe('結果が未記録の対戦だけ', () => {
+    const NOT_FOUND = 'この条件で結果が未記録の対戦はありません';
+    const RECORDED = { ...MATCHES[0], id: 'm2', match_no: 2, winner_id: 'p1', card_diff: 7 };
+    const checkbox = () => screen.getByRole('checkbox', { name: '結果が未記録の対戦だけ' });
+    const query = () => Object.fromEntries(new URLSearchParams(window.location.search));
+
+    test('押すとすぐに一覧と URL に反映し，月を送っても残り，リセットで外れる', async () => {
+      window.history.replaceState(null, '', '/o/x/history?date_from=2026-04-01&date_to=2026-04-30');
+      setupFetch({ matches: [...MATCHES, RECORDED] });
+      renderWithAuth(<HistoryPage />);
+      await screen.findByText('第2試合');
+
+      await userEvent.click(checkbox());
+      await waitFor(() => expect(screen.queryByText('第2試合')).not.toBeInTheDocument());
+      await screen.findByText('第1試合');
+      expect(query()).toEqual({ date_from: '2026-04-01', date_to: '2026-04-30', unrecorded: '1' });
+
+      await userEvent.click(screen.getByRole('button', { name: '次の月' }));
+      expect(query()).toEqual({ date_from: '2026-05-01', date_to: '2026-05-31', unrecorded: '1' });
+      expect(checkbox()).toBeChecked();
+
+      await userEvent.click(screen.getByRole('button', { name: 'リセット' }));
+      expect(query()).toEqual({});
+      expect(checkbox()).not.toBeChecked();
+      await screen.findByText('第2試合');
+    });
+
+    test('URL の unrecorded=1 で開くと付いた状態で，CSV は画面と同じ対戦だけを出す．ファイル名に条件は入れない', async () => {
+      window.history.replaceState(null, '', '/o/x/history?date_from=2026-04-01&date_to=2026-04-30&unrecorded=1');
+      setupFetch({ matches: [...MATCHES, RECORDED] });
+      renderWithAuth(<HistoryPage />);
+      await waitFor(() => expect(csvButton()).toBeEnabled());
+      expect(checkbox()).toBeChecked();
+      expect(screen.queryByText('第2試合')).not.toBeInTheDocument();
+
+      await userEvent.click(csvButton());
+
+      expect(downloads).toEqual(['対戦履歴_2026年4月.csv']);
+      const text = await readText(createObjectURL.mock.calls[0][0]);
+      expect(text.split('\r\n').slice(1)).toEqual(['2026-04-01,1,アカ,C,イト,C,,,東京 vs 大阪,', '']);
+    });
+
+    test('開いたまま URL の条件が外れたら（ヘッダーの「対戦履歴」），チェックも一覧も戻る', async () => {
+      window.history.replaceState(null, '', '/o/x/history?unrecorded=1');
+      setupFetch({ matches: [...MATCHES, RECORDED] });
+      const { rerender } = renderWithAuth(<HistoryPage />);
+      await screen.findByText('第1試合');
+
+      act(() => window.history.pushState(null, '', '/o/x/history'));
+      rerender(<HistoryPage />);
+
+      await screen.findByText('第2試合');
+      expect(checkbox()).not.toBeChecked();
+    });
+
+    test('該当が無いときは専用の文を出し，CSV 出力は押せない', async () => {
+      window.history.replaceState(null, '', '/o/x/history?unrecorded=1');
+      setupFetch({ matches: [RECORDED] });
+      renderWithAuth(<HistoryPage />);
+      await screen.findByText(NOT_FOUND);
+      expect(csvButton()).toBeDisabled();
+    });
+
+    test('最初の取得に失敗したら，「無い」と言わない', async () => {
+      window.history.replaceState(null, '', '/o/x/history?unrecorded=1');
+      setupFetch({ matchesOk: false });
+      renderWithAuth(<HistoryPage />);
+      await screen.findByText('対戦データの取得に失敗しました');
+      expect(screen.queryByText(/ありません/)).not.toBeInTheDocument();
+    });
+
+    test('該当が無い一覧から月を変えた取得に失敗したら，新しい月に「無い」と言わない', async () => {
+      window.history.replaceState(null, '', '/o/x/history?date_from=2026-04-01&date_to=2026-04-30&unrecorded=1');
+      setupFetch({ matches: [RECORDED] });
+      renderWithAuth(<HistoryPage />);
+      await screen.findByText(NOT_FOUND);
+
+      setupFetch({ matchesOk: false });
+      await userEvent.click(screen.getByRole('button', { name: '次の月' }));
+
+      await screen.findByText('対戦データの取得に失敗しました');
+      expect(screen.queryByText(/ありません/)).not.toBeInTheDocument();
+    });
   });
 });

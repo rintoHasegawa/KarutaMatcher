@@ -220,7 +220,7 @@ function summarizeStatistics(s: PlayerStatistics) {
 }
 
 /**
- * 選手ごとの成績（get_statistics）。計算は統計 API（GET /api/statistics）と同じ。
+ * 選手ごとの成績（get_statistics）。対戦の成績の計算は統計 API（GET /api/statistics）と同じ（休みは集計しない）。
  * 選手を指定したときだけ，直接対決（相手ごと）と級別勝率を付ける（全選手分を返すと量が多いため）
  */
 export async function getStatistics(

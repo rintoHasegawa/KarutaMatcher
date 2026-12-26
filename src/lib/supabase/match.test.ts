@@ -182,6 +182,18 @@ describe('fetchOrgRests', () => {
     expect(mock.calls.match_rests.lte).toBeUndefined();
   });
 
+  test('dateFrom・dateTo の日をどちらも含めて絞り込む', async () => {
+    const match_rests = ['2026-03-31', '2026-04-01', '2026-04-30', '2026-05-01'].map((date, i) => ({
+      id: `r${i}`, org_id: 'org-A', player_id: 'p1', date, match_no: 1,
+    }));
+    const client = createFakePostgrestClient({ tables: { match_rests }, maxRows: 1000 });
+    const dates = async (range: Parameters<typeof fetchOrgRests>[2]) =>
+      (await fetchOrgRests(client, 'org-A', range)).rests!.map((r) => r.date);
+
+    expect(await dates({ dateFrom: '2026-04-01', dateTo: '2026-04-30' })).toEqual(['2026-04-30', '2026-04-01']);
+    expect(await dates({ dateTo: '2026-04-01' })).toEqual(['2026-04-01', '2026-03-31']);
+  });
+
   test('取得に失敗したらエラーを返す', async () => {
     const error = { message: 'fail' };
     const mock = createMockSupabaseClient({ tables: { match_rests: [{ data: null, error }] } });

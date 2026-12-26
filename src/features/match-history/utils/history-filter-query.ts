@@ -1,23 +1,25 @@
-import { isDateString } from '@/lib/api/request-body';
-
+import { DATE_RANGE_QUERY_KEYS, mergeSearch, normalizeDateRange, type FilterQuery } from './filter-query';
 import type { HistoryFilter } from './types';
 
-/** 絞り込みなし（全期間・全選手） */
+/** 絞り込みなし（全期間・全選手・記録済みも含む） */
 export const EMPTY_HISTORY_FILTER: HistoryFilter = { dateFrom: '', dateTo: '', playerName: '' };
 
 /** 絞り込みの条件を残す URL のクエリの名前 */
 const QUERY_KEYS: Record<keyof HistoryFilter, string> = {
-  dateFrom: 'date_from',
-  dateTo: 'date_to',
+  ...DATE_RANGE_QUERY_KEYS,
   playerName: 'player',
+  unrecordedOnly: 'unrecorded',
 };
 
-/** 実在しない日付を「指定なし」にする（そのまま問い合わせると API が 400 を返し，一覧が出なくなるため） */
+/** チェックの条件を付けているときのクエリの値（付けていないときは項目ごと書かない） */
+const CHECKED_VALUE = '1';
+
+/** 実在しない日付を「指定なし」にする */
 export function normalizeHistoryFilter(filter: HistoryFilter): HistoryFilter {
   return {
-    dateFrom: isDateString(filter.dateFrom) ? filter.dateFrom : '',
-    dateTo: isDateString(filter.dateTo) ? filter.dateTo : '',
+    ...normalizeDateRange(filter),
     playerName: filter.playerName,
+    ...(filter.unrecordedOnly ? { unrecordedOnly: true } : {}),
   };
 }
 
@@ -27,6 +29,7 @@ export function parseHistoryFilter(params: Pick<URLSearchParams, 'get'>): Histor
     dateFrom: params.get(QUERY_KEYS.dateFrom) ?? '',
     dateTo: params.get(QUERY_KEYS.dateTo) ?? '',
     playerName: params.get(QUERY_KEYS.playerName) ?? '',
+    unrecordedOnly: params.get(QUERY_KEYS.unrecordedOnly) === CHECKED_VALUE,
   });
 }
 
@@ -35,16 +38,28 @@ export function parseHistoryFilter(params: Pick<URLSearchParams, 'get'>): Histor
  * @param search - 今のクエリ（絞り込み以外の項目を残すため）
  */
 export function toHistorySearch(filter: HistoryFilter, search = ''): string {
-  const params = new URLSearchParams(search);
-  for (const field of Object.keys(QUERY_KEYS) as (keyof HistoryFilter)[]) {
-    if (filter[field]) params.set(QUERY_KEYS[field], filter[field]);
-    else params.delete(QUERY_KEYS[field]);
-  }
-  const query = params.toString();
-  return query ? `?${query}` : '';
+  return mergeSearch(search, {
+    [QUERY_KEYS.dateFrom]: filter.dateFrom,
+    [QUERY_KEYS.dateTo]: filter.dateTo,
+    [QUERY_KEYS.playerName]: filter.playerName,
+    [QUERY_KEYS.unrecordedOnly]: filter.unrecordedOnly ? CHECKED_VALUE : '',
+  });
 }
 
 /** 2 つの条件の中身が同じか */
 export function isSameHistoryFilter(a: HistoryFilter, b: HistoryFilter): boolean {
-  return a.dateFrom === b.dateFrom && a.dateTo === b.dateTo && a.playerName === b.playerName;
+  return (
+    a.dateFrom === b.dateFrom &&
+    a.dateTo === b.dateTo &&
+    a.playerName === b.playerName &&
+    Boolean(a.unrecordedOnly) === Boolean(b.unrecordedOnly)
+  );
 }
+
+/** 対戦履歴の条件と URL の対応 */
+export const HISTORY_FILTER_QUERY: FilterQuery<HistoryFilter> = {
+  normalize: normalizeHistoryFilter,
+  parse: parseHistoryFilter,
+  toSearch: toHistorySearch,
+  isSame: isSameHistoryFilter,
+};

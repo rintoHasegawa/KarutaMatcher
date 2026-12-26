@@ -189,3 +189,88 @@ describe('fetchOrgStatistics の 1 回の取得の上限を超える件数', () 
     expect(statistics!.find((s) => s.playerId === id(1))!.headToHead[0].opponentName).toBe('選手5');
   });
 });
+
+/**
+ * 仕様（SPEC_01「統計画面」）: 参加日数・休みは統計 API だけが集計する（includeRests）．
+ * 期間・状態・会の絞り込みは休みにも効き，件数が多くても欠けない．休みの取得に失敗したら全体をエラーにする
+ */
+describe('fetchOrgStatistics の休みの集計（includeRests）', () => {
+  const orgPlayer = (id: string, overrides = {}) => ({
+    id, org_id: 'org-A', name: id, name_kana: id, rank: 'A', is_active: true, deleted_at: null, grade_options: null, ...overrides,
+  });
+  const orgRest = (id: string, player_id: string, date: string, org_id = 'org-A') => ({ id, org_id, player_id, date, match_no: 1 });
+  const orgMatches = [
+    { id: 'm1', org_id: 'org-A', date: '2026-04-01', match_no: 2, player1_id: 'p1', player2_id: 'p2', winner_id: 'p1', player1_rank: 'A', player2_rank: 'A' },
+  ];
+  const tables = {
+    matches: orgMatches,
+    players: [orgPlayer('p1'), orgPlayer('p2'), orgPlayer('p3'), orgPlayer('p4', { is_active: false })],
+    match_rests: [
+      orgRest('r1', 'p1', '2026-03-31'),
+      orgRest('r2', 'p1', '2026-04-01'),
+      orgRest('r3', 'p3', '2026-04-30'),
+      orgRest('r4', 'p1', '2026-05-01'),
+      orgRest('r5', 'p4', '2026-04-10'),
+      orgRest('r6', 'p1', '2026-04-15', 'org-B'),
+    ],
+  };
+  const attendance = async (options: Parameters<typeof fetchOrgStatistics>[2]) => {
+    const { statistics } = await fetchOrgStatistics(createFakePostgrestClient({ tables, maxRows: 1000 }), 'org-A', options);
+    return Object.fromEntries(statistics!.map((s) => [s.playerId, [s.matchesPlayed, s.attendanceDays, s.rests]]));
+  };
+
+  test('期間が無ければその会の全部の休みを数え，ほかの会の休みは数えない', async () => {
+    expect(await attendance({ includeRests: true })).toEqual({
+      p1: [1, 3, 3], p2: [1, 1, 0], p3: [0, 1, 1], p4: [0, 1, 1],
+    });
+  });
+
+  test('休みも開始日・終了日を含む期間で絞り込む', async () => {
+    expect(await attendance({ includeRests: true, dateFrom: '2026-04-01', dateTo: '2026-04-30' })).toEqual({
+      p1: [1, 1, 1], p2: [1, 1, 0], p3: [0, 1, 1], p4: [0, 1, 1],
+    });
+  });
+
+  test.each([
+    ['active', ['p1', 'p2', 'p3']],
+    ['inactive', ['p4']],
+  ])('状態 %s の絞り込みは，休みだけの選手にも効く', async (activeFilter, expected) => {
+    expect(Object.keys(await attendance({ includeRests: true, activeFilter })).sort()).toEqual(expected);
+  });
+
+  test('休みが 1 回の取得の上限（1,000 件）を超えても，全て数える', async () => {
+    const match_rests = Array.from({ length: 2001 }, (_, i) =>
+      orgRest(`r${String(i).padStart(5, '0')}`, 'p3', i < 2000 ? '2026-04-01' : '2026-04-02'),
+    );
+    const client = createFakePostgrestClient({ tables: { ...tables, match_rests }, maxRows: 1000 });
+
+    const { statistics } = await fetchOrgStatistics(client, 'org-A', { includeRests: true });
+
+    expect(statistics!.find((s) => s.playerId === 'p3')).toMatchObject({ rests: 2001, attendanceDays: 2 });
+  });
+
+  test('休みの取得に失敗したら，対戦が取れていても統計を返さずエラーを返す', async () => {
+    const mock = createMockSupabaseClient({
+      tables: { matches: [{ data: matches }], players: [{ data: players }], match_rests: [{ data: null, error: { message: 'rest-fail' } }] },
+    });
+
+    expect(await fetchOrgStatistics(asClient(mock), 'org-A', { includeRests: true })).toEqual({
+      statistics: null, error: { message: 'rest-fail' },
+    });
+  });
+
+  test('指定しなければ休みを読まず，休みだけの選手も出さない', async () => {
+    const mock = createMockSupabaseClient({
+      tables: {
+        matches: [{ data: matches }],
+        players: [{ data: [...players, orgPlayer('p3')] }],
+        match_rests: [{ data: [{ player_id: 'p3', date: '2026-04-01', match_no: 1 }] }],
+      },
+    });
+
+    const { statistics } = await fetchOrgStatistics(asClient(mock), 'org-A');
+
+    expect(statistics!.map((s) => s.playerId).sort()).toEqual(['p1', 'p2']);
+    expect(mock.from.mock.calls.map((c) => c[0])).not.toContain('match_rests');
+  });
+});

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 
 import { invalidateLastChanges } from '@/hooks/use-last-change';
 import { useRealtimeRefresh } from '@/hooks/use-realtime-refresh';
@@ -18,7 +18,10 @@ import type { MatchWithPlayers, HistoryFilter, TeamMatch, TeamMatchMap } from '.
 export type RestPlayerMap = Map<string, { playerId: string; name: string; deleted: boolean }>;
 
 type UseMatchHistoryPageReturn = {
+  /** 表示する対戦（選手名・未記録で絞り込んだもの） */
   matches: MatchWithPlayers[];
+  /** 選手名・未記録で絞り込む前の，期間内の全対戦（試合全体の人数・団体戦の勝敗の集計に使う） */
+  allMatches: MatchWithPlayers[];
   restPlayerMap: RestPlayerMap;
   teamMatchMap: TeamMatchMap;
   loading: boolean;
@@ -27,6 +30,8 @@ type UseMatchHistoryPageReturn = {
   teamMatchError: string | null;
   filter: HistoryFilter;
   setFilter: (filter: HistoryFilter) => void;
+  /** 表示中の一覧を取得したときの条件（まだ 1 度も取得できていなければ null） */
+  shownFilter: HistoryFilter | null;
   /** 今の条件の対戦がそろって表示されているか（読み込み中・0 件・取得エラーでは false．CSV 出力に使う） */
   canExport: boolean;
   /** 試合の保護を切り替える．失敗は例外にせず error で知らせる */
@@ -51,6 +56,19 @@ async function readTeamMatches(request: Promise<Response>): Promise<TeamMatch[] 
   }
 }
 
+/** 期間内の対戦から，選手名・未記録の条件に合うものを取り出す */
+function filterMatches(matches: MatchWithPlayers[], filter: HistoryFilter): MatchWithPlayers[] {
+  let filtered = matches;
+  if (filter.playerName) {
+    const matchesKeyword = createPlayerKeywordMatcher(filter.playerName);
+    filtered = filtered.filter(
+      (m) => (m.player1 != null && matchesKeyword(m.player1)) || (m.player2 != null && matchesKeyword(m.player2)),
+    );
+  }
+  if (filter.unrecordedOnly) filtered = filtered.filter((m) => m.winner_id === null);
+  return filtered;
+}
+
 const REST_FETCH_FAILED_MESSAGE = '休みの取得に失敗しました';
 
 const LOCK_FAILED_MESSAGE = 'ロック切替に失敗しました';
@@ -64,7 +82,7 @@ const HISTORY_TABLES: readonly RealtimeTable[] = ['matches', 'match_rests', 'tea
 export function useMatchHistoryPage(
   initialFilter: HistoryFilter = EMPTY_HISTORY_FILTER,
 ): UseMatchHistoryPageReturn {
-  const [matches, setMatches] = useState<MatchWithPlayers[]>([]);
+  const [allMatches, setAllMatches] = useState<MatchWithPlayers[]>([]);
   const [restPlayerMap, setRestPlayerMap] = useState<RestPlayerMap>(new Map());
   const [teamMatchMap, setTeamMatchMap] = useState<TeamMatchMap>(new Map());
   const [loading, setLoading] = useState(true);
@@ -145,25 +163,17 @@ export function useMatchHistoryPage(
         }
         setRestPlayerMap(rMap);
 
-        let filtered = matchesData.map((m: MatchWithPlayers) => {
-          const p1 = playerMap.get(m.player1_id);
-          const p2 = playerMap.get(m.player2_id);
-          return {
-            ...m,
-            player1: p1 ? { ...p1, rank: m.player1_rank } : null,
-            player2: p2 ? { ...p2, rank: m.player2_rank } : null,
-          };
-        });
-
-        if (filter.playerName) {
-          const matchesKeyword = createPlayerKeywordMatcher(filter.playerName);
-          filtered = filtered.filter(
-            (m: MatchWithPlayers) =>
-              (m.player1 != null && matchesKeyword(m.player1)) || (m.player2 != null && matchesKeyword(m.player2)),
-          );
-        }
-
-        setMatches(filtered);
+        setAllMatches(
+          matchesData.map((m: MatchWithPlayers) => {
+            const p1 = playerMap.get(m.player1_id);
+            const p2 = playerMap.get(m.player2_id);
+            return {
+              ...m,
+              player1: p1 ? { ...p1, rank: m.player1_rank } : null,
+              player2: p2 ? { ...p2, rank: m.player2_rank } : null,
+            };
+          }),
+        );
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : 'エラーが発生しました');
@@ -209,7 +219,7 @@ export function useMatchHistoryPage(
         return;
       }
 
-      setMatches((prev) =>
+      setAllMatches((prev) =>
         prev.map((m) =>
           m.date === date && m.match_no === matchNo
             ? { ...m, is_locked: isLocked }
@@ -220,8 +230,15 @@ export function useMatchHistoryPage(
     [],
   );
 
+  // 取得に失敗して前の一覧が残っている間に中身だけ新しい条件にならないよう，取得したときの条件で絞り込む
+  const matches = useMemo(
+    () => (shownFilter ? filterMatches(allMatches, shownFilter) : allMatches),
+    [allMatches, shownFilter],
+  );
+
   return {
     matches,
+    allMatches,
     restPlayerMap,
     teamMatchMap,
     loading,
@@ -231,6 +248,7 @@ export function useMatchHistoryPage(
     teamMatchError: loading ? null : teamMatchError,
     filter,
     setFilter,
+    shownFilter,
     // 団体戦が取得できていないと団体戦の列が誤って空欄になるため，その間も出力させない．
     // 保護の切り替えの失敗（lockError）は一覧の内容に関わらないので含めない
     canExport:

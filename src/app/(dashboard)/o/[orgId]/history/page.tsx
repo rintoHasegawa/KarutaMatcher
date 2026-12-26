@@ -24,6 +24,7 @@ function HistoryContent() {
   const orgId = useOrgId();
   const {
     matches,
+    allMatches,
     restPlayerMap,
     teamMatchMap,
     loading,
@@ -31,6 +32,7 @@ function HistoryContent() {
     teamMatchError,
     filter,
     setFilter,
+    shownFilter,
     canExport,
     toggleLock,
   } = useMatchHistoryPage(parseHistoryFilter(useSearchParams()));
@@ -70,14 +72,17 @@ function HistoryContent() {
         </p>
       )}
 
+      {/* 今の条件の対戦を取得できていないときは，「対戦がない」とは出さない（上のエラーだけを出す） */}
       {loading ? (
         <p className="py-8 text-center text-gray-500">読み込み中...</p>
-      ) : (
+      ) : matches.length === 0 && shownFilter !== filter ? null : (
         <MatchHistoryTable
           matches={matches}
+          allMatches={allMatches}
           restPlayerMap={restPlayerMap}
           teamMatchMap={teamMatchMap}
           isFiltered={!!filter.playerName}
+          unrecordedOnly={shownFilter?.unrecordedOnly}
           onToggleLock={toggleLock}
         />
       )}

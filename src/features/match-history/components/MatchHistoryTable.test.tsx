@@ -616,3 +616,109 @@ describe('MatchHistoryTable の団体戦', () => {
     expect(screen.getAllByText(/東京 vs 大阪/)).toHaveLength(2);
   });
 });
+
+/**
+ * 仕様: 未記録だけに絞った一覧では，一部だけ未記録の試合はその対戦だけを出す．
+ * 見出しの試合数・参加人数・団体戦の数と勝敗・保護の状態は絞り込む前の全体から出し，その旨を注記する
+ */
+describe('MatchHistoryTable 結果が未記録の対戦だけ', () => {
+  const NOTE = /記録済みの対戦も含めた全体の数/;
+  const DATE = '2026-03-15';
+  const team = (id: string, team1_name: string, team2_name: string) => ({
+    id,
+    date: DATE,
+    team1_name,
+    team2_name,
+    created_at: `2026-03-15T00:00:0${id.slice(1)}Z`,
+  });
+  const teamMatchMap = new Map([
+    ['t1', team('t1', '東京', '大阪')],
+    ['t2', team('t2', '京都', '奈良')],
+  ]);
+
+  /** 選手名は「<対戦 ID>の1」「<対戦 ID>の2」 */
+  function pair(id: string, overrides: Partial<MatchWithPlayers>): MatchWithPlayers {
+    const p1 = createPlayer({ id: `${id}-1`, name: `${id}の1` });
+    const p2 = createPlayer({ id: `${id}-2`, name: `${id}の2` });
+    return {
+      ...createMatch({ id, date: DATE, match_no: 1, player1_id: p1.id, player2_id: p2.id }),
+      player1: p1,
+      player2: p2,
+      ...overrides,
+    };
+  }
+
+  const won = (id: string) => ({ winner_id: `${id}-1`, card_diff: 3 });
+  const pending = { winner_id: null, card_diff: null };
+  // 第1試合: 団体戦 t1（1 組だけ未記録）・t2（全部記録済み）・個人戦（記録済み）．第2試合: 全部記録済み
+  const allMatches = [
+    pair('a', { team_match_id: 't1', ...won('a'), is_locked: true }),
+    pair('b', { team_match_id: 't1', ...pending }),
+    pair('c', { team_match_id: 't2', ...won('c') }),
+    pair('d', won('d')),
+    pair('e', { match_no: 2, ...won('e') }),
+  ];
+  const matches = allMatches.filter((m) => m.id === 'b');
+
+  function renderUnrecorded() {
+    renderWithAuth(
+      <MatchHistoryTable
+        matches={matches}
+        allMatches={allMatches}
+        teamMatchMap={teamMatchMap}
+        isFiltered={false}
+        unrecordedOnly
+      />,
+    );
+    return userEvent.setup();
+  }
+
+  function expectOnlyPairB() {
+    expect(screen.getByText('bの1')).toBeInTheDocument();
+    for (const id of ['a', 'c', 'd', 'e']) expect(screen.queryByText(`${id}の1`)).not.toBeInTheDocument();
+  }
+
+  test('試合ごと: 未記録の対戦だけを出し，人数・団体戦の数と勝敗・保護は全体のまま', async () => {
+    const user = renderUnrecorded();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByText('第2試合')).not.toBeInTheDocument();
+    expect(screen.getByText('8人参加')).toBeInTheDocument();
+    expect(screen.getByText('団体戦2')).toBeInTheDocument();
+    // 保護の印は記録済みの対戦（a）にだけ付いている
+    expect(screen.getByRole('button', { name: '保護を解除' })).toBeInTheDocument();
+    expect(screen.getByText('編集').closest('a')).toHaveAttribute('aria-disabled', 'true');
+
+    await user.click(screen.getByText('第1試合'));
+    expectOnlyPairB();
+    expect(screen.getByText('東京 vs 大阪')).toBeInTheDocument();
+    expect(screen.getByText('（2対2）')).toBeInTheDocument();
+    expect(screen.getByText(/未決着/)).toHaveTextContent('1勝0敗');
+    // 出す対戦が無い団体戦・個人戦の見出しは出さない
+    expect(screen.queryByText('京都 vs 奈良')).not.toBeInTheDocument();
+    expect(screen.queryByText('個人戦')).not.toBeInTheDocument();
+  });
+
+  test('日ごと: 試合数・人数は隠れている試合も含め，開くと未記録の対戦だけを出す', async () => {
+    const user = renderUnrecorded();
+    await user.click(screen.getByRole('button', { name: '日ごと' }));
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByText('2試合')).toBeInTheDocument();
+    expect(screen.getByText('10人参加')).toBeInTheDocument();
+
+    await user.click(screen.getByText(DATE));
+    expect(screen.queryByText('第2試合')).not.toBeInTheDocument();
+    await user.click(screen.getByText('第1試合'));
+    expectOnlyPairB();
+  });
+
+  test('絞り込んでいないときは注記を出さない', () => {
+    renderWithAuth(<MatchHistoryTable matches={allMatches} isFiltered={false} />);
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  test('該当が無いときは専用の文を出す', () => {
+    renderWithAuth(<MatchHistoryTable matches={[]} allMatches={allMatches} isFiltered={false} unrecordedOnly />);
+    expect(screen.getByText('この条件で結果が未記録の対戦はありません')).toBeInTheDocument();
+    expect(screen.queryByText('対戦履歴がありません')).not.toBeInTheDocument();
+  });
+});

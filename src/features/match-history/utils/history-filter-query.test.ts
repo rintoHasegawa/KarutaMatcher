@@ -79,3 +79,36 @@ describe('isSameHistoryFilter', () => {
     expect(isSameHistoryFilter(FULL, { ...FULL, playerName: '' })).toBe(false);
   });
 });
+
+/** 仕様: 「結果が未記録の対戦だけ」は unrecorded=1 で残し，付けていないときは書かない．ほかの値は無視する */
+describe('結果が未記録の対戦だけ', () => {
+  const UNRECORDED = { ...FULL, unrecordedOnly: true };
+
+  test('unrecorded=1 を読む', () => {
+    expect(parseHistoryFilter(new URLSearchParams('unrecorded=1')).unrecordedOnly).toBe(true);
+  });
+
+  test.each(['', 'unrecorded=', 'unrecorded=0', 'unrecorded=true', 'unrecorded=2', 'unrecorded=11'])(
+    'クエリ「%s」では付けない',
+    (query) => {
+      expect(parseHistoryFilter(new URLSearchParams(query)).unrecordedOnly).toBeFalsy();
+    },
+  );
+
+  test('unrecorded=1 をほかの条件と一緒に書き，読み戻すと同じになる', () => {
+    const search = toHistorySearch(UNRECORDED);
+    expect(new URLSearchParams(search).get('unrecorded')).toBe('1');
+    expect(parseHistoryFilter(new URLSearchParams(search))).toEqual(UNRECORDED);
+  });
+
+  test.each([undefined, false])('付けていないとき（%s）は書かず，前の unrecorded も消す', (unrecordedOnly) => {
+    expect(toHistorySearch({ ...EMPTY_HISTORY_FILTER, unrecordedOnly }, '?unrecorded=1&tab=x')).toBe('?tab=x');
+  });
+
+  test('付けているかどうかが違えば別の条件とみなす．未指定と false は同じ', () => {
+    expect(isSameHistoryFilter(UNRECORDED, FULL)).toBe(false);
+    expect(isSameHistoryFilter(FULL, UNRECORDED)).toBe(false);
+    expect(isSameHistoryFilter(UNRECORDED, { ...UNRECORDED })).toBe(true);
+    expect(isSameHistoryFilter(FULL, { ...FULL, unrecordedOnly: false })).toBe(true);
+  });
+});
